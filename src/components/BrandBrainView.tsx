@@ -1,10 +1,30 @@
-import { ArrowDown, Check, Code2, Globe, Loader2, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import {
+  ArrowDown,
+  Check,
+  Code2,
+  Globe,
+  Loader2,
+  Palette,
+  Plus,
+  RotateCcw,
+  Save,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from 'react';
 import { requestBrandBrainUrlIngest } from '../lib/apiClient';
 import {
   BRAND_BRAIN_PRESETS,
+  BRAND_VISUAL_PRESETS,
+  DEFAULT_BRAND_VISUAL_IDENTITY,
+  getBrandVisualIdentity,
+  sanitizeHexColor,
   type BrandBrain,
+  type BrandVisualIdentity,
   type OutputLanguage,
+  type VisualFontStyle,
+  type VisualLayoutStyle,
 } from '../shared/marketingTypes';
 
 interface BrandBrainViewProps {
@@ -44,6 +64,76 @@ function detectSocialPlatformName(rawUrl: string): string | null {
   return null;
 }
 
+function extractHandleFromSocialUrl(rawUrl: string): string | undefined {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return undefined;
+  try {
+    const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const parsed = new URL(normalized);
+    const host = parsed.hostname.toLowerCase();
+    if (host.includes('instagram.com') || host.includes('tiktok.com') || host.includes('threads.')) {
+      const seg = parsed.pathname.split('/').filter(Boolean)[0];
+      if (seg && !['p', 'reel', 'reels', 'explore', 'stories'].includes(seg.toLowerCase())) {
+        return seg.startsWith('@') ? seg : `@${seg}`;
+      }
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+function getPreviewContrastText(hex: string): string {
+  const clean = sanitizeHexColor(hex, '#162A47').slice(1);
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return lum > 0.56 ? '#162A47' : '#FFFFFF';
+}
+
+function resizeBrandLogoFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      reject(new Error('Format logo harus PNG, JPG, atau WebP.'));
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      reject(new Error('Ukuran file logo maksimal 5 MB.'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Gagal membaca file logo.'));
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        reject(new Error('Gagal membaca data logo.'));
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => reject(new Error('File gambar logo tidak valid atau rusak.'));
+      img.onload = () => {
+        const maxDim = 240;
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const targetW = Math.max(1, Math.round(img.width * scale));
+        const targetH = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Browser gagal memproses gambar logo.'));
+          return;
+        }
+        ctx.clearRect(0, 0, targetW, targetH);
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        resolve(canvas.toDataURL('image/png'));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export function BrandBrainView({
   brands,
   activeBrand,
@@ -71,6 +161,10 @@ export function BrandBrainView({
   const [defaultLanguage, setDefaultLanguage] = useState<OutputLanguage>(
     activeBrand.defaultLanguage
   );
+  const [visualIdentity, setVisualIdentity] = useState<BrandVisualIdentity>(() =>
+    getBrandVisualIdentity(activeBrand)
+  );
+  const [logoUploadError, setLogoUploadError] = useState<string | null>(null);
   const [showJsonPreview, setShowJsonPreview] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const [ingestBrandUrl, setIngestBrandUrl] = useState('');
@@ -109,6 +203,8 @@ export function BrandBrainView({
     setAvoidWordsText(activeBrand.toneOfVoice.avoidWords.join(', '));
     setCompetitorsText(activeBrand.competitors.join(', '));
     setDefaultLanguage(activeBrand.defaultLanguage);
+    setVisualIdentity(getBrandVisualIdentity(activeBrand));
+    setLogoUploadError(null);
     setJustSaved(false);
   }, [activeBrand.id, activeBrand.updatedAt]);
 
@@ -131,6 +227,28 @@ export function BrandBrainView({
       },
       competitors: commaToArray(competitorsText),
       defaultLanguage,
+      visualIdentity: {
+        primaryColor: sanitizeHexColor(
+          visualIdentity.primaryColor,
+          DEFAULT_BRAND_VISUAL_IDENTITY.primaryColor
+        ),
+        secondaryColor: sanitizeHexColor(
+          visualIdentity.secondaryColor,
+          DEFAULT_BRAND_VISUAL_IDENTITY.secondaryColor
+        ),
+        accentColor: sanitizeHexColor(
+          visualIdentity.accentColor,
+          DEFAULT_BRAND_VISUAL_IDENTITY.accentColor
+        ),
+        textColor: sanitizeHexColor(
+          visualIdentity.textColor,
+          DEFAULT_BRAND_VISUAL_IDENTITY.textColor
+        ),
+        fontStyle: visualIdentity.fontStyle,
+        layoutStyle: visualIdentity.layoutStyle,
+        logoDataUrl: visualIdentity.logoDataUrl,
+        watermarkHandle: visualIdentity.watermarkHandle?.trim().slice(0, 48) || undefined,
+      },
       updatedAt: new Date().toISOString(),
     };
   }
@@ -140,7 +258,9 @@ export function BrandBrainView({
     const updated = buildDraftBrand();
     onSaveBrand(updated);
     setJustSaved(true);
-    onNotify(`Brand Brain "${updated.brandName}" disimpan dan aktif untuk semua agen.`);
+    onNotify(
+      `Brand Brain & Visual Identity "${updated.brandName}" disimpan dan aktif untuk semua agen & poster.`
+    );
     setTimeout(() => setJustSaved(false), 2500);
   }
 
@@ -163,10 +283,11 @@ export function BrandBrainView({
       },
       competitors: [],
       defaultLanguage: 'id',
+      visualIdentity: { ...DEFAULT_BRAND_VISUAL_IDENTITY },
       updatedAt: new Date().toISOString(),
     };
     onCreateBrand(newBrand);
-    onNotify('Profil Brand Brain baru dibuat. Silakan isi detail merek Anda.');
+    onNotify('Profil Brand Brain baru dibuat. Silakan isi detail merek & visual identity Anda.');
   }
 
   function handleLoadPreset(preset: BrandBrain) {
@@ -182,8 +303,23 @@ export function BrandBrainView({
     setAvoidWordsText(preset.toneOfVoice.avoidWords.join(', '));
     setCompetitorsText(preset.competitors.join(', '));
     setDefaultLanguage(preset.defaultLanguage);
+    setVisualIdentity(getBrandVisualIdentity(preset));
     setIngestResultBanner(null);
     onNotify(`Template "${preset.brandName}" dimuat ke form. Klik Simpan Brand Brain untuk menerapkan.`);
+  }
+
+  async function handleLogoUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setLogoUploadError(null);
+    try {
+      const resizedDataUrl = await resizeBrandLogoFile(file);
+      setVisualIdentity((prev) => ({ ...prev, logoDataUrl: resizedDataUrl }));
+      onNotify('Logo klien berhasil diunggah. Klik "Simpan Brand Brain" untuk mengunci perubahan.');
+    } catch (err) {
+      setLogoUploadError(err instanceof Error ? err.message : 'Gagal mengunggah logo.');
+    }
   }
 
   function splitUrlCandidates(raw: string): string[] {
@@ -266,6 +402,18 @@ export function BrandBrainView({
         : [];
       const safeLang: OutputLanguage = extracted.defaultLanguage === 'en' ? 'en' : 'id';
 
+      const guessedHandle = extractHandleFromSocialUrl(ingestBrandUrl);
+      const nextVisualIdentity: BrandVisualIdentity = shouldOverwrite
+        ? {
+            ...getBrandVisualIdentity(activeBrand),
+            watermarkHandle:
+              getBrandVisualIdentity(activeBrand).watermarkHandle || guessedHandle,
+          }
+        : {
+            ...DEFAULT_BRAND_VISUAL_IDENTITY,
+            watermarkHandle: guessedHandle,
+          };
+
       const appliedBrand: BrandBrain = {
         id: targetBrandId,
         brandName: (extracted.brandName || '').trim() || 'Brand Hasil Ekstraksi',
@@ -284,10 +432,11 @@ export function BrandBrainView({
         },
         competitors: safeCompetitors,
         defaultLanguage: safeLang,
+        visualIdentity: nextVisualIdentity,
         updatedAt: new Date().toISOString(),
       };
 
-      // Update local form immediately AND persist directly into Brand Brain list so sections 01-03 + top brand selector stay synced
+      // Update local form immediately AND persist directly into Brand Brain list so sections 01-04 + top brand selector stay synced
       setBrandName(appliedBrand.brandName);
       setIndustryNiche(appliedBrand.industryNiche);
       setProductDetails(appliedBrand.productDetails);
@@ -300,6 +449,7 @@ export function BrandBrainView({
       setAvoidWordsText(appliedBrand.toneOfVoice.avoidWords.join(', '));
       setCompetitorsText(appliedBrand.competitors.join(', '));
       setDefaultLanguage(appliedBrand.defaultLanguage);
+      setVisualIdentity(nextVisualIdentity);
 
       if (shouldOverwrite) {
         onSaveBrand(appliedBrand);
@@ -668,7 +818,21 @@ export function BrandBrainView({
               </span>
             </div>
             <pre className="p-4 bg-white border border-[#E6DFD5] rounded-xl text-xs font-mono text-[#162A47] overflow-x-auto leading-relaxed">
-              {JSON.stringify(draftPreview, null, 2)}
+              {JSON.stringify(
+                {
+                  ...draftPreview,
+                  visualIdentity: draftPreview.visualIdentity
+                    ? {
+                        ...draftPreview.visualIdentity,
+                        logoDataUrl: draftPreview.visualIdentity.logoDataUrl
+                          ? '[Logo PNG terpasang]'
+                          : undefined,
+                      }
+                    : undefined,
+                },
+                null,
+                2
+              )}
             </pre>
           </div>
         )}
@@ -913,6 +1077,426 @@ export function BrandBrainView({
                   placeholder="Ajaib, Instan 1 malam, 100% pasti"
                   className="w-full px-3.5 py-2.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
                 />
+              </div>
+            </div>
+          </div>
+
+          {/* Section 4: Visual Identity & Brand Guideline per Client */}
+          <div className="p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <span aria-hidden="true" className="w-7 h-1.5 rounded-full bg-[#E87D1E]" />
+                <div>
+                  <h2 className="text-base font-bold text-[#162A47]">
+                    04. Visual Identity &amp; Brand Guideline (Poster per Klien)
+                  </h2>
+                  <p className="text-xs text-[#64748B]">
+                    Atur palet warna, logo, tipografi, gaya layout, dan handle watermark khusus klien ini. Otomatis diterapkan saat membuat kartu poster di Visual Studio Content Queue.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* 1-Click Visual Presets */}
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#475569]">
+                <Palette className="w-3.5 h-3.5 text-[#1A7A62]" />
+                <span>Preset Palet Cepat (1 Klik):</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {BRAND_VISUAL_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() =>
+                      setVisualIdentity((prev) => ({
+                        ...prev,
+                        ...preset.identity,
+                      }))
+                    }
+                    className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg transition-colors"
+                    title={preset.description}
+                  >
+                    <span className="inline-flex items-center -space-x-1">
+                      <span
+                        className="w-3.5 h-3.5 rounded-full border border-white shadow-xs"
+                        style={{ backgroundColor: preset.identity.primaryColor }}
+                      />
+                      <span
+                        className="w-3.5 h-3.5 rounded-full border border-white shadow-xs"
+                        style={{ backgroundColor: preset.identity.accentColor }}
+                      />
+                    </span>
+                    <span>{preset.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Left 8 columns: Controls */}
+              <div className="lg:col-span-8 space-y-5">
+                {/* 4 Color Pickers */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {(
+                    [
+                      {
+                        key: 'primaryColor' as const,
+                        label: 'Warna Latar Utama',
+                        id: 'bb-vis-primary',
+                      },
+                      {
+                        key: 'secondaryColor' as const,
+                        label: 'Warna Gradasi / Sekunder',
+                        id: 'bb-vis-secondary',
+                      },
+                      {
+                        key: 'accentColor' as const,
+                        label: 'Warna Aksen & Tombol CTA',
+                        id: 'bb-vis-accent',
+                      },
+                      {
+                        key: 'textColor' as const,
+                        label: 'Warna Teks Utama',
+                        id: 'bb-vis-text',
+                      },
+                    ] as const
+                  ).map((field) => {
+                    const safeVal = sanitizeHexColor(
+                      visualIdentity[field.key],
+                      DEFAULT_BRAND_VISUAL_IDENTITY[field.key]
+                    );
+                    return (
+                      <div key={field.key}>
+                        <label
+                          htmlFor={field.id}
+                          className="block text-xs font-semibold text-[#162A47] mb-1.5"
+                        >
+                          {field.label}
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="color"
+                            aria-label={`Pilih ${field.label}`}
+                            value={safeVal}
+                            onChange={(e) =>
+                              setVisualIdentity((prev) => ({
+                                ...prev,
+                                [field.key]: e.target.value.toUpperCase(),
+                              }))
+                            }
+                            className="w-10 h-10 p-1 bg-white border border-[#DDD4C7] rounded-lg cursor-pointer shrink-0"
+                          />
+                          <input
+                            id={field.id}
+                            type="text"
+                            maxLength={7}
+                            value={visualIdentity[field.key]}
+                            onChange={(e) =>
+                              setVisualIdentity((prev) => ({
+                                ...prev,
+                                [field.key]: e.target.value.toUpperCase(),
+                              }))
+                            }
+                            placeholder="#162A47"
+                            className="flex-1 h-10 px-3 font-mono text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Typography & Layout */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label
+                      htmlFor="bb-vis-font"
+                      className="block text-xs font-semibold text-[#162A47] mb-1.5"
+                    >
+                      Gaya Tipografi Poster
+                    </label>
+                    <select
+                      id="bb-vis-font"
+                      value={visualIdentity.fontStyle}
+                      onChange={(e) =>
+                        setVisualIdentity((prev) => ({
+                          ...prev,
+                          fontStyle: e.target.value as VisualFontStyle,
+                        }))
+                      }
+                      className="w-full h-10 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                    >
+                      <option value="modern-sans">Modern Clean Sans (SaaS, Edukasi, Umum)</option>
+                      <option value="editorial-serif">
+                        Editorial Serif (Botani, Skincare, Premium)
+                      </option>
+                      <option value="bold-promo">Bold Promo Tegas (Diskon, Retail, F&amp;B)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="bb-vis-layout"
+                      className="block text-xs font-semibold text-[#162A47] mb-1.5"
+                    >
+                      Gaya Layout Kartu Visual
+                    </label>
+                    <select
+                      id="bb-vis-layout"
+                      value={visualIdentity.layoutStyle}
+                      onChange={(e) =>
+                        setVisualIdentity((prev) => ({
+                          ...prev,
+                          layoutStyle: e.target.value as VisualLayoutStyle,
+                        }))
+                      }
+                      className="w-full h-10 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                    >
+                      <option value="editorial-card">
+                        Editorial Card (Rata Kiri + Aksen Geometris)
+                      </option>
+                      <option value="minimal-frame">
+                        Minimal Frame (Bingkai Halus &amp; Simetris Tengah)
+                      </option>
+                      <option value="bold-split">
+                        Bold Split (Header Blok Aksen + Headline Tegas)
+                      </option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Logo Upload & Watermark Handle */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                  <div>
+                    <span className="block text-xs font-semibold text-[#162A47] mb-1.5">
+                      Logo Klien (PNG Transparan / JPG / WebP)
+                    </span>
+                    <div className="flex items-center gap-3 p-2.5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg">
+                      {visualIdentity.logoDataUrl ? (
+                        <div className="w-11 h-11 rounded-md border border-[#DDD4C7] bg-white flex items-center justify-center p-1 shrink-0 overflow-hidden">
+                          <img
+                            src={visualIdentity.logoDataUrl}
+                            alt={`Logo ${brandName}`}
+                            className="max-w-full max-h-full object-contain"
+                          />
+                        </div>
+                      ) : (
+                        <div className="w-11 h-11 rounded-md border border-dashed border-[#CBD5E1] bg-white flex items-center justify-center text-[10px] font-mono text-[#94A3B8] shrink-0">
+                          LOGO
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-md cursor-pointer">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>{visualIdentity.logoDataUrl ? 'Ganti Logo' : 'Unggah Logo'}</span>
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            onChange={handleLogoUpload}
+                            className="hidden"
+                          />
+                        </label>
+                        {visualIdentity.logoDataUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setVisualIdentity((prev) => ({ ...prev, logoDataUrl: undefined }))
+                            }
+                            className="text-xs font-semibold text-[#DF5B42] hover:underline"
+                          >
+                            Hapus
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {logoUploadError && (
+                      <p className="text-xs font-medium text-[#DF5B42] mt-1" role="alert">
+                        {logoUploadError}
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="bb-vis-handle"
+                      className="block text-xs font-semibold text-[#162A47] mb-1.5"
+                    >
+                      Watermark / Handle Akun di Poster
+                    </label>
+                    <input
+                      id="bb-vis-handle"
+                      type="text"
+                      value={visualIdentity.watermarkHandle || ''}
+                      onChange={(e) =>
+                        setVisualIdentity((prev) => ({
+                          ...prev,
+                          watermarkHandle: e.target.value,
+                        }))
+                      }
+                      placeholder="Contoh: @sawetu.botanica"
+                      className="w-full h-10 px-3 font-mono text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                    />
+                    <p className="text-[11px] text-[#64748B] mt-1">
+                      Otomatis muncul di bagian bawah setiap poster klien ini.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right 4 columns: Live Mini Poster Identity Preview */}
+              <div className="lg:col-span-4 space-y-2">
+                <span className="block text-xs font-semibold text-[#475569]">
+                  Pratinjau Identitas Poster Klien
+                </span>
+                {(() => {
+                  const pBg1 = sanitizeHexColor(
+                    visualIdentity.primaryColor,
+                    DEFAULT_BRAND_VISUAL_IDENTITY.primaryColor
+                  );
+                  const pBg2 = sanitizeHexColor(
+                    visualIdentity.secondaryColor,
+                    DEFAULT_BRAND_VISUAL_IDENTITY.secondaryColor
+                  );
+                  const pAccent = sanitizeHexColor(
+                    visualIdentity.accentColor,
+                    DEFAULT_BRAND_VISUAL_IDENTITY.accentColor
+                  );
+                  const pText = sanitizeHexColor(
+                    visualIdentity.textColor,
+                    DEFAULT_BRAND_VISUAL_IDENTITY.textColor
+                  );
+                  const pCtaText = getPreviewContrastText(pAccent);
+                  const isMinimal = visualIdentity.layoutStyle === 'minimal-frame';
+                  const isBoldSplit = visualIdentity.layoutStyle === 'bold-split';
+                  const headingFontFamily =
+                    visualIdentity.fontStyle === 'editorial-serif'
+                      ? '"Playfair Display", Georgia, serif'
+                      : '"Plus Jakarta Sans", system-ui, sans-serif';
+
+                  return (
+                    <div
+                      className="rounded-xl overflow-hidden border border-[#DDD4C7] shadow-xs aspect-square flex flex-col justify-between relative"
+                      style={{
+                        background: `linear-gradient(145deg, ${pBg1}, ${pBg2})`,
+                        color: pText,
+                      }}
+                    >
+                      {isBoldSplit && (
+                        <div
+                          className="px-4 py-2.5 flex items-center justify-between gap-2"
+                          style={{ backgroundColor: pAccent, color: pCtaText }}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            {visualIdentity.logoDataUrl && (
+                              <img
+                                src={visualIdentity.logoDataUrl}
+                                alt=""
+                                className="h-5 w-auto max-w-[44px] object-contain"
+                              />
+                            )}
+                            <span className="text-[11px] font-bold truncate">
+                              {brandName || 'Nama Brand'}
+                            </span>
+                          </div>
+                          <span className="font-mono text-[9px] uppercase tracking-wider opacity-90">
+                            PROMO
+                          </span>
+                        </div>
+                      )}
+
+                      <div
+                        className={`flex-1 flex flex-col justify-between p-5 ${
+                          isMinimal ? 'm-3 border rounded-md text-center items-center' : ''
+                        }`}
+                        style={isMinimal ? { borderColor: `${pAccent}88` } : undefined}
+                      >
+                        {!isBoldSplit && (
+                          <div
+                            className={`flex items-center gap-2 w-full ${
+                              isMinimal ? 'justify-center flex-col' : 'justify-between'
+                            }`}
+                          >
+                            <div
+                              className={`flex items-center gap-2 ${
+                                isMinimal ? 'flex-col' : ''
+                              }`}
+                            >
+                              {visualIdentity.logoDataUrl ? (
+                                <img
+                                  src={visualIdentity.logoDataUrl}
+                                  alt=""
+                                  className="h-6 w-auto max-w-[68px] object-contain"
+                                />
+                              ) : (
+                                <span
+                                  className="block w-8 h-1 rounded-full"
+                                  style={{ backgroundColor: pAccent }}
+                                />
+                              )}
+                              <span className="text-xs font-bold tracking-wide">
+                                {brandName || 'Nama Brand'}
+                              </span>
+                            </div>
+                            {!isMinimal && (
+                              <span
+                                className="font-mono text-[9px] px-2 py-0.5 rounded font-semibold"
+                                style={{
+                                  backgroundColor: `${pAccent}33`,
+                                  color: pText,
+                                }}
+                              >
+                                INSTAGRAM
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        <div
+                          className={`space-y-2 my-auto py-3 ${
+                            isBoldSplit ? 'border-l-4 pl-3' : ''
+                          }`}
+                          style={isBoldSplit ? { borderColor: pAccent } : undefined}
+                        >
+                          <div
+                            className={`text-lg leading-tight font-bold ${
+                              visualIdentity.fontStyle === 'bold-promo' ? 'uppercase tracking-tight' : ''
+                            }`}
+                            style={{ fontFamily: headingFontFamily }}
+                          >
+                            Contoh Headline Konten {brandName || 'Klien'}
+                          </div>
+                          {isMinimal && (
+                            <span
+                              className="block w-10 h-0.5 mx-auto"
+                              style={{ backgroundColor: pAccent }}
+                            />
+                          )}
+                          <p className="text-[11px] opacity-80 leading-relaxed line-clamp-2">
+                            {usp ||
+                              'Proposisi nilai utama klien akan tampil selaras dengan brand guideline ini.'}
+                          </p>
+                        </div>
+
+                        <div
+                          className={`flex items-center gap-2 w-full ${
+                            isMinimal ? 'flex-col' : 'justify-between'
+                          }`}
+                        >
+                          <span
+                            className="inline-block px-3 py-1.5 rounded-md text-[11px] font-bold"
+                            style={{ backgroundColor: pAccent, color: pCtaText }}
+                          >
+                            Pelajari Selengkapnya
+                          </span>
+                          <span className="font-mono text-[10px] opacity-75 truncate">
+                            {visualIdentity.watermarkHandle || `@${(brandName || 'brand').toLowerCase().replace(/\s+/g, '')}`}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </div>

@@ -347,6 +347,10 @@ export function ContentQueueView({
   }, [items]);
 
   const selectedItem = items.find((i) => i.id === selectedId) ?? null;
+  const selectedItemBrand = selectedItem
+    ? brands.find((b) => b.brandName.toLowerCase() === selectedItem.brandName.toLowerCase()) ??
+      activeBrand
+    : activeBrand;
   const selectedGuardrail = selectedItem ? guardrailResults[selectedItem.id] : undefined;
 
   function statusTextClass(status: QueueStatus): string {
@@ -367,12 +371,15 @@ export function ContentQueueView({
     setCheckingGuardrailId(item.id);
     setGuardrailError(null);
     try {
+      const targetBrand =
+        brands.find((b) => b.brandName.toLowerCase() === item.brandName.toLowerCase()) ??
+        activeBrand;
       const res = await requestGuardrailAudit({
-        brand: activeBrand,
+        brand: targetBrand,
         title: item.title,
         channel: item.channel,
         body: item.body,
-        language: activeBrand.defaultLanguage,
+        language: targetBrand.defaultLanguage,
       });
       setGuardrailResults((prev) => ({ ...prev, [item.id]: res.data }));
       onNotify(`Audit Guardrail selesai: ${res.data.verdict}.`);
@@ -694,9 +701,12 @@ export function ContentQueueView({
               </thead>
               <tbody className="divide-y divide-[#E6DFD5]">
                 {filteredItems.map((item) => {
+                  const rowBrand =
+                    brands.find((b) => b.brandName.toLowerCase() === item.brandName.toLowerCase()) ??
+                    activeBrand;
                   const instantAvoid = findMatchedAvoidWords(
                     `${item.title}\n${item.body}`,
-                    activeBrand.toneOfVoice.avoidWords
+                    rowBrand.toneOfVoice.avoidWords
                   );
                   const aiCheck = guardrailResults[item.id];
                   return (
@@ -1090,7 +1100,7 @@ export function ContentQueueView({
 
           {/* Visual Studio & Public imageUrl Attachment */}
           <QueueVisualStudio
-            activeBrand={activeBrand}
+            activeBrand={selectedItemBrand}
             item={selectedItem}
             onAttachVisual={(imageUrl, imageAspectRatio) =>
               onUpdateItem({

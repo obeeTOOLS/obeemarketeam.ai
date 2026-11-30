@@ -14,6 +14,151 @@ export type AgentKey =
 
 export type StepStatus = 'idle' | 'running' | 'done' | 'error';
 
+export type VisualFontStyle = 'modern-sans' | 'editorial-serif' | 'bold-promo';
+
+export type VisualLayoutStyle = 'editorial-card' | 'minimal-frame' | 'bold-split';
+
+export interface BrandVisualIdentity {
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  textColor: string;
+  fontStyle: VisualFontStyle;
+  layoutStyle: VisualLayoutStyle;
+  logoDataUrl?: string;
+  watermarkHandle?: string;
+}
+
+export interface BrandVisualPreset {
+  id: string;
+  name: string;
+  description: string;
+  identity: Omit<BrandVisualIdentity, 'logoDataUrl' | 'watermarkHandle'>;
+}
+
+export const DEFAULT_BRAND_VISUAL_IDENTITY: BrandVisualIdentity = {
+  primaryColor: '#162A47',
+  secondaryColor: '#0E1C31',
+  accentColor: '#E87D1E',
+  textColor: '#FFFFFF',
+  fontStyle: 'modern-sans',
+  layoutStyle: 'editorial-card',
+};
+
+export const BRAND_VISUAL_PRESETS: BrandVisualPreset[] = [
+  {
+    id: 'navy-executive',
+    name: 'Navy Executive',
+    description: 'B2B, SaaS, Edukasi & Agensi',
+    identity: {
+      primaryColor: '#162A47',
+      secondaryColor: '#0E1C31',
+      accentColor: '#E87D1E',
+      textColor: '#FFFFFF',
+      fontStyle: 'modern-sans',
+      layoutStyle: 'editorial-card',
+    },
+  },
+  {
+    id: 'botanical-rosella',
+    name: 'Botanical Ivory & Rosella',
+    description: 'Teh Herbal, Artisan & Wellness',
+    identity: {
+      primaryColor: '#FAF5EE',
+      secondaryColor: '#EFE4D6',
+      accentColor: '#9F2B47',
+      textColor: '#2B1F24',
+      fontStyle: 'editorial-serif',
+      layoutStyle: 'minimal-frame',
+    },
+  },
+  {
+    id: 'emerald-herbal',
+    name: 'Emerald Herbal',
+    description: 'Organik, Alami & Kesehatan',
+    identity: {
+      primaryColor: '#114A3C',
+      secondaryColor: '#0A2F26',
+      accentColor: '#E59A2D',
+      textColor: '#FFFFFF',
+      fontStyle: 'editorial-serif',
+      layoutStyle: 'editorial-card',
+    },
+  },
+  {
+    id: 'warm-skincare',
+    name: 'Warm Skincare Minimal',
+    description: 'Skincare, Beauty & Lifestyle',
+    identity: {
+      primaryColor: '#FAF6F0',
+      secondaryColor: '#F1E8DB',
+      accentColor: '#1A7A62',
+      textColor: '#162A47',
+      fontStyle: 'editorial-serif',
+      layoutStyle: 'minimal-frame',
+    },
+  },
+  {
+    id: 'bold-coral-promo',
+    name: 'Bold Coral Promo',
+    description: 'Flash Sale, F&B & Retail',
+    identity: {
+      primaryColor: '#1E2433',
+      secondaryColor: '#121621',
+      accentColor: '#DF5B42',
+      textColor: '#FFFFFF',
+      fontStyle: 'bold-promo',
+      layoutStyle: 'bold-split',
+    },
+  },
+];
+
+const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
+const SAFE_LOGO_DATA_URL_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+
+export function sanitizeHexColor(value: string | undefined, fallback: string): string {
+  if (!value) return fallback;
+  const trimmed = value.trim();
+  return HEX_COLOR_PATTERN.test(trimmed) ? trimmed.toUpperCase() : fallback;
+}
+
+export function sanitizeLogoDataUrl(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (trimmed.length > 350_000) return undefined;
+  return SAFE_LOGO_DATA_URL_PATTERN.test(trimmed) ? trimmed : undefined;
+}
+
+export function getBrandVisualIdentity(brand?: BrandBrain): BrandVisualIdentity {
+  const raw = brand?.visualIdentity;
+  const fontStyle: VisualFontStyle =
+    raw?.fontStyle === 'editorial-serif' ||
+    raw?.fontStyle === 'bold-promo' ||
+    raw?.fontStyle === 'modern-sans'
+      ? raw.fontStyle
+      : DEFAULT_BRAND_VISUAL_IDENTITY.fontStyle;
+  const layoutStyle: VisualLayoutStyle =
+    raw?.layoutStyle === 'minimal-frame' ||
+    raw?.layoutStyle === 'bold-split' ||
+    raw?.layoutStyle === 'editorial-card'
+      ? raw.layoutStyle
+      : DEFAULT_BRAND_VISUAL_IDENTITY.layoutStyle;
+
+  return {
+    primaryColor: sanitizeHexColor(raw?.primaryColor, DEFAULT_BRAND_VISUAL_IDENTITY.primaryColor),
+    secondaryColor: sanitizeHexColor(
+      raw?.secondaryColor,
+      DEFAULT_BRAND_VISUAL_IDENTITY.secondaryColor
+    ),
+    accentColor: sanitizeHexColor(raw?.accentColor, DEFAULT_BRAND_VISUAL_IDENTITY.accentColor),
+    textColor: sanitizeHexColor(raw?.textColor, DEFAULT_BRAND_VISUAL_IDENTITY.textColor),
+    fontStyle,
+    layoutStyle,
+    logoDataUrl: sanitizeLogoDataUrl(raw?.logoDataUrl),
+    watermarkHandle: raw?.watermarkHandle?.trim().slice(0, 48) || undefined,
+  };
+}
+
 export interface BrandBrain {
   id: string;
   brandName: string;
@@ -32,6 +177,7 @@ export interface BrandBrain {
   };
   competitors: string[];
   defaultLanguage: OutputLanguage;
+  visualIdentity?: BrandVisualIdentity;
   updatedAt: string;
 }
 
@@ -224,6 +370,7 @@ export interface CampaignKit {
 export type ImageAspectRatio = '1:1' | '4:5' | '9:16' | '16:9';
 
 export type VisualCardTheme =
+  | 'brand-guideline'
   | 'navy-gold'
   | 'ivory-editorial'
   | 'emerald-botanical'
@@ -417,6 +564,15 @@ export const BRAND_BRAIN_PRESETS: BrandBrain[] = [
     },
     competitors: ['Skintific', 'Somethinc', 'Avoskin'],
     defaultLanguage: 'id',
+    visualIdentity: {
+      primaryColor: '#FAF6F0',
+      secondaryColor: '#F1E8DB',
+      accentColor: '#1A7A62',
+      textColor: '#162A47',
+      fontStyle: 'editorial-serif',
+      layoutStyle: 'minimal-frame',
+      watermarkHandle: '@nusaskin.lab',
+    },
     updatedAt: '2026-11-29T09:00:00.000Z',
   },
   {
@@ -443,6 +599,15 @@ export const BRAND_BRAIN_PRESETS: BrandBrain[] = [
     },
     competitors: ['Float', 'Pulse', 'Jirav'],
     defaultLanguage: 'en',
+    visualIdentity: {
+      primaryColor: '#162A47',
+      secondaryColor: '#0E1C31',
+      accentColor: '#E87D1E',
+      textColor: '#FFFFFF',
+      fontStyle: 'modern-sans',
+      layoutStyle: 'editorial-card',
+      watermarkHandle: '@flowledger.io',
+    },
     updatedAt: '2026-11-29T09:00:00.000Z',
   },
 ];

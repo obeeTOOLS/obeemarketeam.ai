@@ -9,13 +9,17 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { uploadQueueVisualMedia } from '../lib/apiClient';
-import type {
-  BrandBrain,
-  ContentQueueItem,
-  ImageAspectRatio,
-  VisualCardTheme,
+import {
+  getBrandVisualIdentity,
+  sanitizeHexColor,
+  type BrandBrain,
+  type ContentQueueItem,
+  type ImageAspectRatio,
+  type VisualCardTheme,
+  type VisualFontStyle,
+  type VisualLayoutStyle,
 } from '../shared/marketingTypes';
 
 interface QueueVisualStudioProps {
@@ -24,6 +28,19 @@ interface QueueVisualStudioProps {
   onAttachVisual: (imageUrl: string, aspectRatio: ImageAspectRatio) => void;
   onRemoveVisual: () => void;
   onNotify: (message: string) => void;
+}
+
+interface ResolvedCardPalette {
+  bgTop: string;
+  bgBottom: string;
+  accent: string;
+  titleColor: string;
+  bodyColor: string;
+  badgeBg: string;
+  badgeText: string;
+  ctaBg: string;
+  ctaText: string;
+  lineColor: string;
 }
 
 const RATIO_CONFIG: Record<
@@ -36,21 +53,9 @@ const RATIO_CONFIG: Record<
   '16:9': { label: '16:9 Blog / Banner', width: 1280, height: 720, hint: '1280×720' },
 };
 
-const THEME_CONFIG: Record<
-  VisualCardTheme,
-  {
-    label: string;
-    bgTop: string;
-    bgBottom: string;
-    accent: string;
-    titleColor: string;
-    bodyColor: string;
-    badgeBg: string;
-    badgeText: string;
-    ctaBg: string;
-    ctaText: string;
-    lineColor: string;
-  }
+const BUILTIN_THEMES: Record<
+  Exclude<VisualCardTheme, 'brand-guideline'>,
+  ResolvedCardPalette & { label: string }
 > = {
   'navy-gold': {
     label: 'Navy Premium',
@@ -105,6 +110,53 @@ const THEME_CONFIG: Record<
     lineColor: 'rgba(255, 255, 255, 0.14)',
   },
 };
+
+function hexToRgb(hex: string): { r: number; g: number; b: number } {
+  const clean = sanitizeHexColor(hex, '#162A47').slice(1);
+  return {
+    r: parseInt(clean.slice(0, 2), 16),
+    g: parseInt(clean.slice(2, 4), 16),
+    b: parseInt(clean.slice(4, 6), 16),
+  };
+}
+
+function withAlpha(hex: string, alpha: number): string {
+  const { r, g, b } = hexToRgb(hex);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function getRelativeLuminance(hex: string): number {
+  const { r, g, b } = hexToRgb(hex);
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+}
+
+function getContrastTextColor(bgHex: string): string {
+  return getRelativeLuminance(bgHex) > 0.56 ? '#162A47' : '#FFFFFF';
+}
+
+function buildBrandGuidelinePalette(brand: BrandBrain): ResolvedCardPalette {
+  const vis = getBrandVisualIdentity(brand);
+  const bgIsLight = getRelativeLuminance(vis.primaryColor) > 0.56;
+  return {
+    bgTop: vis.primaryColor,
+    bgBottom: vis.secondaryColor,
+    accent: vis.accentColor,
+    titleColor: vis.textColor,
+    bodyColor: withAlpha(vis.textColor, bgIsLight ? 0.78 : 0.84),
+    badgeBg: withAlpha(vis.accentColor, bgIsLight ? 0.14 : 0.24),
+    badgeText: bgIsLight ? vis.accentColor : '#FFFFFF',
+    ctaBg: vis.accentColor,
+    ctaText: getContrastTextColor(vis.accentColor),
+    lineColor: withAlpha(vis.textColor, bgIsLight ? 0.14 : 0.16),
+  };
+}
+
+function getHeadingFontFamily(fontStyle: VisualFontStyle): string {
+  if (fontStyle === 'editorial-serif') {
+    return '"Playfair Display", Georgia, serif';
+  }
+  return '"Plus Jakarta Sans", system-ui, sans-serif';
+}
 
 function isSafeImageSrc(url: string | undefined): boolean {
   if (!url) return false;
@@ -195,6 +247,24 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
+function drawContainedLogo(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  x: number,
+  y: number,
+  maxW: number,
+  maxH: number,
+  alignCenter = false
+): { drawW: number; drawH: number } {
+  const scale = Math.min(maxW / (img.width || 1), maxH / (img.height || 1));
+  const drawW = Math.max(1, Math.round(img.width * scale));
+  const drawH = Math.max(1, Math.round(img.height * scale));
+  const drawX = alignCenter ? x - drawW / 2 : x;
+  const drawY = y + Math.round((maxH - drawH) / 2);
+  ctx.drawImage(img, drawX, drawY, drawW, drawH);
+  return { drawW, drawH };
+}
+
 export function QueueVisualStudio({
   activeBrand,
   item,
@@ -202,11 +272,15 @@ export function QueueVisualStudio({
   onRemoveVisual,
   onNotify,
 }: QueueVisualStudioProps) {
+  const brandVisual = useMemo(() => getBrandVisualIdentity(activeBrand), [activeBrand]);
+
   const [mode, setMode] = useState<'studio' | 'upload' | 'url'>('studio');
   const [aspectRatio, setAspectRatio] = useState<ImageAspectRatio>(
     () => item.imageAspectRatio || suggestRatioForChannel(item.channel, item.contentType)
   );
-  const [theme, setTheme] = useState<VisualCardTheme>('navy-gold');
+  const [theme, setTheme] = useState<VisualCardTheme>('brand-guideline');
+  const [layoutStyle, setLayoutStyle] = useState<VisualLayoutStyle>(brandVisual.layoutStyle);
+  const [fontStyle, setFontStyle] = useState<VisualFontStyle>(brandVisual.fontStyle);
 
   const initialCopy = extractCreativeCopy(item, activeBrand);
   const [badgeText, setBadgeText] = useState(item.channel.toUpperCase());
@@ -222,9 +296,11 @@ export function QueueVisualStudio({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const bgImgRef = useRef<HTMLImageElement | null>(null);
+  const logoImgRef = useRef<HTMLImageElement | null>(null);
   const [photoLoadedTick, setPhotoLoadedTick] = useState(0);
+  const [logoLoadedTick, setLogoLoadedTick] = useState(0);
 
-  // Sync defaults when user selects another queue item
+  // Sync defaults when user selects another queue item or updates client visual guideline
   useEffect(() => {
     const nextCopy = extractCreativeCopy(item, activeBrand);
     setBadgeText(item.channel.toUpperCase());
@@ -233,10 +309,13 @@ export function QueueVisualStudio({
     setCtaText(nextCopy.cta);
     setAspectRatio(item.imageAspectRatio || suggestRatioForChannel(item.channel, item.contentType));
     setManualUrl(item.imageUrl || '');
+    setTheme('brand-guideline');
+    setLayoutStyle(brandVisual.layoutStyle);
+    setFontStyle(brandVisual.fontStyle);
     setError(null);
-  }, [item.id, activeBrand.id]);
+  }, [item.id, activeBrand.id, activeBrand.updatedAt, brandVisual.layoutStyle, brandVisual.fontStyle]);
 
-  // Load background photo into Image element when uploaded
+  // Load uploaded product/background photo
   useEffect(() => {
     if (!bgPhotoSrc) {
       bgImgRef.current = null;
@@ -251,7 +330,26 @@ export function QueueVisualStudio({
     img.src = bgPhotoSrc;
   }, [bgPhotoSrc]);
 
-  // Render high-res ad creative card on canvas
+  // Load client brand logo from Brand Brain Visual Identity
+  useEffect(() => {
+    if (!brandVisual.logoDataUrl) {
+      logoImgRef.current = null;
+      setLogoLoadedTick((t) => t + 1);
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      logoImgRef.current = img;
+      setLogoLoadedTick((t) => t + 1);
+    };
+    img.onerror = () => {
+      logoImgRef.current = null;
+      setLogoLoadedTick((t) => t + 1);
+    };
+    img.src = brandVisual.logoDataUrl;
+  }, [brandVisual.logoDataUrl]);
+
+  // Render high-res ad creative card on canvas following Client Brand Guideline
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -262,8 +360,31 @@ export function QueueVisualStudio({
     canvas.width = width;
     canvas.height = height;
 
-    const palette = THEME_CONFIG[theme];
+    const palette: ResolvedCardPalette =
+      theme === 'brand-guideline'
+        ? buildBrandGuidelinePalette(activeBrand)
+        : BUILTIN_THEMES[theme];
+
     const hasPhoto = Boolean(bgImgRef.current);
+    const logoImg = logoImgRef.current;
+    const isWide = aspectRatio === '16:9';
+    const isTall = aspectRatio === '9:16';
+
+    const titleColor = hasPhoto ? '#FFFFFF' : palette.titleColor;
+    const bodyColor = hasPhoto ? '#E2E8F0' : palette.bodyColor;
+    const headingFont = getHeadingFontFamily(fontStyle);
+    const headingWeight = fontStyle === 'editorial-serif' ? '700' : '800';
+    const renderedHeadline =
+      fontStyle === 'bold-promo'
+        ? (headline || activeBrand.brandName).toUpperCase()
+        : headline || activeBrand.brandName;
+    const watermarkText = (
+      brandVisual.watermarkHandle ||
+      activeBrand.industryNiche ||
+      activeBrand.brandName
+    )
+      .trim()
+      .slice(0, 36);
 
     // 1. Background gradient
     const grad = ctx.createLinearGradient(0, 0, width, height);
@@ -283,120 +404,326 @@ export function QueueVisualStudio({
       ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
 
       const scrim = ctx.createLinearGradient(0, 0, 0, height);
-      scrim.addColorStop(0, 'rgba(15, 28, 48, 0.42)');
-      scrim.addColorStop(0.5, 'rgba(15, 28, 48, 0.72)');
-      scrim.addColorStop(1, 'rgba(12, 22, 38, 0.92)');
+      scrim.addColorStop(0, 'rgba(15, 24, 38, 0.48)');
+      scrim.addColorStop(0.5, 'rgba(15, 24, 38, 0.72)');
+      scrim.addColorStop(1, 'rgba(12, 20, 32, 0.90)');
       ctx.fillStyle = scrim;
       ctx.fillRect(0, 0, width, height);
-    } else {
-      // Crisp geometric editorial grid accents
-      ctx.strokeStyle = palette.lineColor;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(width * 0.92, height * 0.14, Math.min(width, height) * 0.28, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(width * 0.08, height * 0.88, Math.min(width, height) * 0.22, 0, Math.PI * 2);
-      ctx.stroke();
     }
 
     const padX = Math.round(width * 0.085);
-    const padY = Math.round(height * 0.085);
+    const padY = Math.round(height * 0.08);
     const contentWidth = width - padX * 2;
-    const isWide = aspectRatio === '16:9';
-    const isTall = aspectRatio === '9:16';
-
-    const titleColor = hasPhoto ? '#FFFFFF' : palette.titleColor;
-    const bodyColor = hasPhoto ? '#E2E8F0' : palette.bodyColor;
-
-    // 3. Top bar: Accent rule + Brand Name + Channel label
-    ctx.fillStyle = palette.accent;
-    ctx.fillRect(padX, padY, 64, 8);
-
-    ctx.font = `700 ${isWide ? 24 : 28}px "Plus Jakarta Sans", system-ui, sans-serif`;
-    ctx.fillStyle = titleColor;
-    ctx.textBaseline = 'top';
-    ctx.fillText(activeBrand.brandName, padX, padY + 26);
-
     const badgeLabel = (badgeText || item.channel).trim().slice(0, 28);
-    if (badgeLabel) {
-      ctx.font = `700 ${isWide ? 18 : 22}px "JetBrains Mono", monospace`;
-      const bw = ctx.measureText(badgeLabel).width + 34;
-      const bh = isWide ? 38 : 44;
-      const bx = width - padX - bw;
-      const by = padY + 14;
-      ctx.fillStyle = hasPhoto ? 'rgba(232, 125, 30, 0.28)' : palette.badgeBg;
-      drawRoundedRect(ctx, bx, by, bw, bh, 10);
-      ctx.fill();
-      ctx.fillStyle = hasPhoto ? '#FDE2C4' : palette.badgeText;
-      ctx.fillText(badgeLabel, bx + 17, by + (isWide ? 9 : 11));
-    }
-
-    // 4. Main Headline
-    const headlineSize = isWide ? 56 : isTall ? 78 : 68;
-    const headlineLineHeight = Math.round(headlineSize * 1.18);
-    ctx.font = `800 ${headlineSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
-    ctx.fillStyle = titleColor;
-
-    const headlineLines = wrapTextLines(ctx, headline || activeBrand.brandName, contentWidth, 4);
-    const headlineStartY = isTall
-      ? Math.round(height * 0.34)
-      : isWide
-      ? Math.round(height * 0.26)
-      : Math.round(height * 0.28);
-
-    headlineLines.forEach((line, idx) => {
-      ctx.fillText(line, padX, headlineStartY + idx * headlineLineHeight);
-    });
-
-    // 5. Subcopy / Value Proposition
-    const subStartY = headlineStartY + headlineLines.length * headlineLineHeight + (isWide ? 24 : 38);
-    const bodySize = isWide ? 26 : isTall ? 36 : 32;
-    const bodyLineHeight = Math.round(bodySize * 1.42);
-    ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
-    ctx.fillStyle = bodyColor;
-
-    const bodyLines = wrapTextLines(ctx, subcopy, contentWidth, isWide ? 3 : 4);
-    bodyLines.forEach((line, idx) => {
-      ctx.fillText(line, padX, subStartY + idx * bodyLineHeight);
-    });
-
-    // 6. Bottom CTA Button + Footer Tagline
-    const footerY = height - padY - (isWide ? 64 : 84);
     const cleanCta = (ctaText || 'Pelajari Selengkapnya').trim();
-    ctx.font = `700 ${isWide ? 24 : 30}px "Plus Jakarta Sans", system-ui, sans-serif`;
-    const ctaWidth = Math.min(contentWidth, ctx.measureText(cleanCta).width + 72);
-    const ctaHeight = isWide ? 62 : 78;
 
-    ctx.fillStyle = palette.ctaBg;
-    drawRoundedRect(ctx, padX, footerY, ctaWidth, ctaHeight, 14);
-    ctx.fill();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
 
-    ctx.fillStyle = palette.ctaText;
-    ctx.textBaseline = 'middle';
-    ctx.fillText(cleanCta, padX + 36, footerY + ctaHeight / 2);
+    if (layoutStyle === 'minimal-frame') {
+      // LAYOUT 2: MINIMAL FRAME (Centered Editorial / Botanical / Skincare)
+      const frameInset = Math.round(Math.min(width, height) * 0.055);
+      ctx.strokeStyle = hasPhoto ? 'rgba(255,255,255,0.42)' : withAlpha(palette.accent, 0.55);
+      ctx.lineWidth = 3;
+      drawRoundedRect(
+        ctx,
+        frameInset,
+        frameInset,
+        width - frameInset * 2,
+        height - frameInset * 2,
+        18
+      );
+      ctx.stroke();
 
-    // Subtle industry label on bottom right (non-tall formats)
-    if (!isTall) {
-      ctx.font = `500 20px "JetBrains Mono", monospace`;
+      const innerPadX = frameInset + Math.round(width * 0.065);
+      const innerContentW = width - innerPadX * 2;
+      const centerX = width / 2;
+
+      // Top centered Logo + Brand Name
+      let cursorY = frameInset + Math.round(height * 0.06);
+      if (logoImg) {
+        const logoBoxH = isWide ? 56 : 78;
+        drawContainedLogo(ctx, logoImg, centerX, cursorY, isWide ? 180 : 220, logoBoxH, true);
+        cursorY += logoBoxH + 18;
+      }
+
+      ctx.textAlign = 'center';
+      ctx.font = `700 ${isWide ? 22 : 26}px "Plus Jakarta Sans", system-ui, sans-serif`;
+      ctx.fillStyle = titleColor;
+      ctx.fillText(activeBrand.brandName.toUpperCase(), centerX, cursorY);
+      cursorY += isWide ? 36 : 44;
+
+      if (badgeLabel) {
+        ctx.font = `600 ${isWide ? 16 : 20}px "JetBrains Mono", monospace`;
+        ctx.fillStyle = hasPhoto ? '#FDE2C4' : palette.accent;
+        ctx.fillText(badgeLabel, centerX, cursorY);
+      }
+
+      // Center Headline
+      const headlineSize = isWide ? 52 : isTall ? 74 : 64;
+      const headlineLineHeight = Math.round(headlineSize * 1.2);
+      ctx.font = `${headingWeight} ${headlineSize}px ${headingFont}`;
+      ctx.fillStyle = titleColor;
+
+      const headlineLines = wrapTextLines(ctx, renderedHeadline, innerContentW, 4);
+      const headlineStartY = isTall
+        ? Math.round(height * 0.34)
+        : isWide
+        ? Math.round(height * 0.31)
+        : Math.round(height * 0.30);
+
+      headlineLines.forEach((line, idx) => {
+        ctx.fillText(line, centerX, headlineStartY + idx * headlineLineHeight);
+      });
+
+      // Short Accent Divider
+      const dividerY =
+        headlineStartY + headlineLines.length * headlineLineHeight + (isWide ? 18 : 28);
+      ctx.fillStyle = palette.accent;
+      ctx.fillRect(centerX - 48, dividerY, 96, 5);
+
+      // Centered Subcopy
+      const subStartY = dividerY + (isWide ? 22 : 34);
+      const bodySize = isWide ? 24 : isTall ? 34 : 30;
+      const bodyLineHeight = Math.round(bodySize * 1.44);
+      ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
       ctx.fillStyle = bodyColor;
-      ctx.textAlign = 'right';
-      const footerNote = activeBrand.industryNiche.slice(0, 34);
-      ctx.fillText(footerNote, width - padX, footerY + ctaHeight / 2);
+      const bodyLines = wrapTextLines(ctx, subcopy, innerContentW * 0.92, isWide ? 2 : 4);
+      bodyLines.forEach((line, idx) => {
+        ctx.fillText(line, centerX, subStartY + idx * bodyLineHeight);
+      });
+
+      // Centered CTA + Watermark Handle
+      const ctaHeight = isWide ? 56 : 74;
+      const footerCtaY = height - frameInset - Math.round(height * 0.06) - ctaHeight - 42;
+      ctx.font = `700 ${isWide ? 22 : 28}px "Plus Jakarta Sans", system-ui, sans-serif`;
+      const ctaWidth = Math.min(innerContentW, ctx.measureText(cleanCta).width + 80);
+
+      ctx.fillStyle = palette.ctaBg;
+      drawRoundedRect(ctx, centerX - ctaWidth / 2, footerCtaY, ctaWidth, ctaHeight, 999);
+      ctx.fill();
+
+      ctx.fillStyle = palette.ctaText;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(cleanCta, centerX, footerCtaY + ctaHeight / 2);
+
+      ctx.font = `500 ${isWide ? 18 : 22}px "JetBrains Mono", monospace`;
+      ctx.fillStyle = bodyColor;
+      ctx.textBaseline = 'top';
+      ctx.fillText(watermarkText, centerX, footerCtaY + ctaHeight + 18);
       ctx.textAlign = 'left';
+    } else if (layoutStyle === 'bold-split') {
+      // LAYOUT 3: BOLD SPLIT (High-Contrast Header Band + Punchy Left Accent Bar)
+      const headerBandH = isWide ? 104 : isTall ? 156 : 132;
+      ctx.fillStyle = palette.accent;
+      ctx.fillRect(0, 0, width, headerBandH);
+
+      const bandTextColor = palette.ctaText;
+      let brandX = padX;
+      if (logoImg) {
+        const logoH = isWide ? 54 : 68;
+        const { drawW } = drawContainedLogo(
+          ctx,
+          logoImg,
+          padX,
+          Math.round((headerBandH - logoH) / 2),
+          140,
+          logoH
+        );
+        brandX = padX + drawW + 20;
+      }
+
+      ctx.fillStyle = bandTextColor;
+      ctx.textBaseline = 'middle';
+      ctx.font = `800 ${isWide ? 26 : 32}px "Plus Jakarta Sans", system-ui, sans-serif`;
+      ctx.fillText(activeBrand.brandName, brandX, headerBandH / 2);
+
+      if (badgeLabel) {
+        ctx.textAlign = 'right';
+        ctx.font = `700 ${isWide ? 18 : 22}px "JetBrains Mono", monospace`;
+        ctx.fillText(badgeLabel, width - padX, headerBandH / 2);
+        ctx.textAlign = 'left';
+      }
+
+      // Main Headline with Thick Left Accent Rule
+      ctx.textBaseline = 'top';
+      const headlineSize = isWide ? 58 : isTall ? 82 : 70;
+      const headlineLineHeight = Math.round(headlineSize * 1.15);
+      ctx.font = `${headingWeight} ${headlineSize}px ${headingFont}`;
+      const headlineIndent = 30;
+      const headlineLines = wrapTextLines(
+        ctx,
+        renderedHeadline,
+        contentWidth - headlineIndent,
+        4
+      );
+      const headlineStartY =
+        headerBandH + (isTall ? Math.round(height * 0.16) : isWide ? 52 : 96);
+
+      const headlineBlockH = Math.max(
+        headlineLineHeight,
+        headlineLines.length * headlineLineHeight
+      );
+      ctx.fillStyle = palette.accent;
+      ctx.fillRect(padX, headlineStartY + 6, 12, headlineBlockH - 12);
+
+      ctx.fillStyle = titleColor;
+      headlineLines.forEach((line, idx) => {
+        ctx.fillText(line, padX + headlineIndent, headlineStartY + idx * headlineLineHeight);
+      });
+
+      // Subcopy
+      const subStartY = headlineStartY + headlineBlockH + (isWide ? 26 : 42);
+      const bodySize = isWide ? 26 : isTall ? 36 : 32;
+      const bodyLineHeight = Math.round(bodySize * 1.42);
+      ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
+      ctx.fillStyle = bodyColor;
+      const bodyLines = wrapTextLines(ctx, subcopy, contentWidth, isWide ? 2 : 4);
+      bodyLines.forEach((line, idx) => {
+        ctx.fillText(line, padX, subStartY + idx * bodyLineHeight);
+      });
+
+      // Bottom CTA Block + Watermark
+      const ctaHeight = isWide ? 64 : 84;
+      const footerY = height - padY - ctaHeight;
+      ctx.font = `800 ${isWide ? 24 : 30}px "Plus Jakarta Sans", system-ui, sans-serif`;
+      const ctaWidth = Math.min(contentWidth, ctx.measureText(cleanCta).width + 82);
+
+      ctx.fillStyle = palette.ctaBg;
+      drawRoundedRect(ctx, padX, footerY, ctaWidth, ctaHeight, 10);
+      ctx.fill();
+
+      ctx.fillStyle = palette.ctaText;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(cleanCta, padX + 41, footerY + ctaHeight / 2);
+
+      if (!isTall) {
+        ctx.font = `600 22px "JetBrains Mono", monospace`;
+        ctx.fillStyle = bodyColor;
+        ctx.textAlign = 'right';
+        ctx.fillText(watermarkText, width - padX, footerY + ctaHeight / 2);
+        ctx.textAlign = 'left';
+      } else {
+        ctx.font = `600 24px "JetBrains Mono", monospace`;
+        ctx.fillStyle = bodyColor;
+        ctx.textBaseline = 'top';
+        ctx.fillText(watermarkText, padX, footerY - 46);
+      }
+    } else {
+      // LAYOUT 1: EDITORIAL CARD (Default Sleek Gradient + Geometric Accents)
+      if (!hasPhoto) {
+        ctx.strokeStyle = palette.lineColor;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(width * 0.92, height * 0.14, Math.min(width, height) * 0.28, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(width * 0.08, height * 0.88, Math.min(width, height) * 0.22, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Top bar: Logo (or Accent Rule) + Brand Name + Channel Badge
+      if (logoImg) {
+        const logoH = isWide ? 54 : 68;
+        const { drawW } = drawContainedLogo(ctx, logoImg, padX, padY, 150, logoH);
+        ctx.font = `700 ${isWide ? 24 : 28}px "Plus Jakarta Sans", system-ui, sans-serif`;
+        ctx.fillStyle = titleColor;
+        ctx.textBaseline = 'middle';
+        ctx.fillText(activeBrand.brandName, padX + drawW + 18, padY + logoH / 2);
+        ctx.textBaseline = 'top';
+      } else {
+        ctx.fillStyle = palette.accent;
+        ctx.fillRect(padX, padY, 64, 8);
+        ctx.font = `700 ${isWide ? 24 : 28}px "Plus Jakarta Sans", system-ui, sans-serif`;
+        ctx.fillStyle = titleColor;
+        ctx.fillText(activeBrand.brandName, padX, padY + 26);
+      }
+
+      if (badgeLabel) {
+        ctx.font = `700 ${isWide ? 18 : 22}px "JetBrains Mono", monospace`;
+        const bw = ctx.measureText(badgeLabel).width + 34;
+        const bh = isWide ? 38 : 44;
+        const bx = width - padX - bw;
+        const by = padY + 12;
+        ctx.fillStyle = hasPhoto ? withAlpha(palette.accent, 0.34) : palette.badgeBg;
+        drawRoundedRect(ctx, bx, by, bw, bh, 10);
+        ctx.fill();
+        ctx.fillStyle = hasPhoto ? '#FFFFFF' : palette.badgeText;
+        ctx.fillText(badgeLabel, bx + 17, by + (isWide ? 9 : 11));
+      }
+
+      // Main Headline
+      const headlineSize = isWide ? 56 : isTall ? 78 : 68;
+      const headlineLineHeight = Math.round(headlineSize * 1.18);
+      ctx.font = `${headingWeight} ${headlineSize}px ${headingFont}`;
+      ctx.fillStyle = titleColor;
+
+      const headlineLines = wrapTextLines(ctx, renderedHeadline, contentWidth, 4);
+      const headlineStartY = isTall
+        ? Math.round(height * 0.34)
+        : isWide
+        ? Math.round(height * 0.27)
+        : Math.round(height * 0.28);
+
+      headlineLines.forEach((line, idx) => {
+        ctx.fillText(line, padX, headlineStartY + idx * headlineLineHeight);
+      });
+
+      // Subcopy
+      const subStartY =
+        headlineStartY + headlineLines.length * headlineLineHeight + (isWide ? 24 : 38);
+      const bodySize = isWide ? 26 : isTall ? 36 : 32;
+      const bodyLineHeight = Math.round(bodySize * 1.42);
+      ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
+      ctx.fillStyle = bodyColor;
+
+      const bodyLines = wrapTextLines(ctx, subcopy, contentWidth, isWide ? 3 : 4);
+      bodyLines.forEach((line, idx) => {
+        ctx.fillText(line, padX, subStartY + idx * bodyLineHeight);
+      });
+
+      // Bottom CTA Button + Watermark Handle
+      const ctaHeight = isWide ? 62 : 78;
+      const footerY = height - padY - ctaHeight;
+      ctx.font = `700 ${isWide ? 24 : 30}px "Plus Jakarta Sans", system-ui, sans-serif`;
+      const ctaWidth = Math.min(contentWidth, ctx.measureText(cleanCta).width + 72);
+
+      ctx.fillStyle = palette.ctaBg;
+      drawRoundedRect(ctx, padX, footerY, ctaWidth, ctaHeight, 14);
+      ctx.fill();
+
+      ctx.fillStyle = palette.ctaText;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(cleanCta, padX + 36, footerY + ctaHeight / 2);
+
+      if (!isTall) {
+        ctx.font = `500 21px "JetBrains Mono", monospace`;
+        ctx.fillStyle = bodyColor;
+        ctx.textAlign = 'right';
+        ctx.fillText(watermarkText, width - padX, footerY + ctaHeight / 2);
+        ctx.textAlign = 'left';
+      } else {
+        ctx.font = `500 24px "JetBrains Mono", monospace`;
+        ctx.fillStyle = bodyColor;
+        ctx.textBaseline = 'top';
+        ctx.fillText(watermarkText, padX, footerY - 46);
+      }
     }
   }, [
     aspectRatio,
     theme,
+    layoutStyle,
+    fontStyle,
     badgeText,
     headline,
     subcopy,
     ctaText,
-    activeBrand.brandName,
-    activeBrand.industryNiche,
+    activeBrand,
+    brandVisual,
     item.channel,
     photoLoadedTick,
+    logoLoadedTick,
   ]);
 
   async function handleSaveStudioCanvas() {
@@ -409,7 +736,9 @@ export function QueueVisualStudio({
       const res = await uploadQueueVisualMedia({ dataUrl, aspectRatio });
       onAttachVisual(res.data.imageUrl, aspectRatio);
       setManualUrl(res.data.imageUrl);
-      onNotify('Visual kartu iklan berhasil dibuat & mendapatkan URL gambar publik untuk Webhook.');
+      onNotify(
+        `Visual poster [${activeBrand.brandName}] berhasil dibuat & mendapatkan URL gambar publik untuk Webhook.`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menyimpan visual ke server.');
     } finally {
@@ -514,7 +843,7 @@ export function QueueVisualStudio({
               Visual Iklan / Feed &amp; URL Gambar untuk Webhook
             </h4>
             <p className="text-xs text-[#64748B] mt-0.5">
-              Buat kartu visual siap tayang langsung di sini, unggah desain/foto produk, atau tempel URL gambar HTTPS agar ikut terkirim sebagai <code className="font-mono text-[#162A47]">imageUrl</code> ke Make.com / n8n / Zapier.
+              Poster otomatis mengikuti <strong>Brand Guideline ({activeBrand.brandName})</strong> dari Brand Brain, atau Anda dapat unggah desain sendiri / tempel URL HTTPS untuk <code className="font-mono text-[#162A47]">imageUrl</code>.
             </p>
           </div>
         </div>
@@ -615,170 +944,243 @@ export function QueueVisualStudio({
         </p>
       )}
 
-      {/* MODE 1: Built-in Ad Card Creative Studio */}
+      {/* MODE 1: Built-in Brand-Guideline Ad Card Studio */}
       {mode === 'studio' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Controls */}
-          <div className="lg:col-span-7 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="vs-ratio" className="block text-xs font-semibold text-[#162A47] mb-1">
-                  Rasio &amp; Ukuran Platform
-                </label>
-                <select
-                  id="vs-ratio"
-                  value={aspectRatio}
-                  onChange={(e) => setAspectRatio(e.target.value as ImageAspectRatio)}
-                  className="w-full h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
-                >
-                  {(Object.keys(RATIO_CONFIG) as ImageAspectRatio[]).map((r) => (
-                    <option key={r} value={r}>
-                      {RATIO_CONFIG[r].label} ({RATIO_CONFIG[r].hint})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="vs-theme" className="block text-xs font-semibold text-[#162A47] mb-1">
-                  Tema Warna Kartu
-                </label>
-                <select
-                  id="vs-theme"
-                  value={theme}
-                  onChange={(e) => setTheme(e.target.value as VisualCardTheme)}
-                  className="w-full h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
-                >
-                  {(Object.keys(THEME_CONFIG) as VisualCardTheme[]).map((t) => (
-                    <option key={t} value={t}>
-                      {THEME_CONFIG[t].label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="vs-badge" className="block text-xs font-semibold text-[#162A47] mb-1">
-                  Label Kanal / Promo (Pojok Kanan)
-                </label>
-                <input
-                  id="vs-badge"
-                  type="text"
-                  value={badgeText}
-                  onChange={(e) => setBadgeText(e.target.value)}
-                  className="w-full h-9 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+        <div className="space-y-3.5">
+          {/* Active Client Brand Guideline Indicator Bar */}
+          <div className="px-3.5 py-2.5 bg-white border border-[#E6DFD5] rounded-lg flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {brandVisual.logoDataUrl && (
+                <img
+                  src={brandVisual.logoDataUrl}
+                  alt={`Logo ${activeBrand.brandName}`}
+                  className="h-6 w-auto max-w-[48px] object-contain rounded border border-[#E6DFD5] bg-[#FAF6F0] p-0.5 shrink-0"
+                />
+              )}
+              <div className="inline-flex items-center gap-1 shrink-0" aria-hidden="true">
+                <span
+                  className="w-3.5 h-3.5 rounded-full border border-[#CBD5E1]"
+                  style={{ backgroundColor: brandVisual.primaryColor }}
+                />
+                <span
+                  className="w-3.5 h-3.5 rounded-full border border-[#CBD5E1]"
+                  style={{ backgroundColor: brandVisual.accentColor }}
                 />
               </div>
-
-              <div>
-                <label htmlFor="vs-cta" className="block text-xs font-semibold text-[#162A47] mb-1">
-                  Teks Tombol CTA
-                </label>
-                <input
-                  id="vs-cta"
-                  type="text"
-                  value={ctaText}
-                  onChange={(e) => setCtaText(e.target.value)}
-                  className="w-full h-9 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
-                />
-              </div>
+              <span className="font-semibold text-[#162A47] truncate">
+                Brand Guideline Aktif: {activeBrand.brandName}
+                {brandVisual.watermarkHandle ? ` (${brandVisual.watermarkHandle})` : ''}
+              </span>
             </div>
-
-            <div>
-              <label htmlFor="vs-headline" className="block text-xs font-semibold text-[#162A47] mb-1">
-                Headline Utama (Hook)
-              </label>
-              <input
-                id="vs-headline"
-                type="text"
-                value={headline}
-                onChange={(e) => setHeadline(e.target.value)}
-                className="w-full h-9 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="vs-subcopy" className="block text-xs font-semibold text-[#162A47] mb-1">
-                Sub-Copy / Poin Penawaran
-              </label>
-              <textarea
-                id="vs-subcopy"
-                rows={2}
-                value={subcopy}
-                onChange={(e) => setSubcopy(e.target.value)}
-                className="w-full px-3 py-2 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <div className="flex items-center gap-2">
-                <label className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg cursor-pointer">
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>{bgPhotoSrc ? 'Ganti Foto Produk' : '+ Foto Produk (Opsional)'}</span>
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    onChange={handleBgPhotoChange}
-                    className="hidden"
-                  />
-                </label>
-                {bgPhotoSrc && (
-                  <button
-                    type="button"
-                    onClick={() => setBgPhotoSrc(null)}
-                    className="text-xs font-semibold text-[#DF5B42] hover:underline"
-                  >
-                    Hapus foto
-                  </button>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleDownloadCanvasPng}
-                  className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Unduh PNG</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={isHosting}
-                  onClick={handleSaveStudioCanvas}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-50"
-                >
-                  {isHosting ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Membuat URL...</span>
-                    </>
-                  ) : (
-                    <>
-                      <ImagePlus className="w-3.5 h-3.5" />
-                      <span>Simpan &amp; Buat URL Gambar</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
+            <span className="text-[11px] text-[#64748B]">
+              Ubah palet &amp; logo klien ini di <strong>Brand Brain → 04. Visual Identity</strong>
+            </span>
           </div>
 
-          {/* Live Canvas Preview */}
-          <div className="lg:col-span-5 flex flex-col items-center">
-            <div className="w-full max-w-[280px] bg-white p-2 border border-[#E6DFD5] rounded-xl shadow-xs">
-              <canvas
-                ref={canvasRef}
-                className="w-full h-auto rounded-lg block"
-                aria-label="Pratinjau kartu visual iklan"
-              />
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Controls */}
+            <div className="lg:col-span-7 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="vs-ratio" className="block text-xs font-semibold text-[#162A47] mb-1">
+                    Rasio &amp; Ukuran Platform
+                  </label>
+                  <select
+                    id="vs-ratio"
+                    value={aspectRatio}
+                    onChange={(e) => setAspectRatio(e.target.value as ImageAspectRatio)}
+                    className="w-full h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                  >
+                    {(Object.keys(RATIO_CONFIG) as ImageAspectRatio[]).map((r) => (
+                      <option key={r} value={r}>
+                        {RATIO_CONFIG[r].label} ({RATIO_CONFIG[r].hint})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="vs-theme" className="block text-xs font-semibold text-[#162A47] mb-1">
+                    Palet Warna Poster
+                  </label>
+                  <select
+                    id="vs-theme"
+                    value={theme}
+                    onChange={(e) => setTheme(e.target.value as VisualCardTheme)}
+                    className="w-full h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                  >
+                    <option value="brand-guideline">
+                      Brand Guideline: {activeBrand.brandName}
+                    </option>
+                    {(
+                      Object.keys(BUILTIN_THEMES) as Array<
+                        Exclude<VisualCardTheme, 'brand-guideline'>
+                      >
+                    ).map((t) => (
+                      <option key={t} value={t}>
+                        Preset: {BUILTIN_THEMES[t].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="vs-layout" className="block text-xs font-semibold text-[#162A47] mb-1">
+                    Gaya Layout
+                  </label>
+                  <select
+                    id="vs-layout"
+                    value={layoutStyle}
+                    onChange={(e) => setLayoutStyle(e.target.value as VisualLayoutStyle)}
+                    className="w-full h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                  >
+                    <option value="editorial-card">Editorial Card</option>
+                    <option value="minimal-frame">Minimal Frame (Bingkai)</option>
+                    <option value="bold-split">Bold Split (Header Blok)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="vs-font" className="block text-xs font-semibold text-[#162A47] mb-1">
+                    Tipografi Headline
+                  </label>
+                  <select
+                    id="vs-font"
+                    value={fontStyle}
+                    onChange={(e) => setFontStyle(e.target.value as VisualFontStyle)}
+                    className="w-full h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                  >
+                    <option value="modern-sans">Modern Clean Sans</option>
+                    <option value="editorial-serif">Editorial Serif</option>
+                    <option value="bold-promo">Bold Promo (Kapital)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="vs-badge" className="block text-xs font-semibold text-[#162A47] mb-1">
+                    Label Kanal / Promo
+                  </label>
+                  <input
+                    id="vs-badge"
+                    type="text"
+                    value={badgeText}
+                    onChange={(e) => setBadgeText(e.target.value)}
+                    className="w-full h-9 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="vs-cta" className="block text-xs font-semibold text-[#162A47] mb-1">
+                    Teks Tombol CTA
+                  </label>
+                  <input
+                    id="vs-cta"
+                    type="text"
+                    value={ctaText}
+                    onChange={(e) => setCtaText(e.target.value)}
+                    className="w-full h-9 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="vs-headline" className="block text-xs font-semibold text-[#162A47] mb-1">
+                  Headline Utama (Hook)
+                </label>
+                <input
+                  id="vs-headline"
+                  type="text"
+                  value={headline}
+                  onChange={(e) => setHeadline(e.target.value)}
+                  className="w-full h-9 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="vs-subcopy" className="block text-xs font-semibold text-[#162A47] mb-1">
+                  Sub-Copy / Poin Penawaran
+                </label>
+                <textarea
+                  id="vs-subcopy"
+                  rows={2}
+                  value={subcopy}
+                  onChange={(e) => setSubcopy(e.target.value)}
+                  className="w-full px-3 py-2 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{bgPhotoSrc ? 'Ganti Foto Produk' : '+ Foto Produk (Opsional)'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleBgPhotoChange}
+                      className="hidden"
+                    />
+                  </label>
+                  {bgPhotoSrc && (
+                    <button
+                      type="button"
+                      onClick={() => setBgPhotoSrc(null)}
+                      className="text-xs font-semibold text-[#DF5B42] hover:underline"
+                    >
+                      Hapus foto
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDownloadCanvasPng}
+                    className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Unduh PNG</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isHosting}
+                    onClick={handleSaveStudioCanvas}
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-50"
+                  >
+                    {isHosting ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Membuat URL...</span>
+                      </>
+                    ) : (
+                      <>
+                        <ImagePlus className="w-3.5 h-3.5" />
+                        <span>Simpan &amp; Buat URL Gambar</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
             </div>
-            <span className="font-mono text-[11px] text-[#64748B] mt-2">
-              Output resolusi penuh: {RATIO_CONFIG[aspectRatio].hint} PNG
-            </span>
+
+            {/* Live Canvas Preview */}
+            <div className="lg:col-span-5 flex flex-col items-center">
+              <div className="w-full max-w-[290px] bg-white p-2 border border-[#E6DFD5] rounded-xl shadow-xs">
+                <canvas
+                  ref={canvasRef}
+                  className="w-full h-auto rounded-lg block"
+                  aria-label="Pratinjau kartu visual iklan"
+                />
+              </div>
+              <span className="font-mono text-[11px] text-[#64748B] mt-2">
+                Output resolusi penuh: {RATIO_CONFIG[aspectRatio].hint} PNG
+              </span>
+            </div>
           </div>
         </div>
       )}
