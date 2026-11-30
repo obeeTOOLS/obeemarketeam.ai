@@ -40,10 +40,15 @@ async function postJson<T>(url: string, body: unknown): Promise<{ data: T; model
   }
 
   if (!response.ok) {
-    const message =
-      typeof payload.error === 'string'
-        ? payload.error
-        : `Request failed with status ${response.status}`;
+    let fallbackMessage = `Request failed with status ${response.status}`;
+    if (response.status === 504) {
+      fallbackMessage =
+        'Waktu tunggu server habis (504). Proses AI atau pencarian URL terlalu lama — coba klik ulang sekali lagi, atau tempel Bio & info produk singkat agar ekstraksi berjalan jauh lebih cepat.';
+    } else if (response.status === 502 || response.status === 503) {
+      fallbackMessage =
+        'Server sedang sibuk sementara (502/503). Tunggu beberapa detik lalu coba ulangi.';
+    }
+    const message = typeof payload.error === 'string' ? payload.error : fallbackMessage;
     throw new Error(message);
   }
 

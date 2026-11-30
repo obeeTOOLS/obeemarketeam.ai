@@ -65,6 +65,18 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`REQUEST_TIMEOUT: ${label} exceeded ${timeoutMs}ms`));
+    }, timeoutMs);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 const FALLBACK_LITE_MODEL = 'gemini-3.1-flash-lite';
 
 function isRateLimitError(err: unknown): boolean {
@@ -78,6 +90,8 @@ function isTransientError(err: unknown): boolean {
     msg.includes('503') ||
     msg.includes('500') ||
     msg.includes('504') ||
+    msg.includes('request_timeout') ||
+    msg.includes('timeout') ||
     msg.includes('unavailable') ||
     msg.includes('high demand') ||
     msg.includes('overloaded') ||
@@ -89,14 +103,17 @@ function isTransientError(err: unknown): boolean {
 
 function parseRetryDelayMs(err: unknown, attempt: number): number {
   const msg = err instanceof Error ? err.message : String(err);
+  if (msg.includes('REQUEST_TIMEOUT')) {
+    return 400;
+  }
   const match = msg.match(/retry(?:\s+in|Delay["']?\s*[:=]\s*["']?)\s*(\d+(?:\.\d+)?)s/i);
   if (match) {
     const parsedSec = Number.parseFloat(match[1]);
     if (Number.isFinite(parsedSec) && parsedSec > 0) {
-      return Math.min(Math.ceil(parsedSec * 1000) + 300, 5_000);
+      return Math.min(Math.ceil(parsedSec * 1000) + 300, 3_500);
     }
   }
-  return Math.min(1500 * Math.pow(2, attempt), 4_500);
+  return Math.min(1200 * Math.pow(2, attempt), 3_500);
 }
 
 function extractCleanErrorMessage(raw: string): string {
@@ -145,6 +162,16 @@ function formatGeminiError(err: unknown): Error {
       'Server model Gemini sedang mengalami lonjakan trafik sementara (503) baik di model utama maupun cadangan. Silakan tunggu 10–20 detik lalu klik coba lagi.'
     );
   }
+  if (
+    raw.includes('504') ||
+    lower.includes('request_timeout') ||
+    lower.includes('deadline_exceeded') ||
+    lower.includes('timeout')
+  ) {
+    return new Error(
+      'Permintaan ke model Gemini melewati batas waktu. Silakan coba klik ulang beberapa detik lagi.'
+    );
+  }
   return new Error(extractCleanErrorMessage(raw) || 'Gagal menghasilkan output agen.');
 }
 
@@ -172,6 +199,7 @@ async function invokeStructuredModel<T>(params: {
   systemInstruction: string;
   contents: MultimodalContents;
   schema: Schema;
+  timeoutMs?: number;
 }): Promise<T> {
   const ai = getAiClient();
   const config: Record<string, unknown> = {
@@ -185,11 +213,15 @@ async function invokeStructuredModel<T>(params: {
     };
   }
 
-  const response = await ai.models.generateContent({
+  const requestPromise = ai.models.generateContent({
     model: params.model,
     contents: params.contents,
     config,
   });
+
+  const response = params.timeoutMs
+    ? await withTimeout(requestPromise, params.timeoutMs, `${params.model} structured JSON`)
+    : await requestPromise;
 
   const text = (response.text ?? '').trim();
   if (!text) {
@@ -212,23 +244,33 @@ async function generateStructuredJson<T>(params: {
   userPrompt?: string;
   contents?: MultimodalContents;
   schema: Schema;
+  thinkingLevelOverride?: ThinkingLevel;
+  primaryTimeoutMs?: number;
 }): Promise<T> {
   const resolvedContents: MultimodalContents = params.contents ?? params.userPrompt ?? '';
+  const resolvedThinking = params.thinkingLevelOverride ?? AGENT_THINKING_LEVEL[params.agent];
+  const primaryTimeoutMs = params.primaryTimeoutMs ?? 24_000;
   let lastError: unknown;
   let shouldFallback = false;
 
-  // Attempt 1-2 on primary model with snappy backoff on 429 or 503/transient errors
+  // Attempt 1-2 on primary model; if attempt 1 times out, fail over immediately to lite pool instead of waiting twice
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       return await invokeStructuredModel<T>({
         model: params.model,
-        thinkingLevel: AGENT_THINKING_LEVEL[params.agent],
+        thinkingLevel: resolvedThinking,
         systemInstruction: params.systemInstruction,
         contents: resolvedContents,
         schema: params.schema,
+        timeoutMs: primaryTimeoutMs,
       });
     } catch (err) {
       lastError = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('REQUEST_TIMEOUT')) {
+        shouldFallback = true;
+        break;
+      }
       if (isRateLimitError(err) || isTransientError(err)) {
         shouldFallback = true;
         if (attempt === 0) {
@@ -241,7 +283,7 @@ async function generateStructuredJson<T>(params: {
     }
   }
 
-  // Seamless fallback to Flash Lite pool whenever primary hits 429 OR 503 high demand
+  // Seamless fallback to Flash Lite pool whenever primary hits 429, 503 high demand, or timeout
   if (shouldFallback && params.model !== FALLBACK_LITE_MODEL) {
     for (let fbAttempt = 0; fbAttempt < 2; fbAttempt++) {
       try {
@@ -250,10 +292,16 @@ async function generateStructuredJson<T>(params: {
           systemInstruction: params.systemInstruction,
           contents: resolvedContents,
           schema: params.schema,
+          timeoutMs: 16_000,
         });
       } catch (fbErr) {
         lastError = fbErr;
-        if (fbAttempt === 0 && (isRateLimitError(fbErr) || isTransientError(fbErr))) {
+        const fbMsg = fbErr instanceof Error ? fbErr.message : String(fbErr);
+        if (
+          fbAttempt === 0 &&
+          !fbMsg.includes('REQUEST_TIMEOUT') &&
+          (isRateLimitError(fbErr) || isTransientError(fbErr))
+        ) {
           await sleep(parseRetryDelayMs(fbErr, fbAttempt));
           continue;
         }
@@ -268,11 +316,18 @@ async function generateStructuredJson<T>(params: {
 async function invokeGroundedGeneration(params: {
   contents: string;
   tool: 'googleSearch' | 'urlContext';
+  totalBudgetMs?: number;
 }): Promise<{ text: string; sources: GroundingSource[] }> {
   const ai = getAiClient();
-  const modelsToTry = ['gemini-4-hydrogen', FALLBACK_LITE_MODEL];
+  const totalBudgetMs = params.totalBudgetMs ?? 12_000;
+  const startedAt = Date.now();
+  // Grounding tools run fastest and most reliably on Flash Lite first for quick enrichment, or Hydrogen with a tight cap
+  const modelsToTry = [FALLBACK_LITE_MODEL, 'gemini-4-hydrogen'];
 
   for (const model of modelsToTry) {
+    const remainingMs = totalBudgetMs - (Date.now() - startedAt);
+    if (remainingMs < 3_000) break;
+
     try {
       const config: Record<string, unknown> = {
         tools: [params.tool === 'googleSearch' ? { googleSearch: {} } : { urlContext: {} }],
@@ -281,11 +336,16 @@ async function invokeGroundedGeneration(params: {
         config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
       }
 
-      const response = await ai.models.generateContent({
-        model,
-        contents: params.contents,
-        config,
-      });
+      const perModelTimeout = Math.min(remainingMs, model === FALLBACK_LITE_MODEL ? 8_500 : 8_000);
+      const response = await withTimeout(
+        ai.models.generateContent({
+          model,
+          contents: params.contents,
+          config,
+        }),
+        perModelTimeout,
+        `${model} ${params.tool}`
+      );
 
       const text = (response.text ?? '').trim();
       const rawChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
@@ -307,9 +367,16 @@ async function invokeGroundedGeneration(params: {
         return { text, sources: sources.slice(0, 6) };
       }
     } catch (err) {
-      if (model !== FALLBACK_LITE_MODEL && (isRateLimitError(err) || isTransientError(err))) {
-        await sleep(900);
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('REQUEST_TIMEOUT')) {
         continue;
+      }
+      if (isRateLimitError(err) || isTransientError(err)) {
+        const remainingAfterErr = totalBudgetMs - (Date.now() - startedAt);
+        if (remainingAfterErr > 3_500) {
+          await sleep(500);
+          continue;
+        }
       }
       // non-fatal for grounding enrichment; fall back to next model or empty summary
     }
@@ -641,44 +708,25 @@ export async function runBrandBrainUrlIngest(params: {
   const websiteCompetitors = competitorEntries.filter((c) => !c.social).map((c) => c.url);
   const socialCompetitors = competitorEntries.filter((c) => c.social);
 
-  // Step 1: Extract rich website + multi-competitor intelligence (keeping grounding calls lean)
+  // Step 1: Extract website + competitor intelligence with strict time budgets so serverless functions never 504
   let webExtract = '';
   let socialSearchExtract = '';
   const extractionModes: string[] = [];
 
+  const hasUserSocialGroundTruth = socialSnippet.length >= 20;
   const nonSocialUrlsToFetch = [
     ...(brandUrl && !socialMatch ? [brandUrl] : []),
     ...websiteCompetitors,
   ].slice(0, 6);
 
-  if (nonSocialUrlsToFetch.length > 0) {
-    extractionModes.push('url_context');
-    const groundedUrl = await invokeGroundedGeneration({
-      tool: 'urlContext',
-      contents: [
-        brandUrl && !socialMatch ? `PRIMARY BRAND WEBSITE: ${brandUrl}` : '',
-        websiteCompetitors.length > 0
-          ? `COMPETITOR WEBSITES TO BENCHMARK (${websiteCompetitors.length}):\n${websiteCompetitors
-              .map((u, i) => `${i + 1}. ${u}`)
-              .join('\n')}`
-          : '',
-        'Extract factual details for the primary brand (name, niche, flagship products & pricing, USP, target audience, pain points, tone of voice) AND summarize each competitor website positioning, key claim, pricing tier, and clear blind spots/gaps we can differentiate against.',
-      ]
-        .filter(Boolean)
-        .join('\n\n'),
-    });
-    webExtract = groundedUrl.text;
-  }
+  // When primary brand is a social profile (e.g. Instagram) AND user already pasted Bio/Product Info,
+  // skip redundant slow Google Search for the primary profile and only search competitors if provided.
+  const shouldSearchPrimarySocial = Boolean(brandUrl && socialMatch && !hasUserSocialGroundTruth);
+  const shouldRunInitialSocialSearch = shouldSearchPrimarySocial || socialCompetitors.length > 0;
 
-  const needsSocialOrFallbackSearch =
-    Boolean(brandUrl && socialMatch) ||
-    socialCompetitors.length > 0 ||
-    (Boolean(brandUrl && !socialMatch) && looksLikeLoginWallOrThin(webExtract));
-
-  if (needsSocialOrFallbackSearch) {
-    extractionModes.push('google_search');
+  const buildSearchPrompt = (includeWebsiteFallback: boolean): string => {
     const searchLines: string[] = [];
-    if (brandUrl && socialMatch) {
+    if (shouldSearchPrimarySocial && socialMatch) {
       const handleLabel = socialMatch.handle ? `@${socialMatch.handle}` : brandUrl;
       const readableHandle = socialMatch.handle
         ? socialMatch.handle.replace(/[._-]+/g, ' ').trim()
@@ -686,7 +734,7 @@ export async function runBrandBrainUrlIngest(params: {
       searchLines.push(
         `PRIMARY BRAND (${socialMatch.platform} ${handleLabel}): Search exact quoted terms "${socialMatch.handle || brandUrl}"${readableHandle && readableHandle !== socialMatch.handle ? ` and "${readableHandle}"` : ''} across Instagram, Shopee, Tokopedia, TikTok, Linktree, news, and blogs. Find VERIFIED facts about what exact product/service they sell, ingredients/variants, pricing, bio, reviews, and tone of voice.`
       );
-    } else if (brandUrl && looksLikeLoginWallOrThin(webExtract)) {
+    } else if (includeWebsiteFallback && brandUrl && !socialMatch) {
       searchLines.push(
         `PRIMARY BRAND WEBSITE (fallback search): ${brandUrl} — search brand name, products/pricing, USP, target audience, and tone of voice.`
       );
@@ -703,7 +751,7 @@ export async function runBrandBrainUrlIngest(params: {
           .join('\n')}`
       );
     }
-    if (websiteCompetitors.length > 0 && looksLikeLoginWallOrThin(webExtract)) {
+    if (includeWebsiteFallback && websiteCompetitors.length > 0) {
       searchLines.push(
         `WEBSITE COMPETITORS TO BENCHMARK:\n${websiteCompetitors
           .map((u, idx) => `${idx + 1}. ${u}`)
@@ -712,30 +760,84 @@ export async function runBrandBrainUrlIngest(params: {
     }
 
     searchLines.push(
-      'CRITICAL FACTUALITY RULE: Report ONLY verified facts actually observed in search results. NEVER guess the product category solely from words in a username (e.g., words like "botanica" or "kembang" could be herbal tea, skincare, essential oil, florist, or cafe). If search results do NOT contain verified product details for the primary brand, explicitly start your answer with "DATA_PUBLIK_TERBATAS:" and list only what was actually found (or state none found).',
-      'For every listed competitor where verified data exists, summarize their core positioning, offer/price angle, and messaging blind spot.'
+      'CRITICAL FACTUALITY RULE: Report ONLY verified facts actually observed in search results. NEVER guess the product category solely from words in a username. If search results do NOT contain verified product details for the primary brand, explicitly start your answer with "DATA_PUBLIK_TERBATAS:" and list only what was actually found (or state none found).',
+      'For every listed competitor where verified data exists, summarize their core positioning, offer/price angle, and messaging blind spot concisely.'
     );
+    return searchLines.join('\n\n');
+  };
 
-    const groundedSearch = await invokeGroundedGeneration({
+  // Run urlContext and initial googleSearch in parallel whenever both are needed
+  const urlContextTask =
+    nonSocialUrlsToFetch.length > 0
+      ? (() => {
+          extractionModes.push('url_context');
+          return invokeGroundedGeneration({
+            tool: 'urlContext',
+            totalBudgetMs: 11_000,
+            contents: [
+              brandUrl && !socialMatch ? `PRIMARY BRAND WEBSITE: ${brandUrl}` : '',
+              websiteCompetitors.length > 0
+                ? `COMPETITOR WEBSITES TO BENCHMARK (${websiteCompetitors.length}):\n${websiteCompetitors
+                    .map((u, i) => `${i + 1}. ${u}`)
+                    .join('\n')}`
+                : '',
+              'Extract factual details for the primary brand (name, niche, flagship products & pricing, USP, target audience, pain points, tone of voice) AND summarize each competitor website positioning, key claim, pricing tier, and clear blind spots/gaps we can differentiate against.',
+            ]
+              .filter(Boolean)
+              .join('\n\n'),
+          });
+        })()
+      : Promise.resolve({ text: '', sources: [] });
+
+  const initialSearchTask = shouldRunInitialSocialSearch
+    ? (() => {
+        extractionModes.push('google_search');
+        return invokeGroundedGeneration({
+          tool: 'googleSearch',
+          totalBudgetMs: 11_000,
+          contents: buildSearchPrompt(false),
+        });
+      })()
+    : Promise.resolve({ text: '', sources: [] });
+
+  const [groundedUrl, groundedInitialSearch] = await Promise.all([
+    urlContextTask,
+    initialSearchTask,
+  ]);
+
+  webExtract = groundedUrl.text;
+  socialSearchExtract = groundedInitialSearch.text;
+
+  // Fallback search ONLY if primary brand is a website whose urlContext returned login-wall/thin content and no initial search ran
+  if (
+    brandUrl &&
+    !socialMatch &&
+    !hasUserSocialGroundTruth &&
+    looksLikeLoginWallOrThin(webExtract) &&
+    !shouldRunInitialSocialSearch
+  ) {
+    extractionModes.push('google_search');
+    const fallbackSearch = await invokeGroundedGeneration({
       tool: 'googleSearch',
-      contents: searchLines.join('\n\n'),
+      totalBudgetMs: 10_000,
+      contents: buildSearchPrompt(true),
     });
-    socialSearchExtract = groundedSearch.text;
+    socialSearchExtract = fallbackSearch.text;
   }
 
   const combinedExtract = [webExtract, socialSearchExtract].filter(Boolean).join('\n\n---\n\n');
   const hasLimitedSocialData =
     Boolean(socialMatch) &&
-    !socialSnippet &&
+    !hasUserSocialGroundTruth &&
     (!combinedExtract ||
       combinedExtract.includes('DATA_PUBLIK_TERBATAS') ||
       looksLikeLoginWallOrThin(combinedExtract));
 
-  if (socialSnippet && extractionModes.length === 0) {
-    extractionModes.push('bio_caption_only');
+  if (hasUserSocialGroundTruth) {
+    extractionModes.push('bio_caption_ground_truth');
   }
 
-  // Step 2: Synthesize into strict BrandBrain JSON with sharp multi-competitor differentiation
+  // Step 2: Synthesize into strict BrandBrain JSON with LOW thinking for crisp, fast response well inside serverless limits
   const systemInstruction = [
     'You are a Senior Brand Strategist extracting a structured Brand Brain Knowledge Base from website intelligence, public social media research, multi-competitor benchmarks, and/or real Bio & Caption samples provided by the brand owner.',
     `Write all natural-language values in ${languageLabel(params.language)}.`,
@@ -765,7 +867,7 @@ export async function runBrandBrainUrlIngest(params: {
       : '',
     combinedExtract
       ? `EXTRACTED PUBLIC WEB / SOCIAL & COMPETITOR INTELLIGENCE:\n${combinedExtract}`
-      : brandUrl
+      : brandUrl && !hasUserSocialGroundTruth
         ? 'Public page/profile data was limited; avoid fabricating unverified product details and instruct the user in extractionNotes to paste Bio/product info.'
         : '',
     socialSnippet
@@ -780,6 +882,8 @@ export async function runBrandBrainUrlIngest(params: {
   const result = await generateStructuredJson<UrlIngestResult>({
     agent: 'researcher',
     model: AGENT_MODELS.researcher,
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    primaryTimeoutMs: 18_000,
     systemInstruction,
     userPrompt,
     schema: brandBrainIngestSchema,
