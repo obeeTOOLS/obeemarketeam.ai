@@ -65,12 +65,17 @@ function isRateLimitError(err: unknown): boolean {
 }
 
 function isTransientError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
   return (
     msg.includes('503') ||
-    msg.includes('UNAVAILABLE') ||
-    msg.includes('DEADLINE_EXCEEDED') ||
-    msg.includes('ECONNRESET')
+    msg.includes('500') ||
+    msg.includes('504') ||
+    msg.includes('unavailable') ||
+    msg.includes('high demand') ||
+    msg.includes('overloaded') ||
+    msg.includes('deadline_exceeded') ||
+    msg.includes('econnreset') ||
+    msg.includes('fetch failed')
   );
 }
 
@@ -80,25 +85,59 @@ function parseRetryDelayMs(err: unknown, attempt: number): number {
   if (match) {
     const parsedSec = Number.parseFloat(match[1]);
     if (Number.isFinite(parsedSec) && parsedSec > 0) {
-      return Math.min(Math.ceil(parsedSec * 1000) + 400, 10_000);
+      return Math.min(Math.ceil(parsedSec * 1000) + 300, 5_000);
     }
   }
-  return Math.min(2500 * Math.pow(2, attempt), 8000);
+  return Math.min(1500 * Math.pow(2, attempt), 4_500);
+}
+
+function extractCleanErrorMessage(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(trimmed) as { error?: { message?: string }; message?: string };
+      if (typeof parsed.error?.message === 'string' && parsed.error.message.trim()) {
+        return parsed.error.message.trim();
+      }
+      if (typeof parsed.message === 'string' && parsed.message.trim()) {
+        return parsed.message.trim();
+      }
+    } catch {
+      // fall through
+    }
+  }
+  return trimmed;
 }
 
 function formatGeminiError(err: unknown): Error {
   const raw = err instanceof Error ? err.message : String(err);
-  if (raw.includes('API_KEY_INVALID') || raw.includes('PERMISSION_DENIED') || raw.includes('403')) {
+  const lower = raw.toLowerCase();
+
+  if (
+    raw.includes('API_KEY_INVALID') ||
+    raw.includes('PERMISSION_DENIED') ||
+    raw.includes('403')
+  ) {
     return new Error(
-      'API key Gemini tidak valid atau belum memiliki izin. Periksa kembali di Settings > Secrets.'
+      'API key Gemini tidak valid atau belum memiliki izin. Periksa kembali GEMINI_API_KEY di Environment Variables Vercel / Secrets.'
     );
   }
   if (raw.includes('RESOURCE_EXHAUSTED') || raw.includes('429')) {
     return new Error(
-      'Batas kecepatan / kuota Gemini API (429) sementara penuh. Tunggu 30–60 detik lalu klik "Coba Lagi Tahap Ini", atau gunakan API key dengan billing aktif di Settings > Secrets.'
+      'Batas kuota kecepatan Gemini API (429) sementara penuh pada model utama maupun cadangan. Tunggu 30–60 detik lalu coba lagi.'
     );
   }
-  return new Error(raw || 'Gagal menghasilkan output agen.');
+  if (
+    raw.includes('503') ||
+    lower.includes('unavailable') ||
+    lower.includes('high demand') ||
+    lower.includes('overloaded')
+  ) {
+    return new Error(
+      'Server model Gemini sedang mengalami lonjakan trafik sementara (503) baik di model utama maupun cadangan. Silakan tunggu 10–20 detik lalu klik coba lagi.'
+    );
+  }
+  return new Error(extractCleanErrorMessage(raw) || 'Gagal menghasilkan output agen.');
 }
 
 const AGENT_THINKING_LEVEL: Record<AgentKey, ThinkingLevel> = {
@@ -112,23 +151,27 @@ const AGENT_THINKING_LEVEL: Record<AgentKey, ThinkingLevel> = {
 
 async function invokeStructuredModel<T>(params: {
   model: string;
-  thinkingLevel: ThinkingLevel;
+  thinkingLevel?: ThinkingLevel;
   systemInstruction: string;
   userPrompt: string;
   schema: Schema;
 }): Promise<T> {
   const ai = getAiClient();
+  const config: Record<string, unknown> = {
+    systemInstruction: params.systemInstruction,
+    responseMimeType: 'application/json',
+    responseSchema: params.schema,
+  };
+  if (params.thinkingLevel) {
+    config.thinkingConfig = {
+      thinkingLevel: params.thinkingLevel,
+    };
+  }
+
   const response = await ai.models.generateContent({
     model: params.model,
     contents: params.userPrompt,
-    config: {
-      systemInstruction: params.systemInstruction,
-      responseMimeType: 'application/json',
-      responseSchema: params.schema,
-      thinkingConfig: {
-        thinkingLevel: params.thinkingLevel,
-      },
-    },
+    config,
   });
 
   const text = (response.text ?? '').trim();
@@ -153,9 +196,9 @@ async function generateStructuredJson<T>(params: {
   schema: Schema;
 }): Promise<T> {
   let lastError: unknown;
-  let rateLimited = false;
+  let shouldFallback = false;
 
-  // Attempt 1-2 on primary model with smart backoff on transient/429 errors
+  // Attempt 1-2 on primary model with snappy backoff on 429 or 503/transient errors
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       return await invokeStructuredModel<T>({
@@ -167,29 +210,24 @@ async function generateStructuredJson<T>(params: {
       });
     } catch (err) {
       lastError = err;
-      if (isRateLimitError(err)) {
-        rateLimited = true;
+      if (isRateLimitError(err) || isTransientError(err)) {
+        shouldFallback = true;
         if (attempt === 0) {
           await sleep(parseRetryDelayMs(err, attempt));
           continue;
         }
         break;
       }
-      if (attempt === 0 && isTransientError(err)) {
-        await sleep(1200);
-        continue;
-      }
       throw formatGeminiError(err);
     }
   }
 
-  // Fallback to separate free-tier Flash Lite quota bucket when primary model hits 429
-  if (rateLimited && params.model !== FALLBACK_LITE_MODEL) {
+  // Seamless fallback to Flash Lite pool whenever primary hits 429 OR 503 high demand
+  if (shouldFallback && params.model !== FALLBACK_LITE_MODEL) {
     for (let fbAttempt = 0; fbAttempt < 2; fbAttempt++) {
       try {
         return await invokeStructuredModel<T>({
           model: FALLBACK_LITE_MODEL,
-          thinkingLevel: ThinkingLevel.LOW,
           systemInstruction: params.systemInstruction,
           userPrompt: params.userPrompt,
           schema: params.schema,
@@ -206,6 +244,59 @@ async function generateStructuredJson<T>(params: {
   }
 
   throw formatGeminiError(lastError);
+}
+
+async function invokeGroundedGeneration(params: {
+  contents: string;
+  tool: 'googleSearch' | 'urlContext';
+}): Promise<{ text: string; sources: GroundingSource[] }> {
+  const ai = getAiClient();
+  const modelsToTry = ['gemini-4-hydrogen', FALLBACK_LITE_MODEL];
+
+  for (const model of modelsToTry) {
+    try {
+      const config: Record<string, unknown> = {
+        tools: [params.tool === 'googleSearch' ? { googleSearch: {} } : { urlContext: {} }],
+      };
+      if (model === 'gemini-4-hydrogen') {
+        config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+      }
+
+      const response = await ai.models.generateContent({
+        model,
+        contents: params.contents,
+        config,
+      });
+
+      const text = (response.text ?? '').trim();
+      const rawChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+      const seen = new Set<string>();
+      const sources: GroundingSource[] = [];
+
+      for (const chunk of rawChunks) {
+        const web = chunk.web;
+        if (web?.uri && !seen.has(web.uri)) {
+          seen.add(web.uri);
+          sources.push({
+            title: web.title || web.uri,
+            uri: web.uri,
+          });
+        }
+      }
+
+      if (text) {
+        return { text, sources: sources.slice(0, 6) };
+      }
+    } catch (err) {
+      if (model !== FALLBACK_LITE_MODEL && (isRateLimitError(err) || isTransientError(err))) {
+        await sleep(900);
+        continue;
+      }
+      // non-fatal for grounding enrichment; fall back to next model or empty summary
+    }
+  }
+
+  return { text: '', sources: [] };
 }
 
 export async function runOrchestratorBrief(params: {
@@ -236,7 +327,6 @@ async function fetchLiveMarketGrounding(params: {
   goal: string;
   language: OutputLanguage;
 }): Promise<{ summaryText: string; sources: GroundingSource[] }> {
-  const ai = getAiClient();
   const queryPrompt = [
     `Research current market trends, customer discussions, and competitor positioning in ${params.brand.industryNiche}.`,
     `Brand: ${params.brand.brandName}. Product: ${params.brand.productDetails}.`,
@@ -245,38 +335,11 @@ async function fetchLiveMarketGrounding(params: {
     `Summarize the freshest observable consumer pain points, seasonal/category trends, and competitor messaging angles in concise bullet points (${params.language === 'id' ? 'Bahasa Indonesia' : 'English'}).`,
   ].join('\n');
 
-  try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: queryPrompt,
-      config: {
-        tools: [{ googleSearch: {} }],
-        thinkingConfig: {
-          thinkingLevel: ThinkingLevel.LOW,
-        },
-      },
-    });
-
-    const summaryText = (response.text ?? '').trim();
-    const rawChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
-    const seen = new Set<string>();
-    const sources: GroundingSource[] = [];
-
-    for (const chunk of rawChunks) {
-      const web = chunk.web;
-      if (web?.uri && !seen.has(web.uri)) {
-        seen.add(web.uri);
-        sources.push({
-          title: web.title || web.uri,
-          uri: web.uri,
-        });
-      }
-    }
-
-    return { summaryText, sources: sources.slice(0, 6) };
-  } catch {
-    return { summaryText: '', sources: [] };
-  }
+  const grounded = await invokeGroundedGeneration({
+    contents: queryPrompt,
+    tool: 'googleSearch',
+  });
+  return { summaryText: grounded.text, sources: grounded.sources };
 }
 
 export async function runMarketResearcher(params: {
@@ -549,7 +612,6 @@ export async function runBrandBrainUrlIngest(params: {
   socialSnippet?: string;
   language: OutputLanguage;
 }): Promise<UrlIngestResult> {
-  const ai = getAiClient();
   const brandUrl = params.brandUrl?.trim() || '';
   const socialSnippet = params.socialSnippet?.trim() || '';
   const socialMatch = brandUrl ? detectSocialProfile(brandUrl) : null;
@@ -572,29 +634,21 @@ export async function runBrandBrainUrlIngest(params: {
 
   if (nonSocialUrlsToFetch.length > 0) {
     extractionModes.push('url_context');
-    try {
-      const extractRes = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: [
-          brandUrl && !socialMatch ? `PRIMARY BRAND WEBSITE: ${brandUrl}` : '',
-          websiteCompetitors.length > 0
-            ? `COMPETITOR WEBSITES TO BENCHMARK (${websiteCompetitors.length}):\n${websiteCompetitors
-                .map((u, i) => `${i + 1}. ${u}`)
-                .join('\n')}`
-            : '',
-          'Extract factual details for the primary brand (name, niche, flagship products & pricing, USP, target audience, pain points, tone of voice) AND summarize each competitor website positioning, key claim, pricing tier, and clear blind spots/gaps we can differentiate against.',
-        ]
-          .filter(Boolean)
-          .join('\n\n'),
-        config: {
-          tools: [{ urlContext: {} }],
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        },
-      });
-      webExtract = (extractRes.text ?? '').trim();
-    } catch {
-      webExtract = '';
-    }
+    const groundedUrl = await invokeGroundedGeneration({
+      tool: 'urlContext',
+      contents: [
+        brandUrl && !socialMatch ? `PRIMARY BRAND WEBSITE: ${brandUrl}` : '',
+        websiteCompetitors.length > 0
+          ? `COMPETITOR WEBSITES TO BENCHMARK (${websiteCompetitors.length}):\n${websiteCompetitors
+              .map((u, i) => `${i + 1}. ${u}`)
+              .join('\n')}`
+          : '',
+        'Extract factual details for the primary brand (name, niche, flagship products & pricing, USP, target audience, pain points, tone of voice) AND summarize each competitor website positioning, key claim, pricing tier, and clear blind spots/gaps we can differentiate against.',
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    });
+    webExtract = groundedUrl.text;
   }
 
   const needsSocialOrFallbackSearch =
@@ -639,19 +693,11 @@ export async function runBrandBrainUrlIngest(params: {
       'For every listed competitor, summarize their core positioning, typical offer/price angle, and messaging blind spot so our brand can stand out distinctly.'
     );
 
-    try {
-      const searchRes = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: searchLines.join('\n\n'),
-        config: {
-          tools: [{ googleSearch: {} }],
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        },
-      });
-      socialSearchExtract = (searchRes.text ?? '').trim();
-    } catch {
-      socialSearchExtract = '';
-    }
+    const groundedSearch = await invokeGroundedGeneration({
+      tool: 'googleSearch',
+      contents: searchLines.join('\n\n'),
+    });
+    socialSearchExtract = groundedSearch.text;
   }
 
   const combinedExtract = [webExtract, socialSearchExtract].filter(Boolean).join('\n\n---\n\n');
