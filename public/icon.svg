@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E385D" />
+      <stop offset="100%" stop-color="#11223B" />
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#E87D1E" />
+      <stop offset="100%" stop-color="#F59E3F" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <rect x="28" y="28" width="456" height="456" rx="90" fill="none" stroke="#2D4A73" stroke-width="6" />
+  <!-- Geometric M mark -->
+  <path
+    d="M116 368V156c0-10 8-18 18-18h28c7 0 13 4 16 10l78 122 78-122c3-6 9-10 16-10h28c10 0 18 8 18 18v212c0 10-8 18-18 18h-28c-10 0-18-8-18-18V246l-58 90c-7 10-21 10-28 0l-58-90v122c0 10-8 18-18 18h-28c-10 0-18-8-18-18z"
+    fill="#FFFFFF"
+  />
+  <!-- Growth spark accent dot -->
+  <circle cx="388" cy="116" r="34" fill="url(#accent)" />
+  <!-- Teal equilibrium bar -->
+  <rect x="176" y="408" width="160" height="16" rx="8" fill="#1A7A62" />
+</svg>

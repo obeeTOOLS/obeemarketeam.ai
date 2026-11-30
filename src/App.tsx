@@ -5,8 +5,10 @@ import { BrandBrainView } from './components/BrandBrainView';
 import { CampaignStudioView } from './components/CampaignStudioView';
 import { ContentQueueView } from './components/ContentQueueView';
 import { GuideView } from './components/GuideView';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { SeoStudioView } from './components/SeoStudioView';
 import { TopNav, type WorkspaceTab } from './components/TopNav';
+import { useAutoRotateSupport } from './hooks/useAutoRotateSupport';
 import {
   loadActiveBrandId,
   loadBrands,
@@ -24,6 +26,8 @@ import type {
 } from './shared/marketingTypes';
 
 export default function App() {
+  useAutoRotateSupport();
+
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('campaign');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -106,7 +110,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF6F0] text-[#162A47]">
+    <div className="min-h-dvh flex flex-col bg-[#FAF6F0] text-[#162A47]">
       <TopNav
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -123,9 +127,10 @@ export default function App() {
         mobileOpen={mobileMenuOpen}
         onOpenMobile={() => setMobileMenuOpen(true)}
         onCloseMobile={() => setMobileMenuOpen(false)}
+        onNotify={notify}
       />
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-6">
+      <main className="flex-1 w-full max-w-7xl mx-auto pwa-safe-x py-5 sm:py-6 pwa-safe-bottom">
         {activeTab === 'campaign' && (
           <CampaignStudioView
             activeBrand={activeBrand}
@@ -187,11 +192,13 @@ export default function App() {
         {activeTab === 'guide' && <GuideView onNavigate={setActiveTab} />}
       </main>
 
+      <OfflineIndicator />
+
       {toastMessage && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 bg-[#162A47] text-white text-xs font-medium rounded-xl border border-[#2A456D] shadow-lg"
+          className="pwa-toast-position fixed z-50 max-w-sm px-4 py-3 bg-[#162A47] text-white text-xs font-medium rounded-xl border border-[#2A456D] shadow-lg"
         >
           {toastMessage}
         </div>

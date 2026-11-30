@@ -1,5 +1,6 @@
 import { BookOpen, Menu, X } from 'lucide-react';
 import type { BrandBrain } from '../shared/marketingTypes';
+import { PWAInstallButton } from './PWAInstallButton';
 
 export type WorkspaceTab =
   | 'campaign'
@@ -20,6 +21,7 @@ interface TopNavProps {
   mobileOpen: boolean;
   onOpenMobile: () => void;
   onCloseMobile: () => void;
+  onNotify?: (message: string) => void;
 }
 
 const PRIMARY_NAV_ITEMS: Array<{ id: WorkspaceTab; label: string }> = [
@@ -41,12 +43,13 @@ export function TopNav({
   mobileOpen,
   onOpenMobile,
   onCloseMobile,
+  onNotify,
 }: TopNavProps) {
   return (
     <>
       {/* Signature Deep Navy Ecosystem Header */}
-      <header className="sticky top-0 z-40 bg-[#162A47] text-white border-b border-[#243E63]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-6">
+      <header className="sticky top-0 z-40 bg-[#162A47] text-white border-b border-[#243E63] pwa-safe-top">
+        <div className="pwa-header-bar pwa-safe-x max-w-7xl mx-auto h-16 flex items-center justify-between gap-3 sm:gap-6">
           {/* Zone 1: Crisp Brand Wordmark */}
           <div className="flex items-center gap-3 shrink-0">
             <button
@@ -101,26 +104,34 @@ export function TopNav({
             })}
           </nav>
 
-          {/* Zone 3: Single High-Intent Action (Panduan) */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          {/* Zone 3: Install App (PWA) & Buku Panduan */}
+          <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton
+              variant="header"
+              onInstalled={() =>
+                onNotify?.('Marketeam AI berhasil di-install ke perangkat Anda.')
+              }
+            />
             <button
               type="button"
               onClick={() => onSelectTab('guide')}
-              className={`inline-flex items-center gap-2 h-9 px-4 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+              title="Buku Panduan"
+              aria-label="Buku Panduan"
+              className={`inline-flex items-center gap-2 h-9 px-3 sm:px-4 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === 'guide'
                   ? 'bg-[#D26D14] text-white ring-2 ring-[#F59E3F]/50'
                   : 'bg-[#E87D1E] hover:bg-[#D26D14] text-white'
               }`}
             >
               <BookOpen className="w-3.5 h-3.5" />
-              <span>Buku Panduan</span>
+              <span className="hidden sm:inline">Buku Panduan</span>
             </button>
           </div>
         </div>
       </header>
 
       {/* Ecosystem White Floating Brand Context Bar */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-5">
+      <div className="pwa-safe-x max-w-7xl mx-auto pt-4 sm:pt-5">
         <div className="bg-white border border-[#E6DFD5] rounded-xl px-4 py-3 shadow-[0_2px_10px_rgba(22,42,71,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
             <label
@@ -177,8 +188,8 @@ export function TopNav({
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <div className="relative w-72 max-w-[85vw] h-full bg-[#162A47] text-white z-10 flex flex-col">
-            <div className="flex items-center justify-between px-5 h-16 border-b border-[#243E63]">
+          <div className="relative w-72 max-w-[85vw] h-full bg-[#162A47] text-white z-10 flex flex-col pwa-safe-top">
+            <div className="flex items-center justify-between px-5 h-14 sm:h-16 border-b border-[#243E63] shrink-0">
               <span className="font-display text-lg font-bold tracking-tight">
                 Marketeam AI
               </span>
@@ -218,6 +229,15 @@ export function TopNav({
                 }
               )}
             </nav>
+            <div className="p-3 border-t border-[#243E63] shrink-0 pwa-safe-bottom">
+              <PWAInstallButton
+                variant="drawer"
+                onInstalled={() => {
+                  onCloseMobile();
+                  onNotify?.('Marketeam AI berhasil di-install ke perangkat Anda.');
+                }}
+              />
+            </div>
           </div>
         </div>
       )}
