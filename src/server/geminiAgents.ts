@@ -661,8 +661,11 @@ export async function runBrandBrainUrlIngest(params: {
     const searchLines: string[] = [];
     if (brandUrl && socialMatch) {
       const handleLabel = socialMatch.handle ? `@${socialMatch.handle}` : brandUrl;
+      const readableHandle = socialMatch.handle
+        ? socialMatch.handle.replace(/[._-]+/g, ' ').trim()
+        : '';
       searchLines.push(
-        `PRIMARY BRAND (${socialMatch.platform} ${handleLabel}): ${brandUrl} — search public profile bio, products/prices, Linktree/marketplace presence, reviews, tone of voice, and USP.`
+        `PRIMARY BRAND (${socialMatch.platform} ${handleLabel}): Search exact quoted terms "${socialMatch.handle || brandUrl}"${readableHandle && readableHandle !== socialMatch.handle ? ` and "${readableHandle}"` : ''} across Instagram, Shopee, Tokopedia, TikTok, Linktree, news, and blogs. Find VERIFIED facts about what exact product/service they sell, ingredients/variants, pricing, bio, reviews, and tone of voice.`
       );
     } else if (brandUrl && looksLikeLoginWallOrThin(webExtract)) {
       searchLines.push(
@@ -690,7 +693,8 @@ export async function runBrandBrainUrlIngest(params: {
     }
 
     searchLines.push(
-      'For every listed competitor, summarize their core positioning, typical offer/price angle, and messaging blind spot so our brand can stand out distinctly.'
+      'CRITICAL FACTUALITY RULE: Report ONLY verified facts actually observed in search results. NEVER guess the product category solely from words in a username (e.g., words like "botanica" or "kembang" could be herbal tea, skincare, essential oil, florist, or cafe). If search results do NOT contain verified product details for the primary brand, explicitly start your answer with "DATA_PUBLIK_TERBATAS:" and list only what was actually found (or state none found).',
+      'For every listed competitor where verified data exists, summarize their core positioning, offer/price angle, and messaging blind spot.'
     );
 
     const groundedSearch = await invokeGroundedGeneration({
@@ -701,6 +705,13 @@ export async function runBrandBrainUrlIngest(params: {
   }
 
   const combinedExtract = [webExtract, socialSearchExtract].filter(Boolean).join('\n\n---\n\n');
+  const hasLimitedSocialData =
+    Boolean(socialMatch) &&
+    !socialSnippet &&
+    (!combinedExtract ||
+      combinedExtract.includes('DATA_PUBLIK_TERBATAS') ||
+      looksLikeLoginWallOrThin(combinedExtract));
+
   if (socialSnippet && extractionModes.length === 0) {
     extractionModes.push('bio_caption_only');
   }
@@ -709,7 +720,8 @@ export async function runBrandBrainUrlIngest(params: {
   const systemInstruction = [
     'You are a Senior Brand Strategist extracting a structured Brand Brain Knowledge Base from website intelligence, public social media research, multi-competitor benchmarks, and/or real Bio & Caption samples provided by the brand owner.',
     `Write all natural-language values in ${languageLabel(params.language)}.`,
-    'When USER-PROVIDED BIO / SAMPLE CAPTIONS are present, treat them as primary ground truth for exact Tone of Voice, vocabulary style, product details, and customer pain points.',
+    'When USER-PROVIDED BIO / SAMPLE CAPTIONS / PRODUCT INFO are present, treat them as 100% absolute ground truth for exact industryNiche, productDetails, USP, Tone of Voice, and customer pain points. Anchor ALL competitor differentiation strictly to that real product category.',
+    'STRICT ANTI-HALLUCINATION RULE: If the brand URL is an Instagram/TikTok/Facebook profile AND verified public product data was NOT found AND the user did not provide Bio/Product Info, DO NOT pretend you know their exact product with false confidence! Start "extractionNotes" with "[DATA MEDIA SOSIAL TERBATAS — LENGKAPI BIO/INFO PRODUK]" and explicitly inform the user that Instagram/social login walls blocked reading the bio, so they should paste 1-2 sentences of Bio/product info and re-extract.',
     'When MULTIPLE COMPETITORS are provided: (1) include EVERY provided competitor (clean brand name or @handle) in the "competitors" array, (2) craft a sharp, genuinely differentiated "usp" and "toneOfVoice" that explicitly separates this brand from those competitors so it does not sound generic or identical to them, and (3) briefly summarize the key competitive differentiation angle in "extractionNotes".',
     'Be concrete and specific—avoid generic filler. Set defaultLanguage strictly to "id" or "en".',
   ].join('\n');
@@ -729,13 +741,16 @@ export async function runBrandBrainUrlIngest(params: {
           .join('\n')}`
       : '',
     `EXTRACTION MODES USED: ${extractionModes.join(', ') || 'inference'}`,
+    hasLimitedSocialData
+      ? 'WARNING: PUBLIC SOCIAL DATA WAS VERY LIMITED OR BLOCKED BY LOGIN WALL AND USER DID NOT PASTE BIO/PRODUCT INFO. Follow the STRICT ANTI-HALLUCINATION RULE in extractionNotes and avoid inventing specific unverified products.'
+      : '',
     combinedExtract
       ? `EXTRACTED PUBLIC WEB / SOCIAL & COMPETITOR INTELLIGENCE:\n${combinedExtract}`
       : brandUrl
-        ? 'Public page/profile data was limited; infer carefully from available clues and explicitly mention assumptions in extractionNotes.'
+        ? 'Public page/profile data was limited; avoid fabricating unverified product details and instruct the user in extractionNotes to paste Bio/product info.'
         : '',
     socialSnippet
-      ? `USER-PROVIDED BIO & SAMPLE CAPTIONS (HIGH-FIDELITY GROUND TRUTH):\n${socialSnippet}`
+      ? `USER-PROVIDED BIO & SAMPLE CAPTIONS / PRODUCT INFO (100% GROUND TRUTH):\n${socialSnippet}`
       : '',
     '',
     'Synthesize a complete, ready-to-use BrandBrain JSON object with clear competitive differentiation.',

@@ -88,6 +88,7 @@ export function BrandBrainView({
   } | null>(null);
 
   const formSectionRef = useRef<HTMLFormElement | null>(null);
+  const socialSnippetRef = useRef<HTMLTextAreaElement | null>(null);
 
   const detectedSocialPlatform = detectSocialPlatformName(ingestBrandUrl);
   const snippetBoxVisible = showSocialSnippetBox || Boolean(detectedSocialPlatform);
@@ -534,11 +535,11 @@ export function BrandBrainView({
           </div>
 
           {detectedSocialPlatform && (
-            <div className="px-3.5 py-2.5 bg-[#FAF6F0] border border-[#E87D1E]/45 rounded-lg text-xs text-[#162A47]">
+            <div className="px-3.5 py-2.5 bg-[#FFF8F1] border border-[#E87D1E]/60 rounded-lg text-xs text-[#162A47] leading-relaxed">
               <strong className="text-[#D26D14]">
-                Link {detectedSocialPlatform} terdeteksi:
+                Link {detectedSocialPlatform} terdeteksi (Sangat Disarankan Isi Bio/Info Produk):
               </strong>{' '}
-              AI akan memakai riset Google Search publik untuk akun ini. Tempel Bio profil &amp; 2–3 contoh caption di bawah agar Tone of Voice dan detail produk terekstrak maksimal.
+              {detectedSocialPlatform} membatasi pembacaan bio &amp; postingan secara otomatis oleh server luar. Tempel <strong>Bio profil + 1–2 kalimat jenis produk</strong> (mis. produk utama, bahan, harga) di kotak bawah agar AI tidak salah menebak kategori bisnis dari nama akun.
             </div>
           )}
 
@@ -546,18 +547,25 @@ export function BrandBrainView({
             <div>
               <label
                 htmlFor="ingest-social-snippet"
-                className="block text-xs font-semibold text-[#475569] mb-1"
+                className="block text-xs font-semibold text-[#162A47] mb-1"
               >
-                Bio Profil &amp; 2–3 Contoh Caption / Info Produk (Opsional — bisa dipakai meski tanpa website)
+                {detectedSocialPlatform
+                  ? `Bio Profil & Info Produk Singkat (Sangat Disarankan untuk ${detectedSocialPlatform})`
+                  : 'Bio Profil & 2–3 Contoh Caption / Info Produk (Opsional — bisa dipakai meski tanpa website)'}
               </label>
               <textarea
+                ref={socialSnippetRef}
                 id="ingest-social-snippet"
                 rows={3}
                 disabled={isIngesting}
                 value={ingestSocialSnippet}
                 onChange={(e) => setIngestSocialSnippet(e.target.value)}
-                placeholder="Tempel bio Instagram/TikTok, daftar harga/produk unggulan, atau 2-3 caption terbaik brand Anda di sini..."
-                className="w-full px-3 py-2 text-xs sm:text-sm text-[#162A47] bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-lg focus:bg-white focus:border-[#1A7A62] focus:outline-none leading-relaxed"
+                placeholder="Contoh: Teh celup herbal bunga rosella & bunga telang 100% alami tanpa pengawet, isi 15 tea bag Rp35.000. Tempel juga bio IG atau 1–2 contoh caption terbaik Anda..."
+                className={`w-full px-3 py-2 text-xs sm:text-sm text-[#162A47] rounded-lg focus:bg-white focus:border-[#1A7A62] focus:outline-none leading-relaxed ${
+                  detectedSocialPlatform && !ingestSocialSnippet.trim()
+                    ? 'bg-white border-2 border-[#E87D1E]/75'
+                    : 'bg-[#FAF6F0]/60 border border-[#DDD4C7]'
+                }`}
               />
             </div>
           )}
@@ -590,29 +598,57 @@ export function BrandBrainView({
             </div>
           </div>
 
-          {ingestResultBanner && ingestResultBanner.brandId === activeBrand.id && (
-            <div className="p-3.5 bg-[#FAF6F0] border border-[#1A7A62]/50 rounded-lg text-xs text-[#162A47] space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-semibold text-[#1A7A62]">
-                  Berhasil diterapkan &amp; disimpan ke profil aktif: {ingestResultBanner.brandName}
+          {ingestResultBanner && ingestResultBanner.brandId === activeBrand.id && (() => {
+            const isLimitedWarning =
+              ingestResultBanner.notes.includes('DATA MEDIA SOSIAL TERBATAS') ||
+              ingestResultBanner.notes.includes('DATA_PUBLIK_TERBATAS');
+            return (
+              <div
+                className={`p-3.5 rounded-lg text-xs text-[#162A47] space-y-2 border ${
+                  isLimitedWarning
+                    ? 'bg-[#FFF8F1] border-[#E87D1E]/70'
+                    : 'bg-[#FAF6F0] border-[#1A7A62]/50'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className={`font-semibold ${isLimitedWarning ? 'text-[#D26D14]' : 'text-[#1A7A62]'}`}>
+                    {isLimitedWarning
+                      ? `Data publik terbatas untuk ${ingestResultBanner.brandName} — lengkapi Bio/Info Produk agar hasil akurat`
+                      : `Berhasil diterapkan & disimpan ke profil aktif: ${ingestResultBanner.brandName}`}
+                  </p>
+                  <div className="flex items-center gap-3">
+                    {isLimitedWarning && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowSocialSnippetBox(true);
+                          setIngestTargetMode('overwrite');
+                          setTimeout(() => socialSnippetRef.current?.focus(), 50);
+                        }}
+                        className="text-xs font-semibold text-[#D26D14] hover:underline whitespace-nowrap"
+                      >
+                        Isi Bio &amp; Ekstrak Ulang
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        formSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                      }
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#162A47] hover:text-[#1A7A62] underline whitespace-nowrap"
+                    >
+                      <span>Lihat Data 01–03 di Bawah</span>
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+                <p className="text-[#334155] leading-relaxed">
+                  <strong className="text-[#162A47]">Ringkasan Ekstraksi:</strong>{' '}
+                  {ingestResultBanner.notes}
                 </p>
-                <button
-                  type="button"
-                  onClick={() =>
-                    formSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                  }
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#162A47] hover:text-[#1A7A62] underline whitespace-nowrap"
-                >
-                  <span>Lihat Data 01–03 di Bawah</span>
-                  <ArrowDown className="w-3.5 h-3.5" />
-                </button>
               </div>
-              <p className="text-[#334155] leading-relaxed">
-                <strong className="text-[#162A47]">Ringkasan Ekstraksi:</strong>{' '}
-                {ingestResultBanner.notes}
-              </p>
-            </div>
-          )}
+            );
+          })()}
 
           {ingestError && (
             <p className="text-xs font-medium text-[#DF5B42]" role="alert">
