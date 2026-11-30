@@ -281,6 +281,7 @@ export function QueueVisualStudio({
   const [theme, setTheme] = useState<VisualCardTheme>('brand-guideline');
   const [layoutStyle, setLayoutStyle] = useState<VisualLayoutStyle>(brandVisual.layoutStyle);
   const [fontStyle, setFontStyle] = useState<VisualFontStyle>(brandVisual.fontStyle);
+  const [outputFormat, setOutputFormat] = useState<'jpeg' | 'png'>('jpeg');
 
   const initialCopy = extractCreativeCopy(item, activeBrand);
   const [badgeText, setBadgeText] = useState(item.channel.toUpperCase());
@@ -732,12 +733,15 @@ export function QueueVisualStudio({
     setIsHosting(true);
     setError(null);
     try {
-      const dataUrl = canvas.toDataURL('image/png');
+      const dataUrl =
+        outputFormat === 'png'
+          ? canvas.toDataURL('image/png')
+          : canvas.toDataURL('image/jpeg', 0.92);
       const res = await uploadQueueVisualMedia({ dataUrl, aspectRatio });
       onAttachVisual(res.data.imageUrl, aspectRatio);
       setManualUrl(res.data.imageUrl);
       onNotify(
-        `Visual poster [${activeBrand.brandName}] berhasil dibuat & mendapatkan URL gambar publik untuk Webhook.`
+        `Visual poster ${outputFormat.toUpperCase()} [${activeBrand.brandName}] berhasil dibuat & mendapatkan URL publik untuk Webhook.`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menyimpan visual ke server.');
@@ -746,12 +750,14 @@ export function QueueVisualStudio({
     }
   }
 
-  function handleDownloadCanvasPng() {
+  function handleDownloadCanvas(fmt: 'jpeg' | 'png' = outputFormat) {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const link = document.createElement('a');
-    link.download = `visual-${item.id}-${aspectRatio.replace(':', 'x')}.png`;
-    link.href = canvas.toDataURL('image/png');
+    const ext = fmt === 'png' ? 'png' : 'jpg';
+    link.download = `visual-${item.id}-${aspectRatio.replace(':', 'x')}.${ext}`;
+    link.href =
+      fmt === 'png' ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.94);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -774,6 +780,32 @@ export function QueueVisualStudio({
     reader.readAsDataURL(file);
   }
 
+  function convertDataUrlToJpeg(sourceDataUrl: string): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Gagal memproses gambar untuk konversi JPEG.'));
+      img.onload = () => {
+        const maxWidth = 1440;
+        const scale = Math.min(1, maxWidth / (img.width || 1));
+        const w = Math.max(320, Math.round(img.width * scale));
+        const h = Math.max(320, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Browser gagal mengonversi gambar ke JPEG.'));
+          return;
+        }
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', 0.92));
+      };
+      img.src = sourceDataUrl;
+    });
+  }
+
   function handleDirectFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -794,13 +826,19 @@ export function QueueVisualStudio({
         if (typeof reader.result !== 'string') {
           throw new Error('Gagal membaca file gambar.');
         }
+        const payloadDataUrl =
+          outputFormat === 'jpeg' && file.type !== 'image/jpeg'
+            ? await convertDataUrlToJpeg(reader.result)
+            : reader.result;
         const res = await uploadQueueVisualMedia({
-          dataUrl: reader.result,
+          dataUrl: payloadDataUrl,
           aspectRatio,
         });
         onAttachVisual(res.data.imageUrl, aspectRatio);
         setManualUrl(res.data.imageUrl);
-        onNotify('Gambar diunggah dan URL publik siap dikirim via Webhook.');
+        onNotify(
+          `Gambar (${res.data.mimeType.replace('image/', '').toUpperCase()}) diunggah & URL publik siap dikirim via Webhook.`
+        );
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Gagal mengunggah gambar.');
       } finally {
@@ -1136,14 +1174,43 @@ export function QueueVisualStudio({
                   )}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div
+                    className="inline-flex items-center p-0.5 bg-white border border-[#DDD4C7] rounded-lg text-[11px] font-semibold"
+                    role="group"
+                    aria-label="Format file gambar"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setOutputFormat('jpeg')}
+                      className={`px-2 py-1 rounded-md transition-colors ${
+                        outputFormat === 'jpeg'
+                          ? 'bg-[#162A47] text-white'
+                          : 'text-[#475569] hover:text-[#162A47]'
+                      }`}
+                    >
+                      .JPEG
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOutputFormat('png')}
+                      className={`px-2 py-1 rounded-md transition-colors ${
+                        outputFormat === 'png'
+                          ? 'bg-[#162A47] text-white'
+                          : 'text-[#475569] hover:text-[#162A47]'
+                      }`}
+                    >
+                      .PNG
+                    </button>
+                  </div>
+
                   <button
                     type="button"
-                    onClick={handleDownloadCanvasPng}
+                    onClick={() => handleDownloadCanvas(outputFormat)}
                     className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>Unduh PNG</span>
+                    <span>Unduh {outputFormat === 'png' ? 'PNG' : 'JPEG'}</span>
                   </button>
 
                   <button
@@ -1177,8 +1244,8 @@ export function QueueVisualStudio({
                   aria-label="Pratinjau kartu visual iklan"
                 />
               </div>
-              <span className="font-mono text-[11px] text-[#64748B] mt-2">
-                Output resolusi penuh: {RATIO_CONFIG[aspectRatio].hint} PNG
+              <span className="font-mono text-[11px] text-[#64748B] mt-2 text-center">
+                Output: {RATIO_CONFIG[aspectRatio].hint} {outputFormat === 'png' ? 'PNG' : 'JPEG (Rekomendasi IG)'}
               </span>
             </div>
           </div>
@@ -1187,35 +1254,61 @@ export function QueueVisualStudio({
 
       {/* MODE 2: Upload Own Image (Canva / Product Photo) */}
       {mode === 'upload' && (
-        <div className="p-4 bg-white border border-dashed border-[#DDD4C7] rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1">
-            <div className="text-xs font-bold text-[#162A47]">
-              Unggah Desain Canva / Foto Produk (PNG, JPG, WebP — maks. 4.5 MB)
+        <div className="p-4 bg-white border border-dashed border-[#DDD4C7] rounded-lg space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="text-xs font-bold text-[#162A47]">
+                Unggah Desain Canva / Foto Produk (.JPEG, .PNG, .WebP — maks. 4.5 MB)
+              </div>
+              <p className="text-xs text-[#64748B]">
+                Pilih format output di bawah: gunakan <strong>.JPEG</strong> agar langsung diterima Instagram, atau <strong>.PNG</strong> untuk mempertahankan format asli PNG.
+              </p>
             </div>
-            <p className="text-xs text-[#64748B]">
-              File akan di-host sementara di server Marketeam AI agar langsung memiliki URL HTTPS publik (<code className="font-mono">/api/media/...</code>) untuk Webhook Instagram/Meta Ads.
-            </p>
+            <label className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg cursor-pointer shrink-0">
+              {isHosting ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Mengunggah...</span>
+                </>
+              ) : (
+                <>
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Pilih Gambar</span>
+                </>
+              )}
+              <input
+                type="file"
+                disabled={isHosting}
+                accept="image/png,image/jpeg,image/webp"
+                onChange={handleDirectFileUpload}
+                className="hidden"
+              />
+            </label>
           </div>
-          <label className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg cursor-pointer shrink-0">
-            {isHosting ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Mengunggah...</span>
-              </>
-            ) : (
-              <>
-                <Upload className="w-3.5 h-3.5" />
-                <span>Pilih Gambar</span>
-              </>
-            )}
-            <input
-              type="file"
-              disabled={isHosting}
-              accept="image/png,image/jpeg,image/webp"
-              onChange={handleDirectFileUpload}
-              className="hidden"
-            />
-          </label>
+
+          <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-[#E6DFD5] text-xs text-[#162A47]">
+            <span className="font-semibold">Format simpan di URL Webhook:</span>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+              <input
+                type="radio"
+                name="vs-upload-fmt"
+                checked={outputFormat === 'jpeg'}
+                onChange={() => setOutputFormat('jpeg')}
+                className="accent-[#1A7A62]"
+              />
+              <span>.JPEG (Konversi otomatis — Rekomendasi Instagram)</span>
+            </label>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+              <input
+                type="radio"
+                name="vs-upload-fmt"
+                checked={outputFormat === 'png'}
+                onChange={() => setOutputFormat('png')}
+                className="accent-[#1A7A62]"
+              />
+              <span>.PNG / Format Asli (LinkedIn, Blog, Facebook)</span>
+            </label>
+          </div>
         </div>
       )}
 
