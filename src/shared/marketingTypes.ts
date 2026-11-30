@@ -36,6 +36,35 @@ export interface BrandVisualPreset {
   identity: Omit<BrandVisualIdentity, 'logoDataUrl' | 'watermarkHandle'>;
 }
 
+export interface VisualIdentityExtractResult {
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  textColor: string;
+  fontStyle: VisualFontStyle;
+  layoutStyle: VisualLayoutStyle;
+  detectedHandle?: string;
+  styleSummary: string;
+  rationale: string;
+}
+
+export interface VisualIdentityRecommendationOption {
+  conceptName: string;
+  moodKeywords: string[];
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  textColor: string;
+  fontStyle: VisualFontStyle;
+  layoutStyle: VisualLayoutStyle;
+  rationale: string;
+}
+
+export interface VisualIdentityRecommendationsResult {
+  brandPositioningNote: string;
+  options: VisualIdentityRecommendationOption[];
+}
+
 export const DEFAULT_BRAND_VISUAL_IDENTITY: BrandVisualIdentity = {
   primaryColor: '#162A47',
   secondaryColor: '#0E1C31',

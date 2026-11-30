@@ -424,6 +424,107 @@ export const contentCalendarSchema: Schema = {
   required: ['monthTheme', 'strategySummary', 'pillarDistribution', 'slots'],
 };
 
+export const visualIdentityExtractSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    primaryColor: {
+      type: Type.STRING,
+      description: 'Dominant poster/brand background color in 6-digit uppercase HEX format like #162A47',
+    },
+    secondaryColor: {
+      type: Type.STRING,
+      description: 'Supporting gradient/secondary background color in 6-digit uppercase HEX format',
+    },
+    accentColor: {
+      type: Type.STRING,
+      description: 'Primary highlight, CTA button, or brand accent color in 6-digit uppercase HEX format',
+    },
+    textColor: {
+      type: Type.STRING,
+      description: 'High-contrast headline/text color readable on top of primaryColor in 6-digit uppercase HEX format',
+    },
+    fontStyle: {
+      type: Type.STRING,
+      description: 'Exactly one of: modern-sans, editorial-serif, bold-promo',
+    },
+    layoutStyle: {
+      type: Type.STRING,
+      description: 'Exactly one of: editorial-card, minimal-frame, bold-split',
+    },
+    detectedHandle: {
+      type: Type.STRING,
+      description: 'Detected @username or watermark handle if clearly visible in the screenshot, otherwise empty string',
+    },
+    styleSummary: {
+      type: Type.STRING,
+      description: 'Concise 1-2 sentence summary of the visual identity observed in the brand posts',
+    },
+    rationale: {
+      type: Type.STRING,
+      description: 'Brief explanation of why these colors, typography, and layout match the reference images',
+    },
+  },
+  required: [
+    'primaryColor',
+    'secondaryColor',
+    'accentColor',
+    'textColor',
+    'fontStyle',
+    'layoutStyle',
+    'detectedHandle',
+    'styleSummary',
+    'rationale',
+  ],
+};
+
+export const visualIdentityRecommendationsSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    brandPositioningNote: {
+      type: Type.STRING,
+      description: 'Short 1-2 sentence visual direction summary aligned with the Brand Brain niche, audience, and tone',
+    },
+    options: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          conceptName: { type: Type.STRING },
+          moodKeywords: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+          primaryColor: { type: Type.STRING, description: '6-digit uppercase HEX like #162A47' },
+          secondaryColor: { type: Type.STRING, description: '6-digit uppercase HEX like #0E1C31' },
+          accentColor: { type: Type.STRING, description: '6-digit uppercase HEX like #E87D1E' },
+          textColor: { type: Type.STRING, description: 'High-contrast 6-digit uppercase HEX like #FFFFFF' },
+          fontStyle: {
+            type: Type.STRING,
+            description: 'Exactly one of: modern-sans, editorial-serif, bold-promo',
+          },
+          layoutStyle: {
+            type: Type.STRING,
+            description: 'Exactly one of: editorial-card, minimal-frame, bold-split',
+          },
+          rationale: { type: Type.STRING },
+        },
+        required: [
+          'conceptName',
+          'moodKeywords',
+          'primaryColor',
+          'secondaryColor',
+          'accentColor',
+          'textColor',
+          'fontStyle',
+          'layoutStyle',
+          'rationale',
+        ],
+      },
+    },
+  },
+  required: ['brandPositioningNote', 'options'],
+};
+
 export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   orchestrator: orchestratorBriefSchema,
   researcher: marketResearchSchema,

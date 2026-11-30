@@ -18,6 +18,8 @@ import type {
   SeoContentOutput,
   UploadedMediaResult,
   UrlIngestResult,
+  VisualIdentityExtractResult,
+  VisualIdentityRecommendationsResult,
   WebhookAuthHeader,
   WebhookProvider,
   WebhookPublishResult,
@@ -184,4 +186,20 @@ export function uploadQueueVisualMedia(params: {
   aspectRatio: ImageAspectRatio;
 }) {
   return postJson<UploadedMediaResult>('/api/media/upload', params);
+}
+
+export function requestVisualIdentityExtract(params: {
+  images: string[];
+  brandName?: string;
+  language: OutputLanguage;
+}) {
+  return postJson<VisualIdentityExtractResult>('/api/agents/visual-extract', params);
+}
+
+export function requestVisualIdentityRecommendations(params: {
+  brand: BrandBrain;
+  stylePreference?: string;
+  language: OutputLanguage;
+}) {
+  return postJson<VisualIdentityRecommendationsResult>('/api/agents/visual-recommend', params);
 }

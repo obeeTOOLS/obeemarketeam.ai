@@ -22,6 +22,8 @@ import {
   runOrchestratorBrief,
   runPerformanceAds,
   runSeoWriter,
+  runVisualIdentityExtractFromImages,
+  runVisualIdentityRecommendations,
 } from './geminiAgents.ts';
 import {
   BRAND_BRAIN_PRESETS,
@@ -700,6 +702,103 @@ export function createApiApp(): Express {
     } catch (err) {
       res.status(500).json({
         error: err instanceof Error ? err.message : 'Gagal membuat Kalender Konten 30 Hari.',
+      });
+    }
+  });
+
+  app.post('/api/agents/visual-extract', async (req: Request, res: Response) => {
+    try {
+      const { images, brandName, language } = req.body ?? {};
+      if (!Array.isArray(images) || images.length === 0) {
+        res.status(400).json({
+          error: 'Unggah minimal 1 screenshot feed IG atau contoh poster (maksimal 3 gambar).',
+        });
+        return;
+      }
+
+      const parsedImages: Array<{ mimeType: string; base64Data: string }> = [];
+      let totalBytes = 0;
+
+      for (const rawDataUrl of images.slice(0, 3)) {
+        if (typeof rawDataUrl !== 'string') continue;
+        const match = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]+)$/i.exec(
+          rawDataUrl.trim()
+        );
+        if (!match) {
+          res.status(400).json({
+            error: 'Format gambar referensi harus PNG, JPG, atau WebP.',
+          });
+          return;
+        }
+        const cleanedBase64 = match[2].replace(/\s+/g, '');
+        const buffer = Buffer.from(cleanedBase64, 'base64');
+        if (buffer.length === 0 || buffer.length > 3.5 * 1024 * 1024) {
+          res.status(400).json({
+            error: 'Ukuran setiap gambar referensi maksimal 3.5 MB.',
+          });
+          return;
+        }
+        totalBytes += buffer.length;
+        if (totalBytes > 6 * 1024 * 1024) {
+          res.status(400).json({
+            error: 'Total ukuran gambar referensi melebihi 6 MB.',
+          });
+          return;
+        }
+        const detected = detectImageFormatFromMagicBytes(buffer);
+        if (!detected) {
+          res.status(400).json({
+            error: 'File gambar tidak valid (header PNG/JPEG/WebP tidak cocok).',
+          });
+          return;
+        }
+        parsedImages.push({
+          mimeType: detected.mimeType,
+          base64Data: cleanedBase64,
+        });
+      }
+
+      if (parsedImages.length === 0) {
+        res.status(400).json({ error: 'Tidak ada gambar valid yang dapat dianalisis.' });
+        return;
+      }
+
+      const data = await runVisualIdentityExtractFromImages({
+        images: parsedImages,
+        brandName: typeof brandName === 'string' ? brandName.trim().slice(0, 120) : undefined,
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      res.status(500).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Gagal mengekstrak Visual Identity dari gambar referensi.',
+      });
+    }
+  });
+
+  app.post('/api/agents/visual-recommend', async (req: Request, res: Response) => {
+    try {
+      const { brand, stylePreference, language } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Isi Nama Brand di Bagian 01 terlebih dahulu.' });
+        return;
+      }
+      const data = await runVisualIdentityRecommendations({
+        brand,
+        stylePreference:
+          typeof stylePreference === 'string' ? stylePreference.trim().slice(0, 300) : undefined,
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      res.status(500).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Gagal menghasilkan rekomendasi Visual Identity AI.',
       });
     }
   });

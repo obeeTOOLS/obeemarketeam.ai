@@ -1,5 +1,6 @@
 import {
   ArrowDown,
+  Camera,
   Check,
   Code2,
   Globe,
@@ -8,12 +9,17 @@ import {
   Plus,
   RotateCcw,
   Save,
+  Sparkles,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from 'react';
-import { requestBrandBrainUrlIngest } from '../lib/apiClient';
+import {
+  requestBrandBrainUrlIngest,
+  requestVisualIdentityExtract,
+  requestVisualIdentityRecommendations,
+} from '../lib/apiClient';
 import {
   BRAND_BRAIN_PRESETS,
   BRAND_VISUAL_PRESETS,
@@ -24,6 +30,9 @@ import {
   type BrandVisualIdentity,
   type OutputLanguage,
   type VisualFontStyle,
+  type VisualIdentityExtractResult,
+  type VisualIdentityRecommendationOption,
+  type VisualIdentityRecommendationsResult,
   type VisualLayoutStyle,
 } from '../shared/marketingTypes';
 
@@ -134,6 +143,61 @@ function resizeBrandLogoFile(file: File): Promise<string> {
   });
 }
 
+function resizeReferenceScreenshotFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      reject(new Error('Format gambar referensi harus PNG, JPG, atau WebP.'));
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      reject(new Error('Ukuran gambar referensi maksimal 10 MB per file.'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Gagal membaca file screenshot.'));
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        reject(new Error('Gagal membaca data screenshot.'));
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => reject(new Error('File screenshot tidak valid atau rusak.'));
+      img.onload = () => {
+        const maxDim = 1024;
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const targetW = Math.max(1, Math.round(img.width * scale));
+        const targetH = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Browser gagal memproses screenshot.'));
+          return;
+        }
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, targetW, targetH);
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        resolve(canvas.toDataURL('image/jpeg', 0.86));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function labelFontStyle(style: VisualFontStyle): string {
+  if (style === 'editorial-serif') return 'Editorial Serif';
+  if (style === 'bold-promo') return 'Bold Promo';
+  return 'Modern Sans';
+}
+
+function labelLayoutStyle(style: VisualLayoutStyle): string {
+  if (style === 'minimal-frame') return 'Minimal Frame';
+  if (style === 'bold-split') return 'Bold Split';
+  return 'Editorial Card';
+}
+
 export function BrandBrainView({
   brands,
   activeBrand,
@@ -165,6 +229,16 @@ export function BrandBrainView({
     getBrandVisualIdentity(activeBrand)
   );
   const [logoUploadError, setLogoUploadError] = useState<string | null>(null);
+  const [visualAiTab, setVisualAiTab] = useState<'extract' | 'recommend'>('extract');
+  const [refScreenshots, setRefScreenshots] = useState<string[]>([]);
+  const [isExtractingVisual, setIsExtractingVisual] = useState(false);
+  const [visualExtractResult, setVisualExtractResult] =
+    useState<VisualIdentityExtractResult | null>(null);
+  const [visualStyleDirection, setVisualStyleDirection] = useState('');
+  const [isRecommendingVisual, setIsRecommendingVisual] = useState(false);
+  const [visualRecsResult, setVisualRecsResult] =
+    useState<VisualIdentityRecommendationsResult | null>(null);
+  const [visualAiError, setVisualAiError] = useState<string | null>(null);
   const [showJsonPreview, setShowJsonPreview] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const [ingestBrandUrl, setIngestBrandUrl] = useState('');
@@ -205,6 +279,10 @@ export function BrandBrainView({
     setDefaultLanguage(activeBrand.defaultLanguage);
     setVisualIdentity(getBrandVisualIdentity(activeBrand));
     setLogoUploadError(null);
+    setRefScreenshots([]);
+    setVisualExtractResult(null);
+    setVisualRecsResult(null);
+    setVisualAiError(null);
     setJustSaved(false);
   }, [activeBrand.id, activeBrand.updatedAt]);
 
@@ -320,6 +398,103 @@ export function BrandBrainView({
     } catch (err) {
       setLogoUploadError(err instanceof Error ? err.message : 'Gagal mengunggah logo.');
     }
+  }
+
+  async function handleReferenceScreenshotsUpload(e: ChangeEvent<HTMLInputElement>) {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+    const files = Array.from(fileList);
+    e.target.value = '';
+    setVisualAiError(null);
+
+    try {
+      const remainingSlots = Math.max(0, 3 - refScreenshots.length);
+      if (remainingSlots === 0) {
+        setVisualAiError('Maksimal 3 gambar referensi. Hapus salah satu jika ingin mengganti.');
+        return;
+      }
+      const processed: string[] = [];
+      for (const file of files.slice(0, remainingSlots)) {
+        const resized = await resizeReferenceScreenshotFile(file);
+        processed.push(resized);
+      }
+      setRefScreenshots((prev) => [...prev, ...processed].slice(0, 3));
+    } catch (err) {
+      setVisualAiError(err instanceof Error ? err.message : 'Gagal memproses gambar referensi.');
+    }
+  }
+
+  async function handleExtractVisualFromScreenshots() {
+    if (refScreenshots.length === 0 || isExtractingVisual) return;
+    setIsExtractingVisual(true);
+    setVisualAiError(null);
+    try {
+      const res = await requestVisualIdentityExtract({
+        images: refScreenshots,
+        brandName: brandName.trim() || activeBrand.brandName,
+        language: defaultLanguage,
+      });
+      const extracted = res.data;
+      setVisualExtractResult(extracted);
+      setVisualIdentity((prev) => ({
+        ...prev,
+        primaryColor: extracted.primaryColor,
+        secondaryColor: extracted.secondaryColor,
+        accentColor: extracted.accentColor,
+        textColor: extracted.textColor,
+        fontStyle: extracted.fontStyle,
+        layoutStyle: extracted.layoutStyle,
+        watermarkHandle: extracted.detectedHandle || prev.watermarkHandle,
+      }));
+      onNotify(
+        'Visual Identity berhasil diekstrak dari referensi & langsung diterapkan ke pratinjau. Klik "Simpan Brand Brain" untuk menyimpan.'
+      );
+    } catch (err) {
+      setVisualAiError(
+        err instanceof Error ? err.message : 'Gagal mengekstrak Visual Identity dari gambar.'
+      );
+    } finally {
+      setIsExtractingVisual(false);
+    }
+  }
+
+  async function handleGenerateVisualRecommendations() {
+    if (isRecommendingVisual) return;
+    setIsRecommendingVisual(true);
+    setVisualAiError(null);
+    try {
+      const draft = buildDraftBrand();
+      const res = await requestVisualIdentityRecommendations({
+        brand: draft,
+        stylePreference: visualStyleDirection.trim() || undefined,
+        language: defaultLanguage,
+      });
+      setVisualRecsResult(res.data);
+      onNotify(
+        `AI menyiapkan ${res.data.options.length} rekomendasi Visual Identity untuk "${draft.brandName}". Pilih salah satu untuk langsung diterapkan.`
+      );
+    } catch (err) {
+      setVisualAiError(
+        err instanceof Error ? err.message : 'Gagal membuat rekomendasi Visual Identity AI.'
+      );
+    } finally {
+      setIsRecommendingVisual(false);
+    }
+  }
+
+  function handleApplyVisualRecommendation(opt: VisualIdentityRecommendationOption) {
+    setVisualIdentity((prev) => ({
+      ...prev,
+      primaryColor: opt.primaryColor,
+      secondaryColor: opt.secondaryColor,
+      accentColor: opt.accentColor,
+      textColor: opt.textColor,
+      fontStyle: opt.fontStyle,
+      layoutStyle: opt.layoutStyle,
+    }));
+    onNotify(
+      `Konsep "${opt.conceptName}" diterapkan ke form & pratinjau. Klik "Simpan Brand Brain" untuk menyimpan.`
+    );
   }
 
   function splitUrlCandidates(raw: string): string[] {
@@ -1095,6 +1270,278 @@ export function BrandBrainView({
                   </p>
                 </div>
               </div>
+            </div>
+
+            {/* AI Visual Identity Assistant (2 Modes: Existing Feed Screenshot vs New Brand Recommender) */}
+            <div className="p-4 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div>
+                  <h3 className="text-xs sm:text-sm font-bold text-[#162A47]">
+                    Asisten Visual Identity AI (Otomatis untuk Akun Lama maupun Akun Baru)
+                  </h3>
+                  <p className="text-xs text-[#64748B] mt-0.5">
+                    Pilih kondisi akun klien Anda di bawah untuk mengisi palet warna, tipografi, dan layout secara otomatis.
+                  </p>
+                </div>
+
+                <div className="inline-flex items-center gap-1 p-1 bg-white border border-[#DDD4C7] rounded-lg self-start shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVisualAiTab('extract');
+                      setVisualAiError(null);
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                      visualAiTab === 'extract'
+                        ? 'bg-[#162A47] text-white'
+                        : 'text-[#475569] hover:text-[#162A47]'
+                    }`}
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>Ekstrak Screenshot IG / Poster</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVisualAiTab('recommend');
+                      setVisualAiError(null);
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                      visualAiTab === 'recommend'
+                        ? 'bg-[#162A47] text-white'
+                        : 'text-[#475569] hover:text-[#162A47]'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Rekomendasi Akun Baru AI</span>
+                  </button>
+                </div>
+              </div>
+
+              {visualAiTab === 'extract' && (
+                <div className="space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-white border border-dashed border-[#CBD5E1] rounded-lg">
+                    <div className="space-y-0.5">
+                      <div className="text-xs font-bold text-[#162A47]">
+                        Kondisi 1 — Akun Sudah Punya Visual Identity (mis. @gekrafsbatu)
+                      </div>
+                      <p className="text-xs text-[#64748B]">
+                        Unggah 1–3 screenshot grid profil Instagram/TikTok atau contoh poster yang sudah tayang. AI Vision akan membaca warna HEX dominan, aksen, tipografi, dan gaya layoutnya.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <label
+                        className={`inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg cursor-pointer whitespace-nowrap ${
+                          refScreenshots.length >= 3 || isExtractingVisual
+                            ? 'opacity-50 pointer-events-none'
+                            : ''
+                        }`}
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>
+                          {refScreenshots.length > 0
+                            ? `Tambah Gambar (${refScreenshots.length}/3)`
+                            : 'Pilih Screenshot / Poster'}
+                        </span>
+                        <input
+                          type="file"
+                          multiple
+                          accept="image/png,image/jpeg,image/webp"
+                          disabled={refScreenshots.length >= 3 || isExtractingVisual}
+                          onChange={handleReferenceScreenshotsUpload}
+                          className="hidden"
+                        />
+                      </label>
+
+                      <button
+                        type="button"
+                        disabled={refScreenshots.length === 0 || isExtractingVisual}
+                        onClick={handleExtractVisualFromScreenshots}
+                        className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                      >
+                        {isExtractingVisual ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Menganalisis...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Camera className="w-3.5 h-3.5" />
+                            <span>Ekstrak Visual AI</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  {refScreenshots.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-3">
+                      {refScreenshots.map((src, idx) => (
+                        <div
+                          key={idx}
+                          className="relative w-20 h-20 rounded-lg overflow-hidden border border-[#DDD4C7] bg-white shadow-xs"
+                        >
+                          <img
+                            src={src}
+                            alt={`Referensi visual ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                          <button
+                            type="button"
+                            disabled={isExtractingVisual}
+                            onClick={() =>
+                              setRefScreenshots((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            aria-label={`Hapus gambar referensi ${idx + 1}`}
+                            className="absolute top-1 right-1 w-5 h-5 rounded-full bg-[#162A47]/85 text-white flex items-center justify-center hover:bg-[#DF5B42]"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {visualExtractResult && (
+                    <div className="p-3.5 bg-white border border-[#1A7A62]/45 rounded-lg text-xs space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-[#1A7A62]">
+                          Hasil Ekstraksi Visual Diterapkan ke Pratinjau
+                        </span>
+                        <span className="font-mono text-[11px] text-[#475569]">
+                          {labelFontStyle(visualExtractResult.fontStyle)} ·{' '}
+                          {labelLayoutStyle(visualExtractResult.layoutStyle)}
+                          {visualExtractResult.detectedHandle
+                            ? ` · ${visualExtractResult.detectedHandle}`
+                            : ''}
+                        </span>
+                      </div>
+                      <p className="text-[#162A47] font-medium leading-relaxed">
+                        {visualExtractResult.styleSummary}
+                      </p>
+                      <p className="text-[#475569] leading-relaxed">
+                        {visualExtractResult.rationale}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {visualAiTab === 'recommend' && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+                    <div className="md:col-span-9">
+                      <label
+                        htmlFor="bb-vis-pref"
+                        className="block text-xs font-semibold text-[#162A47] mb-1"
+                      >
+                        Kondisi 2 — Akun Baru: Arahan Gaya Visual (Opsional)
+                      </label>
+                      <input
+                        id="bb-vis-pref"
+                        type="text"
+                        disabled={isRecommendingVisual}
+                        value={visualStyleDirection}
+                        onChange={(e) => setVisualStyleDirection(e.target.value)}
+                        placeholder="Contoh: Natural hangat & elegan, atau Enerjik untuk anak muda kreatif (kosongkan agar AI tentukan dari Brand Brain)"
+                        className="w-full h-9 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+                      />
+                    </div>
+                    <div className="md:col-span-3">
+                      <button
+                        type="button"
+                        disabled={isRecommendingVisual || !brandName.trim()}
+                        onClick={handleGenerateVisualRecommendations}
+                        className="w-full inline-flex items-center justify-center gap-1.5 h-9 px-4 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                      >
+                        {isRecommendingVisual ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Merancang...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>Buat 3 Konsep Visual AI</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  {visualRecsResult && (
+                    <div className="space-y-3">
+                      {visualRecsResult.brandPositioningNote && (
+                        <p className="text-xs text-[#334155] leading-relaxed">
+                          <strong className="text-[#162A47]">Arahan Strategis Visual:</strong>{' '}
+                          {visualRecsResult.brandPositioningNote}
+                        </p>
+                      )}
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        {visualRecsResult.options.map((opt, idx) => (
+                          <div
+                            key={`${opt.conceptName}-${idx}`}
+                            className="p-3.5 bg-white border border-[#E6DFD5] rounded-xl flex flex-col justify-between gap-3"
+                          >
+                            <div className="space-y-2">
+                              <div
+                                className="h-14 rounded-lg p-2.5 flex items-end justify-between border border-black/5"
+                                style={{
+                                  background: `linear-gradient(135deg, ${opt.primaryColor}, ${opt.secondaryColor})`,
+                                  color: opt.textColor,
+                                }}
+                              >
+                                <span className="text-xs font-bold leading-tight line-clamp-1">
+                                  {opt.conceptName}
+                                </span>
+                                <span
+                                  className="px-2 py-0.5 rounded text-[10px] font-bold shrink-0"
+                                  style={{
+                                    backgroundColor: opt.accentColor,
+                                    color: getPreviewContrastText(opt.accentColor),
+                                  }}
+                                >
+                                  CTA
+                                </span>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-[#475569]">
+                                <span>{labelFontStyle(opt.fontStyle)}</span>
+                                <span>·</span>
+                                <span>{labelLayoutStyle(opt.layoutStyle)}</span>
+                              </div>
+
+                              {opt.moodKeywords.length > 0 && (
+                                <div className="text-[11px] font-semibold text-[#1A7A62]">
+                                  {opt.moodKeywords.join(' · ')}
+                                </div>
+                              )}
+
+                              <p className="text-xs text-[#475569] leading-relaxed">
+                                {opt.rationale}
+                              </p>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => handleApplyVisualRecommendation(opt)}
+                              className="w-full h-8 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#233D63] rounded-lg transition-colors"
+                            >
+                              Terapkan Konsep Ini
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {visualAiError && (
+                <p className="text-xs font-semibold text-[#DF5B42]" role="alert">
+                  {visualAiError}
+                </p>
+              )}
             </div>
 
             {/* 1-Click Visual Presets */}

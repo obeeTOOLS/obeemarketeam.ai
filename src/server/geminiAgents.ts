@@ -1,21 +1,27 @@
 import { GoogleGenAI, ThinkingLevel, type Schema } from '@google/genai';
-import type {
-  AbTestRecommendation,
-  AdObjective,
-  AgentKey,
-  BrandBrain,
-  CampaignAnalysisOutput,
-  CampaignMetricsInput,
-  ContentCalendarOutput,
-  ContentStrategyOutput,
-  GroundingSource,
-  GuardrailCheckOutput,
-  MarketResearchOutput,
-  OrchestratorBrief,
-  OutputLanguage,
-  PerformanceAdsOutput,
-  SeoContentOutput,
-  UrlIngestResult,
+import {
+  DEFAULT_BRAND_VISUAL_IDENTITY,
+  sanitizeHexColor,
+  type AbTestRecommendation,
+  type AdObjective,
+  type AgentKey,
+  type BrandBrain,
+  type CampaignAnalysisOutput,
+  type CampaignMetricsInput,
+  type ContentCalendarOutput,
+  type ContentStrategyOutput,
+  type GroundingSource,
+  type GuardrailCheckOutput,
+  type MarketResearchOutput,
+  type OrchestratorBrief,
+  type OutputLanguage,
+  type PerformanceAdsOutput,
+  type SeoContentOutput,
+  type UrlIngestResult,
+  type VisualFontStyle,
+  type VisualIdentityExtractResult,
+  type VisualIdentityRecommendationsResult,
+  type VisualLayoutStyle,
 } from '../shared/marketingTypes.ts';
 import {
   AGENT_MODELS,
@@ -29,6 +35,8 @@ import {
   brandBrainIngestSchema,
   contentCalendarSchema,
   guardrailCheckSchema,
+  visualIdentityExtractSchema,
+  visualIdentityRecommendationsSchema,
 } from './agentSchemas.ts';
 
 let cachedAiClient: GoogleGenAI | null = null;
@@ -149,11 +157,20 @@ const AGENT_THINKING_LEVEL: Record<AgentKey, ThinkingLevel> = {
   analyst: ThinkingLevel.MEDIUM,
 };
 
+type MultimodalContents =
+  | string
+  | {
+      parts: Array<
+        | { text: string }
+        | { inlineData: { mimeType: string; data: string } }
+      >;
+    };
+
 async function invokeStructuredModel<T>(params: {
   model: string;
   thinkingLevel?: ThinkingLevel;
   systemInstruction: string;
-  userPrompt: string;
+  contents: MultimodalContents;
   schema: Schema;
 }): Promise<T> {
   const ai = getAiClient();
@@ -170,7 +187,7 @@ async function invokeStructuredModel<T>(params: {
 
   const response = await ai.models.generateContent({
     model: params.model,
-    contents: params.userPrompt,
+    contents: params.contents,
     config,
   });
 
@@ -192,9 +209,11 @@ async function generateStructuredJson<T>(params: {
   agent: AgentKey;
   model: string;
   systemInstruction: string;
-  userPrompt: string;
+  userPrompt?: string;
+  contents?: MultimodalContents;
   schema: Schema;
 }): Promise<T> {
+  const resolvedContents: MultimodalContents = params.contents ?? params.userPrompt ?? '';
   let lastError: unknown;
   let shouldFallback = false;
 
@@ -205,7 +224,7 @@ async function generateStructuredJson<T>(params: {
         model: params.model,
         thinkingLevel: AGENT_THINKING_LEVEL[params.agent],
         systemInstruction: params.systemInstruction,
-        userPrompt: params.userPrompt,
+        contents: resolvedContents,
         schema: params.schema,
       });
     } catch (err) {
@@ -229,7 +248,7 @@ async function generateStructuredJson<T>(params: {
         return await invokeStructuredModel<T>({
           model: FALLBACK_LITE_MODEL,
           systemInstruction: params.systemInstruction,
-          userPrompt: params.userPrompt,
+          contents: resolvedContents,
           schema: params.schema,
         });
       } catch (fbErr) {
@@ -937,5 +956,149 @@ export async function runContentCalendarGenerator(params: {
       conversion: countPillar('conver') || countPillar('promo'),
     },
     slots: normalizedSlots,
+  };
+}
+
+function normalizeFontStyle(raw: unknown): VisualFontStyle {
+  const val = String(raw || '').trim().toLowerCase();
+  if (val === 'editorial-serif' || val.includes('serif')) return 'editorial-serif';
+  if (val === 'bold-promo' || val.includes('bold') || val.includes('promo')) return 'bold-promo';
+  return 'modern-sans';
+}
+
+function normalizeLayoutStyle(raw: unknown): VisualLayoutStyle {
+  const val = String(raw || '').trim().toLowerCase();
+  if (val === 'minimal-frame' || val.includes('minimal') || val.includes('frame')) {
+    return 'minimal-frame';
+  }
+  if (val === 'bold-split' || val.includes('bold') || val.includes('split')) {
+    return 'bold-split';
+  }
+  return 'editorial-card';
+}
+
+export async function runVisualIdentityExtractFromImages(params: {
+  images: Array<{ mimeType: string; base64Data: string }>;
+  brandName?: string;
+  language: OutputLanguage;
+}): Promise<VisualIdentityExtractResult> {
+  const systemInstruction = [
+    'You are a Senior Brand Designer & Visual Art Director analyzing social media feed screenshots and/or brand poster examples to extract an exact, reusable Visual Identity Guideline.',
+    'CRITICAL OBSERVATION RULES:',
+    '1. If the image is an Instagram/TikTok/social profile screenshot, IGNORE the platform chrome (status bar, browser frame, white/black Instagram UI shell) and analyze ONLY the brand posts, highlights, logo, and graphic templates.',
+    '2. Extract 4 exact 6-digit uppercase HEX colors (#RRGGBB): primaryColor (dominant poster background), secondaryColor (harmonious slightly darker/lighter gradient pair for primaryColor), accentColor (signature highlight/CTA/badge color), and textColor (high-contrast legible text color on top of primaryColor).',
+    '3. Classify fontStyle strictly as one of: "modern-sans" (clean geometric/humanist sans), "editorial-serif" (refined serif / botanical / luxury / classic), or "bold-promo" (heavy uppercase punchy retail/event headlines).',
+    '4. Classify layoutStyle strictly as one of: "editorial-card" (modern left-aligned editorial layout), "minimal-frame" (bordered/framed clean centered aesthetic), or "bold-split" (strong color-blocked header/banner with bold typography).',
+    '5. If an account @handle is clearly visible in the screenshot header or post watermark, include it formatted as "@handle" in detectedHandle; otherwise return empty string "".',
+    `Write styleSummary and rationale in ${languageLabel(params.language)}.`,
+  ].join('\n');
+
+  const promptText = [
+    params.brandName ? `CLIENT / BRAND NAME: ${params.brandName}` : '',
+    `NUMBER OF REFERENCE IMAGES ATTACHED: ${params.images.length}`,
+    'Analyze the attached brand feed screenshot(s) or poster example(s) and return the extracted Visual Identity JSON.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
+    ...params.images.map((img) => ({
+      inlineData: {
+        mimeType: img.mimeType,
+        data: img.base64Data,
+      },
+    })),
+    { text: promptText },
+  ];
+
+  const raw = await generateStructuredJson<VisualIdentityExtractResult>({
+    agent: 'copywriter',
+    model: 'gemini-4-hydrogen',
+    systemInstruction,
+    contents: { parts },
+    schema: visualIdentityExtractSchema,
+  });
+
+  const cleanHandle = (raw.detectedHandle || '').trim();
+  const normalizedHandle = cleanHandle
+    ? (cleanHandle.startsWith('@') ? cleanHandle : `@${cleanHandle.replace(/^@+/, '')}`).slice(
+        0,
+        48
+      )
+    : undefined;
+
+  return {
+    primaryColor: sanitizeHexColor(raw.primaryColor, DEFAULT_BRAND_VISUAL_IDENTITY.primaryColor),
+    secondaryColor: sanitizeHexColor(
+      raw.secondaryColor,
+      DEFAULT_BRAND_VISUAL_IDENTITY.secondaryColor
+    ),
+    accentColor: sanitizeHexColor(raw.accentColor, DEFAULT_BRAND_VISUAL_IDENTITY.accentColor),
+    textColor: sanitizeHexColor(raw.textColor, DEFAULT_BRAND_VISUAL_IDENTITY.textColor),
+    fontStyle: normalizeFontStyle(raw.fontStyle),
+    layoutStyle: normalizeLayoutStyle(raw.layoutStyle),
+    detectedHandle: normalizedHandle,
+    styleSummary: (raw.styleSummary || '').trim(),
+    rationale: (raw.rationale || '').trim(),
+  };
+}
+
+export async function runVisualIdentityRecommendations(params: {
+  brand: BrandBrain;
+  stylePreference?: string;
+  language: OutputLanguage;
+}): Promise<VisualIdentityRecommendationsResult> {
+  const systemInstruction = [
+    'You are a Senior Creative Director & Brand Identity Designer crafting ready-to-use Visual Identity Guidelines for new or rebranding social media accounts.',
+    formatBrandBrainContext(params.brand),
+    '',
+    'DESIGN RULES:',
+    '1. Propose exactly 3 distinct, cohesive visual identity concepts tailored specifically to this brand niche, audience psychology, USP, and tone of voice:',
+    '   - Option 1: Category Authority / Trustworthy Signature',
+    '   - Option 2: Warm Editorial / Distinctive Lifestyle',
+    '   - Option 3: High-Impact Scroll-Stopper / Bold Campaign',
+    '2. Every option MUST have high visual contrast between primaryColor/secondaryColor and textColor so social media posters are crisp and readable.',
+    '3. Return exact 6-digit uppercase HEX colors (#RRGGBB), valid fontStyle ("modern-sans" | "editorial-serif" | "bold-promo"), and valid layoutStyle ("editorial-card" | "minimal-frame" | "bold-split").',
+    '4. Avoid generic rainbow palettes; curate agency-grade color harmony.',
+    `Write brandPositioningNote, conceptName, moodKeywords (3 short words each), and rationale in ${languageLabel(params.language)}.`,
+  ].join('\n');
+
+  const userPrompt = [
+    params.stylePreference?.trim()
+      ? `USER STYLE DIRECTION / PREFERENCE: ${params.stylePreference.trim()}`
+      : 'USER STYLE DIRECTION: Derive the most strategic visual positioning directly from the Brand Brain context.',
+    'Generate 3 distinct Visual Identity concepts ready to apply to social media posters.',
+  ].join('\n\n');
+
+  const raw = await generateStructuredJson<VisualIdentityRecommendationsResult>({
+    agent: 'copywriter',
+    model: 'gemini-4-hydrogen',
+    systemInstruction,
+    userPrompt,
+    schema: visualIdentityRecommendationsSchema,
+  });
+
+  const normalizedOptions = (Array.isArray(raw.options) ? raw.options : [])
+    .slice(0, 3)
+    .map((opt, idx) => ({
+      conceptName: (opt.conceptName || `Konsep Visual ${idx + 1}`).trim(),
+      moodKeywords: Array.isArray(opt.moodKeywords)
+        ? opt.moodKeywords.map((k) => String(k).trim()).filter(Boolean).slice(0, 4)
+        : [],
+      primaryColor: sanitizeHexColor(opt.primaryColor, DEFAULT_BRAND_VISUAL_IDENTITY.primaryColor),
+      secondaryColor: sanitizeHexColor(
+        opt.secondaryColor,
+        DEFAULT_BRAND_VISUAL_IDENTITY.secondaryColor
+      ),
+      accentColor: sanitizeHexColor(opt.accentColor, DEFAULT_BRAND_VISUAL_IDENTITY.accentColor),
+      textColor: sanitizeHexColor(opt.textColor, DEFAULT_BRAND_VISUAL_IDENTITY.textColor),
+      fontStyle: normalizeFontStyle(opt.fontStyle),
+      layoutStyle: normalizeLayoutStyle(opt.layoutStyle),
+      rationale: (opt.rationale || '').trim(),
+    }));
+
+  return {
+    brandPositioningNote: (raw.brandPositioningNote || '').trim(),
+    options: normalizedOptions,
   };
 }
