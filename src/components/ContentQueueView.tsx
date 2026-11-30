@@ -25,14 +25,15 @@ import {
 } from '../lib/exporters';
 import {
   loadCalendarsByBrand,
-  loadWebhookConfig,
   loadWebhookLogs,
+  loadWebhookProfiles,
   saveCalendarsByBrand,
-  saveWebhookConfig,
   saveWebhookLogs,
+  saveWebhookProfiles,
 } from '../lib/storage';
 import type {
   BrandBrain,
+  BrandWebhookOverride,
   CampaignKit,
   ContentCalendarOutput,
   ContentQueueItem,
@@ -40,13 +41,16 @@ import type {
   QueueStatus,
   WebhookConfig,
   WebhookDispatchLog,
+  WebhookProfilesStore,
 } from '../shared/marketingTypes';
 import { ContentCalendarPanel } from './ContentCalendarPanel';
 import { QueueVisualStudio } from './QueueVisualStudio';
 import { WebhookPublishPanel } from './WebhookPublishPanel';
 
 interface ContentQueueViewProps {
+  brands: BrandBrain[];
   activeBrand: BrandBrain;
+  onSelectBrand: (id: string) => void;
   campaigns: CampaignKit[];
   items: ContentQueueItem[];
   onUpdateItem: (item: ContentQueueItem) => void;
@@ -67,7 +71,9 @@ function findMatchedAvoidWords(text: string, avoidWords: string[]): string[] {
 }
 
 export function ContentQueueView({
+  brands,
   activeBrand,
+  onSelectBrand,
   campaigns,
   items,
   onUpdateItem,
@@ -79,6 +85,7 @@ export function ContentQueueView({
   const [subTab, setSubTab] = useState<'queue' | 'calendar' | 'webhook'>('queue');
   const [statusFilter, setStatusFilter] = useState<'All' | QueueStatus>('All');
   const [channelFilter, setChannelFilter] = useState<string>('All');
+  const [brandFilter, setBrandFilter] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -90,13 +97,15 @@ export function ContentQueueView({
   );
   const [guardrailError, setGuardrailError] = useState<string | null>(null);
 
-  // Paket 2: 30-Day Calendars per brand + Webhook Auto-Publish state
+  // Paket 2 + Multi-Account: 30-Day Calendars per brand + Multi-Client Webhook Profiles
   const [calendarsByBrand, setCalendarsByBrand] = useState<Record<string, ContentCalendarOutput>>(
     () => loadCalendarsByBrand()
   );
-  const [webhookConfig, setWebhookConfig] = useState<WebhookConfig>(() => loadWebhookConfig());
-  // Auth token kept strictly in React session memory (never persisted in localStorage)
-  const [webhookAuthToken, setWebhookAuthToken] = useState('');
+  const [webhookProfiles, setWebhookProfiles] = useState<WebhookProfilesStore>(() =>
+    loadWebhookProfiles()
+  );
+  // Auth tokens per scope ('__shared__' or brandId) kept strictly in React session memory
+  const [authTokensByScope, setAuthTokensByScope] = useState<Record<string, string>>({});
   const [webhookLogs, setWebhookLogs] = useState<WebhookDispatchLog[]>(() => loadWebhookLogs());
   const [sendingWebhookId, setSendingWebhookId] = useState<string | null>(null);
   const [isSendingWebhookBatch, setIsSendingWebhookBatch] = useState(false);
@@ -106,44 +115,87 @@ export function ContentQueueView({
   }, [calendarsByBrand]);
 
   useEffect(() => {
-    saveWebhookConfig(webhookConfig);
-  }, [webhookConfig]);
+    saveWebhookProfiles(webhookProfiles);
+  }, [webhookProfiles]);
 
   useEffect(() => {
     saveWebhookLogs(webhookLogs);
   }, [webhookLogs]);
 
-  const readyForWebhookItems = useMemo(
+  function resolveWebhookTargetForBrand(brandId: string | undefined, fallbackBrandName: string) {
+    const matchedBrand =
+      (brandId ? brands.find((b) => b.id === brandId) : undefined) ??
+      brands.find((b) => b.brandName.toLowerCase() === fallbackBrandName.toLowerCase());
+    const override = matchedBrand ? webhookProfiles.byBrand[matchedBrand.id] : undefined;
+    const isDedicated = override?.mode === 'dedicated';
+    const effective = isDedicated ? override : webhookProfiles.shared;
+    const scopeKey = isDedicated && matchedBrand ? matchedBrand.id : '__shared__';
+
+    return {
+      brandName: matchedBrand?.brandName || fallbackBrandName || activeBrand.brandName,
+      accountTag: override?.accountTag?.trim() || '',
+      provider: effective.provider,
+      url: effective.url.trim(),
+      authHeader: effective.authHeader,
+      authToken: authTokensByScope[scopeKey] || undefined,
+      isDedicated,
+    };
+  }
+
+  const activeBrandWebhook = resolveWebhookTargetForBrand(activeBrand.id, activeBrand.brandName);
+
+  const allReadyForWebhookItems = useMemo(
     () => items.filter((item) => item.status === 'Approved' || item.status === 'Scheduled'),
     [items]
   );
 
+  const activeBrandReadyItems = useMemo(
+    () =>
+      allReadyForWebhookItems.filter(
+        (item) => item.brandName.toLowerCase() === activeBrand.brandName.toLowerCase()
+      ),
+    [allReadyForWebhookItems, activeBrand.brandName]
+  );
+
   function appendWebhookLog(entry: WebhookDispatchLog) {
-    setWebhookLogs((prev) => [entry, ...prev].slice(0, 15));
+    setWebhookLogs((prev) => [entry, ...prev].slice(0, 20));
   }
 
-  async function dispatchToWebhook(targetItems: ContentQueueItem[], isTest = false) {
-    if (!webhookConfig.url.trim()) {
+  async function dispatchToWebhook(
+    targetItems: ContentQueueItem[],
+    options: { isTest?: boolean; targetBrandId?: string; targetBrandName?: string } = {}
+  ): Promise<boolean> {
+    const isTest = Boolean(options.isTest);
+    const resolved = resolveWebhookTargetForBrand(
+      options.targetBrandId,
+      options.targetBrandName || targetItems[0]?.brandName || activeBrand.brandName
+    );
+
+    if (!resolved.url) {
       setSubTab('webhook');
-      onNotify('Masukkan URL Webhook HTTPS terlebih dahulu di tab Webhook Auto-Publish.');
-      return;
+      onNotify(
+        `Masukkan URL Webhook HTTPS untuk "${resolved.brandName}" terlebih dahulu di tab Webhook Auto-Publish.`
+      );
+      return false;
     }
 
     try {
       const res = await requestWebhookPublish({
-        webhookUrl: webhookConfig.url.trim(),
-        provider: webhookConfig.provider,
-        authHeader: webhookConfig.authHeader,
-        authToken: webhookAuthToken || undefined,
-        brandName: activeBrand.brandName,
+        webhookUrl: resolved.url,
+        provider: resolved.provider,
+        authHeader: resolved.authHeader,
+        authToken: resolved.authToken,
+        brandName: resolved.brandName,
+        accountTag: resolved.accountTag || undefined,
         items: targetItems,
         isTest,
       });
 
       appendWebhookLog({
-        id: `wh_${Date.now()}`,
+        id: `wh_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         sentAt: res.data.sentAt,
-        provider: webhookConfig.provider,
+        brandName: resolved.brandName,
+        provider: resolved.provider,
         urlHost: res.data.urlHost,
         itemCount: res.data.itemCount,
         isTest,
@@ -154,21 +206,23 @@ export function ContentQueueView({
 
       onNotify(
         isTest
-          ? `Tes Ping Webhook ke ${res.data.urlHost} berhasil (HTTP ${res.data.statusCode}).`
-          : `${res.data.itemCount} konten berhasil dikirim ke Webhook (${res.data.urlHost}).`
+          ? `Tes Ping (${resolved.brandName}) ke ${res.data.urlHost} berhasil (HTTP ${res.data.statusCode}).`
+          : `${res.data.itemCount} konten [${resolved.brandName}] berhasil dikirim ke Webhook (${res.data.urlHost}).`
       );
+      return true;
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Gagal mengirim ke Webhook.';
-      let urlHost = webhookConfig.url.trim();
+      let urlHost = resolved.url;
       try {
         urlHost = new URL(urlHost).hostname;
       } catch {
         // keep raw text fallback
       }
       appendWebhookLog({
-        id: `wh_${Date.now()}`,
+        id: `wh_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         sentAt: new Date().toISOString(),
-        provider: webhookConfig.provider,
+        brandName: resolved.brandName,
+        provider: resolved.provider,
         urlHost,
         itemCount: targetItems.length,
         isTest,
@@ -176,19 +230,23 @@ export function ContentQueueView({
         statusCode: 0,
         message,
       });
-      onNotify(`Webhook gagal: ${message}`);
+      onNotify(`Webhook [${resolved.brandName}] gagal: ${message}`);
+      return false;
     }
   }
 
   async function handleSendSingleWebhook(item: ContentQueueItem) {
-    if (!webhookConfig.url.trim()) {
+    const resolved = resolveWebhookTargetForBrand(undefined, item.brandName);
+    if (!resolved.url) {
       setSubTab('webhook');
-      onNotify('Atur URL Webhook HTTPS terlebih dahulu di tab Webhook Auto-Publish.');
+      onNotify(
+        `Atur URL Webhook HTTPS untuk "${item.brandName}" terlebih dahulu di tab Webhook Auto-Publish.`
+      );
       return;
     }
     setSendingWebhookId(item.id);
     try {
-      await dispatchToWebhook([item], false);
+      await dispatchToWebhook([item], { targetBrandName: item.brandName });
     } finally {
       setSendingWebhookId(null);
     }
@@ -197,17 +255,52 @@ export function ContentQueueView({
   async function handleSendTestPing() {
     setIsSendingWebhookBatch(true);
     try {
-      await dispatchToWebhook([], true);
+      await dispatchToWebhook([], {
+        isTest: true,
+        targetBrandId: activeBrand.id,
+        targetBrandName: activeBrand.brandName,
+      });
     } finally {
       setIsSendingWebhookBatch(false);
     }
   }
 
-  async function handleSendBatchReady() {
-    if (readyForWebhookItems.length === 0) return;
+  async function handleSendActiveBrandReady() {
+    if (activeBrandReadyItems.length === 0) return;
     setIsSendingWebhookBatch(true);
     try {
-      await dispatchToWebhook(readyForWebhookItems, false);
+      await dispatchToWebhook(activeBrandReadyItems, {
+        targetBrandId: activeBrand.id,
+        targetBrandName: activeBrand.brandName,
+      });
+    } finally {
+      setIsSendingWebhookBatch(false);
+    }
+  }
+
+  async function handleSendAllClientsAutoRoute() {
+    if (allReadyForWebhookItems.length === 0) return;
+    setIsSendingWebhookBatch(true);
+    try {
+      const grouped = new Map<string, ContentQueueItem[]>();
+      for (const item of allReadyForWebhookItems) {
+        const key = item.brandName.trim() || activeBrand.brandName;
+        const list = grouped.get(key) ?? [];
+        list.push(item);
+        grouped.set(key, list);
+      }
+
+      let successClients = 0;
+      for (const [bName, groupItems] of grouped.entries()) {
+        const ok = await dispatchToWebhook(groupItems, { targetBrandName: bName });
+        if (ok) successClients += 1;
+      }
+
+      if (grouped.size > 1) {
+        onNotify(
+          `Auto-route selesai: ${successClients} dari ${grouped.size} klien berhasil dikirim ke Webhook masing-masing.`
+        );
+      }
     } finally {
       setIsSendingWebhookBatch(false);
     }
@@ -219,11 +312,19 @@ export function ContentQueueView({
     return ['All', ...Array.from(set)];
   }, [items]);
 
+  const queueBrandNames = useMemo(() => {
+    const set = new Set<string>();
+    brands.forEach((b) => set.add(b.brandName));
+    items.forEach((item) => set.add(item.brandName));
+    return ['All', ...Array.from(set)];
+  }, [brands, items]);
+
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
       if (statusFilter !== 'All' && item.status !== statusFilter) return false;
       if (channelFilter !== 'All' && item.channel !== channelFilter) return false;
+      if (brandFilter !== 'All' && item.brandName !== brandFilter) return false;
       if (
         q &&
         !item.title.toLowerCase().includes(q) &&
@@ -234,7 +335,7 @@ export function ContentQueueView({
       }
       return true;
     });
-  }, [items, statusFilter, channelFilter, searchQuery]);
+  }, [items, statusFilter, channelFilter, brandFilter, searchQuery]);
 
   const counts = useMemo(() => {
     return {
@@ -444,9 +545,11 @@ export function ContentQueueView({
             </button>
           </div>
 
-          {webhookConfig.url.trim() && (
+          {activeBrandWebhook.url && (
             <span className="font-mono text-xs text-[#1A7A62] font-semibold">
-              Webhook siap ({webhookConfig.provider})
+              {activeBrandWebhook.isDedicated
+                ? `Webhook Khusus ${activeBrand.brandName} (${activeBrandWebhook.provider})`
+                : `Webhook Agensi siap (${activeBrandWebhook.provider})`}
             </span>
           )}
         </div>
@@ -466,16 +569,30 @@ export function ContentQueueView({
 
         {subTab === 'webhook' && (
           <WebhookPublishPanel
+            brands={brands}
             activeBrand={activeBrand}
-            config={webhookConfig}
-            authToken={webhookAuthToken}
-            onChangeConfig={setWebhookConfig}
-            onChangeAuthToken={setWebhookAuthToken}
-            readyItems={readyForWebhookItems}
+            onSelectBrand={onSelectBrand}
+            profiles={webhookProfiles}
+            authTokensByScope={authTokensByScope}
+            onChangeSharedConfig={(nextShared: WebhookConfig) =>
+              setWebhookProfiles((prev) => ({ ...prev, shared: nextShared }))
+            }
+            onChangeBrandOverride={(brandId: string, nextOverride: BrandWebhookOverride) =>
+              setWebhookProfiles((prev) => ({
+                ...prev,
+                byBrand: { ...prev.byBrand, [brandId]: nextOverride },
+              }))
+            }
+            onChangeAuthToken={(scopeKey, token) =>
+              setAuthTokensByScope((prev) => ({ ...prev, [scopeKey]: token }))
+            }
+            activeBrandReadyItems={activeBrandReadyItems}
+            allReadyItems={allReadyForWebhookItems}
             logs={webhookLogs}
             isSending={isSendingWebhookBatch}
             onSendTestPing={handleSendTestPing}
-            onSendBatchReady={handleSendBatchReady}
+            onSendActiveBrandReady={handleSendActiveBrandReady}
+            onSendAllClientsAutoRoute={handleSendAllClientsAutoRoute}
           />
         )}
 
@@ -521,6 +638,19 @@ export function ContentQueueView({
                 className="w-full sm:w-64 h-9 pl-9 pr-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
               />
             </div>
+
+            <select
+              value={brandFilter}
+              onChange={(e) => setBrandFilter(e.target.value)}
+              aria-label="Filter klien"
+              className="h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+            >
+              {queueBrandNames.map((bName) => (
+                <option key={bName} value={bName}>
+                  {bName === 'All' ? 'Semua Klien' : bName}
+                </option>
+              ))}
+            </select>
 
             <select
               value={channelFilter}
@@ -690,11 +820,12 @@ export function ContentQueueView({
                             type="button"
                             disabled={sendingWebhookId === item.id}
                             onClick={() => handleSendSingleWebhook(item)}
-                            title={
-                              webhookConfig.url.trim()
-                                ? `Kirim ke Webhook (${webhookConfig.provider})`
-                                : 'Atur & Kirim ke Webhook Auto-Publish'
-                            }
+                            title={(() => {
+                              const target = resolveWebhookTargetForBrand(undefined, item.brandName);
+                              return target.url
+                                ? `Kirim [${item.brandName}] ke Webhook (${target.provider})`
+                                : `Atur URL Webhook untuk ${item.brandName}`;
+                            })()}
                             aria-label="Kirim item ke Webhook Auto-Publish"
                             className="p-2 text-[#D26D14] hover:bg-[#FEF3E7] rounded-md"
                           >
@@ -779,7 +910,25 @@ export function ContentQueueView({
               </h3>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={sendingWebhookId === selectedItem.id}
+                onClick={() => handleSendSingleWebhook(selectedItem)}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg disabled:opacity-50 whitespace-nowrap"
+              >
+                {sendingWebhookId === selectedItem.id ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Mengirim...</span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Kirim ke Webhook</span>
+                  </>
+                )}
+              </button>
               <button
                 type="button"
                 disabled={checkingGuardrailId === selectedItem.id}

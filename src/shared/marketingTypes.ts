@@ -348,16 +348,28 @@ export interface ContentCalendarOutput {
 
 export type WebhookProvider = 'make' | 'n8n' | 'zapier' | 'custom';
 export type WebhookAuthHeader = 'none' | 'Authorization' | 'X-API-Key' | 'X-Webhook-Secret';
+export type WebhookRoutingMode = 'shared' | 'dedicated';
 
 export interface WebhookConfig {
   provider: WebhookProvider;
   url: string;
   authHeader: WebhookAuthHeader;
+  accountTag?: string;
+}
+
+export interface BrandWebhookOverride extends WebhookConfig {
+  mode: WebhookRoutingMode;
+}
+
+export interface WebhookProfilesStore {
+  shared: WebhookConfig;
+  byBrand: Record<string, BrandWebhookOverride>;
 }
 
 export interface WebhookDispatchLog {
   id: string;
   sentAt: string;
+  brandName?: string;
   provider: WebhookProvider;
   urlHost: string;
   itemCount: number;

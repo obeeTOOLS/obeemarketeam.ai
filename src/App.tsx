@@ -169,7 +169,9 @@ export default function App() {
 
         {activeTab === 'queue' && (
           <ContentQueueView
+            brands={brands}
             activeBrand={activeBrand}
+            onSelectBrand={setActiveBrandId}
             campaigns={campaigns}
             items={queueItems}
             onUpdateItem={handleUpdateQueueItem}

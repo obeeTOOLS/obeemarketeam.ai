@@ -1,81 +1,157 @@
-import { CheckCircle2, Loader2, Send, Webhook, XCircle } from 'lucide-react';
+import { CheckCircle2, Loader2, Send, Users, Webhook, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import type {
   BrandBrain,
+  BrandWebhookOverride,
   ContentQueueItem,
   WebhookAuthHeader,
   WebhookConfig,
   WebhookDispatchLog,
+  WebhookProfilesStore,
   WebhookProvider,
+  WebhookRoutingMode,
 } from '../shared/marketingTypes';
 
 interface WebhookPublishPanelProps {
+  brands: BrandBrain[];
   activeBrand: BrandBrain;
-  config: WebhookConfig;
-  authToken: string;
-  onChangeConfig: (next: WebhookConfig) => void;
-  onChangeAuthToken: (token: string) => void;
-  readyItems: ContentQueueItem[];
+  onSelectBrand: (id: string) => void;
+  profiles: WebhookProfilesStore;
+  authTokensByScope: Record<string, string>;
+  onChangeSharedConfig: (next: WebhookConfig) => void;
+  onChangeBrandOverride: (brandId: string, next: BrandWebhookOverride) => void;
+  onChangeAuthToken: (scopeKey: string, token: string) => void;
+  activeBrandReadyItems: ContentQueueItem[];
+  allReadyItems: ContentQueueItem[];
   logs: WebhookDispatchLog[];
   isSending: boolean;
   onSendTestPing: () => Promise<void>;
-  onSendBatchReady: () => Promise<void>;
+  onSendActiveBrandReady: () => Promise<void>;
+  onSendAllClientsAutoRoute: () => Promise<void>;
 }
 
 const PROVIDERS: Array<{ id: WebhookProvider; label: string; placeholder: string; note: string }> = [
   {
     id: 'make',
     label: 'Make.com',
-    placeholder: 'https://hook.eu2.make.com/xxxxxxxxxxxxxxxxxxxxxxxx',
-    note: 'Buat modul "Webhooks > Custom webhook" di Make.com lalu hubungkan ke Instagram Business, Meta Ads, Notion, atau Google Sheets.',
+    placeholder: 'https://hook.eu1.make.com/xxxxxxxxxxxxxxxxxxxxxxxx',
+    note: 'Cukup 1 Webhook Make.com untuk semua klien (pisahkan di Router pakai 2. brandName / 2. accountTag), atau pasang URL khusus per klien.',
   },
   {
     id: 'n8n',
     label: 'n8n',
     placeholder: 'https://n8n.domainanda.com/webhook/marketeam-publish',
-    note: 'Gunakan node Webhook (method POST) di workflow n8n Anda untuk meneruskan konten otomatis ke Buffer, WordPress, atau Telegram/WhatsApp.',
+    note: 'Gunakan node Webhook (method POST) + Split Out (body.items) + Switch berdasarkan brandName atau accountTag untuk multi-klien.',
   },
   {
     id: 'zapier',
     label: 'Zapier',
     placeholder: 'https://hooks.zapier.com/hooks/catch/123456/abcdef/',
-    note: 'Pilih trigger "Webhooks by Zapier > Catch Hook" lalu arahkan ke kanal sosial media atau email marketing pilihan Anda.',
+    note: 'Pilih trigger "Webhooks by Zapier > Catch Hook" lalu gunakan Paths berdasarkan brandName / channel.',
   },
   {
     id: 'custom',
     label: 'Custom HTTPS',
     placeholder: 'https://api.domainanda.com/webhooks/marketeam',
-    note: 'Endpoint server HTTPS milik Anda sendiri yang menerima JSON POST payload terstruktur.',
+    note: 'Endpoint server HTTPS milik Anda sendiri yang menerima JSON POST payload multi-klien terstruktur.',
   },
 ];
 
+function getBrandOverride(
+  profiles: WebhookProfilesStore,
+  brandId: string
+): BrandWebhookOverride {
+  const existing = profiles.byBrand[brandId];
+  if (existing) return existing;
+  return {
+    mode: 'shared',
+    provider: profiles.shared.provider,
+    url: '',
+    authHeader: 'none',
+    accountTag: '',
+  };
+}
+
 export function WebhookPublishPanel({
+  brands,
   activeBrand,
-  config,
-  authToken,
-  onChangeConfig,
+  onSelectBrand,
+  profiles,
+  authTokensByScope,
+  onChangeSharedConfig,
+  onChangeBrandOverride,
   onChangeAuthToken,
-  readyItems,
+  activeBrandReadyItems,
+  allReadyItems,
   logs,
   isSending,
   onSendTestPing,
-  onSendBatchReady,
+  onSendActiveBrandReady,
+  onSendAllClientsAutoRoute,
 }: WebhookPublishPanelProps) {
   const [showSamplePayload, setShowSamplePayload] = useState(false);
   const [guideTab, setGuideTab] = useState<'make' | 'n8n' | 'zapier'>('make');
-  const activeProvider = PROVIDERS.find((p) => p.id === config.provider) ?? PROVIDERS[0];
-  const readyWithVisualCount = readyItems.filter((item) => Boolean(item.imageUrl)).length;
+
+  const brandOverride = getBrandOverride(profiles, activeBrand.id);
+  const routingMode: WebhookRoutingMode = brandOverride.mode;
+  const isDedicated = routingMode === 'dedicated';
+
+  const effectiveConfig: WebhookConfig = isDedicated ? brandOverride : profiles.shared;
+  const tokenScopeKey = isDedicated ? activeBrand.id : '__shared__';
+  const activeAuthToken = authTokensByScope[tokenScopeKey] ?? '';
+  const activeProvider = PROVIDERS.find((p) => p.id === effectiveConfig.provider) ?? PROVIDERS[0];
+
+  const activeReadyWithVisualCount = activeBrandReadyItems.filter((item) =>
+    Boolean(item.imageUrl)
+  ).length;
+  const otherBrandsReadyCount = Math.max(0, allReadyItems.length - activeBrandReadyItems.length);
+
+  function updateEffectiveField(patch: Partial<WebhookConfig>) {
+    if (isDedicated) {
+      onChangeBrandOverride(activeBrand.id, {
+        ...brandOverride,
+        ...patch,
+        mode: 'dedicated',
+      });
+    } else {
+      onChangeSharedConfig({
+        ...profiles.shared,
+        ...patch,
+      });
+    }
+  }
+
+  function handleSwitchMode(nextMode: WebhookRoutingMode) {
+    onChangeBrandOverride(activeBrand.id, {
+      ...brandOverride,
+      mode: nextMode,
+    });
+  }
+
+  function handleChangeAccountTag(tag: string) {
+    onChangeBrandOverride(activeBrand.id, {
+      ...brandOverride,
+      accountTag: tag,
+    });
+  }
+
+  const sampleTag =
+    brandOverride.accountTag?.trim() ||
+    `@${activeBrand.brandName.toLowerCase().replace(/[^a-z0-9]+/g, '')}`;
 
   const samplePayload = {
     event: 'marketeam.content.publish',
     source: 'Marketeam AI',
-    provider: config.provider,
+    provider: effectiveConfig.provider,
     sentAt: new Date().toISOString(),
     brandName: activeBrand.brandName,
+    accountTag: sampleTag,
     itemCount: 1,
     items: [
       {
         id: 'q_example_01',
+        brandName: activeBrand.brandName,
+        accountTag: sampleTag,
         title: `Promo & Edukasi — ${activeBrand.brandName}`,
         channel: 'Instagram',
         contentType: 'Feed / Ads',
@@ -91,16 +167,85 @@ export function WebhookPublishPanel({
 
   return (
     <div className="p-6 space-y-6">
+      {/* Multi-Account Client Selector Strip */}
+      <div className="p-4 bg-white border border-[#E6DFD5] rounded-xl space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Users className="w-4 h-4 text-[#E87D1E] shrink-0" />
+            <h2 className="text-sm font-bold text-[#162A47]">
+              Pengaturan Multi-Akun / Multi-Klien ({brands.length} Brand)
+            </h2>
+          </div>
+          <span className="text-xs text-[#64748B]">
+            Pilih klien untuk mengatur tag akun atau URL Webhook khusus per klien.
+          </span>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {brands.map((brand) => {
+            const ov = getBrandOverride(profiles, brand.id);
+            const active = brand.id === activeBrand.id;
+            const resolvedUrl = ov.mode === 'dedicated' ? ov.url : profiles.shared.url;
+            const hasUrl = Boolean(resolvedUrl.trim());
+            return (
+              <button
+                key={brand.id}
+                type="button"
+                onClick={() => onSelectBrand(brand.id)}
+                className={`px-3 py-2 text-left rounded-lg border transition-colors ${
+                  active
+                    ? 'bg-[#162A47] text-white border-[#162A47]'
+                    : 'bg-[#FAF6F0]/70 text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
+                }`}
+              >
+                <div className="text-xs font-bold flex items-center gap-1.5">
+                  <span>{brand.brandName}</span>
+                  {ov.accountTag?.trim() && (
+                    <span
+                      className={`font-mono text-[11px] font-medium ${
+                        active ? 'text-[#FBBF77]' : 'text-[#64748B]'
+                      }`}
+                    >
+                      {ov.accountTag.trim()}
+                    </span>
+                  )}
+                </div>
+                <div
+                  className={`font-mono text-[11px] mt-0.5 ${
+                    active
+                      ? hasUrl
+                        ? 'text-[#5EEAD4]'
+                        : 'text-slate-300'
+                      : hasUrl
+                        ? 'text-[#1A7A62]'
+                        : 'text-[#64748B]'
+                  }`}
+                >
+                  {ov.mode === 'dedicated'
+                    ? hasUrl
+                      ? `Webhook Khusus (${ov.provider})`
+                      : 'Webhook Khusus · Belum diisi'
+                    : hasUrl
+                      ? `Webhook Agensi (${profiles.shared.provider})`
+                      : 'Webhook Agensi · Belum diisi'}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Active Brand Webhook Configuration Card */}
       <div className="p-5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
           <div className="flex items-start gap-2.5">
             <Webhook className="w-4 h-4 text-[#1A7A62] shrink-0 mt-0.5" />
             <div>
               <h2 className="text-sm font-bold text-[#162A47]">
-                Webhook Auto-Publish (Make.com · n8n · Zapier · Custom HTTPS)
+                Webhook Auto-Publish — Klien Aktif: {activeBrand.brandName}
               </h2>
               <p className="text-xs text-[#64748B] mt-0.5">
-                Kirim konten berstatus Approved/Scheduled dari Content Queue langsung ke alur otomatisasi publikasi Anda melalui proxy server HTTPS yang aman.
+                Gunakan 1 URL Webhook Agensi bersama (hemat skenario Make.com) atau pasang URL Webhook khusus untuk klien ini.
               </p>
             </div>
           </div>
@@ -110,20 +255,80 @@ export function WebhookPublishPanel({
             onClick={() => setShowSamplePayload((prev) => !prev)}
             className="text-xs font-semibold text-[#1A7A62] hover:underline whitespace-nowrap shrink-0 self-start"
           >
-            {showSamplePayload ? 'Tutup Contoh JSON' : 'Lihat Format JSON Payload'}
+            {showSamplePayload ? 'Tutup Contoh JSON' : 'Lihat Format JSON Multi-Akun'}
           </button>
+        </div>
+
+        {/* Routing Mode & Per-Client Account Tag */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 p-3.5 bg-white border border-[#E6DFD5] rounded-lg">
+          <div className="lg:col-span-7 space-y-1.5">
+            <span className="block text-xs font-semibold text-[#162A47]">
+              Mode Routing untuk {activeBrand.brandName}
+            </span>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <label
+                className={`flex-1 flex items-center gap-2 px-3 py-2 rounded-lg border text-xs cursor-pointer ${
+                  !isDedicated
+                    ? 'border-[#1A7A62] bg-[#FAF6F0] font-semibold text-[#162A47]'
+                    : 'border-[#DDD4C7] text-[#475569]'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name={`wh-mode-${activeBrand.id}`}
+                  checked={!isDedicated}
+                  onChange={() => handleSwitchMode('shared')}
+                  className="accent-[#1A7A62]"
+                />
+                <span>1 Webhook Agensi Bersama (via Router)</span>
+              </label>
+
+              <label
+                className={`flex-1 flex items-center gap-2 px-3 py-2 rounded-lg border text-xs cursor-pointer ${
+                  isDedicated
+                    ? 'border-[#E87D1E] bg-[#FFF8F1] font-semibold text-[#162A47]'
+                    : 'border-[#DDD4C7] text-[#475569]'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name={`wh-mode-${activeBrand.id}`}
+                  checked={isDedicated}
+                  onChange={() => handleSwitchMode('dedicated')}
+                  className="accent-[#E87D1E]"
+                />
+                <span>URL Webhook Khusus Klien Ini</span>
+              </label>
+            </div>
+          </div>
+
+          <div className="lg:col-span-5">
+            <label htmlFor="wh-account-tag" className="block text-xs font-semibold text-[#162A47] mb-1">
+              Tag / Handle Akun Klien (untuk Filter Router)
+            </label>
+            <input
+              id="wh-account-tag"
+              type="text"
+              value={brandOverride.accountTag || ''}
+              onChange={(e) => handleChangeAccountTag(e.target.value)}
+              placeholder={`Contoh: ${sampleTag}`}
+              className="w-full h-9 px-3 font-mono text-xs text-[#162A47] bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-lg focus:bg-white focus:border-[#1A7A62] focus:outline-none"
+            />
+          </div>
         </div>
 
         {/* Provider Selector */}
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold text-[#475569]">Platform target:</span>
+          <span className="text-xs font-semibold text-[#475569]">
+            Platform ({isDedicated ? `Khusus ${activeBrand.brandName}` : 'Agensi Bersama'}):
+          </span>
           {PROVIDERS.map((p) => {
-            const active = config.provider === p.id;
+            const active = effectiveConfig.provider === p.id;
             return (
               <button
                 key={p.id}
                 type="button"
-                onClick={() => onChangeConfig({ ...config, provider: p.id })}
+                onClick={() => updateEffectiveField({ provider: p.id })}
                 className={`h-8 px-3 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 ${
                   active
                     ? 'bg-[#162A47] text-white border-[#162A47]'
@@ -142,13 +347,15 @@ export function WebhookPublishPanel({
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
           <div className="md:col-span-6">
             <label htmlFor="wh-url" className="block text-xs font-semibold text-[#162A47] mb-1">
-              URL Webhook Target (Wajib HTTPS)
+              {isDedicated
+                ? `URL Webhook Khusus ${activeBrand.brandName} (Wajib HTTPS)`
+                : 'URL Webhook Agensi Bersama (Wajib HTTPS)'}
             </label>
             <input
               id="wh-url"
               type="url"
-              value={config.url}
-              onChange={(e) => onChangeConfig({ ...config, url: e.target.value })}
+              value={effectiveConfig.url}
+              onChange={(e) => updateEffectiveField({ url: e.target.value })}
               placeholder={activeProvider.placeholder}
               className="w-full h-10 px-3 font-mono text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
             />
@@ -160,9 +367,9 @@ export function WebhookPublishPanel({
             </label>
             <select
               id="wh-auth-header"
-              value={config.authHeader}
+              value={effectiveConfig.authHeader}
               onChange={(e) =>
-                onChangeConfig({ ...config, authHeader: e.target.value as WebhookAuthHeader })
+                updateEffectiveField({ authHeader: e.target.value as WebhookAuthHeader })
               }
               className="w-full h-10 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
             >
@@ -180,11 +387,11 @@ export function WebhookPublishPanel({
             <input
               id="wh-token"
               type="password"
-              disabled={config.authHeader === 'none'}
-              value={authToken}
-              onChange={(e) => onChangeAuthToken(e.target.value)}
+              disabled={effectiveConfig.authHeader === 'none'}
+              value={activeAuthToken}
+              onChange={(e) => onChangeAuthToken(tokenScopeKey, e.target.value)}
               placeholder={
-                config.authHeader === 'none'
+                effectiveConfig.authHeader === 'none'
                   ? 'Pilih header auth dulu'
                   : 'Hanya disimpan di sesi ini'
               }
@@ -196,10 +403,10 @@ export function WebhookPublishPanel({
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#E6DFD5]">
           <span className="text-xs text-[#64748B]">
-            URL Webhook disimpan di browser Anda; token auth hanya di memori sesi.{' '}
-            {readyItems.length > 0 && (
+            URL disimpan per klien di browser Anda; token auth hanya di memori sesi.{' '}
+            {activeBrandReadyItems.length > 0 && (
               <strong className="text-[#162A47]">
-                ({readyWithVisualCount}/{readyItems.length} item siap kirim sudah punya imageUrl)
+                ({activeReadyWithVisualCount}/{activeBrandReadyItems.length} item {activeBrand.brandName} sudah punya imageUrl)
               </strong>
             )}
           </span>
@@ -207,7 +414,7 @@ export function WebhookPublishPanel({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={isSending || !config.url.trim()}
+              disabled={isSending || !effectiveConfig.url.trim()}
               onClick={onSendTestPing}
               className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg disabled:opacity-50 whitespace-nowrap shrink-0"
             >
@@ -216,13 +423,13 @@ export function WebhookPublishPanel({
               ) : (
                 <Send className="w-3.5 h-3.5" />
               )}
-              <span>Kirim Tes Ping</span>
+              <span>Tes Ping ({activeBrand.brandName})</span>
             </button>
 
             <button
               type="button"
-              disabled={isSending || !config.url.trim() || readyItems.length === 0}
-              onClick={onSendBatchReady}
+              disabled={isSending || !effectiveConfig.url.trim() || activeBrandReadyItems.length === 0}
+              onClick={onSendActiveBrandReady}
               className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               {isSending ? (
@@ -230,8 +437,26 @@ export function WebhookPublishPanel({
               ) : (
                 <Send className="w-3.5 h-3.5" />
               )}
-              <span>Kirim Semua Approved &amp; Scheduled ({readyItems.length})</span>
+              <span>
+                Kirim {activeBrand.brandName} ({activeBrandReadyItems.length})
+              </span>
             </button>
+
+            {otherBrandsReadyCount > 0 && (
+              <button
+                type="button"
+                disabled={isSending || allReadyItems.length === 0}
+                onClick={onSendAllClientsAutoRoute}
+                className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg disabled:opacity-50 whitespace-nowrap shrink-0"
+              >
+                {isSending ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Users className="w-3.5 h-3.5" />
+                )}
+                <span>Auto-Route Semua Klien ({allReadyItems.length})</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -242,15 +467,15 @@ export function WebhookPublishPanel({
         )}
       </div>
 
-      {/* Step-by-step Connection Guide: Make.com (Recommended), n8n, Zapier */}
+      {/* Step-by-step Multi-Account Connection Guide */}
       <div className="p-5 bg-white border border-[#E6DFD5] rounded-xl space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-bold text-[#162A47]">
-              Panduan Koneksi Otomasi (Make.com · n8n · Zapier)
+              Panduan Multi-Akun / Multi-Klien (Make.com · n8n · Zapier)
             </h3>
             <p className="text-xs text-[#64748B] mt-0.5">
-              Rekomendasi utama: <strong>Make.com</strong> (paling cepat untuk Instagram Business, Meta Ads &amp; WordPress) atau <strong>n8n</strong> (biaya paling hemat untuk skala besar).
+              Setiap item di <code className="font-mono text-[#162A47]">items[]</code> kini membawa <code className="font-mono text-[#162A47]">brandName</code> dan <code className="font-mono text-[#162A47]">accountTag</code> agar 1 skenario bisa melayani banyak akun klien sekaligus.
             </p>
           </div>
           <div className="flex items-center gap-1 p-1 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg self-start">
@@ -287,18 +512,17 @@ export function WebhookPublishPanel({
         {guideTab === 'make' && (
           <ol className="text-xs text-[#334155] space-y-2 list-decimal pl-5 leading-relaxed">
             <li>
-              Buat Scenario baru di <strong>Make.com</strong>, tambahkan modul <strong>Webhooks &gt; Custom webhook</strong>, salin URL HTTPS-nya, tempel di atas lalu klik <strong>Kirim Tes Ping</strong> agar Make mengenali struktur JSON.
+              Klik <strong>Detect new values</strong> di modul Webhook Make.com lalu kirim 1 item dari Marketeam AI agar field baru <code className="font-mono text-[#162A47]">brandName</code> &amp; <code className="font-mono text-[#162A47]">accountTag</code> ikut terbaca di Iterator.
             </li>
             <li>
-              Tambahkan modul <strong>Flow Control &gt; Iterator</strong> dengan Array = <code className="font-mono text-[#162A47]">items[]</code> agar pengiriman massal diproses satu per satu.
-            </li>
-            <li>
-              Tambahkan <strong>Router</strong> berdasarkan <code className="font-mono text-[#162A47]">channel</code>:
+              Pada modul <strong>Router</strong>, buat 1 cabang untuk setiap klien dengan <strong>Filter</strong>:
               <span className="block mt-1 text-[#475569]">
-                • <strong>Instagram:</strong> Modul <em>Instagram for Business &gt; Create a Photo Post</em> — isi <strong>Photo URL</strong> = <code className="font-mono">imageUrl</code> dan <strong>Caption</strong> = <code className="font-mono">body</code>.<br />
-                • <strong>Website / SEO:</strong> Modul <em>WordPress &gt; Create a Post</em> — isi <strong>Title</strong> = <code className="font-mono">title</code>, <strong>Content</strong> = <code className="font-mono">body</code>.<br />
-                • <strong>Jadwal 30 Hari / TikTok / Meta Ads:</strong> Simpan dulu ke <strong>Google Sheets / Notion / Buffer</strong> menggunakan <code className="font-mono">scheduledFor</code> + <code className="font-mono">imageUrl</code>.
+                • <strong>Klien A (mis. {activeBrand.brandName}):</strong> Filter <code className="font-mono">2. brandName</code> Contains <code className="font-mono">{activeBrand.brandName}</code> (atau <code className="font-mono">2. accountTag</code> = <code className="font-mono">{sampleTag}</code>) <strong>AND</strong> <code className="font-mono">2. channel</code> Contains <code className="font-mono">Instagram</code> <strong>AND</strong> <code className="font-mono">2. imageUrl</code> Exists.<br />
+                • <strong>Klien B, C, dst.:</strong> Cukup duplikasi cabang &amp; ganti Filter + pilih <strong>Page</strong> IG Business klien tersebut.
               </span>
+            </li>
+            <li>
+              Jika suatu klien memakai akun Make.com sendiri, cukup pilih kliennya di atas → aktifkan mode <strong>URL Webhook Khusus Klien Ini</strong> → tempel URL Webhook milik klien tersebut.
             </li>
           </ol>
         )}
@@ -306,13 +530,13 @@ export function WebhookPublishPanel({
         {guideTab === 'n8n' && (
           <ol className="text-xs text-[#334155] space-y-2 list-decimal pl-5 leading-relaxed">
             <li>
-              Tambahkan node <strong>Webhook</strong> (HTTP Method: <code className="font-mono">POST</code>, Header Auth opsional <code className="font-mono">X-Webhook-Secret</code>), salin Production URL HTTPS-nya ke form di atas.
+              Gunakan node <strong>Webhook</strong> (<code className="font-mono">POST</code>) lalu <strong>Split Out</strong> pada <code className="font-mono text-[#162A47]">body.items</code>.
             </li>
             <li>
-              Tambahkan node <strong>Split Out</strong> pada field <code className="font-mono text-[#162A47]">body.items</code> agar tiap konten di antrean menjadi satu item terpisah.
+              Pasang node <strong>Switch</strong> berdasarkan <code className="font-mono text-[#162A47]">{'{{ $json.accountTag || $json.brandName }}'}</code> untuk memisahkan rute per akun klien.
             </li>
             <li>
-              Hubungkan ke node <strong>Switch</strong> berdasarkan <code className="font-mono text-[#162A47]">{'{{ $json.channel }}'}</code> lalu teruskan <code className="font-mono">{'{{ $json.imageUrl }}'}</code> dan <code className="font-mono">{'{{ $json.body }}'}</code> ke node <strong>Meta Graph API (HTTP Request)</strong>, <strong>WordPress</strong>, <strong>Buffer</strong>, atau <strong>Google Sheets</strong>.
+              Di tiap cabang klien, kirim <code className="font-mono">{'{{ $json.imageUrl }}'}</code> dan <code className="font-mono">{'{{ $json.body }}'}</code> ke Meta Graph API / WordPress / Buffer menggunakan kredensial klien masing-masing.
             </li>
           </ol>
         )}
@@ -320,13 +544,10 @@ export function WebhookPublishPanel({
         {guideTab === 'zapier' && (
           <ol className="text-xs text-[#334155] space-y-2 list-decimal pl-5 leading-relaxed">
             <li>
-              Buat Zap baru dengan trigger <strong>Webhooks by Zapier &gt; Catch Hook</strong>, salin URL-nya ke Marketeam AI lalu klik <strong>Kirim Tes Ping</strong> (memerlukan paket berbayar Zapier untuk Webhooks).
+              Untuk Zapier, cara paling rapi mengelola banyak klien adalah memilih mode <strong>URL Webhook Khusus Klien Ini</strong> pada tiap Brand Brain di atas, sehingga tiap klien punya Zap tersendiri.
             </li>
             <li>
-              Gunakan <strong>Looping by Zapier</strong> pada array <code className="font-mono text-[#162A47]">items</code>, lalu tambahkan <strong>Paths</strong> berdasarkan <code className="font-mono">channel</code>.
-            </li>
-            <li>
-              Petakan field <code className="font-mono text-[#162A47]">imageUrl</code> ke kolom Photo/Image URL dan <code className="font-mono text-[#162A47]">body</code> ke kolom Caption pada action <strong>Instagram for Business</strong>, <strong>Buffer</strong>, atau <strong>WordPress</strong>.
+              Atau gunakan 1 Zap dengan <strong>Looping by Zapier</strong> pada <code className="font-mono text-[#162A47]">items</code> lalu <strong>Paths</strong> berdasarkan <code className="font-mono">brandName</code> dan <code className="font-mono">channel</code>.
             </li>
           </ol>
         )}
@@ -335,7 +556,7 @@ export function WebhookPublishPanel({
       {/* Dispatch Logs */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-[#162A47]">Riwayat Pengiriman Webhook</h3>
+          <h3 className="text-sm font-bold text-[#162A47]">Riwayat Pengiriman Webhook (Multi-Klien)</h3>
           <span className="font-mono text-xs text-[#64748B] tabular-nums">
             {logs.length} log terakhir
           </span>
@@ -343,7 +564,7 @@ export function WebhookPublishPanel({
 
         {logs.length === 0 ? (
           <div className="p-8 text-center border border-dashed border-[#DDD4C7] rounded-xl text-xs text-[#64748B]">
-            Belum ada pengiriman webhook. Masukkan URL HTTPS Make.com / n8n / Zapier lalu klik <strong>Kirim Tes Ping</strong> untuk menguji koneksi.
+            Belum ada pengiriman webhook. Masukkan URL HTTPS Make.com / n8n / Zapier lalu klik <strong>Tes Ping</strong> untuk menguji koneksi.
           </div>
         ) : (
           <div className="overflow-x-auto border border-[#E6DFD5] rounded-xl">
@@ -351,6 +572,7 @@ export function WebhookPublishPanel({
               <thead>
                 <tr className="bg-[#F7F3EC] border-b border-[#E6DFD5] text-[#475569]">
                   <th className="py-2.5 px-4 font-semibold whitespace-nowrap">Waktu</th>
+                  <th className="py-2.5 px-4 font-semibold whitespace-nowrap">Klien / Brand</th>
                   <th className="py-2.5 px-4 font-semibold whitespace-nowrap">Target</th>
                   <th className="py-2.5 px-4 font-semibold whitespace-nowrap">Jumlah</th>
                   <th className="py-2.5 px-4 font-semibold whitespace-nowrap">Status</th>
@@ -362,6 +584,9 @@ export function WebhookPublishPanel({
                   <tr key={log.id} className="hover:bg-[#FAF6F0]/70">
                     <td className="py-2.5 px-4 font-mono tabular-nums text-[#475569] whitespace-nowrap">
                       {new Date(log.sentAt).toLocaleString('id-ID')}
+                    </td>
+                    <td className="py-2.5 px-4 font-semibold text-[#162A47] whitespace-nowrap">
+                      {log.brandName || 'Umum'}
                     </td>
                     <td className="py-2.5 px-4 font-mono text-[#162A47] whitespace-nowrap">
                       [{log.provider}] {log.urlHost}

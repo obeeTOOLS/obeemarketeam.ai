@@ -172,6 +172,7 @@ export function requestWebhookPublish(params: {
   authHeader: WebhookAuthHeader;
   authToken?: string;
   brandName: string;
+  accountTag?: string;
   items: ContentQueueItem[];
   isTest?: boolean;
 }) {

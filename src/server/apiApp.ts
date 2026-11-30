@@ -712,6 +712,7 @@ export function createApiApp(): Express {
         authHeader,
         authToken,
         brandName,
+        accountTag,
         items,
         isTest,
       } = req.body ?? {};
@@ -734,18 +735,31 @@ export function createApiApp(): Express {
           : 'custom';
       const sentAt = new Date().toISOString();
       const publicBaseUrl = getPublicBaseUrl(req);
+      const safeBrandName =
+        typeof brandName === 'string' && brandName.trim()
+          ? brandName.trim().slice(0, 120)
+          : 'Marketeam AI Brand';
+      const safeAccountTag =
+        typeof accountTag === 'string' ? accountTag.trim().slice(0, 120) : '';
 
       const outboundPayload = {
         event: isTest ? 'marketeam.webhook.test' : 'marketeam.content.publish',
         source: 'Marketeam AI',
         provider: safeProvider,
         sentAt,
-        brandName: typeof brandName === 'string' ? brandName.slice(0, 120) : 'Marketeam AI Brand',
+        brandName: safeBrandName,
+        accountTag: safeAccountTag,
         itemCount: itemList.length,
         items: itemList.map((raw) => {
           const item = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+          const itemBrandName =
+            typeof item.brandName === 'string' && item.brandName.trim()
+              ? item.brandName.trim().slice(0, 120)
+              : safeBrandName;
           return {
             id: typeof item.id === 'string' ? item.id : '',
+            brandName: itemBrandName,
+            accountTag: safeAccountTag,
             title: typeof item.title === 'string' ? item.title : '',
             channel: typeof item.channel === 'string' ? item.channel : '',
             contentType: typeof item.contentType === 'string' ? item.contentType : '',

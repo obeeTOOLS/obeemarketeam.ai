@@ -1,11 +1,13 @@
 import {
   BRAND_BRAIN_PRESETS,
   type BrandBrain,
+  type BrandWebhookOverride,
   type CampaignKit,
   type ContentCalendarOutput,
   type ContentQueueItem,
   type WebhookConfig,
   type WebhookDispatchLog,
+  type WebhookProfilesStore,
 } from '../shared/marketingTypes';
 
 const STORAGE_KEYS = {
@@ -15,6 +17,7 @@ const STORAGE_KEYS = {
   queue: 'marketeam_ai_queue_v1',
   calendars: 'marketeam_ai_calendars_v1',
   webhookConfig: 'marketeam_ai_webhook_config_v1',
+  webhookProfiles: 'marketeam_ai_webhook_profiles_v2',
   webhookLogs: 'marketeam_ai_webhook_logs_v1',
 };
 
@@ -84,24 +87,29 @@ export function saveCalendarsByBrand(map: Record<string, ContentCalendarOutput>)
   safeWrite(STORAGE_KEYS.calendars, map);
 }
 
-export function loadWebhookConfig(): WebhookConfig {
-  const stored = safeRead<Partial<WebhookConfig>>(STORAGE_KEYS.webhookConfig, {});
+function sanitizeStoredWebhookConfig(raw: Partial<WebhookConfig> | undefined): WebhookConfig {
   return {
     provider:
-      stored.provider === 'make' ||
-      stored.provider === 'n8n' ||
-      stored.provider === 'zapier' ||
-      stored.provider === 'custom'
-        ? stored.provider
+      raw?.provider === 'make' ||
+      raw?.provider === 'n8n' ||
+      raw?.provider === 'zapier' ||
+      raw?.provider === 'custom'
+        ? raw.provider
         : 'make',
-    url: typeof stored.url === 'string' ? stored.url : '',
+    url: typeof raw?.url === 'string' ? raw.url : '',
     authHeader:
-      stored.authHeader === 'Authorization' ||
-      stored.authHeader === 'X-API-Key' ||
-      stored.authHeader === 'X-Webhook-Secret'
-        ? stored.authHeader
+      raw?.authHeader === 'Authorization' ||
+      raw?.authHeader === 'X-API-Key' ||
+      raw?.authHeader === 'X-Webhook-Secret'
+        ? raw.authHeader
         : 'none',
+    accountTag: typeof raw?.accountTag === 'string' ? raw.accountTag : '',
   };
+}
+
+export function loadWebhookConfig(): WebhookConfig {
+  const stored = safeRead<Partial<WebhookConfig>>(STORAGE_KEYS.webhookConfig, {});
+  return sanitizeStoredWebhookConfig(stored);
 }
 
 export function saveWebhookConfig(config: WebhookConfig): void {
@@ -110,6 +118,58 @@ export function saveWebhookConfig(config: WebhookConfig): void {
     provider: config.provider,
     url: config.url,
     authHeader: config.authHeader,
+    accountTag: config.accountTag || '',
+  });
+}
+
+export function loadWebhookProfiles(): WebhookProfilesStore {
+  const stored = safeRead<Partial<WebhookProfilesStore> | null>(STORAGE_KEYS.webhookProfiles, null);
+  const legacy = loadWebhookConfig();
+
+  if (!stored || typeof stored !== 'object') {
+    return {
+      shared: legacy,
+      byBrand: {},
+    };
+  }
+
+  const shared = sanitizeStoredWebhookConfig(stored.shared ?? legacy);
+  const rawByBrand = stored.byBrand && typeof stored.byBrand === 'object' ? stored.byBrand : {};
+  const byBrand: Record<string, BrandWebhookOverride> = {};
+
+  for (const [brandId, entry] of Object.entries(rawByBrand)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const base = sanitizeStoredWebhookConfig(entry);
+    byBrand[brandId] = {
+      ...base,
+      mode: entry.mode === 'dedicated' ? 'dedicated' : 'shared',
+    };
+  }
+
+  return { shared, byBrand };
+}
+
+export function saveWebhookProfiles(store: WebhookProfilesStore): void {
+  // Never store auth tokens — only non-secret routing URLs, providers, headers, and account tags
+  const cleanByBrand: Record<string, BrandWebhookOverride> = {};
+  for (const [brandId, entry] of Object.entries(store.byBrand)) {
+    cleanByBrand[brandId] = {
+      mode: entry.mode === 'dedicated' ? 'dedicated' : 'shared',
+      provider: entry.provider,
+      url: entry.url,
+      authHeader: entry.authHeader,
+      accountTag: entry.accountTag || '',
+    };
+  }
+
+  safeWrite(STORAGE_KEYS.webhookProfiles, {
+    shared: {
+      provider: store.shared.provider,
+      url: store.shared.url,
+      authHeader: store.shared.authHeader,
+      accountTag: store.shared.accountTag || '',
+    },
+    byBrand: cleanByBrand,
   });
 }
 
@@ -118,5 +178,5 @@ export function loadWebhookLogs(): WebhookDispatchLog[] {
 }
 
 export function saveWebhookLogs(logs: WebhookDispatchLog[]): void {
-  safeWrite(STORAGE_KEYS.webhookLogs, logs.slice(0, 15));
+  safeWrite(STORAGE_KEYS.webhookLogs, logs.slice(0, 20));
 }
