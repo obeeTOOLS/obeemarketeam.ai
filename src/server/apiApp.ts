@@ -1,0 +1,829 @@
+import { randomUUID } from 'crypto';
+import { lookup as dnsLookup } from 'dns/promises';
+import express, { type Express, type Request, type Response } from 'express';
+import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'fs/promises';
+import { isIP } from 'net';
+import path from 'path';
+import {
+  AGENT_METADATA,
+  AGENT_MODELS,
+  RAW_SYSTEM_PROMPTS,
+} from './agentPrompts.ts';
+import { AGENT_RESPONSE_SCHEMAS } from './agentSchemas.ts';
+import {
+  runAdsFromAnalysis,
+  runAgentRevision,
+  runBrandBrainUrlIngest,
+  runCampaignAnalyst,
+  runContentCalendarGenerator,
+  runContentCopywriter,
+  runGuardrailAudit,
+  runMarketResearcher,
+  runOrchestratorBrief,
+  runPerformanceAds,
+  runSeoWriter,
+} from './geminiAgents.ts';
+import {
+  BRAND_BRAIN_PRESETS,
+  type AbTestRecommendation,
+  type AdObjective,
+  type AgentKey,
+  type BrandBrain,
+  type CampaignAnalysisOutput,
+  type CampaignMetricsInput,
+  type OutputLanguage,
+} from '../shared/marketingTypes.ts';
+
+const VALID_AGENTS: AgentKey[] = [
+  'orchestrator',
+  'researcher',
+  'copywriter',
+  'ads',
+  'seo',
+  'analyst',
+];
+
+const ALLOWED_WEBHOOK_AUTH_HEADERS = new Set([
+  'Authorization',
+  'X-API-Key',
+  'X-Webhook-Secret',
+]);
+
+const MEDIA_DIR = path.resolve('/tmp/marketeam-media');
+const MAX_MEDIA_BYTES = 5 * 1024 * 1024; // 5 MB decoded image cap
+const MAX_STORED_MEDIA_FILES = 80;
+const MEDIA_FILENAME_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg|webp)$/i;
+const VALID_ASPECT_RATIOS = new Set(['1:1', '4:5', '9:16', '16:9']);
+
+function isValidBrand(brand: unknown): brand is BrandBrain {
+  if (!brand || typeof brand !== 'object') return false;
+  const b = brand as Record<string, unknown>;
+  return typeof b.brandName === 'string' && b.brandName.trim().length > 0;
+}
+
+function normalizeLanguage(lang: unknown): OutputLanguage {
+  return lang === 'en' ? 'en' : 'id';
+}
+
+function normalizeObjective(obj: unknown): AdObjective {
+  if (obj === 'Traffic' || obj === 'Leads' || obj === 'Sales') return obj;
+  return 'Sales';
+}
+
+function sanitizePublicUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withScheme);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      !host.includes('.')
+    ) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function isPrivateOrReservedIp(ip: string): boolean {
+  const normalized = ip.toLowerCase().trim();
+  if (normalized.startsWith('::ffff:')) {
+    return isPrivateOrReservedIp(normalized.slice(7));
+  }
+  const version = isIP(normalized);
+  if (version === 4) {
+    const parts = normalized.split('.').map((n) => Number.parseInt(n, 10));
+    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (version === 6) {
+    if (normalized === '::1' || normalized === '::') return true;
+    if (normalized.startsWith('fc') || normalized.startsWith('fd')) return true;
+    if (
+      normalized.startsWith('fe8') ||
+      normalized.startsWith('fe9') ||
+      normalized.startsWith('fea') ||
+      normalized.startsWith('feb')
+    ) {
+      return true;
+    }
+    return false;
+  }
+  return true;
+}
+
+async function validateOutboundWebhookUrl(
+  raw: unknown
+): Promise<{ url: string; host: string } | { error: string }> {
+  if (typeof raw !== 'string' || !raw.trim()) {
+    return { error: 'Masukkan URL Webhook HTTPS yang valid (contoh: https://hook.eu2.make.com/...).' };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw.trim());
+  } catch {
+    return { error: 'Format URL Webhook tidak valid.' };
+  }
+  if (parsed.protocol !== 'https:') {
+    return { error: 'Webhook Auto-Publish hanya mengizinkan protokol HTTPS yang aman.' };
+  }
+  if (parsed.username || parsed.password) {
+    return { error: 'URL Webhook tidak boleh menyertakan kredensial user:password di dalam URL.' };
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host === 'localhost' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    !host.includes('.')
+  ) {
+    return { error: 'Host internal/lokal tidak diizinkan untuk Webhook.' };
+  }
+  if (isIP(host) && isPrivateOrReservedIp(host)) {
+    return { error: 'Alamat IP privat atau internal tidak diizinkan untuk Webhook.' };
+  }
+
+  try {
+    const records = await dnsLookup(host, { all: true });
+    if (!records.length || records.some((rec) => isPrivateOrReservedIp(rec.address))) {
+      return { error: 'Domain Webhook mengarah ke alamat jaringan privat/internal yang diblokir.' };
+    }
+  } catch {
+    return { error: `Domain Webhook "${host}" tidak dapat ditemukan melalui DNS.` };
+  }
+
+  return { url: parsed.toString(), host };
+}
+
+function detectImageFormatFromMagicBytes(
+  buf: Buffer
+): { ext: 'png' | 'jpg' | 'webp'; mimeType: string } | null {
+  if (buf.length < 12) return null;
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return { ext: 'png', mimeType: 'image/png' };
+  }
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return { ext: 'jpg', mimeType: 'image/jpeg' };
+  }
+  if (
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return { ext: 'webp', mimeType: 'image/webp' };
+  }
+  return null;
+}
+
+function getPublicBaseUrl(req: Request): string {
+  const envUrl = process.env.APP_URL?.trim();
+  if (envUrl && /^https?:\/\//i.test(envUrl)) {
+    return envUrl.replace(/\/+$/, '');
+  }
+  const forwardedHost = req.get('x-forwarded-host')?.split(',')[0]?.trim();
+  const host = forwardedHost || req.get('host');
+  if (host) {
+    const forwardedProto = req.get('x-forwarded-proto')?.split(',')[0]?.trim();
+    const proto = forwardedProto || req.protocol || 'https';
+    return `${proto}://${host}`;
+  }
+  const vercelUrl = process.env.VERCEL_URL?.trim();
+  if (vercelUrl) {
+    return `https://${vercelUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, '')}`;
+  }
+  return `http://localhost:${Number(process.env.PORT) || 3000}`;
+}
+
+function sanitizeWebhookImageUrl(raw: unknown, baseUrl: string): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/api/media/')) {
+    const filename = trimmed.slice('/api/media/'.length);
+    return MEDIA_FILENAME_RE.test(filename) ? `${baseUrl}/api/media/${filename}` : '';
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
+async function pruneOldMediaFiles(): Promise<void> {
+  try {
+    const names = await readdir(MEDIA_DIR);
+    if (names.length <= MAX_STORED_MEDIA_FILES) return;
+    const stats = await Promise.all(
+      names
+        .filter((name) => MEDIA_FILENAME_RE.test(name))
+        .map(async (name) => {
+          const fullPath = path.resolve(MEDIA_DIR, name);
+          const info = await stat(fullPath).catch(() => null);
+          return info ? { fullPath, mtimeMs: info.mtimeMs } : null;
+        })
+    );
+    const sorted = stats
+      .filter((item): item is { fullPath: string; mtimeMs: number } => Boolean(item))
+      .sort((a, b) => a.mtimeMs - b.mtimeMs);
+    const excess = sorted.length - MAX_STORED_MEDIA_FILES;
+    for (let i = 0; i < excess; i += 1) {
+      await unlink(sorted[i].fullPath).catch(() => undefined);
+    }
+  } catch {
+    // non-fatal cleanup error
+  }
+}
+
+export function createApiApp(): Express {
+  const app = express();
+  app.set('trust proxy', true);
+  app.use(express.json({ limit: '8mb' }));
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({ ok: true, timestamp: new Date().toISOString() });
+  });
+
+  app.post('/api/media/upload', async (req: Request, res: Response) => {
+    try {
+      const { dataUrl, aspectRatio } = req.body ?? {};
+      if (typeof dataUrl !== 'string') {
+        res.status(400).json({ error: 'Data gambar base64 wajib dikirim.' });
+        return;
+      }
+
+      const match = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]+)$/i.exec(
+        dataUrl.trim()
+      );
+      if (!match) {
+        res.status(400).json({
+          error: 'Format gambar tidak didukung. Gunakan PNG, JPEG, atau WebP.',
+        });
+        return;
+      }
+
+      const buffer = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+      if (buffer.length === 0 || buffer.length > MAX_MEDIA_BYTES) {
+        res.status(400).json({
+          error: 'Ukuran gambar maksimal 5 MB.',
+        });
+        return;
+      }
+
+      const detected = detectImageFormatFromMagicBytes(buffer);
+      if (!detected) {
+        res.status(400).json({
+          error: 'File gambar tidak valid (header PNG/JPEG/WebP tidak cocok).',
+        });
+        return;
+      }
+
+      await mkdir(MEDIA_DIR, { recursive: true });
+      const filename = `${randomUUID()}.${detected.ext}`;
+      const targetPath = path.resolve(MEDIA_DIR, filename);
+      if (!targetPath.startsWith(MEDIA_DIR + path.sep)) {
+        res.status(400).json({ error: 'Nama file media tidak valid.' });
+        return;
+      }
+
+      await writeFile(targetPath, buffer);
+      void pruneOldMediaFiles();
+
+      const safeRatio =
+        typeof aspectRatio === 'string' && VALID_ASPECT_RATIOS.has(aspectRatio)
+          ? aspectRatio
+          : '1:1';
+      const baseUrl = getPublicBaseUrl(req);
+      const relativeUrl = `/api/media/${filename}`;
+
+      res.json({
+        data: {
+          imageUrl: `${baseUrl}${relativeUrl}`,
+          relativeUrl,
+          mimeType: detected.mimeType,
+          aspectRatio: safeRatio,
+          sizeBytes: buffer.length,
+        },
+        model: 'media-host',
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Gagal menyimpan file gambar.',
+      });
+    }
+  });
+
+  app.get('/api/media/:filename', async (req: Request, res: Response) => {
+    try {
+      const filename = String(req.params.filename || '');
+      if (!MEDIA_FILENAME_RE.test(filename)) {
+        res.status(400).json({ error: 'Invalid media identifier.' });
+        return;
+      }
+      const resolved = path.resolve(MEDIA_DIR, filename);
+      if (!resolved.startsWith(MEDIA_DIR + path.sep)) {
+        res.status(403).json({ error: 'Forbidden media path.' });
+        return;
+      }
+      const fileBytes = await readFile(resolved).catch(() => null);
+      if (!fileBytes) {
+        res.status(404).json({ error: 'Media not found.' });
+        return;
+      }
+      const ext = filename.split('.').pop()?.toLowerCase();
+      const mimeType =
+        ext === 'jpg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : 'image/png';
+
+      res.setHeader('Content-Type', mimeType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.send(fileBytes);
+    } catch {
+      res.status(500).json({ error: 'Failed to serve media.' });
+    }
+  });
+
+  app.get('/api/blueprint', (_req: Request, res: Response) => {
+    res.json({
+      models: AGENT_MODELS,
+      prompts: VALID_AGENTS.map((key) => ({
+        key,
+        title: AGENT_METADATA[key].title,
+        model: AGENT_MODELS[key],
+        roleSummary: AGENT_METADATA[key].roleSummary,
+        systemPrompt: RAW_SYSTEM_PROMPTS[key],
+      })),
+      brandBrainSchemaExample: BRAND_BRAIN_PRESETS[0],
+      campaignOutputSchemaOutline: AGENT_RESPONSE_SCHEMAS,
+    });
+  });
+
+  app.post('/api/orchestrator/brief', async (req: Request, res: Response) => {
+    try {
+      const { brand, goal, adObjective, language } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Brand Brain configuration with brandName is required.' });
+        return;
+      }
+      if (typeof goal !== 'string' || !goal.trim()) {
+        res.status(400).json({ error: 'Campaign goal is required.' });
+        return;
+      }
+      const data = await runOrchestratorBrief({
+        brand,
+        goal: goal.trim(),
+        adObjective: normalizeObjective(adObjective),
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: AGENT_MODELS.orchestrator });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Orchestrator failed.' });
+    }
+  });
+
+  app.post('/api/agents/researcher', async (req: Request, res: Response) => {
+    try {
+      const { brand, goal, orchestratorBrief, language, useSearchGrounding } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Brand Brain configuration is required.' });
+        return;
+      }
+      if (typeof goal !== 'string' || !goal.trim()) {
+        res.status(400).json({ error: 'Campaign goal is required.' });
+        return;
+      }
+      const data = await runMarketResearcher({
+        brand,
+        goal: goal.trim(),
+        orchestratorBrief,
+        language: normalizeLanguage(language),
+        useSearchGrounding: Boolean(useSearchGrounding),
+      });
+      res.json({ data, model: AGENT_MODELS.researcher });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Market Researcher failed.' });
+    }
+  });
+
+  app.post('/api/agents/copywriter', async (req: Request, res: Response) => {
+    try {
+      const { brand, goal, orchestratorBrief, marketResearch, language } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Brand Brain configuration is required.' });
+        return;
+      }
+      if (typeof goal !== 'string' || !goal.trim()) {
+        res.status(400).json({ error: 'Campaign goal is required.' });
+        return;
+      }
+      const data = await runContentCopywriter({
+        brand,
+        goal: goal.trim(),
+        orchestratorBrief,
+        marketResearch,
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: AGENT_MODELS.copywriter });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Copywriter failed.' });
+    }
+  });
+
+  app.post('/api/agents/ads', async (req: Request, res: Response) => {
+    try {
+      const { brand, goal, adObjective, orchestratorBrief, marketResearch, language } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Brand Brain configuration is required.' });
+        return;
+      }
+      if (typeof goal !== 'string' || !goal.trim()) {
+        res.status(400).json({ error: 'Campaign goal is required.' });
+        return;
+      }
+      const data = await runPerformanceAds({
+        brand,
+        goal: goal.trim(),
+        adObjective: normalizeObjective(adObjective),
+        orchestratorBrief,
+        marketResearch,
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: AGENT_MODELS.ads });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Performance Ads agent failed.' });
+    }
+  });
+
+  app.post('/api/agents/seo', async (req: Request, res: Response) => {
+    try {
+      const { brand, seedKeyword, searchIntent, campaignContext, language } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Brand Brain configuration is required.' });
+        return;
+      }
+      if (typeof seedKeyword !== 'string' || !seedKeyword.trim()) {
+        res.status(400).json({ error: 'Seed keyword is required.' });
+        return;
+      }
+      const data = await runSeoWriter({
+        brand,
+        seedKeyword: seedKeyword.trim(),
+        searchIntent:
+          typeof searchIntent === 'string' && searchIntent.trim()
+            ? searchIntent.trim()
+            : 'Informational to Commercial Investigation',
+        campaignContext: typeof campaignContext === 'string' ? campaignContext : undefined,
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: AGENT_MODELS.seo });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'SEO Writer failed.' });
+    }
+  });
+
+  app.post('/api/agents/analyst', async (req: Request, res: Response) => {
+    try {
+      const { brand, metrics, language } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Brand Brain configuration is required.' });
+        return;
+      }
+      if (!metrics || typeof metrics !== 'object') {
+        res.status(400).json({ error: 'Campaign metrics payload is required.' });
+        return;
+      }
+      const data = await runCampaignAnalyst({
+        brand,
+        metrics: metrics as CampaignMetricsInput,
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: AGENT_MODELS.analyst });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Campaign Analyst failed.' });
+    }
+  });
+
+  app.post('/api/agents/revise', async (req: Request, res: Response) => {
+    try {
+      const { agent, brand, language, previousOutput, feedback, campaignContext } = req.body ?? {};
+      if (!VALID_AGENTS.includes(agent as AgentKey)) {
+        res.status(400).json({ error: 'Invalid agent identifier.' });
+        return;
+      }
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Brand Brain configuration is required.' });
+        return;
+      }
+      if (typeof feedback !== 'string' || !feedback.trim()) {
+        res.status(400).json({ error: 'Revision feedback instruction is required.' });
+        return;
+      }
+      if (!previousOutput) {
+        res.status(400).json({ error: 'Previous output is required for revision.' });
+        return;
+      }
+      const data = await runAgentRevision({
+        agent: agent as AgentKey,
+        brand,
+        language: normalizeLanguage(language),
+        previousOutput,
+        feedback: feedback.trim(),
+        campaignContext: typeof campaignContext === 'string' ? campaignContext : undefined,
+      });
+      res.json({ data, model: AGENT_MODELS[agent as AgentKey] });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Agent revision failed.' });
+    }
+  });
+
+  app.post('/api/agents/ingest-url', async (req: Request, res: Response) => {
+    try {
+      const { brandUrl, competitorUrls, socialSnippet, language } = req.body ?? {};
+      const rawUrl = typeof brandUrl === 'string' ? brandUrl.trim() : '';
+      const validBrandUrl = rawUrl ? sanitizePublicUrl(rawUrl) : null;
+      const cleanedSnippet =
+        typeof socialSnippet === 'string' ? socialSnippet.trim().slice(0, 6000) : '';
+
+      if (rawUrl && !validBrandUrl) {
+        res.status(400).json({
+          error:
+            'Masukkan URL website atau media sosial publik yang valid (contoh: https://brandanda.com atau https://instagram.com/brandanda).',
+        });
+        return;
+      }
+
+      if (!validBrandUrl && cleanedSnippet.length < 25) {
+        res.status(400).json({
+          error:
+            'Masukkan URL website/media sosial publik, atau tempel Bio & contoh caption minimal 25 karakter.',
+        });
+        return;
+      }
+
+      const validCompetitors = Array.isArray(competitorUrls)
+        ? Array.from(
+            new Set(
+              competitorUrls
+                .map((u) => sanitizePublicUrl(u))
+                .filter((u): u is string => Boolean(u))
+            )
+          ).slice(0, 8)
+        : [];
+
+      const data = await runBrandBrainUrlIngest({
+        brandUrl: validBrandUrl ?? undefined,
+        competitorUrls: validCompetitors,
+        socialSnippet: cleanedSnippet || undefined,
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: AGENT_MODELS.researcher });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'URL Auto-Ingest gagal diproses.',
+      });
+    }
+  });
+
+  app.post('/api/agents/ads-from-analysis', async (req: Request, res: Response) => {
+    try {
+      const { brand, metrics, analysis, focusedAbTest, language } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Brand Brain configuration is required.' });
+        return;
+      }
+      if (!metrics || !analysis) {
+        res.status(400).json({ error: 'Metrics and analysis report are required.' });
+        return;
+      }
+      const data = await runAdsFromAnalysis({
+        brand,
+        metrics: metrics as CampaignMetricsInput,
+        analysis: analysis as CampaignAnalysisOutput,
+        focusedAbTest: focusedAbTest as AbTestRecommendation | undefined,
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: AGENT_MODELS.ads });
+    } catch (err) {
+      res.status(500).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Gagal menghasilkan variasi iklan optimasi dari hasil analisis.',
+      });
+    }
+  });
+
+  app.post('/api/agents/guardrail', async (req: Request, res: Response) => {
+    try {
+      const { brand, title, channel, body, language } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Brand Brain configuration is required.' });
+        return;
+      }
+      if (typeof body !== 'string' || !body.trim()) {
+        res.status(400).json({ error: 'Content body is required for guardrail check.' });
+        return;
+      }
+      const data = await runGuardrailAudit({
+        brand,
+        title: typeof title === 'string' ? title : 'Marketing Asset',
+        channel: typeof channel === 'string' ? channel : 'Social Media',
+        body: body.trim(),
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: AGENT_MODELS.analyst });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Guardrail audit failed.',
+      });
+    }
+  });
+
+  app.post('/api/agents/calendar', async (req: Request, res: Response) => {
+    try {
+      const { brand, monthTheme, startDate, totalSlots, channels, campaignContext, language } =
+        req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Brand Brain configuration is required.' });
+        return;
+      }
+      if (typeof monthTheme !== 'string' || !monthTheme.trim()) {
+        res.status(400).json({ error: 'Tema atau fokus konten bulanan wajib diisi.' });
+        return;
+      }
+      const safeChannels = Array.isArray(channels)
+        ? channels.filter((c): c is string => typeof c === 'string' && c.trim().length > 0).slice(0, 6)
+        : ['Instagram', 'TikTok', 'Email'];
+
+      const data = await runContentCalendarGenerator({
+        brand,
+        monthTheme: monthTheme.trim(),
+        startDate: typeof startDate === 'string' ? startDate : new Date().toISOString().slice(0, 10),
+        totalSlots: Number(totalSlots) || 15,
+        channels: safeChannels,
+        campaignContext: typeof campaignContext === 'string' ? campaignContext : undefined,
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: AGENT_MODELS.copywriter });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Gagal membuat Kalender Konten 30 Hari.',
+      });
+    }
+  });
+
+  app.post('/api/webhook/publish', async (req: Request, res: Response) => {
+    try {
+      const {
+        webhookUrl,
+        provider,
+        authHeader,
+        authToken,
+        brandName,
+        items,
+        isTest,
+      } = req.body ?? {};
+
+      const validated = await validateOutboundWebhookUrl(webhookUrl);
+      if ('error' in validated) {
+        res.status(400).json({ error: validated.error });
+        return;
+      }
+
+      const itemList = Array.isArray(items) ? items.slice(0, 30) : [];
+      if (!isTest && itemList.length === 0) {
+        res.status(400).json({ error: 'Minimal 1 item konten diperlukan untuk dikirim ke Webhook.' });
+        return;
+      }
+
+      const safeProvider =
+        provider === 'make' || provider === 'n8n' || provider === 'zapier' || provider === 'custom'
+          ? provider
+          : 'custom';
+      const sentAt = new Date().toISOString();
+      const publicBaseUrl = getPublicBaseUrl(req);
+
+      const outboundPayload = {
+        event: isTest ? 'marketeam.webhook.test' : 'marketeam.content.publish',
+        source: 'Marketeam AI',
+        provider: safeProvider,
+        sentAt,
+        brandName: typeof brandName === 'string' ? brandName.slice(0, 120) : 'Marketeam AI Brand',
+        itemCount: itemList.length,
+        items: itemList.map((raw) => {
+          const item = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+          return {
+            id: typeof item.id === 'string' ? item.id : '',
+            title: typeof item.title === 'string' ? item.title : '',
+            channel: typeof item.channel === 'string' ? item.channel : '',
+            contentType: typeof item.contentType === 'string' ? item.contentType : '',
+            status: typeof item.status === 'string' ? item.status : 'Scheduled',
+            scheduledFor: typeof item.scheduledFor === 'string' ? item.scheduledFor : '',
+            body: typeof item.body === 'string' ? item.body : '',
+            metadataSummary: typeof item.metadataSummary === 'string' ? item.metadataSummary : '',
+            imageUrl: sanitizeWebhookImageUrl(item.imageUrl, publicBaseUrl),
+            imageAspectRatio:
+              typeof item.imageAspectRatio === 'string' && VALID_ASPECT_RATIOS.has(item.imageAspectRatio)
+                ? item.imageAspectRatio
+                : '',
+          };
+        }),
+      };
+
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'User-Agent': 'Marketeam-AI-Webhook/1.0',
+      };
+
+      if (
+        typeof authHeader === 'string' &&
+        ALLOWED_WEBHOOK_AUTH_HEADERS.has(authHeader) &&
+        typeof authToken === 'string' &&
+        authToken.trim().length > 0
+      ) {
+        const sanitizedToken = authToken.replace(/[\r\n]/g, '').trim().slice(0, 512);
+        headers[authHeader] =
+          authHeader === 'Authorization' && !/^bearer\s+/i.test(sanitizedToken)
+            ? `Bearer ${sanitizedToken}`
+            : sanitizedToken;
+      }
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 10_000);
+
+      try {
+        const upstream = await fetch(validated.url, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(outboundPayload),
+          redirect: 'error',
+          signal: controller.signal,
+        });
+
+        const rawResp = await upstream.text().catch(() => '');
+        const responsePreview = rawResp.trim().slice(0, 350);
+
+        res.status(upstream.ok ? 200 : 502).json({
+          data: {
+            ok: upstream.ok,
+            statusCode: upstream.status,
+            urlHost: validated.host,
+            itemCount: itemList.length,
+            responsePreview: responsePreview || upstream.statusText || 'OK',
+            sentAt,
+          },
+          error: upstream.ok
+            ? undefined
+            : `Endpoint Webhook merespons status ${upstream.status}: ${responsePreview || upstream.statusText}`,
+        });
+      } catch (fetchErr) {
+        const isAbort = fetchErr instanceof Error && fetchErr.name === 'AbortError';
+        res.status(502).json({
+          error: isAbort
+            ? 'Koneksi ke Webhook melewati batas waktu (10 detik).'
+            : 'Gagal menghubungi endpoint Webhook. Pastikan URL aktif dan tidak melakukan redirect.',
+        });
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Pengiriman Webhook gagal diproses.',
+      });
+    }
+  });
+
+  return app;
+}

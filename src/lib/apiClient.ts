@@ -1,0 +1,186 @@
+import type {
+  AbTestRecommendation,
+  AdObjective,
+  AgentKey,
+  BlueprintPayload,
+  BrandBrain,
+  CampaignAnalysisOutput,
+  CampaignMetricsInput,
+  ContentCalendarOutput,
+  ContentQueueItem,
+  ContentStrategyOutput,
+  GuardrailCheckOutput,
+  ImageAspectRatio,
+  MarketResearchOutput,
+  OrchestratorBrief,
+  OutputLanguage,
+  PerformanceAdsOutput,
+  SeoContentOutput,
+  UploadedMediaResult,
+  UrlIngestResult,
+  WebhookAuthHeader,
+  WebhookProvider,
+  WebhookPublishResult,
+} from '../shared/marketingTypes';
+
+async function postJson<T>(url: string, body: unknown): Promise<{ data: T; model: string }> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = (await response.json()) as Record<string, unknown>;
+  } catch {
+    // Non-JSON response fallback
+  }
+
+  if (!response.ok) {
+    const message =
+      typeof payload.error === 'string'
+        ? payload.error
+        : `Request failed with status ${response.status}`;
+    throw new Error(message);
+  }
+
+  return payload as { data: T; model: string };
+}
+
+export async function fetchBlueprint(): Promise<BlueprintPayload> {
+  const response = await fetch('/api/blueprint');
+  if (!response.ok) {
+    throw new Error(`Gagal memuat blueprint (${response.status})`);
+  }
+  return (await response.json()) as BlueprintPayload;
+}
+
+export function requestOrchestratorBrief(params: {
+  brand: BrandBrain;
+  goal: string;
+  adObjective: AdObjective;
+  language: OutputLanguage;
+}) {
+  return postJson<OrchestratorBrief>('/api/orchestrator/brief', params);
+}
+
+export function requestMarketResearch(params: {
+  brand: BrandBrain;
+  goal: string;
+  orchestratorBrief?: OrchestratorBrief;
+  language: OutputLanguage;
+  useSearchGrounding: boolean;
+}) {
+  return postJson<MarketResearchOutput>('/api/agents/researcher', params);
+}
+
+export function requestContentCopy(params: {
+  brand: BrandBrain;
+  goal: string;
+  orchestratorBrief?: OrchestratorBrief;
+  marketResearch?: MarketResearchOutput;
+  language: OutputLanguage;
+}) {
+  return postJson<ContentStrategyOutput>('/api/agents/copywriter', params);
+}
+
+export function requestPerformanceAds(params: {
+  brand: BrandBrain;
+  goal: string;
+  adObjective: AdObjective;
+  orchestratorBrief?: OrchestratorBrief;
+  marketResearch?: MarketResearchOutput;
+  language: OutputLanguage;
+}) {
+  return postJson<PerformanceAdsOutput>('/api/agents/ads', params);
+}
+
+export function requestSeoArticle(params: {
+  brand: BrandBrain;
+  seedKeyword: string;
+  searchIntent: string;
+  campaignContext?: string;
+  language: OutputLanguage;
+}) {
+  return postJson<SeoContentOutput>('/api/agents/seo', params);
+}
+
+export function requestCampaignAnalysis(params: {
+  brand: BrandBrain;
+  metrics: CampaignMetricsInput;
+  language: OutputLanguage;
+}) {
+  return postJson<CampaignAnalysisOutput>('/api/agents/analyst', params);
+}
+
+export function requestAgentRevision<T>(params: {
+  agent: AgentKey;
+  brand: BrandBrain;
+  language: OutputLanguage;
+  previousOutput: T;
+  feedback: string;
+  campaignContext?: string;
+}) {
+  return postJson<T>('/api/agents/revise', params);
+}
+
+export function requestBrandBrainUrlIngest(params: {
+  brandUrl?: string;
+  competitorUrls: string[];
+  socialSnippet?: string;
+  language: OutputLanguage;
+}) {
+  return postJson<UrlIngestResult>('/api/agents/ingest-url', params);
+}
+
+export function requestAdsFromAnalysis(params: {
+  brand: BrandBrain;
+  metrics: CampaignMetricsInput;
+  analysis: CampaignAnalysisOutput;
+  focusedAbTest?: AbTestRecommendation;
+  language: OutputLanguage;
+}) {
+  return postJson<PerformanceAdsOutput>('/api/agents/ads-from-analysis', params);
+}
+
+export function requestGuardrailAudit(params: {
+  brand: BrandBrain;
+  title: string;
+  channel: string;
+  body: string;
+  language: OutputLanguage;
+}) {
+  return postJson<GuardrailCheckOutput>('/api/agents/guardrail', params);
+}
+
+export function requestContentCalendar(params: {
+  brand: BrandBrain;
+  monthTheme: string;
+  startDate: string;
+  totalSlots: number;
+  channels: string[];
+  campaignContext?: string;
+  language: OutputLanguage;
+}) {
+  return postJson<ContentCalendarOutput>('/api/agents/calendar', params);
+}
+
+export function requestWebhookPublish(params: {
+  webhookUrl: string;
+  provider: WebhookProvider;
+  authHeader: WebhookAuthHeader;
+  authToken?: string;
+  brandName: string;
+  items: ContentQueueItem[];
+  isTest?: boolean;
+}) {
+  return postJson<WebhookPublishResult>('/api/webhook/publish', params);
+}
+
+export function uploadQueueVisualMedia(params: {
+  dataUrl: string;
+  aspectRatio: ImageAspectRatio;
+}) {
+  return postJson<UploadedMediaResult>('/api/media/upload', params);
+}

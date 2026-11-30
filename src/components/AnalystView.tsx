@@ -1,0 +1,801 @@
+import {
+  ArrowRight,
+  Download,
+  FileSpreadsheet,
+  Loader2,
+  Play,
+  PlusCircle,
+  RotateCcw,
+  Upload,
+} from 'lucide-react';
+import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  requestAdsFromAnalysis,
+  requestAgentRevision,
+  requestCampaignAnalysis,
+} from '../lib/apiClient';
+import { downloadSampleAdsCsv, parseAdsReportCsv } from '../lib/csvMetricsParser';
+import {
+  buildQueueItemFromGoogleAd,
+  buildQueueItemFromMetaAd,
+  exportJsonFile,
+} from '../lib/exporters';
+import {
+  SAMPLE_METRICS_PRESETS,
+  type AbTestRecommendation,
+  type BrandBrain,
+  type CampaignAnalysisOutput,
+  type CampaignMetricsInput,
+  type ContentQueueItem,
+  type OutputLanguage,
+  type ParsedCsvCampaignRow,
+  type PerformanceAdsOutput,
+} from '../shared/marketingTypes';
+import { RefineBar } from './RefineBar';
+
+interface AnalystViewProps {
+  activeBrand: BrandBrain;
+  onAddQueueItems: (items: ContentQueueItem[]) => void;
+  onNotify: (message: string) => void;
+}
+
+export function AnalystView({ activeBrand, onAddQueueItems, onNotify }: AnalystViewProps) {
+  const [metrics, setMetrics] = useState<CampaignMetricsInput>(SAMPLE_METRICS_PRESETS[0]);
+  const [language, setLanguage] = useState<OutputLanguage>(activeBrand.defaultLanguage);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [analysis, setAnalysis] = useState<CampaignAnalysisOutput | null>(null);
+  const [revisionCount, setRevisionCount] = useState(0);
+  const [isRevising, setIsRevising] = useState(false);
+  const [revisionError, setRevisionError] = useState<string | null>(null);
+
+  // CSV Import state
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [csvRows, setCsvRows] = useState<ParsedCsvCampaignRow[]>([]);
+  const [selectedCsvIndex, setSelectedCsvIndex] = useState<number>(0);
+  const [csvError, setCsvError] = useState<string | null>(null);
+
+  // Closed-Loop Challenger Ads state
+  const [isGeneratingAds, setIsGeneratingAds] = useState(false);
+  const [activeAbTestLabel, setActiveAbTestLabel] = useState<string | null>(null);
+  const [challengerAds, setChallengerAds] = useState<PerformanceAdsOutput | null>(null);
+  const [challengerError, setChallengerError] = useState<string | null>(null);
+
+  function updateField<K extends keyof CampaignMetricsInput>(
+    key: K,
+    value: CampaignMetricsInput[K]
+  ) {
+    setMetrics((prev) => ({ ...prev, [key]: value }));
+  }
+
+  function handleCsvFileChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setCsvError(null);
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const text = String(reader.result ?? '');
+        const rows = parseAdsReportCsv(text);
+        setCsvRows(rows);
+        setSelectedCsvIndex(0);
+        setMetrics(rows[0]);
+        setAnalysis(null);
+        setChallengerAds(null);
+        onNotify(
+          `${rows.length} baris kampanye berhasil dibaca dari "${file.name}". Baris pertama dimuat ke form.`
+        );
+      } catch (err) {
+        setCsvError(err instanceof Error ? err.message : 'Gagal membaca file CSV.');
+      }
+    };
+    reader.onerror = () => {
+      setCsvError('Tidak dapat membaca file CSV yang dipilih.');
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  }
+
+  async function handleAnalyze(e: FormEvent) {
+    e.preventDefault();
+    if (isAnalyzing) return;
+    setIsAnalyzing(true);
+    setError(null);
+    setChallengerAds(null);
+    setChallengerError(null);
+
+    try {
+      const res = await requestCampaignAnalysis({
+        brand: activeBrand,
+        metrics,
+        language,
+      });
+      setAnalysis(res.data);
+      setRevisionCount(0);
+      onNotify('Audit performa kampanye dan rencana A/B testing selesai dibuat.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal menganalisis performa kampanye.');
+    } finally {
+      setIsAnalyzing(false);
+    }
+  }
+
+  async function handleGenerateChallengerAds(focusedAbTest?: AbTestRecommendation, label?: string) {
+    if (!analysis || isGeneratingAds) return;
+    setIsGeneratingAds(true);
+    setChallengerError(null);
+    setActiveAbTestLabel(label ?? 'Seluruh Rekomendasi Audit');
+
+    try {
+      const res = await requestAdsFromAnalysis({
+        brand: activeBrand,
+        metrics,
+        analysis,
+        focusedAbTest,
+        language,
+      });
+      setChallengerAds(res.data);
+      onNotify('Variasi iklan Challenger (Meta & Google Ads) selesai dibuat dari hasil audit.');
+    } catch (err) {
+      setChallengerError(
+        err instanceof Error ? err.message : 'Gagal menghasilkan variasi iklan optimasi.'
+      );
+    } finally {
+      setIsGeneratingAds(false);
+    }
+  }
+
+  function handlePushAllChallengerAdsToQueue() {
+    if (!challengerAds) return;
+    const items: ContentQueueItem[] = [];
+    const meta = { brandName: activeBrand.brandName, revisionCount: 0 };
+    challengerAds.metaAds.forEach((ad) => items.push(buildQueueItemFromMetaAd(ad, meta)));
+    challengerAds.googleAds.forEach((ad) => items.push(buildQueueItemFromGoogleAd(ad, meta)));
+    onAddQueueItems(items);
+    onNotify(`${items.length} variasi iklan Challenger dikirim ke Content Queue.`);
+  }
+
+  async function handleRevise(feedback: string) {
+    if (!analysis) return;
+    setIsRevising(true);
+    setRevisionError(null);
+    try {
+      const res = await requestAgentRevision<CampaignAnalysisOutput>({
+        agent: 'analyst',
+        brand: activeBrand,
+        language,
+        previousOutput: analysis,
+        feedback,
+        campaignContext: `Metrics: ${JSON.stringify(metrics)}`,
+      });
+      setAnalysis(res.data);
+      setRevisionCount((c) => c + 1);
+      onNotify('Revisi laporan analisis selesai diterapkan.');
+    } catch (err) {
+      setRevisionError(err instanceof Error ? err.message : 'Gagal merevisi analisis.');
+    } finally {
+      setIsRevising(false);
+    }
+  }
+
+  function severityStyle(severity: string): string {
+    const s = severity.toLowerCase();
+    if (s.includes('high') || s.includes('tinggi') || s.includes('critical')) {
+      return 'text-[#DF5B42] font-bold';
+    }
+    if (s.includes('medium') || s.includes('sedang')) {
+      return 'text-[#D26D14] font-bold';
+    }
+    return 'text-[#1A7A62] font-bold';
+  }
+
+  return (
+    <div className="max-w-6xl mx-auto space-y-6">
+      <section className="bg-white border border-[#E6DFD5] rounded-2xl overflow-hidden shadow-[0_2px_12px_rgba(22,42,71,0.05)]">
+        <div className="bg-[#162A47] px-6 py-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+              Campaign Analyst & Closed-Loop Optimizer
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-300 mt-1">
+              Agent 5 (<span className="font-mono text-xs text-[#5EEAD4]">gemini-4-hydrogen · Deep</span>) — unggah CSV Meta/Google Ads atau isi metrik mentah, diagnosis bottleneck, lalu lahirkan iklan Challenger dalam 1 klik.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {SAMPLE_METRICS_PRESETS.map((preset, idx) => (
+              <button
+                key={preset.campaignTitle}
+                type="button"
+                onClick={() => {
+                  setMetrics(preset);
+                  setCsvRows([]);
+                }}
+                className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium text-white bg-[#233D63] hover:bg-[#2C4B78] border border-[#355582] rounded-lg whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Skenario {idx + 1}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* CSV Upload & Row Picker Strip */}
+        <div className="px-6 py-4 bg-[#FAF6F0] border-b border-[#E6DFD5] space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <FileSpreadsheet className="w-4 h-4 text-[#1A7A62] shrink-0" />
+              <div>
+                <div className="text-xs font-bold text-[#162A47]">
+                  Impor Laporan CSV Meta Ads / Google Ads
+                </div>
+                <div className="text-xs text-[#64748B]">
+                  Mendukung kolom otomatis: Campaign Name, Spend, Impressions, Clicks, CTR, CPC, Conversions, ROAS, Frequency.
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".csv,text/csv"
+                onChange={handleCsvFileChange}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>Upload File CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={downloadSampleAdsCsv}
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-[#162A47] bg-white border border-[#DDD4C7] hover:bg-[#F2EAE0] rounded-lg whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Contoh CSV</span>
+              </button>
+            </div>
+          </div>
+
+          {csvError && (
+            <p className="text-xs font-medium text-[#DF5B42]" role="alert">
+              {csvError}
+            </p>
+          )}
+
+          {csvRows.length > 0 && (
+            <div className="overflow-x-auto bg-white border border-[#E6DFD5] rounded-xl">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#F7F3EC] border-b border-[#E6DFD5] text-[#475569]">
+                    <th className="py-2 px-3 font-semibold">Pilih Baris Kampanye dari CSV</th>
+                    <th className="py-2 px-3 font-semibold">Platform</th>
+                    <th className="py-2 px-3 font-semibold text-right">CTR</th>
+                    <th className="py-2 px-3 font-semibold text-right">CPC</th>
+                    <th className="py-2 px-3 font-semibold text-right">ROAS</th>
+                    <th className="py-2 px-3 font-semibold text-right">Spend</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E6DFD5]">
+                  {csvRows.map((row, idx) => {
+                    const isSelected = idx === selectedCsvIndex;
+                    return (
+                      <tr
+                        key={`${row.campaignTitle}-${idx}`}
+                        onClick={() => {
+                          setSelectedCsvIndex(idx);
+                          setMetrics(row);
+                          setAnalysis(null);
+                          setChallengerAds(null);
+                        }}
+                        className={`cursor-pointer transition-colors ${
+                          isSelected ? 'bg-[#FAF6F0] font-semibold' : 'hover:bg-[#FAF6F0]/60'
+                        }`}
+                      >
+                        <td className="py-2.5 px-3 text-[#162A47]">
+                          <span className="inline-flex items-center gap-2">
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${
+                                isSelected ? 'bg-[#E87D1E]' : 'bg-[#CBD5E1]'
+                              }`}
+                            />
+                            <span className="truncate max-w-xs">{row.campaignTitle}</span>
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-[#475569] whitespace-nowrap">{row.channel}</td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">{row.ctr}%</td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                          {row.cpc.toLocaleString('id-ID')}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">{row.roas}x</td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          {row.currency} {row.adSpend.toLocaleString('id-ID')}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        <form onSubmit={handleAnalyze} className="p-6 space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="an-title" className="block text-xs font-semibold text-[#475569] mb-1.5">
+                Nama Kampanye
+              </label>
+              <input
+                id="an-title"
+                type="text"
+                required
+                value={metrics.campaignTitle}
+                onChange={(e) => updateField('campaignTitle', e.target.value)}
+                className="w-full h-10 px-3 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="an-channel" className="block text-xs font-semibold text-[#475569] mb-1.5">
+                Kanal Iklan / Platform
+              </label>
+              <input
+                id="an-channel"
+                type="text"
+                required
+                value={metrics.channel}
+                onChange={(e) => updateField('channel', e.target.value)}
+                className="w-full h-10 px-3 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <div>
+              <label htmlFor="an-ctr" className="block text-xs font-semibold text-[#475569] mb-1">
+                CTR (%)
+              </label>
+              <input
+                id="an-ctr"
+                type="number"
+                step="0.01"
+                value={metrics.ctr}
+                onChange={(e) => updateField('ctr', Number(e.target.value))}
+                className="w-full h-10 px-3 font-mono text-sm tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="an-cpc" className="block text-xs font-semibold text-[#475569] mb-1">
+                CPC ({metrics.currency})
+              </label>
+              <input
+                id="an-cpc"
+                type="number"
+                step="0.01"
+                value={metrics.cpc}
+                onChange={(e) => updateField('cpc', Number(e.target.value))}
+                className="w-full h-10 px-3 font-mono text-sm tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="an-roas" className="block text-xs font-semibold text-[#475569] mb-1">
+                ROAS (x)
+              </label>
+              <input
+                id="an-roas"
+                type="number"
+                step="0.05"
+                value={metrics.roas}
+                onChange={(e) => updateField('roas', Number(e.target.value))}
+                className="w-full h-10 px-3 font-mono text-sm tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="an-er" className="block text-xs font-semibold text-[#475569] mb-1">
+                Engagement (%)
+              </label>
+              <input
+                id="an-er"
+                type="number"
+                step="0.1"
+                value={metrics.engagementRate}
+                onChange={(e) => updateField('engagementRate', Number(e.target.value))}
+                className="w-full h-10 px-3 font-mono text-sm tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="an-cvr" className="block text-xs font-semibold text-[#475569] mb-1">
+                Conv. Rate (%)
+              </label>
+              <input
+                id="an-cvr"
+                type="number"
+                step="0.05"
+                value={metrics.conversionRate}
+                onChange={(e) => updateField('conversionRate', Number(e.target.value))}
+                className="w-full h-10 px-3 font-mono text-sm tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="an-spend" className="block text-xs font-semibold text-[#475569] mb-1">
+                Ad Spend ({metrics.currency})
+              </label>
+              <input
+                id="an-spend"
+                type="number"
+                step="1"
+                value={metrics.adSpend}
+                onChange={(e) => updateField('adSpend', Number(e.target.value))}
+                className="w-full h-10 px-3 font-mono text-sm tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-start">
+            <div className="md:col-span-3">
+              <label htmlFor="an-notes" className="block text-xs font-semibold text-[#475569] mb-1.5">
+                Konteks Tambahan (Frekuensi, Format Kreatif, Funnel, atau Catatan Lapangan)
+              </label>
+              <textarea
+                id="an-notes"
+                rows={2}
+                value={metrics.notes}
+                onChange={(e) => updateField('notes', e.target.value)}
+                placeholder="Contoh: Frekuensi iklan 3.8, traffic diarahkan ke homepage, belum pakai video UGC..."
+                className="w-full px-3.5 py-2 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="an-currency" className="block text-xs font-semibold text-[#475569] mb-1.5">
+                Mata Uang
+              </label>
+              <select
+                id="an-currency"
+                value={metrics.currency}
+                onChange={(e) => updateField('currency', e.target.value)}
+                className="w-full h-10 px-3 text-sm font-mono text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+              >
+                <option value="IDR">IDR (Rp)</option>
+                <option value="USD">USD ($)</option>
+                <option value="SGD">SGD (S$)</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#E6DFD5]">
+            <div className="flex items-center gap-1 p-1 bg-[#F7F3EC] border border-[#E6DFD5] rounded-lg h-10">
+              <button
+                type="button"
+                onClick={() => setLanguage('id')}
+                className={`px-3 h-8 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  language === 'id' ? 'bg-[#162A47] text-white' : 'text-[#475569]'
+                }`}
+              >
+                Bahasa Indonesia
+              </button>
+              <button
+                type="button"
+                onClick={() => setLanguage('en')}
+                className={`px-3 h-8 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  language === 'en' ? 'bg-[#162A47] text-white' : 'text-[#475569]'
+                }`}
+              >
+                English
+              </button>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isAnalyzing}
+              className="inline-flex items-center gap-2 h-10 px-5 text-sm font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              {isAnalyzing ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Mendiagnosis Funnel...</span>
+                </>
+              ) : (
+                <>
+                  <Play className="w-4 h-4" />
+                  <span>Audit & Rekomendasi A/B Test</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {error && (
+            <p className="text-xs font-medium text-[#DF5B42]" role="alert">
+              {error}
+            </p>
+          )}
+        </form>
+      </section>
+
+      {analysis && (
+        <div className="bg-white border border-[#E6DFD5] rounded-2xl p-6 space-y-6 shadow-[0_2px_12px_rgba(22,42,71,0.05)]">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-[#E6DFD5]">
+            <div>
+              <div className="flex items-center gap-2 text-xs text-[#64748B]">
+                <span>Status Kesehatan Kampanye</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-bold text-[#162A47]">{analysis.overallHealth}</span>
+              </div>
+              <h2 className="text-lg font-bold text-[#162A47] mt-1">
+                Ringkasan Eksekutif — {metrics.campaignTitle}
+              </h2>
+              <p className="text-sm text-[#334155] mt-1.5 leading-relaxed max-w-3xl">
+                {analysis.executiveSummary}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={isGeneratingAds}
+                onClick={() => handleGenerateChallengerAds(undefined, 'Seluruh Audit Funnel')}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-50 whitespace-nowrap"
+              >
+                {isGeneratingAds ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Membuat Iklan...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Generate Paket Iklan Optimasi</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  exportJsonFile(
+                    { metrics, analysis, challengerAds, generatedAt: new Date().toISOString() },
+                    'campaign-analysis-report.json'
+                  )
+                }
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#DF5B42] hover:bg-[#C94B33] rounded-lg whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Ekspor JSON</span>
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <h3 className="text-sm font-bold text-[#162A47] mb-3">
+              Diagnosis Bottleneck Funnel
+            </h3>
+            <div className="overflow-x-auto border border-[#E6DFD5] rounded-xl">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#F7F3EC] border-b border-[#E6DFD5] text-[#475569]">
+                    <th className="py-2.5 px-4 font-semibold">Metrik</th>
+                    <th className="py-2.5 px-4 font-semibold">Severity</th>
+                    <th className="py-2.5 px-4 font-semibold">Diagnosis</th>
+                    <th className="py-2.5 px-4 font-semibold">Akar Masalah (Root Cause)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E6DFD5]">
+                  {analysis.bottlenecks.map((item, idx) => (
+                    <tr key={idx} className="hover:bg-[#FAF6F0]/70">
+                      <td className="py-3 px-4 font-mono font-bold text-[#162A47] whitespace-nowrap tabular-nums">
+                        {item.metric}
+                      </td>
+                      <td className={`py-3 px-4 whitespace-nowrap ${severityStyle(item.severity)}`}>
+                        {item.severity}
+                      </td>
+                      <td className="py-3 px-4 text-[#162A47] leading-relaxed">{item.diagnosis}</td>
+                      <td className="py-3 px-4 text-[#475569] leading-relaxed">{item.rootCause}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="pt-5 border-t border-[#E6DFD5]">
+            <h3 className="text-sm font-bold text-[#162A47] mb-3">
+              Rekomendasi Eksperimen A/B Testing (Closed-Loop ke Ads Agent)
+            </h3>
+            <div className="space-y-3">
+              {analysis.abTests.map((test, idx) => (
+                <div
+                  key={idx}
+                  className={`p-4 bg-white border rounded-xl space-y-2.5 ${
+                    idx % 2 === 0 ? 'border-[#1A7A62]/45' : 'border-[#E87D1E]/55'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <div className="text-sm font-bold text-[#162A47]">
+                      Eksperimen 0{idx + 1}: {test.hypothesis}
+                    </div>
+                    <span className="font-mono text-xs font-semibold text-[#1A7A62] tabular-nums">
+                      KPI: {test.primaryMetric}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-1">
+                    <div className="p-3 bg-[#FAF6F0]/70 border border-[#E6DFD5] rounded-lg">
+                      <div className="font-semibold text-[#64748B] mb-1">Variant A (Kontrol)</div>
+                      <p className="text-[#334155] leading-relaxed">{test.variantA}</p>
+                    </div>
+                    <div className="p-3 bg-[#FAF6F0]/70 border border-[#E6DFD5] rounded-lg">
+                      <div className="font-bold text-[#162A47] mb-1">Variant B (Challenger)</div>
+                      <p className="text-[#162A47] leading-relaxed">{test.variantB}</p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E6DFD5]">
+                    <div className="text-xs text-[#1A7A62] font-semibold">
+                      Estimasi Dampak: {test.expectedImpact}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isGeneratingAds}
+                      onClick={() =>
+                        handleGenerateChallengerAds(test, `Eksperimen 0${idx + 1}: ${test.hypothesis}`)
+                      }
+                      className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <span>Buat Variasi Iklan dari A/B Test Ini</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {challengerError && (
+            <p className="text-xs font-medium text-[#DF5B42]" role="alert">
+              {challengerError}
+            </p>
+          )}
+
+          {/* Closed-Loop Challenger Ads Output */}
+          {challengerAds && (
+            <div className="pt-6 border-t border-[#E6DFD5] space-y-5">
+              <div className="bg-[#162A47] rounded-xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-mono text-[#5EEAD4]">
+                    Closed-Loop Output · Performance Ads Agent
+                  </div>
+                  <h3 className="text-base font-bold text-white mt-0.5">
+                    Variasi Iklan Challenger ({activeAbTestLabel})
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={handlePushAllChallengerAdsToQueue}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg whitespace-nowrap shrink-0"
+                >
+                  <PlusCircle className="w-3.5 h-3.5" />
+                  <span>Kirim Semua ke Queue</span>
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {challengerAds.metaAds.map((ad, idx) => (
+                  <div
+                    key={idx}
+                    className="p-4 bg-[#FAF6F0]/60 border border-[#1A7A62]/45 rounded-xl space-y-2.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs text-[#475569]">
+                        <strong className="text-[#162A47]">{ad.variationName}</strong> ·{' '}
+                        <span className="font-mono text-[#1A7A62] font-semibold">
+                          Meta {ad.framework}
+                        </span>{' '}
+                        · CTA: {ad.ctaButton}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onAddQueueItems([
+                            buildQueueItemFromMetaAd(ad, {
+                              brandName: activeBrand.brandName,
+                              revisionCount: 0,
+                            }),
+                          ]);
+                          onNotify(`Challenger Meta Ad "${ad.variationName}" masuk ke Queue.`);
+                        }}
+                        className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md whitespace-nowrap"
+                      >
+                        <PlusCircle className="w-3.5 h-3.5" />
+                        <span>Ke Queue</span>
+                      </button>
+                    </div>
+                    <div className="text-sm font-bold text-[#162A47]">{ad.headline}</div>
+                    <p className="text-sm text-[#334155] whitespace-pre-line leading-relaxed">
+                      {ad.primaryText}
+                    </p>
+                    <div className="text-xs text-[#475569] pt-2 border-t border-[#E6DFD5]">
+                      <strong className="text-[#162A47]">
+                        Creative Brief ({ad.creativeBrief.format}) — 3s Visual Hook:
+                      </strong>{' '}
+                      {ad.creativeBrief.visualHookFirst3Sec}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {challengerAds.googleAds.map((ad, idx) => (
+                  <div
+                    key={idx}
+                    className="p-4 bg-[#FAF6F0]/60 border border-[#E87D1E]/55 rounded-xl space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-[#162A47]">
+                        Google Ads — {ad.variationName}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onAddQueueItems([
+                            buildQueueItemFromGoogleAd(ad, {
+                              brandName: activeBrand.brandName,
+                              revisionCount: 0,
+                            }),
+                          ]);
+                          onNotify(`Challenger Google Ad "${ad.variationName}" masuk ke Queue.`);
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#1A7A62] hover:underline whitespace-nowrap"
+                      >
+                        <PlusCircle className="w-3.5 h-3.5" />
+                        <span>Ke Queue</span>
+                      </button>
+                    </div>
+                    <div className="text-sm font-bold text-[#162A47]">
+                      {ad.headlines.join(' | ')}
+                    </div>
+                    <div className="text-xs text-[#334155] space-y-1">
+                      {ad.descriptions.map((d, i) => (
+                        <p key={i}>{d}</p>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="pt-5 border-t border-[#E6DFD5]">
+            <h3 className="text-sm font-bold text-[#162A47] mb-2.5">
+              Rencana Aksi Prioritas (48 Jam ke Depan)
+            </h3>
+            <ol className="space-y-1.5 text-sm text-[#162A47]">
+              {analysis.priorityActionPlan.map((step, idx) => (
+                <li key={idx} className="flex items-start gap-2.5">
+                  <span className="font-mono text-xs font-semibold text-[#D26D14] mt-0.5 tabular-nums">
+                    0{idx + 1}
+                  </span>
+                  <span>{step}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          <RefineBar
+            agentLabel="Campaign Analyst & Optimizer"
+            revisionCount={revisionCount}
+            isRevising={isRevising}
+            error={revisionError}
+            suggestions={[
+              'Fokuskan rencana A/B test pada efisiensi biaya CPC tanpa menambah budget iklan',
+              'Tambahkan rekomendasi perbaikan halaman checkout dan penawaran bundling',
+              'Berikan target angka perbaikan spesifik untuk minggu ke-1 dan minggu ke-2',
+            ]}
+            onRevise={handleRevise}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

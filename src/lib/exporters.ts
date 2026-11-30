@@ -1,0 +1,371 @@
+import type {
+  CampaignKit,
+  ContentQueueItem,
+  EmailSequenceItem,
+  GoogleAdVariation,
+  LandingPageCopy,
+  MetaAdVariation,
+  SeoContentOutput,
+  SocialPostItem,
+} from '../shared/marketingTypes';
+
+function triggerDownload(filename: string, content: string, mimeType: string): void {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+function escapeCsvCell(value: string): string {
+  const normalized = value.replace(/\r\n/g, '\n');
+  if (/[",\n]/.test(normalized)) {
+    return `"${normalized.replace(/"/g, '""')}"`;
+  }
+  return normalized;
+}
+
+export function exportQueueToCsv(items: ContentQueueItem[], filename = 'content-queue.csv'): void {
+  const headers = [
+    'ID',
+    'Brand',
+    'Title',
+    'Agent',
+    'Channel',
+    'Content Type',
+    'Status',
+    'Scheduled For',
+    'Image URL',
+    'Revisions',
+    'Updated At',
+    'Body',
+  ];
+
+  const rows = items.map((item) =>
+    [
+      item.id,
+      item.brandName,
+      item.title,
+      item.agentSource,
+      item.channel,
+      item.contentType,
+      item.status,
+      item.scheduledFor || '',
+      item.imageUrl || '',
+      String(item.revisionCount),
+      item.updatedAt,
+      item.body,
+    ]
+      .map(escapeCsvCell)
+      .join(',')
+  );
+
+  const csv = [headers.join(','), ...rows].join('\n');
+  triggerDownload(filename, csv, 'text/csv;charset=utf-8;');
+}
+
+export function exportQueueToMarkdown(
+  items: ContentQueueItem[],
+  filename = 'content-queue.md'
+): void {
+  const sections = items.map((item, idx) => {
+    const lines = [
+      `## ${idx + 1}. ${item.title}`,
+      `- **Brand:** ${item.brandName}`,
+      `- **Channel:** ${item.channel} (${item.contentType})`,
+      `- **Status:** ${item.status}${item.scheduledFor ? ` | Scheduled: ${item.scheduledFor}` : ''}`,
+      `- **Source Agent:** ${item.agentSource} | Revisions: ${item.revisionCount}`,
+    ];
+    if (item.imageUrl) {
+      lines.push(`- **Image URL:** ${item.imageUrl}`);
+    }
+    lines.push('', item.body, '', '---', '');
+    return lines.join('\n');
+  });
+
+  const md = `# 24/7 Content Queue Export\n\nGenerated: ${new Date().toISOString()}\nTotal Items: ${items.length}\n\n---\n\n${sections.join('\n')}`;
+  triggerDownload(filename, md, 'text/markdown;charset=utf-8;');
+}
+
+export function exportJsonFile(data: unknown, filename: string): void {
+  triggerDownload(filename, JSON.stringify(data, null, 2), 'application/json;charset=utf-8;');
+}
+
+export function exportCampaignKitToMarkdown(kit: CampaignKit): void {
+  const lines: string[] = [
+    `# Campaign Kit: ${kit.orchestratorBrief?.campaignName ?? kit.goal}`,
+    `- **Brand:** ${kit.brandName}`,
+    `- **Goal:** ${kit.goal}`,
+    `- **Ad Objective:** ${kit.adObjective} | **Language:** ${kit.language.toUpperCase()}`,
+    `- **Created At:** ${kit.createdAt}`,
+    '',
+  ];
+
+  if (kit.orchestratorBrief) {
+    lines.push(
+      '## 1. Strategic Brief (Orchestrator)',
+      `- **Positioning:** ${kit.orchestratorBrief.corePositioning}`,
+      `- **Primary Angle:** ${kit.orchestratorBrief.primaryAngle}`,
+      `- **Offer:** ${kit.orchestratorBrief.offerSummary}`,
+      `- **Target KPIs:** ${kit.orchestratorBrief.targetKpis.join(' | ')}`,
+      ''
+    );
+  }
+
+  if (kit.marketResearch) {
+    lines.push('## 2. Market & Trend Research');
+    lines.push('### Content Hooks');
+    kit.marketResearch.contentHooks.forEach((h) => lines.push(`- ${h}`));
+    lines.push('### Market Trends');
+    kit.marketResearch.marketTrends.forEach((t) => lines.push(`- ${t}`));
+    lines.push('');
+  }
+
+  if (kit.contentStrategy) {
+    lines.push('## 3. Content Strategy & Copy');
+    kit.contentStrategy.socialPosts.forEach((post) => {
+      lines.push(
+        `### ${post.platform} — ${post.format}`,
+        `**Hook:** ${post.hook}`,
+        '',
+        post.body,
+        '',
+        `**CTA:** ${post.cta}`,
+        `**Visual Direction:** ${post.visualDirection}`,
+        `**Hashtags:** ${post.hashtags.join(' ')}`,
+        ''
+      );
+    });
+    kit.contentStrategy.emailSequence.forEach((email) => {
+      lines.push(
+        `### Email #${email.emailNumber} (${email.stage})`,
+        `**Subject:** ${email.subjectLine}`,
+        `**Preview:** ${email.previewText}`,
+        '',
+        email.bodyMarkdown,
+        '',
+        `**CTA:** ${email.ctaLabel}`,
+        ''
+      );
+    });
+  }
+
+  if (kit.performanceAds) {
+    lines.push('## 4. Performance Ads');
+    kit.performanceAds.metaAds.forEach((ad) => {
+      lines.push(
+        `### Meta Ad: ${ad.variationName} (${ad.framework})`,
+        `**Headline:** ${ad.headline}`,
+        `**Primary Text:**\n${ad.primaryText}`,
+        `**Creative Brief (3s Hook):** ${ad.creativeBrief.visualHookFirst3Sec}`,
+        ''
+      );
+    });
+    kit.performanceAds.googleAds.forEach((ad) => {
+      lines.push(
+        `### Google Ad: ${ad.variationName} (${ad.framework})`,
+        `**Headlines:** ${ad.headlines.join(' | ')}`,
+        `**Descriptions:** ${ad.descriptions.join(' | ')}`,
+        `**Keywords:** ${ad.keywordTargets.join(', ')}`,
+        ''
+      );
+    });
+  }
+
+  if (kit.seoContent) {
+    lines.push(
+      '## 5. SEO & Blog Article',
+      `**Title Tag:** ${kit.seoContent.metaTags.titleTag}`,
+      `**Meta Description:** ${kit.seoContent.metaTags.metaDescription}`,
+      `**Slug:** /${kit.seoContent.metaTags.slug}`,
+      '',
+      kit.seoContent.fullArticleMarkdown
+    );
+  }
+
+  const slug = (kit.orchestratorBrief?.campaignName || 'campaign-kit')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
+  triggerDownload(`${slug}.md`, lines.join('\n'), 'text/markdown;charset=utf-8;');
+}
+
+function defaultScheduleSlot(offsetHours: number): string {
+  const date = new Date(Date.now() + offsetHours * 3600 * 1000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:00`;
+}
+
+export function buildQueueItemFromSocial(
+  post: SocialPostItem,
+  meta: { campaignId?: string; brandName: string; revisionCount?: number }
+): ContentQueueItem {
+  return {
+    id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    campaignId: meta.campaignId,
+    brandName: meta.brandName,
+    title: `${post.platform} — ${post.hook.slice(0, 64)}`,
+    agentSource: 'copywriter',
+    channel: post.platform,
+    contentType: post.format,
+    body: [
+      `HOOK:\n${post.hook}`,
+      `BODY:\n${post.body}`,
+      `CTA:\n${post.cta}`,
+      `VISUAL DIRECTION:\n${post.visualDirection}`,
+      `HASHTAGS:\n${post.hashtags.join(' ')}`,
+    ].join('\n\n'),
+    metadataSummary: `${post.platform} · ${post.format}`,
+    status: 'Draft',
+    scheduledFor: defaultScheduleSlot(24),
+    revisionCount: meta.revisionCount ?? 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function buildQueueItemFromEmail(
+  email: EmailSequenceItem,
+  meta: { campaignId?: string; brandName: string; revisionCount?: number }
+): ContentQueueItem {
+  return {
+    id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    campaignId: meta.campaignId,
+    brandName: meta.brandName,
+    title: `Email #${email.emailNumber}: ${email.subjectLine}`,
+    agentSource: 'copywriter',
+    channel: 'Email',
+    contentType: email.stage,
+    body: [
+      `SUBJECT: ${email.subjectLine}`,
+      `PREVIEW: ${email.previewText}`,
+      '',
+      email.bodyMarkdown,
+      '',
+      `CTA: ${email.ctaLabel}`,
+    ].join('\n'),
+    metadataSummary: `Email Sequence #${email.emailNumber} · ${email.stage}`,
+    status: 'Draft',
+    scheduledFor: defaultScheduleSlot(24 * email.emailNumber),
+    revisionCount: meta.revisionCount ?? 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function buildQueueItemFromLandingPage(
+  lp: LandingPageCopy,
+  meta: { campaignId?: string; brandName: string; revisionCount?: number }
+): ContentQueueItem {
+  return {
+    id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    campaignId: meta.campaignId,
+    brandName: meta.brandName,
+    title: `Landing Page — ${lp.heroHeadline.slice(0, 60)}`,
+    agentSource: 'copywriter',
+    channel: 'Landing Page',
+    contentType: 'Conversion Copy',
+    body: [
+      `HERO HEADLINE:\n${lp.heroHeadline}`,
+      `SUBHEADLINE:\n${lp.heroSubheadline}`,
+      `VALUE BULLETS:\n${lp.valueBullets.map((b) => `- ${b}`).join('\n')}`,
+      `SOCIAL PROOF:\n${lp.socialProofPrompt}`,
+      `FAQ:\n${lp.faqItems.map((f) => `Q: ${f.question}\nA: ${f.answer}`).join('\n\n')}`,
+      `PRIMARY CTA: ${lp.primaryCta}`,
+    ].join('\n\n'),
+    metadataSummary: 'Landing Page · Full Wireframe Copy',
+    status: 'Draft',
+    scheduledFor: defaultScheduleSlot(12),
+    revisionCount: meta.revisionCount ?? 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function buildQueueItemFromMetaAd(
+  ad: MetaAdVariation,
+  meta: { campaignId?: string; brandName: string; revisionCount?: number }
+): ContentQueueItem {
+  return {
+    id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    campaignId: meta.campaignId,
+    brandName: meta.brandName,
+    title: `Meta Ad (${ad.framework}) — ${ad.variationName}`,
+    agentSource: 'ads',
+    channel: 'Meta Ads',
+    contentType: `${ad.framework} · ${ad.creativeBrief.format}`,
+    body: [
+      `HEADLINE: ${ad.headline}`,
+      `DESCRIPTION: ${ad.description}`,
+      `CTA BUTTON: ${ad.ctaButton}`,
+      '',
+      `PRIMARY TEXT:\n${ad.primaryText}`,
+      '',
+      `CREATIVE BRIEF (${ad.creativeBrief.format}):`,
+      `First 3s Hook: ${ad.creativeBrief.visualHookFirst3Sec}`,
+      `Script Outline: ${ad.creativeBrief.scriptOutline}`,
+      '',
+      `TARGETING:\nInterests: ${ad.targetingSuggestions.interests.join(', ')}\nLookalike: ${ad.targetingSuggestions.lookalikeIdea}\nPlacements: ${ad.targetingSuggestions.placements.join(', ')}`,
+    ].join('\n'),
+    metadataSummary: `Meta Ads · ${ad.framework}`,
+    status: 'Draft',
+    scheduledFor: defaultScheduleSlot(18),
+    revisionCount: meta.revisionCount ?? 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function buildQueueItemFromGoogleAd(
+  ad: GoogleAdVariation,
+  meta: { campaignId?: string; brandName: string; revisionCount?: number }
+): ContentQueueItem {
+  return {
+    id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    campaignId: meta.campaignId,
+    brandName: meta.brandName,
+    title: `Google Search Ad (${ad.framework}) — ${ad.variationName}`,
+    agentSource: 'ads',
+    channel: 'Google Ads',
+    contentType: `Search Ad · ${ad.framework}`,
+    body: [
+      `HEADLINES:\n${ad.headlines.map((h) => `- ${h}`).join('\n')}`,
+      `DESCRIPTIONS:\n${ad.descriptions.map((d) => `- ${d}`).join('\n')}`,
+      `SITELINKS:\n${ad.sitelinks.join(' | ')}`,
+      `KEYWORDS:\n${ad.keywordTargets.join(', ')}`,
+    ].join('\n\n'),
+    metadataSummary: `Google Ads · ${ad.framework}`,
+    status: 'Draft',
+    scheduledFor: defaultScheduleSlot(18),
+    revisionCount: meta.revisionCount ?? 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function buildQueueItemFromSeo(
+  seo: SeoContentOutput,
+  meta: { campaignId?: string; brandName: string; revisionCount?: number }
+): ContentQueueItem {
+  return {
+    id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    campaignId: meta.campaignId,
+    brandName: meta.brandName,
+    title: seo.metaTags.titleTag,
+    agentSource: 'seo',
+    channel: 'Blog / SEO',
+    contentType: 'Long-Form SEO Article',
+    body: [
+      `TITLE TAG: ${seo.metaTags.titleTag}`,
+      `META DESCRIPTION: ${seo.metaTags.metaDescription}`,
+      `SLUG: /${seo.metaTags.slug}`,
+      `SEED KEYWORD: ${seo.seedKeyword} (${seo.searchIntent})`,
+      '',
+      seo.fullArticleMarkdown,
+    ].join('\n'),
+    metadataSummary: `SEO Article · /${seo.metaTags.slug}`,
+    status: 'Draft',
+    scheduledFor: defaultScheduleSlot(48),
+    revisionCount: meta.revisionCount ?? 0,
+    updatedAt: new Date().toISOString(),
+  };
+}

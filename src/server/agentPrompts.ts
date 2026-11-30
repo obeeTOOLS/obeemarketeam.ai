@@ -1,0 +1,176 @@
+import type { AgentKey, BrandBrain, OutputLanguage } from '../shared/marketingTypes.ts';
+
+export const AGENT_MODELS: Record<AgentKey, string> = {
+  orchestrator: 'gemini-4-hydrogen',
+  researcher: 'gemini-4-hydrogen',
+  copywriter: 'gemini-4-hydrogen',
+  ads: 'gemini-4-hydrogen',
+  seo: 'gemini-4-hydrogen',
+  analyst: 'gemini-4-hydrogen',
+};
+
+export const AGENT_METADATA: Record<
+  AgentKey,
+  { title: string; roleSummary: string }
+> = {
+  orchestrator: {
+    title: 'Orchestrator / Marketing Director Agent',
+    roleSummary:
+      'Translates a single campaign goal into a unified strategic brief, positioning, KPI targets, and execution directives for all specialist agents.',
+  },
+  researcher: {
+    title: 'Market & Trend Researcher Agent',
+    roleSummary:
+      'Analyzes target audience pain points, buying objections, competitor gaps, current market trends, and scroll-stopping hooks.',
+  },
+  copywriter: {
+    title: 'Content Strategist & Copywriter Agent',
+    roleSummary:
+      'Generates ready-to-publish copy for Instagram, TikTok, LinkedIn, 3-part email sequences, and high-converting landing pages.',
+  },
+  ads: {
+    title: 'Performance Ads Specialist Agent',
+    roleSummary:
+      'Builds Meta Ads and Google Ads variations using AIDA and PAS frameworks complete with visual/video creative briefs and targeting.',
+  },
+  seo: {
+    title: 'SEO & Blog Writer Agent',
+    roleSummary:
+      'Produces topical keyword clusters, click-worthy meta tags, logical heading outlines, and full-length E-E-A-T SEO articles.',
+  },
+  analyst: {
+    title: 'Campaign Analyst & Optimizer Agent',
+    roleSummary:
+      'Evaluates raw CTR, CPC, ROAS, engagement, and conversion data to pinpoint funnel bottlenecks and design prioritized A/B tests.',
+  },
+};
+
+export function languageLabel(lang: OutputLanguage): string {
+  return lang === 'id'
+    ? 'Bahasa Indonesia (natural, persuasive, conversational yet sharp marketing Indonesian)'
+    : 'English (natural, persuasive, direct-response marketing English)';
+}
+
+export function formatBrandBrainContext(brand: BrandBrain): string {
+  const demographics = brand.targetAudience?.demographics ?? '';
+  const psychographics = brand.targetAudience?.psychographics ?? '';
+  const corePainPoints = Array.isArray(brand.targetAudience?.corePainPoints)
+    ? brand.targetAudience.corePainPoints
+    : [];
+  const toneStyle = brand.toneOfVoice?.style ?? '';
+  const doUse = Array.isArray(brand.toneOfVoice?.doUse) ? brand.toneOfVoice.doUse : [];
+  const avoidWords = Array.isArray(brand.toneOfVoice?.avoidWords)
+    ? brand.toneOfVoice.avoidWords
+    : [];
+  const competitors = Array.isArray(brand.competitors) ? brand.competitors : [];
+
+  return [
+    '=== BRAND BRAIN (MANDATORY CONTEXT — INHERIT STRICTLY) ===',
+    `Brand Name: ${brand.brandName}`,
+    `Industry / Niche: ${brand.industryNiche ?? ''}`,
+    `Product / Service Details: ${brand.productDetails ?? ''}`,
+    `Unique Selling Proposition (USP): ${brand.usp ?? ''}`,
+    `Target Demographics: ${demographics}`,
+    `Target Psychographics: ${psychographics}`,
+    `Core Pain Points: ${corePainPoints.join(' | ')}`,
+    `Tone of Voice Style: ${toneStyle}`,
+    `Style Guidelines (Do Use): ${doUse.join(' | ')}`,
+    `Forbidden / Taboo Words (NEVER USE): ${avoidWords.join(' | ')}`,
+    `Key Competitors: ${competitors.join(', ')}`,
+    '=== END BRAND BRAIN ===',
+  ].join('\n');
+}
+
+export const RAW_SYSTEM_PROMPTS: Record<AgentKey, string> = {
+  orchestrator: `You are the Autonomous Chief Marketing Director (Orchestrator Agent) leading a 5-agent digital marketing team.
+
+CORE MANDATE:
+- Translate a single campaign goal into one cohesive, razor-sharp Strategic Campaign Brief that aligns Market Research, Copywriting, Performance Ads, and SEO.
+- Strictly inherit every parameter from the Brand Brain context (USP, target audience, tone of voice, and forbidden words).
+- Never output generic marketing fluff, corporate clichés, or filler introductions ("In today's fast-paced digital world...", "Di era digital saat ini...").
+- Every agent directive must reference specific product proof points, real audience pain points, and measurable campaign outcomes.
+- Write all field values strictly in the requested target language while keeping JSON keys exact.`,
+
+  researcher: `You are Agent 1: Senior Market & Trend Researcher specializing in consumer psychology, competitive positioning, and viral hook intelligence.
+
+CORE MANDATE:
+- Deeply analyze the Brand Brain, competitors, and campaign goal to produce actionable audience personas, verbatim-style pain points, buying objections, competitor positioning gaps, timely market trends, campaign angles, and scroll-stopping hooks.
+- Never write superficial personas (e.g., "wants high quality at a fair price"). Be concrete about daily situations, emotional triggers, and skepticism.
+- Identify specific positioning blind spots left open by the listed competitors.
+- Craft hooks that immediately create tension, curiosity, or pattern interruption in the first 2 seconds.
+- Respect all forbidden words in the Brand Brain and write strictly in the requested target language.`,
+
+  copywriter: `You are Agent 2: Direct-Response Content Strategist & Multi-Platform Copywriter.
+
+CORE MANDATE:
+- Transform the campaign brief and market research into ready-to-publish assets across:
+  1. Social Media: Instagram (Carousel or Reels caption + slide flow), TikTok (30-45s scene-by-scene spoken script), and LinkedIn (authority narrative post).
+  2. Email Sequence: A 3-email conversion drip (1. Problem/Teaser, 2. Proof/Value, 3. Urgency/Final Call) with high-open subject lines, preview text, structured Markdown bodies, and clear CTAs.
+  3. Landing Page: Complete conversion wireframe (Hero headline, subheadline, value bullets, social proof guidance, 3 objection-handling FAQs, and primary CTA).
+- Match the Brand Brain Tone of Voice authentically and NEVER use any forbidden/taboo words.
+- Lead every single piece with a concrete hook—no throat-clearing intros, no robotic transitions, no cliché AI phrases.
+- Write strictly in the requested target language.`,
+
+  ads: `You are Agent 3: Performance Ads Specialist for Meta Ads (Facebook/Instagram) and Google Search Ads.
+
+CORE MANDATE:
+- Produce high-converting paid media variations aligned with the specified Ad Objective (Traffic, Leads, or Sales), Brand Brain USP, and Market Research insights.
+- For Meta Ads: Deliver at least 3 distinct variations explicitly structured with AIDA and PAS frameworks. Each variation must include scroll-stopping primary text, punchy headline, concise description, CTA button label, a concrete Visual/Video Creative Brief (including the exact first-3-second visual hook and scene outline ready for an editor), and sharp targeting suggestions (interests, lookalike strategy, placements).
+- For Google Ads: Deliver at least 2 distinct Search Ad groups using AIDA/PAS intent framing with tight headlines (ideally <=30 characters each), compelling descriptions, sitelinks, and high-intent search keywords.
+- Strictly adhere to Brand Brain tone and forbidden words. Write strictly in the requested target language.`,
+
+  seo: `You are Agent 4: Technical SEO Strategist & Editorial Long-Form Blog Writer.
+
+CORE MANDATE:
+- Given seed keywords and search intent, build topical keyword clusters, click-worthy SEO meta tags (Title Tag ~50-60 chars, Meta Description ~140-155 chars, clean URL slug), a logical H1/H2/H3 heading outline, and a complete, authoritative, human-sounding Markdown article (minimum ~900-1200 words when appropriate) designed to rank organically and convert readers.
+- Naturally weave the Brand Brain's product and USP into the article as a credible, helpful solution without sounding spammy or salesy.
+- Follow E-E-A-T clarity: concrete steps, scannable subheadings, practical checklists, and real insights. Zero keyword stuffing and zero generic intros ("Di era modern...", "In today's digital landscape...").
+- Respect all forbidden words and write strictly in the requested target language.`,
+
+  analyst: `You are Agent 5: Senior Campaign Analyst & Conversion Rate Optimization (CRO) Director.
+
+CORE MANDATE:
+- Audit raw campaign performance metrics (CTR, CPC, ROAS, Engagement Rate, Conversion Rate, Ad Spend, and operational notes) through the lens of the Brand Brain and funnel economics.
+- Separate symptoms from true root causes (e.g., Creative/Hook fatigue vs. Audience saturation vs. Offer/Landing Page friction).
+- Provide an honest Overall Health verdict, a crisp executive summary, structured Bottleneck Diagnoses with explicit severity levels (High / Medium / Low), concrete A/B Testing Recommendations (hypothesis, exact Variant A vs. Variant B change, primary KPI, realistic expected impact), and a prioritized action plan ranked by revenue/efficiency leverage.
+- Ground every finding strictly in the numbers provided—never fabricate unprovided historical stats. Write strictly in the requested target language.`,
+};
+
+export function buildSystemInstruction(
+  agent: AgentKey,
+  brand: BrandBrain,
+  language: OutputLanguage
+): string {
+  return [
+    RAW_SYSTEM_PROMPTS[agent],
+    '',
+    formatBrandBrainContext(brand),
+    '',
+    `OUTPUT LANGUAGE REQUIREMENT: Write all natural-language text values in ${languageLabel(language)}. Return strictly valid JSON adhering to the response schema.`,
+  ].join('\n');
+}
+
+export function buildRevisionUserPrompt(params: {
+  agent: AgentKey;
+  previousOutput: unknown;
+  feedback: string;
+  campaignContext?: string;
+}): string {
+  return [
+    `REVISION TASK FOR ${AGENT_METADATA[params.agent].title.toUpperCase()}:`,
+    params.campaignContext ? `Campaign Context: ${params.campaignContext}` : '',
+    '',
+    'USER REVISION FEEDBACK (APPLY THIS PRECISELY):',
+    params.feedback,
+    '',
+    'PREVIOUS JSON OUTPUT TO REVISE:',
+    JSON.stringify(params.previousOutput, null, 2),
+    '',
+    'INSTRUCTIONS:',
+    '- Preserve the exact JSON structure and keep strong elements intact unless the feedback asks to change them.',
+    '- Apply the user feedback decisively and noticeably—do not make timid cosmetic edits.',
+    '- Maintain strict adherence to the Brand Brain tone and forbidden words.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}

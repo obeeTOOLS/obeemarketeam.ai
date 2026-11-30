@@ -1,0 +1,6 @@
+{
+  "name": "Marketeam AI",
+  "description": "Autonomous 24/7 Multi-Agent AI Digital Marketing Team with Brand Brain, One-Click Campaign Orchestrator, SEO Studio, Campaign Analyst, and Content Queue.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

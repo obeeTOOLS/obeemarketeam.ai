@@ -1,0 +1,880 @@
+import { GoogleGenAI, ThinkingLevel, type Schema } from '@google/genai';
+import type {
+  AbTestRecommendation,
+  AdObjective,
+  AgentKey,
+  BrandBrain,
+  CampaignAnalysisOutput,
+  CampaignMetricsInput,
+  ContentCalendarOutput,
+  ContentStrategyOutput,
+  GroundingSource,
+  GuardrailCheckOutput,
+  MarketResearchOutput,
+  OrchestratorBrief,
+  OutputLanguage,
+  PerformanceAdsOutput,
+  SeoContentOutput,
+  UrlIngestResult,
+} from '../shared/marketingTypes.ts';
+import {
+  AGENT_MODELS,
+  buildRevisionUserPrompt,
+  buildSystemInstruction,
+  formatBrandBrainContext,
+  languageLabel,
+} from './agentPrompts.ts';
+import {
+  AGENT_RESPONSE_SCHEMAS,
+  brandBrainIngestSchema,
+  contentCalendarSchema,
+  guardrailCheckSchema,
+} from './agentSchemas.ts';
+
+let cachedAiClient: GoogleGenAI | null = null;
+
+function getAiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error(
+      'GEMINI_API_KEY is not configured. Please check your API key in Settings > Secrets.'
+    );
+  }
+  if (!cachedAiClient) {
+    cachedAiClient = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return cachedAiClient;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+const FALLBACK_LITE_MODEL = 'gemini-3.1-flash-lite';
+
+function isRateLimitError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED');
+}
+
+function isTransientError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes('503') ||
+    msg.includes('UNAVAILABLE') ||
+    msg.includes('DEADLINE_EXCEEDED') ||
+    msg.includes('ECONNRESET')
+  );
+}
+
+function parseRetryDelayMs(err: unknown, attempt: number): number {
+  const msg = err instanceof Error ? err.message : String(err);
+  const match = msg.match(/retry(?:\s+in|Delay["']?\s*[:=]\s*["']?)\s*(\d+(?:\.\d+)?)s/i);
+  if (match) {
+    const parsedSec = Number.parseFloat(match[1]);
+    if (Number.isFinite(parsedSec) && parsedSec > 0) {
+      return Math.min(Math.ceil(parsedSec * 1000) + 400, 10_000);
+    }
+  }
+  return Math.min(2500 * Math.pow(2, attempt), 8000);
+}
+
+function formatGeminiError(err: unknown): Error {
+  const raw = err instanceof Error ? err.message : String(err);
+  if (raw.includes('API_KEY_INVALID') || raw.includes('PERMISSION_DENIED') || raw.includes('403')) {
+    return new Error(
+      'API key Gemini tidak valid atau belum memiliki izin. Periksa kembali di Settings > Secrets.'
+    );
+  }
+  if (raw.includes('RESOURCE_EXHAUSTED') || raw.includes('429')) {
+    return new Error(
+      'Batas kecepatan / kuota Gemini API (429) sementara penuh. Tunggu 30–60 detik lalu klik "Coba Lagi Tahap Ini", atau gunakan API key dengan billing aktif di Settings > Secrets.'
+    );
+  }
+  return new Error(raw || 'Gagal menghasilkan output agen.');
+}
+
+const AGENT_THINKING_LEVEL: Record<AgentKey, ThinkingLevel> = {
+  orchestrator: ThinkingLevel.MEDIUM,
+  researcher: ThinkingLevel.MEDIUM,
+  copywriter: ThinkingLevel.LOW,
+  ads: ThinkingLevel.LOW,
+  seo: ThinkingLevel.LOW,
+  analyst: ThinkingLevel.MEDIUM,
+};
+
+async function invokeStructuredModel<T>(params: {
+  model: string;
+  thinkingLevel: ThinkingLevel;
+  systemInstruction: string;
+  userPrompt: string;
+  schema: Schema;
+}): Promise<T> {
+  const ai = getAiClient();
+  const response = await ai.models.generateContent({
+    model: params.model,
+    contents: params.userPrompt,
+    config: {
+      systemInstruction: params.systemInstruction,
+      responseMimeType: 'application/json',
+      responseSchema: params.schema,
+      thinkingConfig: {
+        thinkingLevel: params.thinkingLevel,
+      },
+    },
+  });
+
+  const text = (response.text ?? '').trim();
+  if (!text) {
+    throw new Error('Model returned an empty JSON response.');
+  }
+
+  const cleaned = text
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```$/i, '')
+    .trim();
+
+  return JSON.parse(cleaned) as T;
+}
+
+async function generateStructuredJson<T>(params: {
+  agent: AgentKey;
+  model: string;
+  systemInstruction: string;
+  userPrompt: string;
+  schema: Schema;
+}): Promise<T> {
+  let lastError: unknown;
+  let rateLimited = false;
+
+  // Attempt 1-2 on primary model with smart backoff on transient/429 errors
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await invokeStructuredModel<T>({
+        model: params.model,
+        thinkingLevel: AGENT_THINKING_LEVEL[params.agent],
+        systemInstruction: params.systemInstruction,
+        userPrompt: params.userPrompt,
+        schema: params.schema,
+      });
+    } catch (err) {
+      lastError = err;
+      if (isRateLimitError(err)) {
+        rateLimited = true;
+        if (attempt === 0) {
+          await sleep(parseRetryDelayMs(err, attempt));
+          continue;
+        }
+        break;
+      }
+      if (attempt === 0 && isTransientError(err)) {
+        await sleep(1200);
+        continue;
+      }
+      throw formatGeminiError(err);
+    }
+  }
+
+  // Fallback to separate free-tier Flash Lite quota bucket when primary model hits 429
+  if (rateLimited && params.model !== FALLBACK_LITE_MODEL) {
+    for (let fbAttempt = 0; fbAttempt < 2; fbAttempt++) {
+      try {
+        return await invokeStructuredModel<T>({
+          model: FALLBACK_LITE_MODEL,
+          thinkingLevel: ThinkingLevel.LOW,
+          systemInstruction: params.systemInstruction,
+          userPrompt: params.userPrompt,
+          schema: params.schema,
+        });
+      } catch (fbErr) {
+        lastError = fbErr;
+        if (fbAttempt === 0 && (isRateLimitError(fbErr) || isTransientError(fbErr))) {
+          await sleep(parseRetryDelayMs(fbErr, fbAttempt));
+          continue;
+        }
+        throw formatGeminiError(fbErr);
+      }
+    }
+  }
+
+  throw formatGeminiError(lastError);
+}
+
+export async function runOrchestratorBrief(params: {
+  brand: BrandBrain;
+  goal: string;
+  adObjective: AdObjective;
+  language: OutputLanguage;
+}): Promise<OrchestratorBrief> {
+  const systemInstruction = buildSystemInstruction('orchestrator', params.brand, params.language);
+  const userPrompt = [
+    `CAMPAIGN GOAL: ${params.goal}`,
+    `PRIMARY AD OBJECTIVE: ${params.adObjective}`,
+    '',
+    'Produce a cohesive Strategic Campaign Brief with concrete positioning, offer framing, measurable target KPIs, and sharp execution directives for each specialist agent.',
+  ].join('\n');
+
+  return generateStructuredJson<OrchestratorBrief>({
+    agent: 'orchestrator',
+    model: AGENT_MODELS.orchestrator,
+    systemInstruction,
+    userPrompt,
+    schema: AGENT_RESPONSE_SCHEMAS.orchestrator,
+  });
+}
+
+async function fetchLiveMarketGrounding(params: {
+  brand: BrandBrain;
+  goal: string;
+  language: OutputLanguage;
+}): Promise<{ summaryText: string; sources: GroundingSource[] }> {
+  const ai = getAiClient();
+  const queryPrompt = [
+    `Research current market trends, customer discussions, and competitor positioning in ${params.brand.industryNiche}.`,
+    `Brand: ${params.brand.brandName}. Product: ${params.brand.productDetails}.`,
+    `Competitors to inspect: ${params.brand.competitors.join(', ') || 'top category leaders'}.`,
+    `Campaign goal: ${params.goal}.`,
+    `Summarize the freshest observable consumer pain points, seasonal/category trends, and competitor messaging angles in concise bullet points (${params.language === 'id' ? 'Bahasa Indonesia' : 'English'}).`,
+  ].join('\n');
+
+  try {
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: queryPrompt,
+      config: {
+        tools: [{ googleSearch: {} }],
+        thinkingConfig: {
+          thinkingLevel: ThinkingLevel.LOW,
+        },
+      },
+    });
+
+    const summaryText = (response.text ?? '').trim();
+    const rawChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+    const seen = new Set<string>();
+    const sources: GroundingSource[] = [];
+
+    for (const chunk of rawChunks) {
+      const web = chunk.web;
+      if (web?.uri && !seen.has(web.uri)) {
+        seen.add(web.uri);
+        sources.push({
+          title: web.title || web.uri,
+          uri: web.uri,
+        });
+      }
+    }
+
+    return { summaryText, sources: sources.slice(0, 6) };
+  } catch {
+    return { summaryText: '', sources: [] };
+  }
+}
+
+export async function runMarketResearcher(params: {
+  brand: BrandBrain;
+  goal: string;
+  orchestratorBrief?: OrchestratorBrief;
+  language: OutputLanguage;
+  useSearchGrounding?: boolean;
+}): Promise<MarketResearchOutput> {
+  let groundedSummary = '';
+  let sources: GroundingSource[] = [];
+
+  if (params.useSearchGrounding) {
+    const grounded = await fetchLiveMarketGrounding({
+      brand: params.brand,
+      goal: params.goal,
+      language: params.language,
+    });
+    groundedSummary = grounded.summaryText;
+    sources = grounded.sources;
+  }
+
+  const systemInstruction = buildSystemInstruction('researcher', params.brand, params.language);
+  const userPrompt = [
+    `CAMPAIGN GOAL: ${params.goal}`,
+    params.orchestratorBrief
+      ? `ORCHESTRATOR BRIEF:\n${JSON.stringify(params.orchestratorBrief, null, 2)}`
+      : '',
+    groundedSummary
+      ? `LIVE WEB RESEARCH FINDINGS (INCORPORATE RELEVANT TRENDS & EVIDENCE):\n${groundedSummary}`
+      : '',
+    '',
+    'Deliver 2-3 vivid audience personas, concrete competitor gaps for each listed competitor (or top category rivals), 4-5 current market trends, 3-4 sharp campaign angle ideas, and 6 scroll-stopping content hooks.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const result = await generateStructuredJson<MarketResearchOutput>({
+    agent: 'researcher',
+    model: AGENT_MODELS.researcher,
+    systemInstruction,
+    userPrompt,
+    schema: AGENT_RESPONSE_SCHEMAS.researcher,
+  });
+
+  return {
+    ...result,
+    sources: sources.length > 0 ? sources : undefined,
+  };
+}
+
+export async function runContentCopywriter(params: {
+  brand: BrandBrain;
+  goal: string;
+  orchestratorBrief?: OrchestratorBrief;
+  marketResearch?: MarketResearchOutput;
+  language: OutputLanguage;
+}): Promise<ContentStrategyOutput> {
+  const systemInstruction = buildSystemInstruction('copywriter', params.brand, params.language);
+  const userPrompt = [
+    `CAMPAIGN GOAL: ${params.goal}`,
+    params.orchestratorBrief
+      ? `ORCHESTRATOR BRIEF:\n${JSON.stringify(params.orchestratorBrief, null, 2)}`
+      : '',
+    params.marketResearch
+      ? `MARKET RESEARCH INSIGHTS:\n${JSON.stringify(params.marketResearch, null, 2)}`
+      : '',
+    '',
+    'Produce:',
+    '- 3 ready-to-publish social posts: 1 Instagram Carousel/Caption, 1 TikTok 30-45s script, and 1 LinkedIn authority post.',
+    '- 3 sequential emails (Teaser/Pain Agitation, Proof & Solution, Urgency/Final Call).',
+    '- 1 full landing page copy wireframe with 3 FAQ objections answered.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  return generateStructuredJson<ContentStrategyOutput>({
+    agent: 'copywriter',
+    model: AGENT_MODELS.copywriter,
+    systemInstruction,
+    userPrompt,
+    schema: AGENT_RESPONSE_SCHEMAS.copywriter,
+  });
+}
+
+export async function runPerformanceAds(params: {
+  brand: BrandBrain;
+  goal: string;
+  adObjective: AdObjective;
+  orchestratorBrief?: OrchestratorBrief;
+  marketResearch?: MarketResearchOutput;
+  language: OutputLanguage;
+}): Promise<PerformanceAdsOutput> {
+  const systemInstruction = buildSystemInstruction('ads', params.brand, params.language);
+  const userPrompt = [
+    `CAMPAIGN GOAL / OFFER: ${params.goal}`,
+    `AD OBJECTIVE: ${params.adObjective}`,
+    params.orchestratorBrief
+      ? `ORCHESTRATOR BRIEF:\n${JSON.stringify(params.orchestratorBrief, null, 2)}`
+      : '',
+    params.marketResearch
+      ? `MARKET RESEARCH INSIGHTS:\n${JSON.stringify(params.marketResearch, null, 2)}`
+      : '',
+    '',
+    'Generate:',
+    '- 3 distinct Meta Ads variations (at least one PAS, at least one AIDA, and one social proof/offer angle) complete with 3-second visual hook creative briefs and audience targeting suggestions.',
+    '- 2 distinct Google Search Ads variations with 3-4 concise headlines, 2 descriptions, 3 sitelinks, and high-intent keywords.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  return generateStructuredJson<PerformanceAdsOutput>({
+    agent: 'ads',
+    model: AGENT_MODELS.ads,
+    systemInstruction,
+    userPrompt,
+    schema: AGENT_RESPONSE_SCHEMAS.ads,
+  });
+}
+
+export async function runSeoWriter(params: {
+  brand: BrandBrain;
+  seedKeyword: string;
+  searchIntent: string;
+  campaignContext?: string;
+  language: OutputLanguage;
+}): Promise<SeoContentOutput> {
+  const systemInstruction = buildSystemInstruction('seo', params.brand, params.language);
+  const userPrompt = [
+    `SEED KEYWORD: ${params.seedKeyword}`,
+    `SEARCH INTENT: ${params.searchIntent}`,
+    params.campaignContext ? `CAMPAIGN CONTEXT: ${params.campaignContext}` : '',
+    '',
+    'Produce 3 topical keyword clusters (4-6 keywords each), optimized meta tags (titleTag, metaDescription, slug), a clear H1/H2/H3 outline, and a complete, engaging, publication-ready SEO blog article in clean Markdown (approx. 900-1200 words) that naturally integrates the brand solution.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  return generateStructuredJson<SeoContentOutput>({
+    agent: 'seo',
+    model: AGENT_MODELS.seo,
+    systemInstruction,
+    userPrompt,
+    schema: AGENT_RESPONSE_SCHEMAS.seo,
+  });
+}
+
+export async function runCampaignAnalyst(params: {
+  brand: BrandBrain;
+  metrics: CampaignMetricsInput;
+  language: OutputLanguage;
+}): Promise<CampaignAnalysisOutput> {
+  const systemInstruction = buildSystemInstruction('analyst', params.brand, params.language);
+  const userPrompt = [
+    'RAW CAMPAIGN PERFORMANCE DATA TO AUDIT:',
+    JSON.stringify(params.metrics, null, 2),
+    '',
+    'Diagnose exact funnel bottlenecks with severity ratings (High/Medium/Low), propose 3-4 concrete A/B testing experiments with Variant A vs Variant B and expected impact, and list a prioritized 4-6 step action plan.',
+  ].join('\n\n');
+
+  return generateStructuredJson<CampaignAnalysisOutput>({
+    agent: 'analyst',
+    model: AGENT_MODELS.analyst,
+    systemInstruction,
+    userPrompt,
+    schema: AGENT_RESPONSE_SCHEMAS.analyst,
+  });
+}
+
+export async function runAgentRevision<T>(params: {
+  agent: AgentKey;
+  brand: BrandBrain;
+  language: OutputLanguage;
+  previousOutput: T;
+  feedback: string;
+  campaignContext?: string;
+}): Promise<T> {
+  const systemInstruction = buildSystemInstruction(params.agent, params.brand, params.language);
+  const userPrompt = buildRevisionUserPrompt({
+    agent: params.agent,
+    previousOutput: params.previousOutput,
+    feedback: params.feedback,
+    campaignContext: params.campaignContext,
+  });
+
+  const revised = await generateStructuredJson<T>({
+    agent: params.agent,
+    model: AGENT_MODELS[params.agent],
+    systemInstruction,
+    userPrompt,
+    schema: AGENT_RESPONSE_SCHEMAS[params.agent],
+  });
+
+  if (
+    params.agent === 'researcher' &&
+    params.previousOutput &&
+    typeof params.previousOutput === 'object' &&
+    'sources' in (params.previousOutput as Record<string, unknown>)
+  ) {
+    const prevSources = (params.previousOutput as unknown as MarketResearchOutput).sources;
+    if (prevSources && prevSources.length > 0) {
+      return { ...(revised as Record<string, unknown>), sources: prevSources } as T;
+    }
+  }
+
+  return revised;
+}
+
+interface SocialProfileMatch {
+  platform: string;
+  handle: string;
+}
+
+function detectSocialProfile(url: string): SocialProfileMatch | null {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    const first = segments[0] ?? '';
+
+    if (host === 'instagram.com' || host.endsWith('.instagram.com')) {
+      const handle = first && !['p', 'reel', 'reels', 'stories', 'explore'].includes(first.toLowerCase()) ? first : '';
+      return { platform: 'Instagram', handle: handle.replace(/^@/, '') };
+    }
+    if (host === 'tiktok.com' || host.endsWith('.tiktok.com')) {
+      const handle = first.replace(/^@/, '');
+      return { platform: 'TikTok', handle };
+    }
+    if (host === 'facebook.com' || host.endsWith('.facebook.com') || host === 'fb.com') {
+      return { platform: 'Facebook', handle: first };
+    }
+    if (host === 'linkedin.com' || host.endsWith('.linkedin.com')) {
+      const handle = first === 'company' || first === 'in' ? (segments[1] ?? '') : first;
+      return { platform: 'LinkedIn', handle };
+    }
+    if (host === 'x.com' || host === 'twitter.com') {
+      return { platform: 'X / Twitter', handle: first.replace(/^@/, '') };
+    }
+    if (host === 'threads.net' || host === 'threads.com') {
+      return { platform: 'Threads', handle: first.replace(/^@/, '') };
+    }
+    if (host === 'youtube.com' || host.endsWith('.youtube.com')) {
+      return { platform: 'YouTube', handle: first.replace(/^@/, '') };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function looksLikeLoginWallOrThin(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length < 180) return true;
+  const lower = trimmed.toLowerCase();
+  const wallSignals = [
+    'cannot access',
+    'unable to access',
+    'log in to instagram',
+    'login required',
+    'requires login',
+    'blocked by',
+    'enable javascript',
+  ];
+  return wallSignals.some((sig) => lower.includes(sig)) && trimmed.length < 450;
+}
+
+export async function runBrandBrainUrlIngest(params: {
+  brandUrl?: string;
+  competitorUrls: string[];
+  socialSnippet?: string;
+  language: OutputLanguage;
+}): Promise<UrlIngestResult> {
+  const ai = getAiClient();
+  const brandUrl = params.brandUrl?.trim() || '';
+  const socialSnippet = params.socialSnippet?.trim() || '';
+  const socialMatch = brandUrl ? detectSocialProfile(brandUrl) : null;
+  const competitorEntries = params.competitorUrls.slice(0, 8).map((url) => ({
+    url,
+    social: detectSocialProfile(url),
+  }));
+  const websiteCompetitors = competitorEntries.filter((c) => !c.social).map((c) => c.url);
+  const socialCompetitors = competitorEntries.filter((c) => c.social);
+
+  // Step 1: Extract rich website + multi-competitor intelligence (keeping grounding calls lean)
+  let webExtract = '';
+  let socialSearchExtract = '';
+  const extractionModes: string[] = [];
+
+  const nonSocialUrlsToFetch = [
+    ...(brandUrl && !socialMatch ? [brandUrl] : []),
+    ...websiteCompetitors,
+  ].slice(0, 6);
+
+  if (nonSocialUrlsToFetch.length > 0) {
+    extractionModes.push('url_context');
+    try {
+      const extractRes = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: [
+          brandUrl && !socialMatch ? `PRIMARY BRAND WEBSITE: ${brandUrl}` : '',
+          websiteCompetitors.length > 0
+            ? `COMPETITOR WEBSITES TO BENCHMARK (${websiteCompetitors.length}):\n${websiteCompetitors
+                .map((u, i) => `${i + 1}. ${u}`)
+                .join('\n')}`
+            : '',
+          'Extract factual details for the primary brand (name, niche, flagship products & pricing, USP, target audience, pain points, tone of voice) AND summarize each competitor website positioning, key claim, pricing tier, and clear blind spots/gaps we can differentiate against.',
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+        config: {
+          tools: [{ urlContext: {} }],
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      });
+      webExtract = (extractRes.text ?? '').trim();
+    } catch {
+      webExtract = '';
+    }
+  }
+
+  const needsSocialOrFallbackSearch =
+    Boolean(brandUrl && socialMatch) ||
+    socialCompetitors.length > 0 ||
+    (Boolean(brandUrl && !socialMatch) && looksLikeLoginWallOrThin(webExtract));
+
+  if (needsSocialOrFallbackSearch) {
+    extractionModes.push('google_search');
+    const searchLines: string[] = [];
+    if (brandUrl && socialMatch) {
+      const handleLabel = socialMatch.handle ? `@${socialMatch.handle}` : brandUrl;
+      searchLines.push(
+        `PRIMARY BRAND (${socialMatch.platform} ${handleLabel}): ${brandUrl} — search public profile bio, products/prices, Linktree/marketplace presence, reviews, tone of voice, and USP.`
+      );
+    } else if (brandUrl && looksLikeLoginWallOrThin(webExtract)) {
+      searchLines.push(
+        `PRIMARY BRAND WEBSITE (fallback search): ${brandUrl} — search brand name, products/pricing, USP, target audience, and tone of voice.`
+      );
+    }
+    if (socialCompetitors.length > 0) {
+      searchLines.push(
+        `SOCIAL MEDIA COMPETITORS TO BENCHMARK (${socialCompetitors.length}):\n${socialCompetitors
+          .map((c, idx) => {
+            const label = c.social?.handle
+              ? `${c.social.platform} @${c.social.handle}`
+              : c.social?.platform ?? 'Social';
+            return `${idx + 1}. ${label} (${c.url})`;
+          })
+          .join('\n')}`
+      );
+    }
+    if (websiteCompetitors.length > 0 && looksLikeLoginWallOrThin(webExtract)) {
+      searchLines.push(
+        `WEBSITE COMPETITORS TO BENCHMARK:\n${websiteCompetitors
+          .map((u, idx) => `${idx + 1}. ${u}`)
+          .join('\n')}`
+      );
+    }
+
+    searchLines.push(
+      'For every listed competitor, summarize their core positioning, typical offer/price angle, and messaging blind spot so our brand can stand out distinctly.'
+    );
+
+    try {
+      const searchRes = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: searchLines.join('\n\n'),
+        config: {
+          tools: [{ googleSearch: {} }],
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      });
+      socialSearchExtract = (searchRes.text ?? '').trim();
+    } catch {
+      socialSearchExtract = '';
+    }
+  }
+
+  const combinedExtract = [webExtract, socialSearchExtract].filter(Boolean).join('\n\n---\n\n');
+  if (socialSnippet && extractionModes.length === 0) {
+    extractionModes.push('bio_caption_only');
+  }
+
+  // Step 2: Synthesize into strict BrandBrain JSON with sharp multi-competitor differentiation
+  const systemInstruction = [
+    'You are a Senior Brand Strategist extracting a structured Brand Brain Knowledge Base from website intelligence, public social media research, multi-competitor benchmarks, and/or real Bio & Caption samples provided by the brand owner.',
+    `Write all natural-language values in ${languageLabel(params.language)}.`,
+    'When USER-PROVIDED BIO / SAMPLE CAPTIONS are present, treat them as primary ground truth for exact Tone of Voice, vocabulary style, product details, and customer pain points.',
+    'When MULTIPLE COMPETITORS are provided: (1) include EVERY provided competitor (clean brand name or @handle) in the "competitors" array, (2) craft a sharp, genuinely differentiated "usp" and "toneOfVoice" that explicitly separates this brand from those competitors so it does not sound generic or identical to them, and (3) briefly summarize the key competitive differentiation angle in "extractionNotes".',
+    'Be concrete and specific—avoid generic filler. Set defaultLanguage strictly to "id" or "en".',
+  ].join('\n');
+
+  const userPrompt = [
+    brandUrl ? `PRIMARY BRAND URL: ${brandUrl}` : '',
+    socialMatch
+      ? `DETECTED SOCIAL PLATFORM: ${socialMatch.platform} (Handle: ${socialMatch.handle || 'unknown'})`
+      : '',
+    competitorEntries.length > 0
+      ? `COMPETITOR LINKS PROVIDED (${competitorEntries.length}):\n${competitorEntries
+          .map((c, idx) =>
+            c.social
+              ? `${idx + 1}. [${c.social.platform}${c.social.handle ? ` @${c.social.handle}` : ''}] ${c.url}`
+              : `${idx + 1}. [Website] ${c.url}`
+          )
+          .join('\n')}`
+      : '',
+    `EXTRACTION MODES USED: ${extractionModes.join(', ') || 'inference'}`,
+    combinedExtract
+      ? `EXTRACTED PUBLIC WEB / SOCIAL & COMPETITOR INTELLIGENCE:\n${combinedExtract}`
+      : brandUrl
+        ? 'Public page/profile data was limited; infer carefully from available clues and explicitly mention assumptions in extractionNotes.'
+        : '',
+    socialSnippet
+      ? `USER-PROVIDED BIO & SAMPLE CAPTIONS (HIGH-FIDELITY GROUND TRUTH):\n${socialSnippet}`
+      : '',
+    '',
+    'Synthesize a complete, ready-to-use BrandBrain JSON object with clear competitive differentiation.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const result = await generateStructuredJson<UrlIngestResult>({
+    agent: 'researcher',
+    model: AGENT_MODELS.researcher,
+    systemInstruction,
+    userPrompt,
+    schema: brandBrainIngestSchema,
+  });
+
+  return {
+    ...result,
+    defaultLanguage: result.defaultLanguage === 'en' ? 'en' : params.language,
+  };
+}
+
+export async function runAdsFromAnalysis(params: {
+  brand: BrandBrain;
+  metrics: CampaignMetricsInput;
+  analysis: CampaignAnalysisOutput;
+  focusedAbTest?: AbTestRecommendation;
+  language: OutputLanguage;
+}): Promise<PerformanceAdsOutput> {
+  const systemInstruction = buildSystemInstruction('ads', params.brand, params.language);
+  const userPrompt = [
+    'CLOSED-LOOP OPTIMIZATION TASK: Generate Challenger Meta Ads & Google Ads variations directly engineered to fix the diagnosed campaign bottlenecks.',
+    '',
+    `UNDERPERFORMING CAMPAIGN: ${params.metrics.campaignTitle} (${params.metrics.channel})`,
+    `OBSERVED METRICS: CTR=${params.metrics.ctr}%, CPC=${params.metrics.cpc} ${params.metrics.currency}, ROAS=${params.metrics.roas}x, ER=${params.metrics.engagementRate}%, CVR=${params.metrics.conversionRate}%`,
+    `DIAGNOSED BOTTLENECKS:\n${JSON.stringify(params.analysis.bottlenecks, null, 2)}`,
+    params.focusedAbTest
+      ? `PRIORITY A/B TEST TO IMPLEMENT (BUILD VARIANT B CHALLENGERS AROUND THIS EXACT HYPOTHESIS):\n${JSON.stringify(params.focusedAbTest, null, 2)}`
+      : `ALL A/B TEST RECOMMENDATIONS:\n${JSON.stringify(params.analysis.abTests, null, 2)}`,
+    '',
+    'Deliver 3 distinct Meta Ads Challenger variations (AIDA/PAS) with high thumb-stop 3-second visual hooks and 2 Google Search Ads variations explicitly resolving the bottlenecks above.',
+  ].join('\n\n');
+
+  return generateStructuredJson<PerformanceAdsOutput>({
+    agent: 'ads',
+    model: AGENT_MODELS.ads,
+    systemInstruction,
+    userPrompt,
+    schema: AGENT_RESPONSE_SCHEMAS.ads,
+  });
+}
+
+export async function runGuardrailAudit(params: {
+  brand: BrandBrain;
+  title: string;
+  channel: string;
+  body: string;
+  language: OutputLanguage;
+}): Promise<GuardrailCheckOutput> {
+  const systemInstruction = [
+    'You are a Brand Compliance & Paid Ad Policy Guardrail Auditor (Meta Ads Policy, Google Ads Policy, Indonesian BPOM/consumer claim ethics, and Brand Voice enforcement).',
+    formatBrandBrainContext(params.brand),
+    '',
+    'AUDIT CRITERIA:',
+    '1. Taboo Words: Flag ANY appearance or close synonym of the Brand Brain Forbidden/Taboo Words.',
+    '2. Ad Policy Risk: Flag exaggerated guarantees ("100% pasti", "sembuh seketika"), before-after unrealistic claims, personal-attribute callouts that violate Meta Ads Policy, or misleading urgency.',
+    '3. Brand Voice & Clarity: Ensure tone strictly matches Brand Brain style and guidelines.',
+    '4. Verdict: "Pass" if zero High/Medium issues, "Warning" if Medium/Low issues exist, "Fail" if any Forbidden Word or High Ad Policy violation exists.',
+    '5. Always provide a complete, natural, persuasive safeRewrite preserving the conversion power while resolving every single flagged issue.',
+    `Write all explanations and safeRewrite in ${languageLabel(params.language)}.`,
+  ].join('\n');
+
+  const userPrompt = [
+    `CHANNEL: ${params.channel}`,
+    `ASSET TITLE: ${params.title}`,
+    'ASSET BODY TO AUDIT:',
+    params.body,
+  ].join('\n\n');
+
+  return generateStructuredJson<GuardrailCheckOutput>({
+    agent: 'analyst',
+    model: AGENT_MODELS.analyst,
+    systemInstruction,
+    userPrompt,
+    schema: guardrailCheckSchema,
+  });
+}
+
+function buildCalendarDateSequence(startDate: string, totalSlots: number): Array<{ dayNumber: number; weekNumber: number; scheduledDate: string }> {
+  const base = /^\d{4}-\d{2}-\d{2}$/.test(startDate)
+    ? new Date(`${startDate}T00:00:00Z`)
+    : new Date();
+  const safeBase = Number.isNaN(base.getTime()) ? new Date() : base;
+  const stepDays = totalSlots >= 28 ? 1 : totalSlots >= 15 ? 2 : 2;
+  const rows: Array<{ dayNumber: number; weekNumber: number; scheduledDate: string }> = [];
+
+  for (let i = 0; i < totalSlots; i++) {
+    const offset = Math.min(i * stepDays, 29);
+    const d = new Date(safeBase.getTime() + offset * 86_400_000);
+    const yyyy = d.getUTCFullYear();
+    const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(d.getUTCDate()).padStart(2, '0');
+    const dayNumber = offset + 1;
+    const weekNumber = Math.min(4, Math.floor(offset / 7) + 1);
+    rows.push({
+      dayNumber,
+      weekNumber,
+      scheduledDate: `${yyyy}-${mm}-${dd}`,
+    });
+  }
+  return rows;
+}
+
+export async function runContentCalendarGenerator(params: {
+  brand: BrandBrain;
+  monthTheme: string;
+  startDate: string;
+  totalSlots: number;
+  channels: string[];
+  campaignContext?: string;
+  language: OutputLanguage;
+}): Promise<ContentCalendarOutput> {
+  const safeSlots = Math.max(8, Math.min(30, Math.round(params.totalSlots || 15)));
+  const safeChannels =
+    params.channels.length > 0 ? params.channels.slice(0, 6) : ['Instagram', 'TikTok', 'Email'];
+  const datePlan = buildCalendarDateSequence(params.startDate, safeSlots);
+
+  const systemInstruction = [
+    'You are a Senior Social Media & Content Calendar Director orchestrating a 30-day autonomous multi-channel marketing calendar.',
+    formatBrandBrainContext(params.brand),
+    '',
+    'CALENDAR RULES:',
+    '1. Distribute posts strategically across 4 pillars: Awareness (~30%), Engagement (~25%), Social Proof (~20%), and Conversion (~25%).',
+    '2. Rotate channels naturally across the requested channel list and specify concrete formats (e.g., Reels 30s, Carousel 6 Slide, TikTok Storytime, Broadcast Email, SEO Blog Teaser).',
+    '3. Every slot must have a sharp, non-generic hook, a ready-to-publish captionBody (concise 2-4 punchy paragraphs or bullet beats, zero fluff), a clear CTA, and a practical visualCue.',
+    '4. Strictly obey all Brand Brain tone rules and NEVER use any Forbidden / Taboo words.',
+    `5. Write all natural-language fields in ${languageLabel(params.language)}.`,
+  ].join('\n');
+
+  const userPrompt = [
+    `MONTHLY THEME / GOAL: ${params.monthTheme}`,
+    params.campaignContext ? `ACTIVE CAMPAIGN CONTEXT:\n${params.campaignContext}` : '',
+    `ACTIVE CHANNELS TO ROTATE: ${safeChannels.join(', ')}`,
+    `EXACT NUMBER OF SLOTS TO GENERATE: ${safeSlots}`,
+    'USE THESE EXACT DATES & WEEK NUMBERS IN ORDER:',
+    datePlan
+      .map((r) => `Day ${r.dayNumber} (Week ${r.weekNumber}) -> ${r.scheduledDate}`)
+      .join('\n'),
+    '',
+    `Return exactly ${safeSlots} calendar slots in chronological order with realistic Indonesian/global prime-time bestTime (HH:MM, 24-hour format).`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const result = await generateStructuredJson<ContentCalendarOutput>({
+    agent: 'copywriter',
+    model: AGENT_MODELS.copywriter,
+    systemInstruction,
+    userPrompt,
+    schema: contentCalendarSchema,
+  });
+
+  // Normalize dates and compute exact pillar counts defensively
+  const normalizedSlots = (result.slots ?? []).map((slot, idx) => {
+    const planned = datePlan[idx];
+    const cleanTime = /^\d{2}:\d{2}$/.test(slot.bestTime) ? slot.bestTime : '10:00';
+    return {
+      ...slot,
+      dayNumber: planned?.dayNumber ?? slot.dayNumber ?? idx + 1,
+      weekNumber: planned?.weekNumber ?? slot.weekNumber ?? Math.min(4, Math.floor(idx / 7) + 1),
+      scheduledDate: planned?.scheduledDate ?? slot.scheduledDate,
+      bestTime: cleanTime,
+    };
+  });
+
+  const countPillar = (needle: string) =>
+    normalizedSlots.filter((s) => s.pillar.toLowerCase().includes(needle)).length;
+
+  return {
+    ...result,
+    pillarDistribution: {
+      awareness: countPillar('aware'),
+      engagement: countPillar('engag'),
+      socialProof: countPillar('proof') || countPillar('social'),
+      conversion: countPillar('conver') || countPillar('promo'),
+    },
+    slots: normalizedSlots,
+  };
+}

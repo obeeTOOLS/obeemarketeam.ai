@@ -1,0 +1,1632 @@
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Download,
+  ExternalLink,
+  Globe,
+  Loader2,
+  Play,
+  PlusCircle,
+  RotateCw,
+} from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import {
+  requestAgentRevision,
+  requestContentCopy,
+  requestMarketResearch,
+  requestOrchestratorBrief,
+  requestPerformanceAds,
+  requestSeoArticle,
+} from '../lib/apiClient';
+import {
+  buildQueueItemFromEmail,
+  buildQueueItemFromGoogleAd,
+  buildQueueItemFromLandingPage,
+  buildQueueItemFromMetaAd,
+  buildQueueItemFromSeo,
+  buildQueueItemFromSocial,
+  exportCampaignKitToMarkdown,
+  exportJsonFile,
+} from '../lib/exporters';
+import type {
+  AdObjective,
+  AgentKey,
+  BrandBrain,
+  CampaignKit,
+  ContentQueueItem,
+  ContentStrategyOutput,
+  MarketResearchOutput,
+  OrchestratorBrief,
+  OutputLanguage,
+  PerformanceAdsOutput,
+  SeoContentOutput,
+  StepStatus,
+} from '../shared/marketingTypes';
+import { RefineBar } from './RefineBar';
+
+interface CampaignStudioViewProps {
+  activeBrand: BrandBrain;
+  campaigns: CampaignKit[];
+  activeCampaignId: string | null;
+  onSelectCampaign: (id: string) => void;
+  onUpsertCampaign: (kit: CampaignKit) => void;
+  onAddQueueItems: (items: ContentQueueItem[]) => void;
+  onNotify: (message: string) => void;
+}
+
+type ResultTab = 'brief' | 'research' | 'copy' | 'ads' | 'seo';
+
+const SAMPLE_GOALS = [
+  'Launch promo akhir tahun diskon 35% + bonus travel kit untuk pembeli pertama',
+  'Kampanye edukasi 14 hari untuk membangun leads webinar gratis Q1',
+  'Flash sale gajian 72 jam khusus bundling hemat untuk repeat customer',
+];
+
+export function CampaignStudioView({
+  activeBrand,
+  campaigns,
+  activeCampaignId,
+  onSelectCampaign,
+  onUpsertCampaign,
+  onAddQueueItems,
+  onNotify,
+}: CampaignStudioViewProps) {
+  const activeKit = campaigns.find((c) => c.id === activeCampaignId) ?? campaigns[0] ?? null;
+
+  const [goal, setGoal] = useState(activeKit?.goal ?? SAMPLE_GOALS[0]);
+  const [adObjective, setAdObjective] = useState<AdObjective>(activeKit?.adObjective ?? 'Sales');
+  const [language, setLanguage] = useState<OutputLanguage>(
+    activeKit?.language ?? activeBrand.defaultLanguage
+  );
+  const [useSearchGrounding, setUseSearchGrounding] = useState(true);
+  const [includeSeo, setIncludeSeo] = useState(false);
+
+  const [isPipelineRunning, setIsPipelineRunning] = useState(false);
+  const [stepStatuses, setStepStatuses] = useState<Record<ResultTab, StepStatus>>({
+    brief: 'idle',
+    research: 'idle',
+    copy: 'idle',
+    ads: 'idle',
+    seo: 'idle',
+  });
+  const [stepErrors, setStepErrors] = useState<Partial<Record<ResultTab, string>>>({});
+  const [activeResultTab, setActiveResultTab] = useState<ResultTab>('brief');
+
+  const [revisingAgent, setRevisingAgent] = useState<AgentKey | null>(null);
+  const [revisionError, setRevisionError] = useState<Partial<Record<AgentKey, string>>>({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  function copyText(id: string, text: string) {
+    navigator.clipboard?.writeText(text);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId((curr) => (curr === id ? null : curr)), 1600);
+  }
+
+  function setStep(step: ResultTab, status: StepStatus, err?: string) {
+    setStepStatuses((prev) => ({ ...prev, [step]: status }));
+    setStepErrors((prev) => ({ ...prev, [step]: err }));
+  }
+
+  async function handleRunFullCampaign(e: FormEvent) {
+    e.preventDefault();
+    const trimmedGoal = goal.trim();
+    if (!trimmedGoal || isPipelineRunning) return;
+
+    setIsPipelineRunning(true);
+    setStepErrors({});
+    setStepStatuses({
+      brief: 'running',
+      research: 'idle',
+      copy: 'idle',
+      ads: 'idle',
+      seo: 'idle',
+    });
+    setActiveResultTab('brief');
+
+    const newKit: CampaignKit = {
+      id: `cmp_${Date.now()}`,
+      brandId: activeBrand.id,
+      brandName: activeBrand.brandName,
+      goal: trimmedGoal,
+      adObjective,
+      language,
+      useSearchGrounding,
+      includeSeo,
+      createdAt: new Date().toISOString(),
+      revisionCounts: {},
+    };
+
+    let workingKit = newKit;
+    onUpsertCampaign(workingKit);
+    onSelectCampaign(workingKit.id);
+
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    try {
+      const briefRes = await requestOrchestratorBrief({
+        brand: activeBrand,
+        goal: trimmedGoal,
+        adObjective,
+        language,
+      });
+      workingKit = { ...workingKit, orchestratorBrief: briefRes.data };
+      onUpsertCampaign(workingKit);
+      setStep('brief', 'done');
+
+      await pause(1200);
+      setStep('research', 'running');
+      setActiveResultTab('research');
+      const researchRes = await requestMarketResearch({
+        brand: activeBrand,
+        goal: trimmedGoal,
+        orchestratorBrief: workingKit.orchestratorBrief,
+        language,
+        useSearchGrounding,
+      });
+      workingKit = { ...workingKit, marketResearch: researchRes.data };
+      onUpsertCampaign(workingKit);
+      setStep('research', 'done');
+
+      await pause(1200);
+      setStep('copy', 'running');
+      setActiveResultTab('copy');
+      const copyRes = await requestContentCopy({
+        brand: activeBrand,
+        goal: trimmedGoal,
+        orchestratorBrief: workingKit.orchestratorBrief,
+        marketResearch: workingKit.marketResearch,
+        language,
+      });
+      workingKit = { ...workingKit, contentStrategy: copyRes.data };
+      onUpsertCampaign(workingKit);
+      setStep('copy', 'done');
+
+      await pause(1200);
+      setStep('ads', 'running');
+      setActiveResultTab('ads');
+      const adsRes = await requestPerformanceAds({
+        brand: activeBrand,
+        goal: trimmedGoal,
+        adObjective,
+        orchestratorBrief: workingKit.orchestratorBrief,
+        marketResearch: workingKit.marketResearch,
+        language,
+      });
+      workingKit = { ...workingKit, performanceAds: adsRes.data };
+      onUpsertCampaign(workingKit);
+      setStep('ads', 'done');
+
+      if (includeSeo) {
+        await pause(1200);
+        setStep('seo', 'running');
+        setActiveResultTab('seo');
+        const seoSeed = workingKit.orchestratorBrief?.campaignName || trimmedGoal;
+        const seoRes = await requestSeoArticle({
+          brand: activeBrand,
+          seedKeyword: seoSeed,
+          searchIntent: 'Commercial Investigation & Product Education',
+          campaignContext: workingKit.orchestratorBrief?.corePositioning,
+          language,
+        });
+        workingKit = { ...workingKit, seoContent: seoRes.data };
+        onUpsertCampaign(workingKit);
+        setStep('seo', 'done');
+      }
+
+      onNotify(`Campaign Kit "${workingKit.orchestratorBrief?.campaignName || trimmedGoal}" selesai dibuat.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal menjalankan tahapan agen.';
+      setStepStatuses((prev) => {
+        const next = { ...prev };
+        (Object.keys(next) as ResultTab[]).forEach((k) => {
+          if (next[k] === 'running') {
+            next[k] = 'error';
+            setStepErrors((ePrev) => ({ ...ePrev, [k]: msg }));
+          }
+        });
+        return next;
+      });
+      onNotify(`Pipeline terhenti: ${msg}`);
+    } finally {
+      setIsPipelineRunning(false);
+    }
+  }
+
+  async function handleRetrySingleStep(startStep: ResultTab) {
+    if (!activeKit || isPipelineRunning) return;
+    setIsPipelineRunning(true);
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    const orderedSteps: ResultTab[] = activeKit.includeSeo
+      ? ['brief', 'research', 'copy', 'ads', 'seo']
+      : ['brief', 'research', 'copy', 'ads'];
+    const startIdx = orderedSteps.indexOf(startStep);
+    const stepsToRun = startIdx >= 0 ? orderedSteps.slice(startIdx) : [startStep];
+
+    let updated: CampaignKit = { ...activeKit };
+    let currentStep: ResultTab = startStep;
+
+    try {
+      for (let i = 0; i < stepsToRun.length; i++) {
+        const step = stepsToRun[i];
+        // For downstream steps after the requested retry step, only run if they are not yet generated
+        if (i > 0) {
+          const alreadyDone =
+            (step === 'research' && Boolean(updated.marketResearch)) ||
+            (step === 'copy' && Boolean(updated.contentStrategy)) ||
+            (step === 'ads' && Boolean(updated.performanceAds)) ||
+            (step === 'seo' && Boolean(updated.seoContent));
+          if (alreadyDone) continue;
+          await pause(1200);
+        }
+
+        currentStep = step;
+        setStep(step, 'running');
+        setActiveResultTab(step);
+
+        if (step === 'brief') {
+          const res = await requestOrchestratorBrief({
+            brand: activeBrand,
+            goal: updated.goal,
+            adObjective: updated.adObjective,
+            language: updated.language,
+          });
+          updated = { ...updated, orchestratorBrief: res.data };
+        } else if (step === 'research') {
+          const res = await requestMarketResearch({
+            brand: activeBrand,
+            goal: updated.goal,
+            orchestratorBrief: updated.orchestratorBrief,
+            language: updated.language,
+            useSearchGrounding: updated.useSearchGrounding,
+          });
+          updated = { ...updated, marketResearch: res.data };
+        } else if (step === 'copy') {
+          const res = await requestContentCopy({
+            brand: activeBrand,
+            goal: updated.goal,
+            orchestratorBrief: updated.orchestratorBrief,
+            marketResearch: updated.marketResearch,
+            language: updated.language,
+          });
+          updated = { ...updated, contentStrategy: res.data };
+        } else if (step === 'ads') {
+          const res = await requestPerformanceAds({
+            brand: activeBrand,
+            goal: updated.goal,
+            adObjective: updated.adObjective,
+            orchestratorBrief: updated.orchestratorBrief,
+            marketResearch: updated.marketResearch,
+            language: updated.language,
+          });
+          updated = { ...updated, performanceAds: res.data };
+        } else if (step === 'seo') {
+          const res = await requestSeoArticle({
+            brand: activeBrand,
+            seedKeyword: updated.orchestratorBrief?.campaignName || updated.goal,
+            searchIntent: 'Commercial Investigation & Product Education',
+            campaignContext: updated.orchestratorBrief?.corePositioning,
+            language: updated.language,
+          });
+          updated = { ...updated, seoContent: res.data };
+        }
+
+        onUpsertCampaign(updated);
+        setStep(step, 'done');
+      }
+
+      onNotify('Tahap kampanye berhasil dijalankan hingga selesai.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal menjalankan ulang tahap.';
+      setStep(currentStep, 'error', msg);
+    } finally {
+      setIsPipelineRunning(false);
+    }
+  }
+
+  async function handleReviseAgent(agent: AgentKey, feedback: string) {
+    if (!activeKit) return;
+    setRevisingAgent(agent);
+    setRevisionError((prev) => ({ ...prev, [agent]: undefined }));
+
+    try {
+      const context = `Campaign Goal: ${activeKit.goal}. Objective: ${activeKit.adObjective}.`;
+      if (agent === 'orchestrator' && activeKit.orchestratorBrief) {
+        const res = await requestAgentRevision<OrchestratorBrief>({
+          agent,
+          brand: activeBrand,
+          language: activeKit.language,
+          previousOutput: activeKit.orchestratorBrief,
+          feedback,
+          campaignContext: context,
+        });
+        onUpsertCampaign({
+          ...activeKit,
+          orchestratorBrief: res.data,
+          revisionCounts: {
+            ...activeKit.revisionCounts,
+            orchestrator: (activeKit.revisionCounts.orchestrator ?? 0) + 1,
+          },
+        });
+      } else if (agent === 'researcher' && activeKit.marketResearch) {
+        const res = await requestAgentRevision<MarketResearchOutput>({
+          agent,
+          brand: activeBrand,
+          language: activeKit.language,
+          previousOutput: activeKit.marketResearch,
+          feedback,
+          campaignContext: context,
+        });
+        onUpsertCampaign({
+          ...activeKit,
+          marketResearch: res.data,
+          revisionCounts: {
+            ...activeKit.revisionCounts,
+            researcher: (activeKit.revisionCounts.researcher ?? 0) + 1,
+          },
+        });
+      } else if (agent === 'copywriter' && activeKit.contentStrategy) {
+        const res = await requestAgentRevision<ContentStrategyOutput>({
+          agent,
+          brand: activeBrand,
+          language: activeKit.language,
+          previousOutput: activeKit.contentStrategy,
+          feedback,
+          campaignContext: context,
+        });
+        onUpsertCampaign({
+          ...activeKit,
+          contentStrategy: res.data,
+          revisionCounts: {
+            ...activeKit.revisionCounts,
+            copywriter: (activeKit.revisionCounts.copywriter ?? 0) + 1,
+          },
+        });
+      } else if (agent === 'ads' && activeKit.performanceAds) {
+        const res = await requestAgentRevision<PerformanceAdsOutput>({
+          agent,
+          brand: activeBrand,
+          language: activeKit.language,
+          previousOutput: activeKit.performanceAds,
+          feedback,
+          campaignContext: context,
+        });
+        onUpsertCampaign({
+          ...activeKit,
+          performanceAds: res.data,
+          revisionCounts: {
+            ...activeKit.revisionCounts,
+            ads: (activeKit.revisionCounts.ads ?? 0) + 1,
+          },
+        });
+      } else if (agent === 'seo' && activeKit.seoContent) {
+        const res = await requestAgentRevision<SeoContentOutput>({
+          agent,
+          brand: activeBrand,
+          language: activeKit.language,
+          previousOutput: activeKit.seoContent,
+          feedback,
+          campaignContext: context,
+        });
+        onUpsertCampaign({
+          ...activeKit,
+          seoContent: res.data,
+          revisionCounts: {
+            ...activeKit.revisionCounts,
+            seo: (activeKit.revisionCounts.seo ?? 0) + 1,
+          },
+        });
+      }
+
+      onNotify('Revisi agen selesai diterapkan.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal merevisi hasil agen.';
+      setRevisionError((prev) => ({ ...prev, [agent]: msg }));
+    } finally {
+      setRevisingAgent(null);
+    }
+  }
+
+  function handlePushEntireKitToQueue() {
+    if (!activeKit) return;
+    const items: ContentQueueItem[] = [];
+    const meta = { campaignId: activeKit.id, brandName: activeKit.brandName };
+
+    if (activeKit.contentStrategy) {
+      const rev = activeKit.revisionCounts.copywriter ?? 0;
+      activeKit.contentStrategy.socialPosts.forEach((p) =>
+        items.push(buildQueueItemFromSocial(p, { ...meta, revisionCount: rev }))
+      );
+      activeKit.contentStrategy.emailSequence.forEach((em) =>
+        items.push(buildQueueItemFromEmail(em, { ...meta, revisionCount: rev }))
+      );
+      items.push(
+        buildQueueItemFromLandingPage(activeKit.contentStrategy.landingPage, {
+          ...meta,
+          revisionCount: rev,
+        })
+      );
+    }
+
+    if (activeKit.performanceAds) {
+      const rev = activeKit.revisionCounts.ads ?? 0;
+      activeKit.performanceAds.metaAds.forEach((ad) =>
+        items.push(buildQueueItemFromMetaAd(ad, { ...meta, revisionCount: rev }))
+      );
+      activeKit.performanceAds.googleAds.forEach((ad) =>
+        items.push(buildQueueItemFromGoogleAd(ad, { ...meta, revisionCount: rev }))
+      );
+    }
+
+    if (activeKit.seoContent) {
+      items.push(
+        buildQueueItemFromSeo(activeKit.seoContent, {
+          ...meta,
+          revisionCount: activeKit.revisionCounts.seo ?? 0,
+        })
+      );
+    }
+
+    if (items.length === 0) {
+      onNotify('Belum ada aset siap kirim pada kampanye ini.');
+      return;
+    }
+
+    onAddQueueItems(items);
+    onNotify(`${items.length} aset kampanye ditambahkan ke Content Queue.`);
+  }
+
+  const pipelineSteps: Array<{
+    key: ResultTab;
+    index: string;
+    label: string;
+    model: string;
+    hasData: boolean;
+  }> = [
+    {
+      key: 'brief',
+      index: '01',
+      label: 'Orchestrator Brief',
+      model: 'gemini-4-hydrogen · Deep',
+      hasData: Boolean(activeKit?.orchestratorBrief),
+    },
+    {
+      key: 'research',
+      index: '02',
+      label: 'Market Researcher',
+      model: 'gemini-4-hydrogen · Deep',
+      hasData: Boolean(activeKit?.marketResearch),
+    },
+    {
+      key: 'copy',
+      index: '03',
+      label: 'Content Copywriter',
+      model: 'gemini-4-hydrogen · Fast',
+      hasData: Boolean(activeKit?.contentStrategy),
+    },
+    {
+      key: 'ads',
+      index: '04',
+      label: 'Performance Ads',
+      model: 'gemini-4-hydrogen · Fast',
+      hasData: Boolean(activeKit?.performanceAds),
+    },
+    ...(includeSeo || activeKit?.seoContent
+      ? [
+          {
+            key: 'seo' as ResultTab,
+            index: '05',
+            label: 'SEO & Blog Writer',
+            model: 'gemini-4-hydrogen · Fast',
+            hasData: Boolean(activeKit?.seoContent),
+          },
+        ]
+      : []),
+  ];
+
+  function resolveStepVisualStatus(step: ResultTab, hasData: boolean): StepStatus {
+    if (stepStatuses[step] !== 'idle') return stepStatuses[step];
+    return hasData ? 'done' : 'idle';
+  }
+
+  return (
+    <div className="max-w-6xl mx-auto space-y-6">
+      {/* Main Ecosystem Navy-Header Generator Card */}
+      <section className="bg-white border border-[#E6DFD5] rounded-2xl overflow-hidden shadow-[0_2px_12px_rgba(22,42,71,0.05)]">
+        <div className="bg-[#162A47] px-6 py-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+              One-Click Campaign Generator
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-300 mt-1">
+              Masukkan satu tujuan kampanye. Orchestrator akan memicu Researcher → Copywriter → Performance Ads mewarisi Brand Brain{' '}
+              <strong className="font-semibold text-[#F59E3F]">{activeBrand.brandName}</strong>.
+            </p>
+          </div>
+
+          {campaigns.length > 0 && (
+            <div className="flex items-center gap-2 shrink-0">
+              <label htmlFor="campaign-history-select" className="text-xs text-slate-300 whitespace-nowrap">
+                Riwayat:
+              </label>
+              <select
+                id="campaign-history-select"
+                value={activeKit?.id ?? ''}
+                onChange={(e) => {
+                  onSelectCampaign(e.target.value);
+                  setStepStatuses({
+                    brief: 'idle',
+                    research: 'idle',
+                    copy: 'idle',
+                    ads: 'idle',
+                    seo: 'idle',
+                  });
+                  setStepErrors({});
+                }}
+                className="h-9 max-w-[240px] px-3 text-xs font-medium text-white bg-[#233D63] border border-[#355582] rounded-lg focus:border-[#E87D1E] focus:outline-none truncate"
+              >
+                {campaigns.map((c) => (
+                  <option key={c.id} value={c.id} className="text-[#162A47] bg-white">
+                    {c.orchestratorBrief?.campaignName || c.goal.slice(0, 40)} ({c.brandName})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+
+        {/* Campaign Trigger Form */}
+        <form onSubmit={handleRunFullCampaign} className="p-6 space-y-5">
+          <div>
+            <label htmlFor="campaign-goal-input" className="block text-sm font-semibold text-[#162A47] mb-1.5">
+              Tujuan Kampanye (Campaign Goal)
+            </label>
+            <textarea
+              id="campaign-goal-input"
+              rows={2}
+              required
+              disabled={isPipelineRunning}
+              value={goal}
+              onChange={(e) => setGoal(e.target.value)}
+              placeholder="Contoh: Launch promo akhir tahun diskon 35% + bonus travel kit untuk pembeli pertama..."
+              className="w-full px-3.5 py-2.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none leading-relaxed disabled:bg-[#F7F3EC]"
+            />
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2">
+              <span className="text-xs text-[#64748B]">Contoh cepat:</span>
+              {SAMPLE_GOALS.map((sample) => (
+                <button
+                  key={sample}
+                  type="button"
+                  disabled={isPipelineRunning}
+                  onClick={() => setGoal(sample)}
+                  className="text-xs font-medium text-[#1A7A62] hover:text-[#14634F] hover:underline text-left"
+                >
+                  {sample.slice(0, 44)}...
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+            <div>
+              <span className="block text-xs font-semibold text-[#475569] mb-1.5">
+                Ad Objective
+              </span>
+              <div className="flex items-center gap-1 p-1 bg-[#F7F3EC] border border-[#E6DFD5] rounded-lg h-10">
+                {(['Sales', 'Leads', 'Traffic'] as AdObjective[]).map((obj) => (
+                  <button
+                    key={obj}
+                    type="button"
+                    disabled={isPipelineRunning}
+                    onClick={() => setAdObjective(obj)}
+                    className={`flex-1 h-8 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                      adObjective === obj
+                        ? 'bg-[#162A47] text-white'
+                        : 'text-[#475569] hover:text-[#162A47]'
+                    }`}
+                  >
+                    {obj}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <span className="block text-xs font-semibold text-[#475569] mb-1.5">
+                Bahasa Output
+              </span>
+              <div className="flex items-center gap-1 p-1 bg-[#F7F3EC] border border-[#E6DFD5] rounded-lg h-10">
+                <button
+                  type="button"
+                  disabled={isPipelineRunning}
+                  onClick={() => setLanguage('id')}
+                  className={`flex-1 h-8 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                    language === 'id'
+                      ? 'bg-[#162A47] text-white'
+                      : 'text-[#475569] hover:text-[#162A47]'
+                  }`}
+                >
+                  Bahasa Indonesia
+                </button>
+                <button
+                  type="button"
+                  disabled={isPipelineRunning}
+                  onClick={() => setLanguage('en')}
+                  className={`flex-1 h-8 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                    language === 'en'
+                      ? 'bg-[#162A47] text-white'
+                      : 'text-[#475569] hover:text-[#162A47]'
+                  }`}
+                >
+                  English
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end">
+              <button
+                type="submit"
+                disabled={isPipelineRunning || !goal.trim()}
+                className="w-full md:w-auto inline-flex items-center justify-center gap-2 h-10 px-5 text-sm font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
+              >
+                {isPipelineRunning ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Menjalankan Tim AI...</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-4 h-4" />
+                    <span>Jalankan Kampanye</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-6 pt-3 border-t border-[#E6DFD5] text-xs text-[#334155]">
+            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={useSearchGrounding}
+                disabled={isPipelineRunning}
+                onChange={(e) => setUseSearchGrounding(e.target.checked)}
+                className="w-4 h-4 rounded border-[#CBD5E1] accent-[#1A7A62]"
+              />
+              <span>Aktifkan Live Google Search Grounding pada Market Researcher</span>
+            </label>
+
+            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={includeSeo}
+                disabled={isPipelineRunning}
+                onChange={(e) => setIncludeSeo(e.target.checked)}
+                className="w-4 h-4 rounded border-[#CBD5E1] accent-[#1A7A62]"
+              />
+              <span>Sertakan Artikel SEO & Klaster Keyword (Agent 4) dalam pipeline</span>
+            </label>
+          </div>
+        </form>
+      </section>
+
+      {/* Orchestration Step Strip */}
+      <div className="bg-white border border-[#E6DFD5] rounded-2xl overflow-hidden shadow-[0_2px_10px_rgba(22,42,71,0.04)]">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-[#E6DFD5]">
+          {pipelineSteps.map((step) => {
+            const st = resolveStepVisualStatus(step.key, step.hasData);
+            const isSelected = activeResultTab === step.key;
+            return (
+              <button
+                key={step.key}
+                type="button"
+                onClick={() => setActiveResultTab(step.key)}
+                className={`relative p-4 text-left transition-colors ${
+                  isSelected ? 'bg-[#FAF6F0]' : 'bg-white hover:bg-[#FAF6F0]/60'
+                }`}
+              >
+                {isSelected && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0 left-0 right-0 h-[3px] bg-[#E87D1E]"
+                  />
+                )}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs text-[#64748B] tabular-nums">
+                    {step.index}
+                  </span>
+                  {st === 'running' && (
+                    <Loader2 className="w-4 h-4 text-[#E87D1E] animate-spin shrink-0" />
+                  )}
+                  {st === 'done' && (
+                    <CheckCircle2 className="w-4 h-4 text-[#1A7A62] shrink-0" />
+                  )}
+                  {st === 'error' && (
+                    <AlertCircle className="w-4 h-4 text-[#DF5B42] shrink-0" />
+                  )}
+                  {st === 'idle' && (
+                    <Clock className="w-4 h-4 text-[#94A3B8] shrink-0" />
+                  )}
+                </div>
+                <div
+                  className={`mt-2 text-sm font-bold truncate ${
+                    isSelected ? 'text-[#162A47]' : 'text-[#334155]'
+                  }`}
+                >
+                  {step.label}
+                </div>
+                <div className="mt-0.5 text-xs text-[#64748B] font-mono truncate">
+                  {st === 'running'
+                    ? 'Memproses...'
+                    : st === 'done'
+                    ? 'Selesai'
+                    : st === 'error'
+                    ? 'Gagal'
+                    : step.model}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Campaign Output Workspace */}
+      {!activeKit ? (
+        <div className="bg-white border border-[#E6DFD5] rounded-2xl p-10 text-center shadow-[0_2px_10px_rgba(22,42,71,0.04)]">
+          <div className="w-10 h-1.5 rounded-full bg-[#1A7A62] mx-auto mb-4" aria-hidden="true" />
+          <h2 className="text-base font-bold text-[#162A47]">
+            Belum Ada Campaign Kit Aktif
+          </h2>
+          <p className="text-sm text-[#475569] mt-1.5 max-w-lg mx-auto">
+            Tulis tujuan kampanye Anda di atas lalu klik <strong>Jalankan Kampanye</strong>. Tim agen AI akan menghasilkan riset audiens, naskah sosial & email, landing page, serta variasi iklan Meta & Google Ads secara berurutan.
+          </p>
+        </div>
+      ) : (
+        <div className="bg-white border border-[#E6DFD5] rounded-2xl p-6 shadow-[0_2px_12px_rgba(22,42,71,0.05)]">
+          {/* Kit Action Header */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-[#E6DFD5]">
+            <div className="min-w-0">
+              <h2 className="text-lg font-bold text-[#162A47] truncate">
+                {activeKit.orchestratorBrief?.campaignName || activeKit.goal}
+              </h2>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B] mt-1">
+                <span className="font-semibold text-[#162A47]">{activeKit.brandName}</span>
+                <span aria-hidden="true">·</span>
+                <span>Objective: {activeKit.adObjective}</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono">{activeKit.language.toUpperCase()}</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums">
+                  {new Date(activeKit.createdAt).toLocaleString('id-ID')}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handlePushEntireKitToQueue}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <PlusCircle className="w-3.5 h-3.5" />
+                <span>Kirim Semua ke Queue</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => exportCampaignKitToMarkdown(activeKit)}
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] hover:bg-[#F2EAE0] rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Markdown</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => exportJsonFile(activeKit, `${activeKit.id}.json`)}
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-white bg-[#DF5B42] hover:bg-[#C94B33] rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>JSON</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Step Error Recovery Banner */}
+          {stepErrors[activeResultTab] && (
+            <div className="mt-5 p-4 bg-[#FEF2F0] border border-[#DF5B42]/40 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-sm text-[#9A3422]">
+                <strong className="font-semibold">Tahap gagal dijalankan:</strong>{' '}
+                {stepErrors[activeResultTab]}
+              </div>
+              <button
+                type="button"
+                disabled={isPipelineRunning}
+                onClick={() => handleRetrySingleStep(activeResultTab)}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#DF5B42] hover:bg-[#C94B33] rounded-lg whitespace-nowrap shrink-0"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+                <span>Coba Lagi Tahap Ini</span>
+              </button>
+            </div>
+          )}
+
+          {/* TAB 1: ORCHESTRATOR BRIEF */}
+          {activeResultTab === 'brief' && (
+            <div className="pt-6">
+              {!activeKit.orchestratorBrief ? (
+                <StepPendingState
+                  isRunning={stepStatuses.brief === 'running'}
+                  label="Orchestrator sedang menyusun Strategic Campaign Brief..."
+                  onRun={() => handleRetrySingleStep('brief')}
+                />
+              ) : (
+                <div className="space-y-6">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div>
+                      <h3 className="text-xs font-semibold text-[#64748B] mb-1.5">
+                        Core Positioning
+                      </h3>
+                      <p className="text-sm text-[#162A47] leading-relaxed">
+                        {activeKit.orchestratorBrief.corePositioning}
+                      </p>
+                    </div>
+                    <div>
+                      <h3 className="text-xs font-semibold text-[#64748B] mb-1.5">
+                        Primary Creative Angle
+                      </h3>
+                      <p className="text-sm text-[#162A47] leading-relaxed">
+                        {activeKit.orchestratorBrief.primaryAngle}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-5 border-t border-[#E6DFD5]">
+                    <div>
+                      <h3 className="text-xs font-semibold text-[#64748B] mb-1.5">
+                        Offer Framing
+                      </h3>
+                      <p className="text-sm text-[#162A47] leading-relaxed">
+                        {activeKit.orchestratorBrief.offerSummary}
+                      </p>
+                    </div>
+                    <div>
+                      <h3 className="text-xs font-semibold text-[#64748B] mb-1.5">
+                        Target KPIs
+                      </h3>
+                      <ul className="space-y-1.5 text-sm font-mono text-[#162A47] tabular-nums">
+                        {activeKit.orchestratorBrief.targetKpis.map((kpi, i) => (
+                          <li key={i}>• {kpi}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+
+                  <div className="pt-5 border-t border-[#E6DFD5]">
+                    <h3 className="text-sm font-bold text-[#162A47] mb-3">
+                      Delegasi Tugas ke Sub-Agen
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {[
+                        { title: '01. Market Researcher', body: activeKit.orchestratorBrief.agentDirectives.researcher, accent: 'teal' },
+                        { title: '02. Content Copywriter', body: activeKit.orchestratorBrief.agentDirectives.copywriter, accent: 'orange' },
+                        { title: '03. Performance Ads Specialist', body: activeKit.orchestratorBrief.agentDirectives.adsSpecialist, accent: 'teal' },
+                        { title: '04. SEO & Blog Writer', body: activeKit.orchestratorBrief.agentDirectives.seoWriter, accent: 'orange' },
+                      ].map((dir) => (
+                        <div
+                          key={dir.title}
+                          className={`p-4 bg-white rounded-xl border ${
+                            dir.accent === 'teal' ? 'border-[#1A7A62]/45' : 'border-[#E87D1E]/55'
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`block w-7 h-1 rounded-full mb-2.5 ${
+                              dir.accent === 'teal' ? 'bg-[#1A7A62]' : 'bg-[#E87D1E]'
+                            }`}
+                          />
+                          <div className="text-xs font-bold text-[#162A47]">{dir.title}</div>
+                          <p className="text-xs text-[#334155] mt-1.5 leading-relaxed">{dir.body}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <RefineBar
+                    agentLabel="Orchestrator / Marketing Director"
+                    revisionCount={activeKit.revisionCounts.orchestrator ?? 0}
+                    isRevising={revisingAgent === 'orchestrator'}
+                    error={revisionError.orchestrator}
+                    suggestions={[
+                      'Pertajam diferensiasi dari kompetitor utama',
+                      'Fokuskan KPI pada akuisisi pembeli pertama',
+                      'Buat sudut pandang lebih emosional dan mendesak',
+                    ]}
+                    onRevise={(fb) => handleReviseAgent('orchestrator', fb)}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 2: MARKET RESEARCH */}
+          {activeResultTab === 'research' && (
+            <div className="pt-6">
+              {!activeKit.marketResearch ? (
+                <StepPendingState
+                  isRunning={stepStatuses.research === 'running'}
+                  label="Market Researcher sedang memetakan persona, celah kompetitor, dan tren..."
+                  onRun={() => handleRetrySingleStep('research')}
+                />
+              ) : (
+                <div className="space-y-8">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#162A47] mb-3">
+                      Audience Personas
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {activeKit.marketResearch.personas.map((persona, idx) => (
+                        <div
+                          key={idx}
+                          className={`p-4 bg-white rounded-xl border space-y-2.5 ${
+                            idx % 2 === 0 ? 'border-[#1A7A62]/45' : 'border-[#E87D1E]/55'
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`block w-7 h-1 rounded-full ${
+                              idx % 2 === 0 ? 'bg-[#1A7A62]' : 'bg-[#E87D1E]'
+                            }`}
+                          />
+                          <div className="text-sm font-bold text-[#162A47]">{persona.name}</div>
+                          <p className="text-xs text-[#334155] leading-relaxed">{persona.profile}</p>
+                          <div className="pt-2 border-t border-[#E6DFD5] grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                            <div>
+                              <div className="font-semibold text-[#162A47] mb-1">Keinginan Utama</div>
+                              <ul className="space-y-1 text-[#334155]">
+                                {persona.keyDesires.map((d, i) => (
+                                  <li key={i}>• {d}</li>
+                                ))}
+                              </ul>
+                            </div>
+                            <div>
+                              <div className="font-semibold text-[#162A47] mb-1">Keraguan / Objection</div>
+                              <ul className="space-y-1 text-[#334155]">
+                                {persona.buyingObjections.map((o, i) => (
+                                  <li key={i}>• {o}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="pt-6 border-t border-[#E6DFD5]">
+                    <h3 className="text-sm font-bold text-[#162A47] mb-3">
+                      Analisis Celah Kompetitor
+                    </h3>
+                    <div className="overflow-x-auto border border-[#E6DFD5] rounded-xl">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="bg-[#F7F3EC] border-b border-[#E6DFD5] text-[#475569]">
+                            <th className="py-2.5 px-4 font-semibold">Kompetitor</th>
+                            <th className="py-2.5 px-4 font-semibold">Positioning Saat Ini</th>
+                            <th className="py-2.5 px-4 font-semibold">Celah Peluang untuk {activeBrand.brandName}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#E6DFD5]">
+                          {activeKit.marketResearch.competitorGaps.map((gap, idx) => (
+                            <tr key={idx} className="hover:bg-[#FAF6F0]/70">
+                              <td className="py-3 px-4 font-bold text-[#162A47] whitespace-nowrap">
+                                {gap.competitor}
+                              </td>
+                              <td className="py-3 px-4 text-[#334155]">{gap.positioning}</td>
+                              <td className="py-3 px-4 text-[#162A47]">{gap.opportunityGap}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div className="pt-6 border-t border-[#E6DFD5] grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div>
+                      <h3 className="text-sm font-bold text-[#162A47] mb-3">
+                        Ide Sudut Pandang Kampanye
+                      </h3>
+                      <div className="space-y-3">
+                        {activeKit.marketResearch.campaignAngles.map((angle, idx) => (
+                          <div key={idx} className="pb-3 border-b border-[#E6DFD5] last:border-b-0">
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span className="text-sm font-bold text-[#162A47]">
+                                {idx + 1}. {angle.angleTitle}
+                              </span>
+                              <span className="text-xs font-medium text-[#1A7A62] shrink-0">
+                                {angle.emotionalTrigger}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#475569] mt-1 leading-relaxed">
+                              {angle.rationale}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <h3 className="text-sm font-bold text-[#162A47] mb-3">
+                        Scroll-Stopping Hooks & Tren Pasar
+                      </h3>
+                      <ol className="space-y-2 text-sm text-[#162A47]">
+                        {activeKit.marketResearch.contentHooks.map((hook, idx) => (
+                          <li
+                            key={idx}
+                            className="flex items-start justify-between gap-3 py-2 border-b border-[#E6DFD5] last:border-b-0"
+                          >
+                            <span className="leading-snug">
+                              <span className="font-mono text-xs text-[#D26D14] font-semibold mr-2 tabular-nums">
+                                0{idx + 1}
+                              </span>
+                              {hook}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => copyText(`hook-${idx}`, hook)}
+                              aria-label="Salin hook"
+                              className="p-1.5 text-[#64748B] hover:text-[#162A47] shrink-0"
+                            >
+                              {copiedId === `hook-${idx}` ? (
+                                <Check className="w-3.5 h-3.5 text-[#1A7A62]" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </li>
+                        ))}
+                      </ol>
+
+                      <div className="mt-4 pt-4 border-t border-[#E6DFD5]">
+                        <div className="text-xs font-semibold text-[#475569] mb-2">
+                          Tren Pasar Terdeteksi
+                        </div>
+                        <ul className="space-y-1 text-xs text-[#334155]">
+                          {activeKit.marketResearch.marketTrends.map((trend, idx) => (
+                            <li key={idx}>• {trend}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  </div>
+
+                  {activeKit.marketResearch.sources && activeKit.marketResearch.sources.length > 0 && (
+                    <div className="pt-5 border-t border-[#E6DFD5]">
+                      <div className="flex items-center gap-2 text-xs font-bold text-[#162A47] mb-2.5">
+                        <Globe className="w-3.5 h-3.5 text-[#1A7A62]" />
+                        <span>Sumber Referensi Live Google Search Grounding</span>
+                      </div>
+                      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {activeKit.marketResearch.sources.map((src, idx) => (
+                          <li key={idx}>
+                            <a
+                              href={src.uri}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 text-xs text-[#1A7A62] hover:underline truncate max-w-full"
+                            >
+                              <ExternalLink className="w-3 h-3 shrink-0" />
+                              <span className="truncate">{src.title}</span>
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  <RefineBar
+                    agentLabel="Market & Trend Researcher"
+                    revisionCount={activeKit.revisionCounts.researcher ?? 0}
+                    isRevising={revisingAgent === 'researcher'}
+                    error={revisionError.researcher}
+                    suggestions={[
+                      'Buat hook jauh lebih tajam dan menyentuh rasa frustrasi audiens',
+                      'Tambahkan persona pembeli skeptis yang sensitif harga',
+                      'Perdalam analisis kelemahan kompetitor lokal',
+                    ]}
+                    onRevise={(fb) => handleReviseAgent('researcher', fb)}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 3: CONTENT COPYWRITER */}
+          {activeResultTab === 'copy' && (
+            <div className="pt-6">
+              {!activeKit.contentStrategy ? (
+                <StepPendingState
+                  isRunning={stepStatuses.copy === 'running'}
+                  label="Copywriter sedang menulis naskah Instagram, TikTok, LinkedIn, Email & Landing Page..."
+                  onRun={() => handleRetrySingleStep('copy')}
+                />
+              ) : (
+                <div className="space-y-8">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#162A47] mb-3">
+                      Social Media Scripts & Captions
+                    </h3>
+                    <div className="space-y-4">
+                      {activeKit.contentStrategy.socialPosts.map((post, idx) => {
+                        const fullCopy = `${post.hook}\n\n${post.body}\n\n${post.cta}\n\n${post.hashtags.join(' ')}`;
+                        return (
+                          <div
+                            key={idx}
+                            className="p-5 bg-[#FAF6F0]/60 border border-[#E6DFD5] rounded-xl space-y-3"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 text-xs text-[#475569]">
+                                <span className="font-bold text-[#162A47]">{post.platform}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>{post.format}</span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => copyText(`soc-${idx}`, fullCopy)}
+                                  className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium text-[#162A47] bg-white border border-[#DDD4C7] rounded-md hover:bg-[#F7F3EC] whitespace-nowrap"
+                                >
+                                  {copiedId === `soc-${idx}` ? (
+                                    <Check className="w-3.5 h-3.5 text-[#1A7A62]" />
+                                  ) : (
+                                    <Copy className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>{copiedId === `soc-${idx}` ? 'Disalin' : 'Salin'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onAddQueueItems([
+                                      buildQueueItemFromSocial(post, {
+                                        campaignId: activeKit.id,
+                                        brandName: activeKit.brandName,
+                                        revisionCount: activeKit.revisionCounts.copywriter ?? 0,
+                                      }),
+                                    ]);
+                                    onNotify(`Konten ${post.platform} ditambahkan ke Content Queue.`);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md whitespace-nowrap"
+                                >
+                                  <PlusCircle className="w-3.5 h-3.5" />
+                                  <span>Ke Queue</span>
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="text-sm font-bold text-[#162A47]">
+                              {post.hook}
+                            </div>
+                            <p className="text-sm text-[#334155] whitespace-pre-line leading-relaxed">
+                              {post.body}
+                            </p>
+                            <div className="pt-2 border-t border-[#E6DFD5] grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                              <div>
+                                <span className="font-semibold text-[#162A47]">CTA: </span>
+                                <span className="text-[#334155]">{post.cta}</span>
+                              </div>
+                              <div>
+                                <span className="font-semibold text-[#162A47]">Visual: </span>
+                                <span className="text-[#334155]">{post.visualDirection}</span>
+                              </div>
+                            </div>
+                            <div className="text-xs font-mono text-[#64748B]">
+                              {post.hashtags.join(' ')}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="pt-6 border-t border-[#E6DFD5]">
+                    <h3 className="text-sm font-bold text-[#162A47] mb-3">
+                      Email Sequence (3-Part Drip)
+                    </h3>
+                    <div className="space-y-4">
+                      {activeKit.contentStrategy.emailSequence.map((email) => (
+                        <div
+                          key={email.emailNumber}
+                          className="p-5 bg-[#FAF6F0]/60 border border-[#E6DFD5] rounded-xl space-y-2.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 text-xs text-[#475569]">
+                              <span className="font-mono font-bold text-[#162A47] tabular-nums">
+                                Email #{email.emailNumber}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span>{email.stage}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onAddQueueItems([
+                                  buildQueueItemFromEmail(email, {
+                                    campaignId: activeKit.id,
+                                    brandName: activeKit.brandName,
+                                    revisionCount: activeKit.revisionCounts.copywriter ?? 0,
+                                  }),
+                                ]);
+                                onNotify(`Email #${email.emailNumber} ditambahkan ke Content Queue.`);
+                              }}
+                              className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md whitespace-nowrap"
+                            >
+                              <PlusCircle className="w-3.5 h-3.5" />
+                              <span>Ke Queue</span>
+                            </button>
+                          </div>
+                          <div className="text-sm font-bold text-[#162A47]">
+                            Subject: {email.subjectLine}
+                          </div>
+                          <div className="text-xs text-[#64748B]">Preview: {email.previewText}</div>
+                          <p className="text-sm text-[#334155] whitespace-pre-line leading-relaxed pt-1">
+                            {email.bodyMarkdown}
+                          </p>
+                          <div className="text-xs font-semibold text-[#D26D14] pt-2 border-t border-[#E6DFD5]">
+                            Tombol CTA: {email.ctaLabel}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="pt-6 border-t border-[#E6DFD5]">
+                    <div className="flex items-center justify-between gap-2 mb-3">
+                      <h3 className="text-sm font-bold text-[#162A47]">
+                        Landing Page Conversion Copy
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onAddQueueItems([
+                            buildQueueItemFromLandingPage(activeKit.contentStrategy!.landingPage, {
+                              campaignId: activeKit.id,
+                              brandName: activeKit.brandName,
+                              revisionCount: activeKit.revisionCounts.copywriter ?? 0,
+                            }),
+                          ]);
+                          onNotify('Copy Landing Page ditambahkan ke Content Queue.');
+                        }}
+                        className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md whitespace-nowrap"
+                      >
+                        <PlusCircle className="w-3.5 h-3.5" />
+                        <span>Ke Queue</span>
+                      </button>
+                    </div>
+                    <div className="p-5 bg-[#FAF6F0]/60 border border-[#E6DFD5] rounded-xl space-y-4">
+                      <div>
+                        <div className="text-base font-bold text-[#162A47]">
+                          {activeKit.contentStrategy.landingPage.heroHeadline}
+                        </div>
+                        <p className="text-sm text-[#475569] mt-1 leading-relaxed">
+                          {activeKit.contentStrategy.landingPage.heroSubheadline}
+                        </p>
+                      </div>
+                      <ul className="space-y-1.5 text-sm text-[#162A47]">
+                        {activeKit.contentStrategy.landingPage.valueBullets.map((b, i) => (
+                          <li key={i}>• {b}</li>
+                        ))}
+                      </ul>
+                      <div className="text-xs text-[#475569]">
+                        <strong className="text-[#162A47]">Arahan Social Proof:</strong>{' '}
+                        {activeKit.contentStrategy.landingPage.socialProofPrompt}
+                      </div>
+                      <div className="pt-3 border-t border-[#E6DFD5] space-y-2.5">
+                        <div className="text-xs font-bold text-[#162A47]">FAQ Penjawab Keraguan</div>
+                        {activeKit.contentStrategy.landingPage.faqItems.map((faq, idx) => (
+                          <div key={idx} className="text-xs">
+                            <div className="font-semibold text-[#162A47]">{faq.question}</div>
+                            <div className="text-[#475569] mt-0.5">{faq.answer}</div>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="text-xs font-bold text-[#D26D14]">
+                        Primary CTA: {activeKit.contentStrategy.landingPage.primaryCta}
+                      </div>
+                    </div>
+                  </div>
+
+                  <RefineBar
+                    agentLabel="Content Strategist & Copywriter"
+                    revisionCount={activeKit.revisionCounts.copywriter ?? 0}
+                    isRevising={revisingAgent === 'copywriter'}
+                    error={revisionError.copywriter}
+                    suggestions={[
+                      'Buat hook TikTok dan Instagram lebih provokatif',
+                      'Persingkat semua email agar lebih punchy di bawah 120 kata',
+                      'Tambahkan nuansa storytelling personal di postingan LinkedIn',
+                    ]}
+                    onRevise={(fb) => handleReviseAgent('copywriter', fb)}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 4: PERFORMANCE ADS */}
+          {activeResultTab === 'ads' && (
+            <div className="pt-6">
+              {!activeKit.performanceAds ? (
+                <StepPendingState
+                  isRunning={stepStatuses.ads === 'running'}
+                  label="Performance Ads Specialist sedang merancang variasi Meta Ads & Google Ads (AIDA/PAS)..."
+                  onRun={() => handleRetrySingleStep('ads')}
+                />
+              ) : (
+                <div className="space-y-8">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#162A47] mb-3">
+                      Meta Ads Variations (AIDA / PAS + Creative Brief)
+                    </h3>
+                    <div className="space-y-4">
+                      {activeKit.performanceAds.metaAds.map((ad, idx) => (
+                        <div
+                          key={idx}
+                          className={`p-5 bg-white rounded-xl border space-y-4 ${
+                            idx % 2 === 0 ? 'border-[#1A7A62]/45' : 'border-[#E87D1E]/55'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 text-xs text-[#475569]">
+                              <span
+                                aria-hidden="true"
+                                className={`inline-block w-5 h-1 rounded-full ${
+                                  idx % 2 === 0 ? 'bg-[#1A7A62]' : 'bg-[#E87D1E]'
+                                }`}
+                              />
+                              <span className="font-bold text-[#162A47]">{ad.variationName}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono font-semibold text-[#1A7A62]">{ad.framework}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>CTA: {ad.ctaButton}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onAddQueueItems([
+                                  buildQueueItemFromMetaAd(ad, {
+                                    campaignId: activeKit.id,
+                                    brandName: activeKit.brandName,
+                                    revisionCount: activeKit.revisionCounts.ads ?? 0,
+                                  }),
+                                ]);
+                                onNotify(`Meta Ad "${ad.variationName}" ditambahkan ke Content Queue.`);
+                              }}
+                              className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md whitespace-nowrap"
+                            >
+                              <PlusCircle className="w-3.5 h-3.5" />
+                              <span>Ke Queue</span>
+                            </button>
+                          </div>
+
+                          <div>
+                            <div className="text-sm font-bold text-[#162A47]">{ad.headline}</div>
+                            <div className="text-xs text-[#64748B] mt-0.5">{ad.description}</div>
+                            <p className="text-sm text-[#334155] whitespace-pre-line leading-relaxed mt-2">
+                              {ad.primaryText}
+                            </p>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-[#E6DFD5] text-xs">
+                            <div className="space-y-1.5">
+                              <div className="font-bold text-[#162A47]">
+                                Creative Brief ({ad.creativeBrief.format})
+                              </div>
+                              <p className="text-[#334155]">
+                                <strong className="text-[#162A47]">3-Detik Pertama:</strong>{' '}
+                                {ad.creativeBrief.visualHookFirst3Sec}
+                              </p>
+                              <p className="text-[#334155] leading-relaxed">
+                                {ad.creativeBrief.scriptOutline}
+                              </p>
+                            </div>
+                            <div className="space-y-1.5">
+                              <div className="font-bold text-[#162A47]">Saran Targeting</div>
+                              <p className="text-[#334155]">
+                                <strong className="text-[#162A47]">Interests:</strong>{' '}
+                                {ad.targetingSuggestions.interests.join(', ')}
+                              </p>
+                              <p className="text-[#334155]">
+                                <strong className="text-[#162A47]">Lookalike:</strong>{' '}
+                                {ad.targetingSuggestions.lookalikeIdea}
+                              </p>
+                              <p className="text-[#334155]">
+                                <strong className="text-[#162A47]">Placements:</strong>{' '}
+                                {ad.targetingSuggestions.placements.join(', ')}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="pt-6 border-t border-[#E6DFD5]">
+                    <h3 className="text-sm font-bold text-[#162A47] mb-3">
+                      Google Search Ads Variations
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {activeKit.performanceAds.googleAds.map((ad, idx) => (
+                        <div
+                          key={idx}
+                          className="p-5 bg-[#FAF6F0]/60 border border-[#E6DFD5] rounded-xl space-y-3"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="text-xs">
+                              <span className="font-bold text-[#162A47]">{ad.variationName}</span>
+                              <span className="mx-1.5 text-[#94A3B8]">·</span>
+                              <span className="font-mono text-[#1A7A62]">{ad.framework}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onAddQueueItems([
+                                  buildQueueItemFromGoogleAd(ad, {
+                                    campaignId: activeKit.id,
+                                    brandName: activeKit.brandName,
+                                    revisionCount: activeKit.revisionCounts.ads ?? 0,
+                                  }),
+                                ]);
+                                onNotify(`Google Ad "${ad.variationName}" ditambahkan ke Content Queue.`);
+                              }}
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-[#1A7A62] hover:underline whitespace-nowrap"
+                            >
+                              <PlusCircle className="w-3.5 h-3.5" />
+                              <span>Ke Queue</span>
+                            </button>
+                          </div>
+
+                          <div className="text-sm font-bold text-[#162A47] leading-snug">
+                            {ad.headlines.join(' | ')}
+                          </div>
+                          <div className="space-y-1 text-xs text-[#334155]">
+                            {ad.descriptions.map((d, i) => (
+                              <p key={i}>{d}</p>
+                            ))}
+                          </div>
+                          <div className="pt-2 border-t border-[#E6DFD5] text-xs space-y-1">
+                            <div>
+                              <span className="font-semibold text-[#162A47]">Sitelinks: </span>
+                              <span className="text-[#475569]">{ad.sitelinks.join(' · ')}</span>
+                            </div>
+                            <div>
+                              <span className="font-semibold text-[#162A47]">Keywords: </span>
+                              <span className="font-mono text-[#475569]">
+                                {ad.keywordTargets.join(', ')}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <RefineBar
+                    agentLabel="Performance Ads Specialist"
+                    revisionCount={activeKit.revisionCounts.ads ?? 0}
+                    isRevising={revisingAgent === 'ads'}
+                    error={revisionError.ads}
+                    suggestions={[
+                      'Buat variasi PAS lebih agresif pada 2 kalimat pertama primary text',
+                      'Fokuskan creative brief untuk format UGC creator berdurasi 15 detik',
+                      'Tambahkan kata kunci Google Ads dengan niat beli (transactional) lebih tinggi',
+                    ]}
+                    onRevise={(fb) => handleReviseAgent('ads', fb)}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 5: OPTIONAL SEO */}
+          {activeResultTab === 'seo' && (
+            <div className="pt-6">
+              {!activeKit.seoContent ? (
+                <StepPendingState
+                  isRunning={stepStatuses.seo === 'running'}
+                  label="SEO & Blog Writer sedang menyusun klaster keyword dan artikel organik..."
+                  onRun={() => handleRetrySingleStep('seo')}
+                />
+              ) : (
+                <div className="space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-base font-bold text-[#162A47]">
+                        {activeKit.seoContent.metaTags.titleTag}
+                      </div>
+                      <div className="text-xs font-mono text-[#1A7A62] mt-0.5">
+                        /{activeKit.seoContent.metaTags.slug}
+                      </div>
+                      <p className="text-xs text-[#475569] mt-1">
+                        {activeKit.seoContent.metaTags.metaDescription}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onAddQueueItems([
+                          buildQueueItemFromSeo(activeKit.seoContent!, {
+                            campaignId: activeKit.id,
+                            brandName: activeKit.brandName,
+                            revisionCount: activeKit.revisionCounts.seo ?? 0,
+                          }),
+                        ]);
+                        onNotify('Artikel SEO ditambahkan ke Content Queue.');
+                      }}
+                      className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap"
+                    >
+                      <PlusCircle className="w-3.5 h-3.5" />
+                      <span>Kirim Artikel ke Queue</span>
+                    </button>
+                  </div>
+
+                  <div className="p-5 bg-[#FAF6F0]/60 border border-[#E6DFD5] rounded-xl max-h-[480px] overflow-y-auto">
+                    <pre className="whitespace-pre-wrap font-sans text-sm text-[#162A47] leading-relaxed">
+                      {activeKit.seoContent.fullArticleMarkdown}
+                    </pre>
+                  </div>
+
+                  <RefineBar
+                    agentLabel="SEO & Blog Writer"
+                    revisionCount={activeKit.revisionCounts.seo ?? 0}
+                    isRevising={revisingAgent === 'seo'}
+                    error={revisionError.seo}
+                    suggestions={[
+                      'Tambahkan tabel perbandingan dan FAQ di akhir artikel',
+                      'Perkuat integrasi produk secara lebih natural pada bagian solusi',
+                      'Buat judul dan meta description lebih mengundang klik (CTR tinggi)',
+                    ]}
+                    onRevise={(fb) => handleReviseAgent('seo', fb)}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StepPendingState({
+  isRunning,
+  label,
+  onRun,
+}: {
+  isRunning: boolean;
+  label: string;
+  onRun: () => void;
+}) {
+  return (
+    <div className="py-12 text-center space-y-3">
+      {isRunning ? (
+        <>
+          <Loader2 className="w-6 h-6 text-[#E87D1E] animate-spin mx-auto" />
+          <p className="text-sm text-[#334155]">{label}</p>
+        </>
+      ) : (
+        <>
+          <p className="text-sm text-[#475569]">Tahap ini belum memiliki output pada kampanye aktif.</p>
+          <button
+            type="button"
+            onClick={onRun}
+            className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg whitespace-nowrap"
+          >
+            <Play className="w-3.5 h-3.5" />
+            <span>Jalankan Tahap Ini</span>
+          </button>
+        </>
+      )}
+    </div>
+  );
+}

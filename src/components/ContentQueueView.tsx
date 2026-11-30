@@ -1,0 +1,968 @@
+import {
+  AlertTriangle,
+  CalendarDays,
+  Check,
+  Copy,
+  Download,
+  Eye,
+  Image as ImageIcon,
+  ListChecks,
+  Loader2,
+  Plus,
+  Search,
+  Send,
+  ShieldCheck,
+  Trash2,
+  Webhook,
+  X,
+} from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { requestGuardrailAudit, requestWebhookPublish } from '../lib/apiClient';
+import {
+  exportJsonFile,
+  exportQueueToCsv,
+  exportQueueToMarkdown,
+} from '../lib/exporters';
+import {
+  loadCalendarsByBrand,
+  loadWebhookConfig,
+  loadWebhookLogs,
+  saveCalendarsByBrand,
+  saveWebhookConfig,
+  saveWebhookLogs,
+} from '../lib/storage';
+import type {
+  BrandBrain,
+  CampaignKit,
+  ContentCalendarOutput,
+  ContentQueueItem,
+  GuardrailCheckOutput,
+  QueueStatus,
+  WebhookConfig,
+  WebhookDispatchLog,
+} from '../shared/marketingTypes';
+import { ContentCalendarPanel } from './ContentCalendarPanel';
+import { QueueVisualStudio } from './QueueVisualStudio';
+import { WebhookPublishPanel } from './WebhookPublishPanel';
+
+interface ContentQueueViewProps {
+  activeBrand: BrandBrain;
+  campaigns: CampaignKit[];
+  items: ContentQueueItem[];
+  onUpdateItem: (item: ContentQueueItem) => void;
+  onAddItem: (item: ContentQueueItem) => void;
+  onAddItems: (items: ContentQueueItem[]) => void;
+  onDeleteItem: (id: string) => void;
+  onNotify: (message: string) => void;
+}
+
+const STATUS_FILTERS: Array<'All' | QueueStatus> = ['All', 'Draft', 'Approved', 'Scheduled'];
+
+function findMatchedAvoidWords(text: string, avoidWords: string[]): string[] {
+  const lower = text.toLowerCase();
+  return avoidWords.filter((w) => {
+    const clean = w.trim().toLowerCase();
+    return clean.length > 0 && lower.includes(clean);
+  });
+}
+
+export function ContentQueueView({
+  activeBrand,
+  campaigns,
+  items,
+  onUpdateItem,
+  onAddItem,
+  onAddItems,
+  onDeleteItem,
+  onNotify,
+}: ContentQueueViewProps) {
+  const [subTab, setSubTab] = useState<'queue' | 'calendar' | 'webhook'>('queue');
+  const [statusFilter, setStatusFilter] = useState<'All' | QueueStatus>('All');
+  const [channelFilter, setChannelFilter] = useState<string>('All');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Guardrail state per selected item
+  const [checkingGuardrailId, setCheckingGuardrailId] = useState<string | null>(null);
+  const [guardrailResults, setGuardrailResults] = useState<Record<string, GuardrailCheckOutput>>(
+    {}
+  );
+  const [guardrailError, setGuardrailError] = useState<string | null>(null);
+
+  // Paket 2: 30-Day Calendars per brand + Webhook Auto-Publish state
+  const [calendarsByBrand, setCalendarsByBrand] = useState<Record<string, ContentCalendarOutput>>(
+    () => loadCalendarsByBrand()
+  );
+  const [webhookConfig, setWebhookConfig] = useState<WebhookConfig>(() => loadWebhookConfig());
+  // Auth token kept strictly in React session memory (never persisted in localStorage)
+  const [webhookAuthToken, setWebhookAuthToken] = useState('');
+  const [webhookLogs, setWebhookLogs] = useState<WebhookDispatchLog[]>(() => loadWebhookLogs());
+  const [sendingWebhookId, setSendingWebhookId] = useState<string | null>(null);
+  const [isSendingWebhookBatch, setIsSendingWebhookBatch] = useState(false);
+
+  useEffect(() => {
+    saveCalendarsByBrand(calendarsByBrand);
+  }, [calendarsByBrand]);
+
+  useEffect(() => {
+    saveWebhookConfig(webhookConfig);
+  }, [webhookConfig]);
+
+  useEffect(() => {
+    saveWebhookLogs(webhookLogs);
+  }, [webhookLogs]);
+
+  const readyForWebhookItems = useMemo(
+    () => items.filter((item) => item.status === 'Approved' || item.status === 'Scheduled'),
+    [items]
+  );
+
+  function appendWebhookLog(entry: WebhookDispatchLog) {
+    setWebhookLogs((prev) => [entry, ...prev].slice(0, 15));
+  }
+
+  async function dispatchToWebhook(targetItems: ContentQueueItem[], isTest = false) {
+    if (!webhookConfig.url.trim()) {
+      setSubTab('webhook');
+      onNotify('Masukkan URL Webhook HTTPS terlebih dahulu di tab Webhook Auto-Publish.');
+      return;
+    }
+
+    try {
+      const res = await requestWebhookPublish({
+        webhookUrl: webhookConfig.url.trim(),
+        provider: webhookConfig.provider,
+        authHeader: webhookConfig.authHeader,
+        authToken: webhookAuthToken || undefined,
+        brandName: activeBrand.brandName,
+        items: targetItems,
+        isTest,
+      });
+
+      appendWebhookLog({
+        id: `wh_${Date.now()}`,
+        sentAt: res.data.sentAt,
+        provider: webhookConfig.provider,
+        urlHost: res.data.urlHost,
+        itemCount: res.data.itemCount,
+        isTest,
+        ok: true,
+        statusCode: res.data.statusCode,
+        message: res.data.responsePreview || 'Terkirim sukses',
+      });
+
+      onNotify(
+        isTest
+          ? `Tes Ping Webhook ke ${res.data.urlHost} berhasil (HTTP ${res.data.statusCode}).`
+          : `${res.data.itemCount} konten berhasil dikirim ke Webhook (${res.data.urlHost}).`
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Gagal mengirim ke Webhook.';
+      let urlHost = webhookConfig.url.trim();
+      try {
+        urlHost = new URL(urlHost).hostname;
+      } catch {
+        // keep raw text fallback
+      }
+      appendWebhookLog({
+        id: `wh_${Date.now()}`,
+        sentAt: new Date().toISOString(),
+        provider: webhookConfig.provider,
+        urlHost,
+        itemCount: targetItems.length,
+        isTest,
+        ok: false,
+        statusCode: 0,
+        message,
+      });
+      onNotify(`Webhook gagal: ${message}`);
+    }
+  }
+
+  async function handleSendSingleWebhook(item: ContentQueueItem) {
+    if (!webhookConfig.url.trim()) {
+      setSubTab('webhook');
+      onNotify('Atur URL Webhook HTTPS terlebih dahulu di tab Webhook Auto-Publish.');
+      return;
+    }
+    setSendingWebhookId(item.id);
+    try {
+      await dispatchToWebhook([item], false);
+    } finally {
+      setSendingWebhookId(null);
+    }
+  }
+
+  async function handleSendTestPing() {
+    setIsSendingWebhookBatch(true);
+    try {
+      await dispatchToWebhook([], true);
+    } finally {
+      setIsSendingWebhookBatch(false);
+    }
+  }
+
+  async function handleSendBatchReady() {
+    if (readyForWebhookItems.length === 0) return;
+    setIsSendingWebhookBatch(true);
+    try {
+      await dispatchToWebhook(readyForWebhookItems, false);
+    } finally {
+      setIsSendingWebhookBatch(false);
+    }
+  }
+
+  const channels = useMemo(() => {
+    const set = new Set<string>();
+    items.forEach((item) => set.add(item.channel));
+    return ['All', ...Array.from(set)];
+  }, [items]);
+
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return items.filter((item) => {
+      if (statusFilter !== 'All' && item.status !== statusFilter) return false;
+      if (channelFilter !== 'All' && item.channel !== channelFilter) return false;
+      if (
+        q &&
+        !item.title.toLowerCase().includes(q) &&
+        !item.body.toLowerCase().includes(q) &&
+        !item.brandName.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [items, statusFilter, channelFilter, searchQuery]);
+
+  const counts = useMemo(() => {
+    return {
+      All: items.length,
+      Draft: items.filter((i) => i.status === 'Draft').length,
+      Approved: items.filter((i) => i.status === 'Approved').length,
+      Scheduled: items.filter((i) => i.status === 'Scheduled').length,
+    };
+  }, [items]);
+
+  const selectedItem = items.find((i) => i.id === selectedId) ?? null;
+  const selectedGuardrail = selectedItem ? guardrailResults[selectedItem.id] : undefined;
+
+  function statusTextClass(status: QueueStatus): string {
+    if (status === 'Scheduled') return 'text-[#162A47] font-bold';
+    if (status === 'Approved') return 'text-[#1A7A62] font-bold';
+    return 'text-[#D26D14] font-bold';
+  }
+
+  function verdictStyle(verdict: string): string {
+    const v = verdict.toLowerCase();
+    if (v.includes('pass')) return 'text-[#1A7A62] font-bold';
+    if (v.includes('fail')) return 'text-[#DF5B42] font-bold';
+    return 'text-[#D26D14] font-bold';
+  }
+
+  async function handleRunGuardrail(item: ContentQueueItem) {
+    setSelectedId(item.id);
+    setCheckingGuardrailId(item.id);
+    setGuardrailError(null);
+    try {
+      const res = await requestGuardrailAudit({
+        brand: activeBrand,
+        title: item.title,
+        channel: item.channel,
+        body: item.body,
+        language: activeBrand.defaultLanguage,
+      });
+      setGuardrailResults((prev) => ({ ...prev, [item.id]: res.data }));
+      onNotify(`Audit Guardrail selesai: ${res.data.verdict}.`);
+    } catch (err) {
+      setGuardrailError(err instanceof Error ? err.message : 'Gagal menjalankan audit guardrail.');
+    } finally {
+      setCheckingGuardrailId(null);
+    }
+  }
+
+  function handleApplySafeRewrite(item: ContentQueueItem, safeRewrite: string) {
+    onUpdateItem({
+      ...item,
+      body: safeRewrite,
+      revisionCount: item.revisionCount + 1,
+      updatedAt: new Date().toISOString(),
+    });
+    setGuardrailResults((prev) => {
+      const next = { ...prev };
+      delete next[item.id];
+      return next;
+    });
+    onNotify('Versi aman hasil Guardrail diterapkan ke konten.');
+  }
+
+  function handleAddManualItem() {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const scheduledFor = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T10:00`;
+
+    const newItem: ContentQueueItem = {
+      id: `q_${Date.now()}`,
+      brandName: activeBrand.brandName,
+      title: `Draft Konten Baru — ${activeBrand.brandName}`,
+      agentSource: 'copywriter',
+      channel: 'Instagram',
+      contentType: 'Caption / Post',
+      body: 'Tulis atau tempel naskah konten Anda di sini...',
+      metadataSummary: 'Manual Entry · Instagram',
+      status: 'Draft',
+      scheduledFor,
+      revisionCount: 0,
+      updatedAt: now.toISOString(),
+    };
+    onAddItem(newItem);
+    setSelectedId(newItem.id);
+    onNotify('Entri konten baru ditambahkan ke queue.');
+  }
+
+  return (
+    <div className="max-w-6xl mx-auto space-y-6">
+      <section className="bg-white border border-[#E6DFD5] rounded-2xl overflow-hidden shadow-[0_2px_12px_rgba(22,42,71,0.05)]">
+        <div className="bg-[#162A47] px-6 py-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+              24/7 Content Queue, Kalender 30 Hari &amp; Auto-Publish
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-300 mt-1">
+              Kelola status <strong>Draft/Approved/Scheduled</strong>, susun <strong>Kalender 30 Hari AI</strong>, audit <strong>Brand &amp; Ad Policy Guardrail</strong>, lalu ekspor atau kirim otomatis via <strong>Webhook</strong>.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setSubTab('queue');
+                handleAddManualItem();
+              }}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Entri Baru</span>
+            </button>
+            <button
+              type="button"
+              disabled={filteredItems.length === 0}
+              onClick={() => {
+                exportQueueToCsv(filteredItems);
+                onNotify(`${filteredItems.length} item diekspor ke CSV.`);
+              }}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg disabled:opacity-40 whitespace-nowrap shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Unduh CSV</span>
+            </button>
+            <button
+              type="button"
+              disabled={filteredItems.length === 0}
+              onClick={() => {
+                exportQueueToMarkdown(filteredItems);
+                onNotify(`${filteredItems.length} item diekspor ke Markdown.`);
+              }}
+              className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-white bg-[#233D63] hover:bg-[#2C4B78] border border-[#355582] rounded-lg disabled:opacity-40 whitespace-nowrap shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Markdown</span>
+            </button>
+            <button
+              type="button"
+              disabled={filteredItems.length === 0}
+              onClick={() => {
+                exportJsonFile(filteredItems, 'content-queue.json');
+                onNotify(`${filteredItems.length} item diekspor ke JSON.`);
+              }}
+              className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#DF5B42] hover:bg-[#C94B33] rounded-lg disabled:opacity-40 whitespace-nowrap shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>JSON</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Sub-Navigation Bar: Antrean | Kalender 30 Hari AI | Webhook Auto-Publish */}
+        <div className="px-6 py-3 bg-white border-b border-[#E6DFD5] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg">
+            <button
+              type="button"
+              onClick={() => setSubTab('queue')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                subTab === 'queue'
+                  ? 'bg-[#162A47] text-white'
+                  : 'text-[#475569] hover:text-[#162A47]'
+              }`}
+            >
+              <ListChecks className="w-3.5 h-3.5" />
+              <span>Antrean &amp; Guardrail</span>
+              <span
+                className={`font-mono tabular-nums ${
+                  subTab === 'queue' ? 'text-[#5EEAD4]' : 'text-[#64748B]'
+                }`}
+              >
+                ({items.length})
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSubTab('calendar')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                subTab === 'calendar'
+                  ? 'bg-[#162A47] text-white'
+                  : 'text-[#475569] hover:text-[#162A47]'
+              }`}
+            >
+              <CalendarDays className="w-3.5 h-3.5" />
+              <span>Kalender 30 Hari AI</span>
+              {calendarsByBrand[activeBrand.id] && (
+                <span
+                  className={`font-mono tabular-nums ${
+                    subTab === 'calendar' ? 'text-[#5EEAD4]' : 'text-[#1A7A62]'
+                  }`}
+                >
+                  ({calendarsByBrand[activeBrand.id].slots.length})
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSubTab('webhook')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                subTab === 'webhook'
+                  ? 'bg-[#162A47] text-white'
+                  : 'text-[#475569] hover:text-[#162A47]'
+              }`}
+            >
+              <Webhook className="w-3.5 h-3.5" />
+              <span>Webhook Auto-Publish</span>
+            </button>
+          </div>
+
+          {webhookConfig.url.trim() && (
+            <span className="font-mono text-xs text-[#1A7A62] font-semibold">
+              Webhook siap ({webhookConfig.provider})
+            </span>
+          )}
+        </div>
+
+        {subTab === 'calendar' && (
+          <ContentCalendarPanel
+            activeBrand={activeBrand}
+            campaigns={campaigns}
+            savedCalendar={calendarsByBrand[activeBrand.id] ?? null}
+            onSaveCalendar={(brandId, cal) =>
+              setCalendarsByBrand((prev) => ({ ...prev, [brandId]: cal }))
+            }
+            onAddQueueItems={onAddItems}
+            onNotify={onNotify}
+          />
+        )}
+
+        {subTab === 'webhook' && (
+          <WebhookPublishPanel
+            activeBrand={activeBrand}
+            config={webhookConfig}
+            authToken={webhookAuthToken}
+            onChangeConfig={setWebhookConfig}
+            onChangeAuthToken={setWebhookAuthToken}
+            readyItems={readyForWebhookItems}
+            logs={webhookLogs}
+            isSending={isSendingWebhookBatch}
+            onSendTestPing={handleSendTestPing}
+            onSendBatchReady={handleSendBatchReady}
+          />
+        )}
+
+        {subTab === 'queue' && (
+          <>
+        {/* Filter Toolbar */}
+        <div className="px-6 py-4 bg-[#FAF6F0] border-b border-[#E6DFD5] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-white border border-[#E6DFD5] rounded-lg">
+            {STATUS_FILTERS.map((st) => {
+              const active = statusFilter === st;
+              return (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-[#162A47] text-white'
+                      : 'text-[#475569] hover:text-[#162A47]'
+                  }`}
+                >
+                  {st === 'All' ? 'Semua' : st}{' '}
+                  <span
+                    className={`font-mono tabular-nums ml-1 ${
+                      active ? 'text-[#5EEAD4]' : 'text-[#64748B]'
+                    }`}
+                  >
+                    {counts[st]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari judul atau isi konten..."
+                className="w-full sm:w-64 h-9 pl-9 pr-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+              />
+            </div>
+
+            <select
+              value={channelFilter}
+              onChange={(e) => setChannelFilter(e.target.value)}
+              aria-label="Filter kanal"
+              className="h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+            >
+              {channels.map((ch) => (
+                <option key={ch} value={ch}>
+                  {ch === 'All' ? 'Semua Kanal' : ch}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Queue Data Table */}
+        {filteredItems.length === 0 ? (
+          <div className="p-12 text-center space-y-2">
+            <div className="w-10 h-1.5 rounded-full bg-[#E87D1E] mx-auto mb-3" aria-hidden="true" />
+            <h2 className="text-base font-bold text-[#162A47]">
+              {items.length === 0 ? 'Content Queue Masih Kosong' : 'Tidak Ada Item yang Cocok'}
+            </h2>
+            <p className="text-sm text-[#475569] max-w-md mx-auto">
+              {items.length === 0
+                ? 'Jalankan One-Click Campaign Generator, SEO Studio, atau Closed-Loop Analyst lalu klik "Ke Queue", atau buat entri manual di atas.'
+                : 'Coba ubah filter status, kanal, atau kata kunci pencarian Anda.'}
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#F7F3EC] border-b border-[#E6DFD5] text-[#475569]">
+                  <th className="py-3 px-5 font-semibold">Judul, Metadata & Guardrail</th>
+                  <th className="py-3 px-4 font-semibold whitespace-nowrap">Kanal</th>
+                  <th className="py-3 px-4 font-semibold whitespace-nowrap">Status</th>
+                  <th className="py-3 px-4 font-semibold whitespace-nowrap">Jadwal Tayang</th>
+                  <th className="py-3 px-5 font-semibold text-right whitespace-nowrap">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E6DFD5]">
+                {filteredItems.map((item) => {
+                  const instantAvoid = findMatchedAvoidWords(
+                    `${item.title}\n${item.body}`,
+                    activeBrand.toneOfVoice.avoidWords
+                  );
+                  const aiCheck = guardrailResults[item.id];
+                  return (
+                    <tr
+                      key={item.id}
+                      className={`transition-colors hover:bg-[#FAF6F0]/80 ${
+                        selectedId === item.id ? 'bg-[#FAF6F0]' : ''
+                      }`}
+                    >
+                      <td className="py-3 px-5 max-w-md">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedId(item.id)}
+                          className="text-left group flex items-start gap-2.5"
+                        >
+                          {item.imageUrl &&
+                            (item.imageUrl.startsWith('https://') ||
+                              item.imageUrl.startsWith('http://') ||
+                              item.imageUrl.startsWith('/api/media/')) && (
+                              <img
+                                src={item.imageUrl}
+                                alt=""
+                                className="w-9 h-9 rounded-md object-cover border border-[#E6DFD5] shrink-0 mt-0.5 bg-[#FAF6F0]"
+                              />
+                            )}
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-[#162A47] group-hover:text-[#D26D14] truncate max-w-sm">
+                              {item.title}
+                            </div>
+                            <div className="text-xs text-[#64748B] mt-0.5 truncate max-w-sm">
+                              {item.brandName} · {item.contentType} · Revisi {item.revisionCount}
+                              {item.imageUrl && (
+                                <>
+                                  {' '}
+                                  ·{' '}
+                                  <span className="text-[#1A7A62] font-semibold">
+                                    Visual ({item.imageAspectRatio || '1:1'})
+                                  </span>
+                                </>
+                              )}
+                              {aiCheck && (
+                                <>
+                                  {' '}
+                                  ·{' '}
+                                  <span className={verdictStyle(aiCheck.verdict)}>
+                                    Guardrail: {aiCheck.verdict}
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                            {instantAvoid.length > 0 && (
+                              <div className="inline-flex items-center gap-1 text-xs font-semibold text-[#DF5B42] mt-1">
+                                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                                <span>Kata pantangan terdeteksi: {instantAvoid.join(', ')}</span>
+                              </div>
+                            )}
+                          </div>
+                        </button>
+                      </td>
+
+                      <td className="py-3 px-4 text-[#162A47] font-semibold whitespace-nowrap">
+                        {item.channel}
+                      </td>
+
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <select
+                          aria-label={`Status untuk ${item.title}`}
+                          value={item.status}
+                          onChange={(e) => {
+                            const nextStatus = e.target.value as QueueStatus;
+                            onUpdateItem({
+                              ...item,
+                              status: nextStatus,
+                              updatedAt: new Date().toISOString(),
+                            });
+                          }}
+                          className={`h-8 px-2 text-xs bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none ${statusTextClass(
+                            item.status
+                          )}`}
+                        >
+                          <option value="Draft">Draft</option>
+                          <option value="Approved">Approved</option>
+                          <option value="Scheduled">Scheduled</option>
+                        </select>
+                      </td>
+
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <input
+                          type="datetime-local"
+                          aria-label={`Jadwal untuk ${item.title}`}
+                          value={item.scheduledFor}
+                          onChange={(e) =>
+                            onUpdateItem({
+                              ...item,
+                              scheduledFor: e.target.value,
+                              status: e.target.value ? 'Scheduled' : item.status,
+                              updatedAt: new Date().toISOString(),
+                            })
+                          }
+                          className="h-8 px-2 font-mono text-xs tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none"
+                        />
+                      </td>
+
+                      <td className="py-3 px-5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={checkingGuardrailId === item.id}
+                            onClick={() => handleRunGuardrail(item)}
+                            title="Cek Brand & Ad Policy Guardrail"
+                            aria-label="Cek Brand dan Ad Policy Guardrail"
+                            className="p-2 text-[#1A7A62] hover:bg-[#E6F4F0] rounded-md"
+                          >
+                            {checkingGuardrailId === item.id ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <ShieldCheck className="w-4 h-4" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={sendingWebhookId === item.id}
+                            onClick={() => handleSendSingleWebhook(item)}
+                            title={
+                              webhookConfig.url.trim()
+                                ? `Kirim ke Webhook (${webhookConfig.provider})`
+                                : 'Atur & Kirim ke Webhook Auto-Publish'
+                            }
+                            aria-label="Kirim item ke Webhook Auto-Publish"
+                            className="p-2 text-[#D26D14] hover:bg-[#FEF3E7] rounded-md"
+                          >
+                            {sendingWebhookId === item.id ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Send className="w-4 h-4" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedId(item.id)}
+                            title={item.imageUrl ? 'Edit Visual & Naskah' : 'Buat / Lampirkan Visual Iklan'}
+                            aria-label="Buat atau edit visual konten"
+                            className={`p-2 rounded-md ${
+                              item.imageUrl
+                                ? 'text-[#1A7A62] hover:bg-[#E6F4F0]'
+                                : 'text-[#475569] hover:text-[#162A47] hover:bg-[#F2EAE0]'
+                            }`}
+                          >
+                            <ImageIcon className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedId(item.id)}
+                            aria-label="Lihat dan edit konten"
+                            className="p-2 text-[#475569] hover:text-[#162A47] rounded-md hover:bg-[#F2EAE0]"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(item.body);
+                              setCopiedId(item.id);
+                              setTimeout(() => setCopiedId(null), 1500);
+                            }}
+                            aria-label="Salin teks konten"
+                            className="p-2 text-[#475569] hover:text-[#162A47] rounded-md hover:bg-[#F2EAE0]"
+                          >
+                            {copiedId === item.id ? (
+                              <Check className="w-4 h-4 text-[#1A7A62]" />
+                            ) : (
+                              <Copy className="w-4 h-4" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (selectedId === item.id) setSelectedId(null);
+                              onDeleteItem(item.id);
+                              onNotify('Item dihapus dari Content Queue.');
+                            }}
+                            aria-label="Hapus item"
+                            className="p-2 text-[#64748B] hover:text-[#DF5B42] rounded-md hover:bg-[#FEF2F0]"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+          </>
+        )}
+      </section>
+
+      {/* Inline Editor & Guardrail Inspector */}
+      {subTab === 'queue' && selectedItem && (
+        <div className="bg-white border border-[#1A7A62]/45 rounded-2xl p-6 space-y-5 shadow-[0_2px_12px_rgba(22,42,71,0.05)]">
+          <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-[#E6DFD5]">
+            <div>
+              <div className="text-xs text-[#1A7A62] font-semibold">
+                Editor Konten & Guardrail · {selectedItem.brandName} · {selectedItem.channel}
+              </div>
+              <h3 className="text-base font-bold text-[#162A47] mt-0.5">
+                {selectedItem.title}
+              </h3>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={checkingGuardrailId === selectedItem.id}
+                onClick={() => handleRunGuardrail(selectedItem)}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-50 whitespace-nowrap"
+              >
+                {checkingGuardrailId === selectedItem.id ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Mengaudit...</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Cek Guardrail AI</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedId(null)}
+                aria-label="Tutup editor"
+                className="p-1.5 text-[#64748B] hover:text-[#162A47] rounded-md"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {guardrailError && (
+            <p className="text-xs font-medium text-[#DF5B42]" role="alert">
+              {guardrailError}
+            </p>
+          )}
+
+          {/* Guardrail Audit Result Box */}
+          {selectedGuardrail && (
+            <div className="p-4 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-sm font-bold text-[#162A47]">
+                  Hasil Brand & Policy Guardrail:{' '}
+                  <span className={verdictStyle(selectedGuardrail.verdict)}>
+                    {selectedGuardrail.verdict}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleApplySafeRewrite(selectedItem, selectedGuardrail.safeRewrite)
+                  }
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg whitespace-nowrap"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Terapkan Versi Aman</span>
+                </button>
+              </div>
+
+              <p className="text-xs text-[#334155] leading-relaxed">
+                {selectedGuardrail.summary}
+              </p>
+
+              {selectedGuardrail.matchedAvoidWords.length > 0 && (
+                <div className="text-xs font-semibold text-[#DF5B42]">
+                  Kata pantangan terdeteksi: {selectedGuardrail.matchedAvoidWords.join(', ')}
+                </div>
+              )}
+
+              {selectedGuardrail.issues.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-[#E6DFD5]">
+                  {selectedGuardrail.issues.map((issue, idx) => (
+                    <div
+                      key={idx}
+                      className="p-3 bg-white border border-[#E6DFD5] rounded-lg text-xs space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[#162A47]">{issue.category}</span>
+                        <span
+                          className={
+                            issue.severity.toLowerCase().includes('high')
+                              ? 'text-[#DF5B42] font-bold'
+                              : issue.severity.toLowerCase().includes('medium')
+                              ? 'text-[#D26D14] font-bold'
+                              : 'text-[#1A7A62] font-bold'
+                          }
+                        >
+                          Severity: {issue.severity}
+                        </span>
+                      </div>
+                      {issue.excerpt && (
+                        <div className="font-mono text-[#64748B]">“{issue.excerpt}”</div>
+                      )}
+                      <div className="text-[#334155]">{issue.reason}</div>
+                      <div className="text-[#1A7A62] font-medium">Saran: {issue.suggestion}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="md:col-span-2">
+              <label htmlFor="q-edit-title" className="block text-xs font-semibold text-[#475569] mb-1">
+                Judul Aset
+              </label>
+              <input
+                id="q-edit-title"
+                type="text"
+                value={selectedItem.title}
+                onChange={(e) =>
+                  onUpdateItem({
+                    ...selectedItem,
+                    title: e.target.value,
+                    updatedAt: new Date().toISOString(),
+                  })
+                }
+                className="w-full h-10 px-3 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="q-edit-channel" className="block text-xs font-semibold text-[#475569] mb-1">
+                Kanal Publikasi
+              </label>
+              <input
+                id="q-edit-channel"
+                type="text"
+                value={selectedItem.channel}
+                onChange={(e) =>
+                  onUpdateItem({
+                    ...selectedItem,
+                    channel: e.target.value,
+                    updatedAt: new Date().toISOString(),
+                  })
+                }
+                className="w-full h-10 px-3 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="q-edit-body" className="block text-xs font-semibold text-[#475569] mb-1">
+              Isi Naskah / Copy Siap Tayang
+            </label>
+            <textarea
+              id="q-edit-body"
+              rows={10}
+              value={selectedItem.body}
+              onChange={(e) =>
+                onUpdateItem({
+                  ...selectedItem,
+                  body: e.target.value,
+                  updatedAt: new Date().toISOString(),
+                })
+              }
+              className="w-full px-3.5 py-2.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none leading-relaxed font-sans"
+            />
+          </div>
+
+          {/* Visual Studio & Public imageUrl Attachment */}
+          <QueueVisualStudio
+            activeBrand={activeBrand}
+            item={selectedItem}
+            onAttachVisual={(imageUrl, imageAspectRatio) =>
+              onUpdateItem({
+                ...selectedItem,
+                imageUrl,
+                imageAspectRatio,
+                updatedAt: new Date().toISOString(),
+              })
+            }
+            onRemoveVisual={() =>
+              onUpdateItem({
+                ...selectedItem,
+                imageUrl: undefined,
+                imageAspectRatio: undefined,
+                updatedAt: new Date().toISOString(),
+              })
+            }
+            onNotify={onNotify}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

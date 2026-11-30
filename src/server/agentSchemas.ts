@@ -1,0 +1,434 @@
+import { Type, type Schema } from '@google/genai';
+import type { AgentKey } from '../shared/marketingTypes.ts';
+
+export const orchestratorBriefSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    campaignName: { type: Type.STRING, description: 'Concise, memorable campaign title.' },
+    corePositioning: { type: Type.STRING, description: 'Core positioning statement tying offer to Brand USP.' },
+    primaryAngle: { type: Type.STRING, description: 'Primary creative & persuasive angle.' },
+    offerSummary: { type: Type.STRING, description: 'Clear summary of the campaign offer or value hook.' },
+    targetKpis: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: '3 to 4 concrete target KPIs (e.g., CTR, ROAS, CVR).',
+    },
+    agentDirectives: {
+      type: Type.OBJECT,
+      properties: {
+        researcher: { type: Type.STRING },
+        copywriter: { type: Type.STRING },
+        adsSpecialist: { type: Type.STRING },
+        seoWriter: { type: Type.STRING },
+      },
+      required: ['researcher', 'copywriter', 'adsSpecialist', 'seoWriter'],
+    },
+  },
+  required: [
+    'campaignName',
+    'corePositioning',
+    'primaryAngle',
+    'offerSummary',
+    'targetKpis',
+    'agentDirectives',
+  ],
+};
+
+export const marketResearchSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    personas: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          name: { type: Type.STRING },
+          profile: { type: Type.STRING },
+          keyDesires: { type: Type.ARRAY, items: { type: Type.STRING } },
+          buyingObjections: { type: Type.ARRAY, items: { type: Type.STRING } },
+        },
+        required: ['name', 'profile', 'keyDesires', 'buyingObjections'],
+      },
+    },
+    competitorGaps: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          competitor: { type: Type.STRING },
+          positioning: { type: Type.STRING },
+          opportunityGap: { type: Type.STRING },
+        },
+        required: ['competitor', 'positioning', 'opportunityGap'],
+      },
+    },
+    marketTrends: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+    },
+    campaignAngles: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          angleTitle: { type: Type.STRING },
+          rationale: { type: Type.STRING },
+          emotionalTrigger: { type: Type.STRING },
+        },
+        required: ['angleTitle', 'rationale', 'emotionalTrigger'],
+      },
+    },
+    contentHooks: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: '5 to 7 scroll-stopping hooks ready for video, social, and ad openings.',
+    },
+  },
+  required: ['personas', 'competitorGaps', 'marketTrends', 'campaignAngles', 'contentHooks'],
+};
+
+export const contentStrategySchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    socialPosts: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          platform: { type: Type.STRING, description: 'Instagram, TikTok, or LinkedIn' },
+          format: { type: Type.STRING },
+          hook: { type: Type.STRING },
+          body: { type: Type.STRING },
+          cta: { type: Type.STRING },
+          visualDirection: { type: Type.STRING },
+          hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
+        },
+        required: ['platform', 'format', 'hook', 'body', 'cta', 'visualDirection', 'hashtags'],
+      },
+    },
+    emailSequence: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          emailNumber: { type: Type.INTEGER },
+          stage: { type: Type.STRING },
+          subjectLine: { type: Type.STRING },
+          previewText: { type: Type.STRING },
+          bodyMarkdown: { type: Type.STRING },
+          ctaLabel: { type: Type.STRING },
+        },
+        required: ['emailNumber', 'stage', 'subjectLine', 'previewText', 'bodyMarkdown', 'ctaLabel'],
+      },
+    },
+    landingPage: {
+      type: Type.OBJECT,
+      properties: {
+        heroHeadline: { type: Type.STRING },
+        heroSubheadline: { type: Type.STRING },
+        valueBullets: { type: Type.ARRAY, items: { type: Type.STRING } },
+        socialProofPrompt: { type: Type.STRING },
+        faqItems: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              question: { type: Type.STRING },
+              answer: { type: Type.STRING },
+            },
+            required: ['question', 'answer'],
+          },
+        },
+        primaryCta: { type: Type.STRING },
+      },
+      required: [
+        'heroHeadline',
+        'heroSubheadline',
+        'valueBullets',
+        'socialProofPrompt',
+        'faqItems',
+        'primaryCta',
+      ],
+    },
+  },
+  required: ['socialPosts', 'emailSequence', 'landingPage'],
+};
+
+export const performanceAdsSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    metaAds: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          variationName: { type: Type.STRING },
+          framework: { type: Type.STRING, description: 'AIDA or PAS' },
+          primaryText: { type: Type.STRING },
+          headline: { type: Type.STRING },
+          description: { type: Type.STRING },
+          ctaButton: { type: Type.STRING },
+          creativeBrief: {
+            type: Type.OBJECT,
+            properties: {
+              format: { type: Type.STRING },
+              visualHookFirst3Sec: { type: Type.STRING },
+              scriptOutline: { type: Type.STRING },
+            },
+            required: ['format', 'visualHookFirst3Sec', 'scriptOutline'],
+          },
+          targetingSuggestions: {
+            type: Type.OBJECT,
+            properties: {
+              interests: { type: Type.ARRAY, items: { type: Type.STRING } },
+              lookalikeIdea: { type: Type.STRING },
+              placements: { type: Type.ARRAY, items: { type: Type.STRING } },
+            },
+            required: ['interests', 'lookalikeIdea', 'placements'],
+          },
+        },
+        required: [
+          'variationName',
+          'framework',
+          'primaryText',
+          'headline',
+          'description',
+          'ctaButton',
+          'creativeBrief',
+          'targetingSuggestions',
+        ],
+      },
+    },
+    googleAds: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          variationName: { type: Type.STRING },
+          framework: { type: Type.STRING },
+          headlines: { type: Type.ARRAY, items: { type: Type.STRING } },
+          descriptions: { type: Type.ARRAY, items: { type: Type.STRING } },
+          sitelinks: { type: Type.ARRAY, items: { type: Type.STRING } },
+          keywordTargets: { type: Type.ARRAY, items: { type: Type.STRING } },
+        },
+        required: ['variationName', 'framework', 'headlines', 'descriptions', 'sitelinks', 'keywordTargets'],
+      },
+    },
+  },
+  required: ['metaAds', 'googleAds'],
+};
+
+export const seoContentSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    seedKeyword: { type: Type.STRING },
+    searchIntent: { type: Type.STRING },
+    keywordClusters: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          clusterName: { type: Type.STRING },
+          keywords: { type: Type.ARRAY, items: { type: Type.STRING } },
+        },
+        required: ['clusterName', 'keywords'],
+      },
+    },
+    metaTags: {
+      type: Type.OBJECT,
+      properties: {
+        titleTag: { type: Type.STRING },
+        metaDescription: { type: Type.STRING },
+        slug: { type: Type.STRING },
+      },
+      required: ['titleTag', 'metaDescription', 'slug'],
+    },
+    outline: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+    },
+    fullArticleMarkdown: {
+      type: Type.STRING,
+      description: 'Full-length, publication-ready SEO article formatted in clean Markdown.',
+    },
+  },
+  required: ['seedKeyword', 'searchIntent', 'keywordClusters', 'metaTags', 'outline', 'fullArticleMarkdown'],
+};
+
+export const campaignAnalysisSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    overallHealth: { type: Type.STRING, description: 'Healthy, Needs Optimization, or Critical' },
+    executiveSummary: { type: Type.STRING },
+    bottlenecks: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          metric: { type: Type.STRING },
+          severity: { type: Type.STRING, description: 'High, Medium, or Low' },
+          diagnosis: { type: Type.STRING },
+          rootCause: { type: Type.STRING },
+        },
+        required: ['metric', 'severity', 'diagnosis', 'rootCause'],
+      },
+    },
+    abTests: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          hypothesis: { type: Type.STRING },
+          variantA: { type: Type.STRING },
+          variantB: { type: Type.STRING },
+          primaryMetric: { type: Type.STRING },
+          expectedImpact: { type: Type.STRING },
+        },
+        required: ['hypothesis', 'variantA', 'variantB', 'primaryMetric', 'expectedImpact'],
+      },
+    },
+    priorityActionPlan: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+    },
+  },
+  required: ['overallHealth', 'executiveSummary', 'bottlenecks', 'abTests', 'priorityActionPlan'],
+};
+
+export const brandBrainIngestSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    brandName: { type: Type.STRING },
+    industryNiche: { type: Type.STRING },
+    productDetails: { type: Type.STRING },
+    usp: { type: Type.STRING },
+    targetAudience: {
+      type: Type.OBJECT,
+      properties: {
+        demographics: { type: Type.STRING },
+        psychographics: { type: Type.STRING },
+        corePainPoints: { type: Type.ARRAY, items: { type: Type.STRING } },
+      },
+      required: ['demographics', 'psychographics', 'corePainPoints'],
+    },
+    toneOfVoice: {
+      type: Type.OBJECT,
+      properties: {
+        style: { type: Type.STRING },
+        doUse: { type: Type.ARRAY, items: { type: Type.STRING } },
+        avoidWords: { type: Type.ARRAY, items: { type: Type.STRING } },
+      },
+      required: ['style', 'doUse', 'avoidWords'],
+    },
+    competitors: { type: Type.ARRAY, items: { type: Type.STRING } },
+    defaultLanguage: { type: Type.STRING, description: 'id or en' },
+    extractionNotes: {
+      type: Type.STRING,
+      description: 'Short summary of what was extracted from the provided URLs.',
+    },
+  },
+  required: [
+    'brandName',
+    'industryNiche',
+    'productDetails',
+    'usp',
+    'targetAudience',
+    'toneOfVoice',
+    'competitors',
+    'defaultLanguage',
+    'extractionNotes',
+  ],
+};
+
+export const guardrailCheckSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    verdict: { type: Type.STRING, description: 'Pass, Warning, or Fail' },
+    summary: { type: Type.STRING },
+    matchedAvoidWords: { type: Type.ARRAY, items: { type: Type.STRING } },
+    issues: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          category: { type: Type.STRING, description: 'Brand Voice, Taboo Words, Ad Policy, or Clarity' },
+          severity: { type: Type.STRING, description: 'High, Medium, or Low' },
+          excerpt: { type: Type.STRING },
+          reason: { type: Type.STRING },
+          suggestion: { type: Type.STRING },
+        },
+        required: ['category', 'severity', 'excerpt', 'reason', 'suggestion'],
+      },
+    },
+    safeRewrite: {
+      type: Type.STRING,
+      description: 'Full improved policy-safe and brand-compliant version of the marketing copy.',
+    },
+  },
+  required: ['verdict', 'summary', 'matchedAvoidWords', 'issues', 'safeRewrite'],
+};
+
+export const contentCalendarSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    monthTheme: { type: Type.STRING },
+    strategySummary: { type: Type.STRING },
+    pillarDistribution: {
+      type: Type.OBJECT,
+      properties: {
+        awareness: { type: Type.INTEGER },
+        engagement: { type: Type.INTEGER },
+        socialProof: { type: Type.INTEGER },
+        conversion: { type: Type.INTEGER },
+      },
+      required: ['awareness', 'engagement', 'socialProof', 'conversion'],
+    },
+    slots: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          dayNumber: { type: Type.INTEGER },
+          weekNumber: { type: Type.INTEGER },
+          scheduledDate: { type: Type.STRING, description: 'YYYY-MM-DD' },
+          bestTime: { type: Type.STRING, description: '24h HH:MM such as 09:00, 12:30, or 19:00' },
+          channel: { type: Type.STRING },
+          pillar: {
+            type: Type.STRING,
+            description: 'Awareness, Engagement, Social Proof, or Conversion',
+          },
+          format: { type: Type.STRING },
+          title: { type: Type.STRING },
+          hook: { type: Type.STRING },
+          captionBody: { type: Type.STRING },
+          cta: { type: Type.STRING },
+          visualCue: { type: Type.STRING },
+        },
+        required: [
+          'dayNumber',
+          'weekNumber',
+          'scheduledDate',
+          'bestTime',
+          'channel',
+          'pillar',
+          'format',
+          'title',
+          'hook',
+          'captionBody',
+          'cta',
+          'visualCue',
+        ],
+      },
+    },
+  },
+  required: ['monthTheme', 'strategySummary', 'pillarDistribution', 'slots'],
+};
+
+export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
+  orchestrator: orchestratorBriefSchema,
+  researcher: marketResearchSchema,
+  copywriter: contentStrategySchema,
+  ads: performanceAdsSchema,
+  seo: seoContentSchema,
+  analyst: campaignAnalysisSchema,
+};
