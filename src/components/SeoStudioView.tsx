@@ -6,6 +6,7 @@ import {
   Film,
   Inbox,
   Loader2,
+  MonitorPlay,
   Play,
   PlusCircle,
   X,
@@ -22,6 +23,7 @@ import type {
   SeoOutputFormat,
 } from '../shared/marketingTypes';
 import { RefineBar } from './RefineBar';
+import { TeleprompterModal } from './TeleprompterModal';
 
 interface SeoStudioViewProps {
   activeBrand: BrandBrain;
@@ -195,6 +197,7 @@ export function SeoStudioView({
   const [isRevising, setIsRevising] = useState(false);
   const [revisionError, setRevisionError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [teleprompterOpen, setTeleprompterOpen] = useState(false);
 
   const selectedQueueItem = useMemo(
     () => (selectedQueueId ? queueItems.find((q) => q.id === selectedQueueId) ?? null : null),
@@ -662,7 +665,15 @@ export function SeoStudioView({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setTeleprompterOpen(true)}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E3A63] rounded-lg whitespace-nowrap"
+              >
+                <MonitorPlay className="w-3.5 h-3.5 text-[#F59E3F]" />
+                <span>Buka Teleprompter</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -772,6 +783,21 @@ export function SeoStudioView({
             onRevise={handleRevise}
           />
         </div>
+      )}
+
+      {teleprompterOpen && result && (
+        <TeleprompterModal
+          title={result.metaTags.titleTag || seedKeyword}
+          subtitle={`${activeBrand.brandName} · ${
+            resultFormat === 'youtube-script'
+              ? 'Script YouTube'
+              : resultFormat === 'short-video-script'
+              ? 'Script Reels / Shorts'
+              : 'Artikel / Naskah Bicara'
+          }`}
+          scriptText={result.fullArticleMarkdown}
+          onClose={() => setTeleprompterOpen(false)}
+        />
       )}
     </div>
   );

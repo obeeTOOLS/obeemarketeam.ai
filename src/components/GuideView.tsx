@@ -22,8 +22,8 @@ const WORKFLOW_STEPS: Array<{
       'Semua agen AI membaca konteks merek dari Brand Brain secara otomatis. Isi sekali agar setiap riset, kalender, caption, poster, artikel, dan script video selalu konsisten.',
     howTo: [
       'Pilih Mode Bisnis (untuk klien/brand) atau Mode Personal Brand (sudut pandang orang pertama founder/kreator dengan kata ganti aku/saya/gua).',
-      'Gunakan Auto-Ingest dari URL Website atau IG/TikTok (plus Bio & contoh caption), lalu atur Identitas Visual (warna, font, logo, watermark).',
-      'Tambahkan proyek nyata di Showcase Vault (Bank Proyek & Portofolio) agar AI menyebut studi kasus lapangan Anda, bukan contoh generik.',
+      'Gunakan Auto-Ingest dari URL Website/IG/TikTok, atur Identitas Visual, dan tambahkan proyek nyata di Showcase Vault agar AI memakai studi kasus lapangan Anda.',
+      'Gunakan tombol "Backup & Restore" di pojok kanan atas Brand Brain untuk mengunduh atau memindahkan seluruh data workspace (.json) antara Laptop & HP PWA.',
     ],
     actionLabel: 'Buka Brand Brain',
     targetTab: 'brand',
@@ -44,14 +44,14 @@ const WORKFLOW_STEPS: Array<{
   },
   {
     step: 'Langkah 03',
-    title: 'Repurpose ke Artikel SEO, Script YouTube & Reels',
+    title: 'Script Video, Teleprompter & Shot List Syuting',
     accent: 'teal',
     description:
-      'Satu ide konten di Content Queue bisa diolah menjadi banyak format panjang maupun pendek dengan gaya bicara personal Anda.',
+      'Ubah slot Content Queue menjadi Artikel SEO, Script YouTube, atau Reels, lalu langsung rekam menggunakan Teleprompter bawaan tanpa pindah aplikasi.',
     howTo: [
-      'Klik ikon Clapperboard ("Buat Script / Artikel") pada baris Content Queue mana pun, atau pilih bahannya langsung di SEO & Script Studio.',
-      'Pilih format output: Artikel Blog SEO (900–1200 kata), Script Video YouTube (dengan chapter & cue B-Roll), atau Script Reels/Shorts (60–90 detik).',
-      'Centang "Reframe ke Angle Otoritas / Creative Director" untuk mengubah topik teknis biasa menjadi sudut pandang strategis founder & bisnis.',
+      'Klik ikon Clapperboard di Content Queue (atau pilih di SEO Studio), tentukan format (Artikel Blog / Script YouTube / Reels), lalu centang "Reframe ke Angle Otoritas" bila perlu.',
+      'Klik "Buka Teleprompter" (tersedia di SEO Studio & Editor Content Queue) untuk layar penuh auto-scroll, atur kecepatan/font, Mirror mode, dan sembunyikan cue B-Roll.',
+      'Buka tab "Shot List" di dalam Teleprompter untuk mencentang setiap adegan B-Roll & Teks Layar selama proses syuting.',
     ],
     actionLabel: 'Buka SEO & Script Studio',
     targetTab: 'seo',
@@ -178,7 +178,7 @@ export function GuideView({ onNavigate }: GuideViewProps) {
               Panduan Cara Kerja Marketeam AI
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 mt-1">
-              Alur kerja lengkap dari setup Brand Brain &amp; Showcase Vault, Kalender &amp; 1-Klik Poster, Repurpose Script Video, Tracking 5 Tahap, Webhook Auto-Publish, hingga Post-Publish Analytics Lab.
+              Alur kerja lengkap dari Brand Brain, Showcase Vault &amp; Backup Workspace, Kalender &amp; 1-Klik Poster, Script Video + Teleprompter, Tracking 5 Tahap, Webhook Auto-Publish, hingga Post-Publish Analytics Lab.
             </p>
           </div>
           <button

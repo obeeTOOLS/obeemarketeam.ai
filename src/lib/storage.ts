@@ -180,3 +180,120 @@ export function loadWebhookLogs(): WebhookDispatchLog[] {
 export function saveWebhookLogs(logs: WebhookDispatchLog[]): void {
   safeWrite(STORAGE_KEYS.webhookLogs, logs.slice(0, 20));
 }
+
+export interface WorkspaceBackupSnapshot {
+  schemaVersion: 1;
+  appName: 'Marketeam AI';
+  exportedAt: string;
+  brands: BrandBrain[];
+  activeBrandId: string;
+  campaigns: CampaignKit[];
+  queue: ContentQueueItem[];
+  calendarsByBrand: Record<string, ContentCalendarOutput>;
+  webhookProfiles: WebhookProfilesStore;
+}
+
+export function buildWorkspaceBackupSnapshot(current?: {
+  brands?: BrandBrain[];
+  activeBrandId?: string;
+  campaigns?: CampaignKit[];
+  queue?: ContentQueueItem[];
+}): WorkspaceBackupSnapshot {
+  const brands = current?.brands && current.brands.length > 0 ? current.brands : loadBrands();
+  const activeBrandId =
+    current?.activeBrandId && brands.some((b) => b.id === current.activeBrandId)
+      ? current.activeBrandId
+      : loadActiveBrandId(brands);
+  const campaigns = current?.campaigns ?? loadCampaigns();
+  const queue = current?.queue ?? loadQueue();
+  const calendarsByBrand = loadCalendarsByBrand();
+  const webhookProfiles = loadWebhookProfiles();
+
+  return {
+    schemaVersion: 1,
+    appName: 'Marketeam AI',
+    exportedAt: new Date().toISOString(),
+    brands,
+    activeBrandId,
+    campaigns,
+    queue,
+    calendarsByBrand,
+    webhookProfiles,
+  };
+}
+
+export function parseWorkspaceBackupFile(rawText: string): WorkspaceBackupSnapshot {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    throw new Error('File bukan JSON yang valid.');
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Struktur file backup tidak dikenali.');
+  }
+
+  const obj = parsed as Partial<WorkspaceBackupSnapshot>;
+  if (!Array.isArray(obj.brands) || obj.brands.length === 0) {
+    throw new Error('File backup tidak berisi data Brand Brain yang valid.');
+  }
+
+  const validBrands = obj.brands.filter(
+    (b): b is BrandBrain =>
+      Boolean(b && typeof b === 'object' && typeof b.id === 'string' && typeof b.brandName === 'string')
+  );
+  if (validBrands.length === 0) {
+    throw new Error('Profil Brand Brain di dalam file backup tidak valid.');
+  }
+
+  const activeBrandId =
+    typeof obj.activeBrandId === 'string' && validBrands.some((b) => b.id === obj.activeBrandId)
+      ? obj.activeBrandId
+      : validBrands[0].id;
+
+  const campaigns = Array.isArray(obj.campaigns) ? obj.campaigns.slice(0, 20) : [];
+  const queue = Array.isArray(obj.queue) ? obj.queue : [];
+  const calendarsByBrand =
+    obj.calendarsByBrand && typeof obj.calendarsByBrand === 'object'
+      ? (obj.calendarsByBrand as Record<string, ContentCalendarOutput>)
+      : {};
+
+  const rawProfiles = obj.webhookProfiles;
+  const cleanByBrand: Record<string, BrandWebhookOverride> = {};
+  if (rawProfiles?.byBrand && typeof rawProfiles.byBrand === 'object') {
+    for (const [brandId, entry] of Object.entries(rawProfiles.byBrand)) {
+      if (!entry || typeof entry !== 'object') continue;
+      cleanByBrand[brandId] = {
+        ...sanitizeStoredWebhookConfig(entry),
+        mode: entry.mode === 'dedicated' ? 'dedicated' : 'shared',
+      };
+    }
+  }
+
+  const webhookProfiles: WebhookProfilesStore = {
+    shared: sanitizeStoredWebhookConfig(rawProfiles?.shared),
+    byBrand: cleanByBrand,
+  };
+
+  return {
+    schemaVersion: 1,
+    appName: 'Marketeam AI',
+    exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt : new Date().toISOString(),
+    brands: validBrands,
+    activeBrandId,
+    campaigns,
+    queue,
+    calendarsByBrand,
+    webhookProfiles,
+  };
+}
+
+export function restoreWorkspaceBackupSnapshot(snapshot: WorkspaceBackupSnapshot): void {
+  saveBrands(snapshot.brands);
+  saveActiveBrandId(snapshot.activeBrandId);
+  saveCampaigns(snapshot.campaigns);
+  saveQueue(snapshot.queue);
+  saveCalendarsByBrand(snapshot.calendarsByBrand);
+  saveWebhookProfiles(snapshot.webhookProfiles);
+}

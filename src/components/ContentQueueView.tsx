@@ -11,6 +11,7 @@ import {
   ImagePlus,
   ListChecks,
   Loader2,
+  MonitorPlay,
   Pencil,
   Plus,
   RefreshCw,
@@ -51,6 +52,7 @@ import type {
 } from '../shared/marketingTypes';
 import { ContentCalendarPanel } from './ContentCalendarPanel';
 import { QueueVisualStudio } from './QueueVisualStudio';
+import { TeleprompterModal } from './TeleprompterModal';
 import { WebhookPublishPanel } from './WebhookPublishPanel';
 
 interface ContentQueueViewProps {
@@ -113,6 +115,7 @@ export function ContentQueueView({
   const [brandFilter, setBrandFilter] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [teleprompterItem, setTeleprompterItem] = useState<ContentQueueItem | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Guardrail state per selected item
@@ -910,6 +913,14 @@ export function ContentQueueView({
                     {selectedItem.status === 'Published' ? 'Sudah Tayang ✓' : 'Tandai Tayang'}
                   </span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setTeleprompterItem(selectedItem)}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#233D63] hover:bg-[#162A47] rounded-lg whitespace-nowrap"
+                >
+                  <MonitorPlay className="w-3.5 h-3.5 text-[#5EEAD4]" />
+                  <span>Teleprompter</span>
+                </button>
                 {onSendToSeoStudio && (
                   <button
                     type="button"
@@ -1441,6 +1452,15 @@ export function ContentQueueView({
           </>
         )}
       </section>
+
+      {teleprompterItem && (
+        <TeleprompterModal
+          title={teleprompterItem.title}
+          subtitle={`${teleprompterItem.brandName} · ${teleprompterItem.channel}`}
+          scriptText={teleprompterItem.body}
+          onClose={() => setTeleprompterItem(null)}
+        />
+      )}
     </div>
   );
 }

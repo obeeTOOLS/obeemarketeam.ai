@@ -4,6 +4,8 @@ import {
   Camera,
   Check,
   Code2,
+  DatabaseBackup,
+  Download,
   FolderKanban,
   Globe,
   Loader2,
@@ -23,6 +25,10 @@ import {
   requestVisualIdentityExtract,
   requestVisualIdentityRecommendations,
 } from '../lib/apiClient';
+import {
+  parseWorkspaceBackupFile,
+  type WorkspaceBackupSnapshot,
+} from '../lib/storage';
 import {
   BRAND_BRAIN_PRESETS,
   BRAND_VISUAL_PRESETS,
@@ -48,10 +54,16 @@ import {
 interface BrandBrainViewProps {
   brands: BrandBrain[];
   activeBrand: BrandBrain;
+  workspaceCounts?: {
+    campaigns: number;
+    queue: number;
+  };
   onSelectBrand: (id: string) => void;
   onSaveBrand: (updated: BrandBrain) => void;
   onCreateBrand: (brand: BrandBrain) => void;
   onDeleteBrand: (id: string) => void;
+  onExportWorkspaceBackup?: () => void;
+  onRestoreWorkspaceBackup?: (snapshot: WorkspaceBackupSnapshot) => void;
   onNotify: (message: string) => void;
 }
 
@@ -210,10 +222,13 @@ function labelLayoutStyle(style: VisualLayoutStyle): string {
 export function BrandBrainView({
   brands,
   activeBrand,
+  workspaceCounts,
   onSelectBrand,
   onSaveBrand,
   onCreateBrand,
   onDeleteBrand,
+  onExportWorkspaceBackup,
+  onRestoreWorkspaceBackup,
   onNotify,
 }: BrandBrainViewProps) {
   const initialPersonal = getPersonalBrandProfile(activeBrand);
@@ -272,7 +287,11 @@ export function BrandBrainView({
     useState<VisualIdentityRecommendationsResult | null>(null);
   const [visualAiError, setVisualAiError] = useState<string | null>(null);
   const [showJsonPreview, setShowJsonPreview] = useState(false);
+  const [showBackupPanel, setShowBackupPanel] = useState(false);
+  const [pendingRestore, setPendingRestore] = useState<WorkspaceBackupSnapshot | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
   const [justSaved, setJustSaved] = useState(false);
+  const backupFileInputRef = useRef<HTMLInputElement | null>(null);
   const [ingestBrandUrl, setIngestBrandUrl] = useState('');
   const [ingestBrandMode, setIngestBrandMode] = useState<BrandMode>('business');
   const [competitorUrlList, setCompetitorUrlList] = useState<string[]>([]);
@@ -474,6 +493,27 @@ export function BrandBrainView({
     setShowcaseProjects(preset.showcaseProjects ?? []);
     setIngestResultBanner(null);
     onNotify(`Template "${preset.brandName}" dimuat ke form. Klik Simpan Brand Brain untuk menerapkan.`);
+  }
+
+  function handleBackupFileChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBackupError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const snapshot = parseWorkspaceBackupFile(String(reader.result ?? ''));
+        setPendingRestore(snapshot);
+      } catch (err) {
+        setPendingRestore(null);
+        setBackupError(err instanceof Error ? err.message : 'Gagal membaca file backup.');
+      }
+    };
+    reader.onerror = () => {
+      setBackupError('Tidak dapat membaca file backup yang dipilih.');
+    };
+    reader.readAsText(file);
   }
 
   async function handleLogoUpload(e: ChangeEvent<HTMLInputElement>) {
@@ -779,6 +819,19 @@ export function BrandBrainView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onExportWorkspaceBackup && onRestoreWorkspaceBackup && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowBackupPanel((prev) => !prev);
+                  setBackupError(null);
+                }}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <DatabaseBackup className="w-3.5 h-3.5" />
+                <span>{showBackupPanel ? 'Tutup Backup' : 'Backup & Restore'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowJsonPreview((prev) => !prev)}
@@ -797,6 +850,93 @@ export function BrandBrainView({
             </button>
           </div>
         </div>
+
+        {/* Full Workspace Backup & Restore Drawer */}
+        {showBackupPanel && onExportWorkspaceBackup && onRestoreWorkspaceBackup && (
+          <div className="px-6 py-4 bg-[#FFFDF9] border-b-2 border-[#E87D1E]/40 space-y-3.5">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <h2 className="text-sm font-bold text-[#162A47]">
+                  Backup &amp; Pindah Data Workspace (Laptop ↔ HP PWA)
+                </h2>
+                <p className="text-xs text-[#475569]">
+                  Simpan seluruh <strong>{brands.length} Brand Brain</strong> (termasuk Logo &amp; Showcase Vault),{' '}
+                  <strong>{workspaceCounts?.queue ?? 0} Content Queue</strong>,{' '}
+                  <strong>{workspaceCounts?.campaigns ?? 0} Kampanye</strong>, Kalender 30 Hari, dan profil Webhook ke 1 file <code>.json</code> — aman tanpa token rahasia.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <input
+                  ref={backupFileInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={handleBackupFileChange}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={onExportWorkspaceBackup}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Unduh Backup (.json)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => backupFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg whitespace-nowrap"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Impor File Backup</span>
+                </button>
+              </div>
+            </div>
+
+            {backupError && (
+              <p className="text-xs font-medium text-[#DF5B42]" role="alert">
+                {backupError}
+              </p>
+            )}
+
+            {pendingRestore && (
+              <div className="p-3.5 bg-[#FAF6F0] border border-[#1A7A62]/50 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-xs text-[#162A47] space-y-0.5">
+                  <div className="font-bold text-[#1A7A62]">
+                    File Backup Siap Dipulihkan ({new Date(pendingRestore.exportedAt).toLocaleString('id-ID')})
+                  </div>
+                  <div>
+                    Berisi <strong>{pendingRestore.brands.length} Brand Brain</strong>,{' '}
+                    <strong>{pendingRestore.queue.length} Content Queue</strong>,{' '}
+                    <strong>{pendingRestore.campaigns.length} Kampanye</strong>, dan{' '}
+                    <strong>{Object.keys(pendingRestore.calendarsByBrand).length} Kalender 30 Hari</strong>.
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onRestoreWorkspaceBackup(pendingRestore);
+                      setPendingRestore(null);
+                      setShowBackupPanel(false);
+                    }}
+                    className="inline-flex items-center gap-1.5 h-8 px-3.5 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E3A63] rounded-lg whitespace-nowrap"
+                  >
+                    <Check className="w-3.5 h-3.5 text-[#5EEAD4]" />
+                    <span>Terapkan Restore</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingRestore(null)}
+                    className="h-8 px-2.5 text-xs font-semibold text-[#475569] bg-white border border-[#DDD4C7] rounded-lg hover:text-[#162A47]"
+                  >
+                    Batal
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Profile Selector Strip */}
         <div className="px-6 py-3.5 bg-[#FAF6F0] border-b border-[#E6DFD5] flex flex-col sm:flex-row sm:items-center justify-between gap-3">

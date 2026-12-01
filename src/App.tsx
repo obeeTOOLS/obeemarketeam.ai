@@ -9,15 +9,19 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { SeoStudioView } from './components/SeoStudioView';
 import { TopNav, type WorkspaceTab } from './components/TopNav';
 import { useAutoRotateSupport } from './hooks/useAutoRotateSupport';
+import { exportJsonFile } from './lib/exporters';
 import {
+  buildWorkspaceBackupSnapshot,
   loadActiveBrandId,
   loadBrands,
   loadCampaigns,
   loadQueue,
+  restoreWorkspaceBackupSnapshot,
   saveActiveBrandId,
   saveBrands,
   saveCampaigns,
   saveQueue,
+  type WorkspaceBackupSnapshot,
 } from './lib/storage';
 import type {
   BrandBrain,
@@ -122,6 +126,32 @@ export default function App() {
     notify(`Bahan "${item.title}" dimuat ke SEO & Script Studio.`);
   }
 
+  function handleExportWorkspaceBackup() {
+    const snapshot = buildWorkspaceBackupSnapshot({
+      brands,
+      activeBrandId,
+      campaigns,
+      queue: queueItems,
+    });
+    const stamp = new Date().toISOString().slice(0, 10);
+    exportJsonFile(snapshot, `marketeam-ai-backup-${stamp}.json`);
+    notify(
+      `Backup lengkap diunduh (${snapshot.brands.length} Brand, ${snapshot.queue.length} Queue, ${snapshot.campaigns.length} Kampanye).`
+    );
+  }
+
+  function handleRestoreWorkspaceBackup(snapshot: WorkspaceBackupSnapshot) {
+    restoreWorkspaceBackupSnapshot(snapshot);
+    setBrands(snapshot.brands);
+    setActiveBrandId(snapshot.activeBrandId);
+    setCampaigns(snapshot.campaigns);
+    setActiveCampaignId(snapshot.campaigns[0]?.id ?? null);
+    setQueueItems(snapshot.queue);
+    notify(
+      `Workspace dipulihkan: ${snapshot.brands.length} Brand, ${snapshot.queue.length} Queue, dan ${Object.keys(snapshot.calendarsByBrand).length} Kalender 30 Hari aktif!`
+    );
+  }
+
   return (
     <div className="min-h-dvh flex flex-col bg-[#FAF6F0] text-[#162A47]">
       <TopNav
@@ -160,10 +190,16 @@ export default function App() {
           <BrandBrainView
             brands={brands}
             activeBrand={activeBrand}
+            workspaceCounts={{
+              campaigns: campaigns.length,
+              queue: queueItems.length,
+            }}
             onSelectBrand={setActiveBrandId}
             onSaveBrand={handleSaveBrand}
             onCreateBrand={handleCreateBrand}
             onDeleteBrand={handleDeleteBrand}
+            onExportWorkspaceBackup={handleExportWorkspaceBackup}
+            onRestoreWorkspaceBackup={handleRestoreWorkspaceBackup}
             onNotify={notify}
           />
         )}
