@@ -4,6 +4,7 @@ import {
   Camera,
   Check,
   Code2,
+  FolderKanban,
   Globe,
   Loader2,
   Palette,
@@ -36,6 +37,7 @@ import {
   type BrandVisualIdentity,
   type OutputLanguage,
   type PersonalPronoun,
+  type ShowcaseProject,
   type VisualFontStyle,
   type VisualIdentityExtractResult,
   type VisualIdentityRecommendationOption,
@@ -252,6 +254,12 @@ export function BrandBrainView({
   const [visualIdentity, setVisualIdentity] = useState<BrandVisualIdentity>(() =>
     getBrandVisualIdentity(activeBrand)
   );
+  const [showcaseProjects, setShowcaseProjects] = useState<ShowcaseProject[]>(
+    () => activeBrand.showcaseProjects ?? []
+  );
+  const [newProjectName, setNewProjectName] = useState('');
+  const [newProjectClient, setNewProjectClient] = useState('');
+  const [newProjectAngle, setNewProjectAngle] = useState('');
   const [logoUploadError, setLogoUploadError] = useState<string | null>(null);
   const [visualAiTab, setVisualAiTab] = useState<'extract' | 'recommend'>('extract');
   const [refScreenshots, setRefScreenshots] = useState<string[]>([]);
@@ -310,6 +318,10 @@ export function BrandBrainView({
     setCompetitorsText(activeBrand.competitors.join(', '));
     setDefaultLanguage(activeBrand.defaultLanguage);
     setVisualIdentity(getBrandVisualIdentity(activeBrand));
+    setShowcaseProjects(activeBrand.showcaseProjects ?? []);
+    setNewProjectName('');
+    setNewProjectClient('');
+    setNewProjectAngle('');
     setLogoUploadError(null);
     setRefScreenshots([]);
     setVisualExtractResult(null);
@@ -317,6 +329,27 @@ export function BrandBrainView({
     setVisualAiError(null);
     setJustSaved(false);
   }, [activeBrand.id, activeBrand.updatedAt]);
+
+  function handleAddShowcaseProject() {
+    const projectName = newProjectName.trim();
+    const clientOrContext = newProjectClient.trim();
+    const angleOrHighlight = newProjectAngle.trim();
+    if (!projectName) return;
+    const item: ShowcaseProject = {
+      id: `proj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      projectName,
+      clientOrContext: clientOrContext || brandName.trim() || activeBrand.brandName,
+      visualHook: angleOrHighlight || 'Studi kasus nyata di lapangan',
+    };
+    setShowcaseProjects((prev) => [item, ...prev].slice(0, 12));
+    setNewProjectName('');
+    setNewProjectClient('');
+    setNewProjectAngle('');
+  }
+
+  function handleRemoveShowcaseProject(id: string) {
+    setShowcaseProjects((prev) => prev.filter((p) => p.id !== id));
+  }
 
   function buildDraftBrand(): BrandBrain {
     const storyPillars = linesToArray(personalStoryPillarsText);
@@ -374,6 +407,7 @@ export function BrandBrainView({
         logoDataUrl: visualIdentity.logoDataUrl,
         watermarkHandle: visualIdentity.watermarkHandle?.trim().slice(0, 48) || undefined,
       },
+      showcaseProjects: showcaseProjects.length > 0 ? showcaseProjects : undefined,
       updatedAt: new Date().toISOString(),
     };
   }
@@ -437,6 +471,7 @@ export function BrandBrainView({
     setCompetitorsText(preset.competitors.join(', '));
     setDefaultLanguage(preset.defaultLanguage);
     setVisualIdentity(getBrandVisualIdentity(preset));
+    setShowcaseProjects(preset.showcaseProjects ?? []);
     setIngestResultBanner(null);
     onNotify(`Template "${preset.brandName}" dimuat ke form. Klik Simpan Brand Brain untuk menerapkan.`);
   }
@@ -675,6 +710,7 @@ export function BrandBrainView({
         competitors: safeCompetitors,
         defaultLanguage: safeLang,
         visualIdentity: nextVisualIdentity,
+        showcaseProjects: shouldOverwrite ? activeBrand.showcaseProjects : undefined,
         updatedAt: new Date().toISOString(),
       };
 
@@ -1377,6 +1413,112 @@ export function BrandBrainView({
                 }
                 className="w-full px-3.5 py-2.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none leading-relaxed"
               />
+            </div>
+
+            {/* Showcase Vault: Real Portfolio & Case Studies Bank (Optional) */}
+            <div className="p-4 sm:p-5 bg-[#FAF6F0]/80 border border-[#E6DFD5] rounded-xl space-y-3.5">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex items-start gap-2.5">
+                  <FolderKanban className="w-4 h-4 text-[#1A7A62] shrink-0 mt-0.5" />
+                  <div>
+                    <h3 className="text-sm font-bold text-[#162A47]">
+                      Showcase Vault — Bank Proyek &amp; Portofolio Nyata (Opsional)
+                    </h3>
+                    <p className="text-xs text-[#64748B] mt-0.5">
+                      Catat proyek nyata, klien, atau studi kasus lapangan Anda. Semua agen AI (Kalender, Copy, Script YouTube, Artikel) otomatis memakai fakta nyata ini agar naskah tidak generik.
+                    </p>
+                  </div>
+                </div>
+                <span className="font-mono text-xs text-[#64748B] tabular-nums">
+                  {showcaseProjects.length} / 12 proyek
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+                <div className="md:col-span-3">
+                  <label htmlFor="bb-proj-name" className="block text-[11px] font-semibold text-[#475569] mb-1">
+                    Nama Proyek / Karya
+                  </label>
+                  <input
+                    id="bb-proj-name"
+                    type="text"
+                    value={newProjectName}
+                    onChange={(e) => setNewProjectName(e.target.value)}
+                    placeholder="Mis. Foto Katalog Kopi"
+                    className="w-full h-9 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+                  />
+                </div>
+                <div className="md:col-span-3">
+                  <label htmlFor="bb-proj-client" className="block text-[11px] font-semibold text-[#475569] mb-1">
+                    Klien / Konteks
+                  </label>
+                  <input
+                    id="bb-proj-client"
+                    type="text"
+                    value={newProjectClient}
+                    onChange={(e) => setNewProjectClient(e.target.value)}
+                    placeholder="Mis. UMKM F&B Mataram"
+                    className="w-full h-9 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+                  />
+                </div>
+                <div className="md:col-span-4">
+                  <label htmlFor="bb-proj-angle" className="block text-[11px] font-semibold text-[#475569] mb-1">
+                    Cerita / Hasil / Angle Menarik
+                  </label>
+                  <input
+                    id="bb-proj-angle"
+                    type="text"
+                    value={newProjectAngle}
+                    onChange={(e) => setNewProjectAngle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddShowcaseProject();
+                      }
+                    }}
+                    placeholder="Mis. Redesign foto produk menaikkan konversi DM 2x"
+                    className="w-full h-9 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <button
+                    type="button"
+                    disabled={!newProjectName.trim() || showcaseProjects.length >= 12}
+                    onClick={handleAddShowcaseProject}
+                    className="w-full inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-45 whitespace-nowrap"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Tambah</span>
+                  </button>
+                </div>
+              </div>
+
+              {showcaseProjects.length > 0 && (
+                <div className="divide-y divide-[#E6DFD5] bg-white border border-[#E6DFD5] rounded-lg overflow-hidden">
+                  {showcaseProjects.map((proj) => (
+                    <div
+                      key={proj.id}
+                      className="flex items-start justify-between gap-3 px-3.5 py-2.5 text-xs"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-[#162A47]">{proj.projectName}</span>
+                          <span className="text-[#1A7A62] font-semibold">· {proj.clientOrContext}</span>
+                        </div>
+                        <p className="text-[#475569] leading-relaxed">{proj.visualHook}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveShowcaseProject(proj.id)}
+                        aria-label={`Hapus proyek ${proj.projectName}`}
+                        className="p-1 text-[#64748B] hover:text-[#DF5B42] rounded shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 

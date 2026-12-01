@@ -20,6 +20,7 @@ import {
   runGuardrailAudit,
   runMarketResearcher,
   runOrchestratorBrief,
+  runOrganicContentAnalysis,
   runPerformanceAds,
   runSeoWriter,
   runVisualIdentityExtractFromImages,
@@ -497,6 +498,7 @@ export function createApiApp(): Express {
         campaignContext,
         outputFormat,
         sourceQueueDraft,
+        reframeAuthority,
         language,
       } = req.body ?? {};
       if (!isValidBrand(brand)) {
@@ -544,11 +546,36 @@ export function createApiApp(): Express {
         campaignContext: typeof campaignContext === 'string' ? campaignContext : undefined,
         outputFormat: normalizedFormat,
         sourceQueueDraft: normalizedDraft,
+        reframeAuthority: Boolean(reframeAuthority),
         language: normalizeLanguage(language),
       });
       res.json({ data, model: AGENT_MODELS.seo });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'SEO Writer failed.' });
+    }
+  });
+
+  app.post('/api/agents/analyst-organic', async (req: Request, res: Response) => {
+    try {
+      const { brand, organicMetrics, language } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Brand Brain configuration is required.' });
+        return;
+      }
+      if (!organicMetrics || typeof organicMetrics !== 'object') {
+        res.status(400).json({ error: 'Data metrik konten organik wajib dikirim.' });
+        return;
+      }
+      const data = await runOrganicContentAnalysis({
+        brand,
+        organicMetrics,
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: AGENT_MODELS.analyst });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Organic content analysis failed.',
+      });
     }
   });
 

@@ -183,6 +183,7 @@ export default function App() {
         {activeTab === 'analyst' && (
           <AnalystView
             activeBrand={activeBrand}
+            queueItems={queueItems}
             onAddQueueItems={handleAddQueueItems}
             onNotify={notify}
           />

@@ -26,7 +26,7 @@ export const DEFAULT_PERSONAL_BRAND_PROFILE: PersonalBrandProfile = {
 
 export type AdObjective = 'Traffic' | 'Leads' | 'Sales';
 
-export type QueueStatus = 'Draft' | 'Approved' | 'Scheduled';
+export type QueueStatus = 'Draft' | 'In Production' | 'Approved' | 'Scheduled' | 'Published';
 
 export type AgentKey =
   | 'orchestrator'
@@ -236,11 +236,19 @@ export function getPersonalBrandProfile(brand?: BrandBrain): PersonalBrandProfil
   };
 }
 
+export interface ShowcaseProject {
+  id: string;
+  projectName: string;
+  clientOrContext: string;
+  visualHook: string;
+}
+
 export interface BrandBrain {
   id: string;
   brandName: string;
   brandMode?: BrandMode;
   personalProfile?: PersonalBrandProfile;
+  showcaseProjects?: ShowcaseProject[];
   industryNiche: string;
   productDetails: string;
   usp: string;
@@ -416,6 +424,34 @@ export interface CampaignMetricsInput {
   notes: string;
 }
 
+export interface OrganicMetricsInput {
+  contentTitle: string;
+  platform: string;
+  views: number;
+  holdRate3s: number;
+  avgWatchPct: number;
+  nonFollowerPct: number;
+  dmShares: number;
+  saves: number;
+  profileVisits: number;
+  newFollows: number;
+  notes: string;
+}
+
+export const SAMPLE_ORGANIC_METRICS_PRESET: OrganicMetricsInput = {
+  contentTitle: 'Membongkar Realitas di Balik Pemotretan Komersial Brand Lokal',
+  platform: 'Instagram Reels',
+  views: 14800,
+  holdRate3s: 48,
+  avgWatchPct: 39,
+  nonFollowerPct: 64,
+  dmShares: 112,
+  saves: 245,
+  profileVisits: 410,
+  newFollows: 38,
+  notes: 'Opening 3 detik mulai dengan sapaan santai; banyak penonton drop sebelum masuk breakdown lighting studio, tapi yang bertahan sampai akhir banyak menyimpan dan mengirim DM.',
+};
+
 export interface BottleneckDiagnosis {
   metric: string;
   severity: 'High' | 'Medium' | 'Low' | string;
@@ -488,6 +524,8 @@ export interface ContentQueueItem {
   scheduledFor: string;
   revisionCount: number;
   updatedAt: string;
+  publishedAt?: string;
+  publishedUrl?: string;
   imageUrl?: string;
   imageAspectRatio?: ImageAspectRatio;
 }

@@ -110,6 +110,23 @@ export function formatBrandBrainContext(brand: BrandBrain): string {
     );
   }
 
+  const showcaseProjects = Array.isArray(brand.showcaseProjects)
+    ? brand.showcaseProjects.filter((p) => p?.projectName?.trim())
+    : [];
+
+  if (showcaseProjects.length > 0) {
+    baseLines.push(
+      '',
+      '=== REAL SHOWCASE VAULT / PORTFOLIO CASE STUDIES (USE AS CONCRETE PROOF & BTS EXAMPLES) ===',
+      ...showcaseProjects.slice(0, 12).map(
+        (p, idx) =>
+          `${idx + 1}. ${p.projectName.trim()}${p.clientOrContext?.trim() ? ` [${p.clientOrContext.trim()}]` : ''}${p.visualHook?.trim() ? ` — Angle/Highlight: ${p.visualHook.trim()}` : ''}`
+      ),
+      'When illustrating points, behind-the-scenes stories, or social proof, naturally reference relevant real projects from this Showcase Vault instead of inventing fictional examples.',
+      '=== END SHOWCASE VAULT ==='
+    );
+  }
+
   baseLines.push('=== END BRAND BRAIN ===');
   return baseLines.join('\n');
 }

@@ -1,18 +1,23 @@
 import {
+  AlertTriangle,
   ArrowRight,
+  BarChart3,
+  CheckCircle2,
   Download,
   FileSpreadsheet,
   Loader2,
+  Megaphone,
   Play,
   PlusCircle,
   RotateCcw,
   Upload,
 } from 'lucide-react';
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   requestAdsFromAnalysis,
   requestAgentRevision,
   requestCampaignAnalysis,
+  requestOrganicContentAnalysis,
 } from '../lib/apiClient';
 import { downloadSampleAdsCsv, parseAdsReportCsv } from '../lib/csvMetricsParser';
 import {
@@ -22,11 +27,13 @@ import {
 } from '../lib/exporters';
 import {
   SAMPLE_METRICS_PRESETS,
+  SAMPLE_ORGANIC_METRICS_PRESET,
   type AbTestRecommendation,
   type BrandBrain,
   type CampaignAnalysisOutput,
   type CampaignMetricsInput,
   type ContentQueueItem,
+  type OrganicMetricsInput,
   type OutputLanguage,
   type ParsedCsvCampaignRow,
   type PerformanceAdsOutput,
@@ -35,12 +42,32 @@ import { RefineBar } from './RefineBar';
 
 interface AnalystViewProps {
   activeBrand: BrandBrain;
+  queueItems?: ContentQueueItem[];
   onAddQueueItems: (items: ContentQueueItem[]) => void;
   onNotify: (message: string) => void;
 }
 
-export function AnalystView({ activeBrand, onAddQueueItems, onNotify }: AnalystViewProps) {
+const ORGANIC_PLATFORMS = [
+  'Instagram Reels',
+  'TikTok',
+  'YouTube Shorts',
+  'YouTube Long-Form',
+  'Instagram Carousel',
+  'LinkedIn / Threads',
+];
+
+export function AnalystView({
+  activeBrand,
+  queueItems = [],
+  onAddQueueItems,
+  onNotify,
+}: AnalystViewProps) {
+  const [analystMode, setAnalystMode] = useState<'paid' | 'organic'>('paid');
   const [metrics, setMetrics] = useState<CampaignMetricsInput>(SAMPLE_METRICS_PRESETS[0]);
+  const [organicMetrics, setOrganicMetrics] = useState<OrganicMetricsInput>(
+    SAMPLE_ORGANIC_METRICS_PRESET
+  );
+  const [selectedOrganicQueueId, setSelectedOrganicQueueId] = useState<string>('');
   const [language, setLanguage] = useState<OutputLanguage>(activeBrand.defaultLanguage);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,6 +93,80 @@ export function AnalystView({ activeBrand, onAddQueueItems, onNotify }: AnalystV
     value: CampaignMetricsInput[K]
   ) {
     setMetrics((prev) => ({ ...prev, [key]: value }));
+  }
+
+  function updateOrganicField<K extends keyof OrganicMetricsInput>(
+    key: K,
+    value: OrganicMetricsInput[K]
+  ) {
+    setOrganicMetrics((prev) => ({ ...prev, [key]: value }));
+  }
+
+  const publishedBrandQueueItems = useMemo(() => {
+    const brandItems = queueItems.filter(
+      (it) => it.brandName.toLowerCase() === activeBrand.brandName.toLowerCase()
+    );
+    return [...brandItems].sort((a, b) => {
+      if (a.status === 'Published' && b.status !== 'Published') return -1;
+      if (a.status !== 'Published' && b.status === 'Published') return 1;
+      return b.updatedAt.localeCompare(a.updatedAt);
+    });
+  }, [queueItems, activeBrand.brandName]);
+
+  const organicBenchmarks = useMemo(() => {
+    const views = Math.max(0, organicMetrics.views);
+    const dmSharesPer1k = views > 0 ? (organicMetrics.dmShares / views) * 1000 : 0;
+    const saveRate = views > 0 ? (organicMetrics.saves / views) * 100 : 0;
+    const followConv =
+      organicMetrics.profileVisits > 0
+        ? (organicMetrics.newFollows / organicMetrics.profileVisits) * 100
+        : 0;
+    const weakHook = organicMetrics.holdRate3s > 0 && organicMetrics.holdRate3s < 55;
+    return { dmSharesPer1k, saveRate, followConv, weakHook };
+  }, [organicMetrics]);
+
+  function handlePickOrganicQueueItem(itemId: string) {
+    setSelectedOrganicQueueId(itemId);
+    if (!itemId) return;
+    const found = queueItems.find((it) => it.id === itemId);
+    if (!found) return;
+    const ch = found.channel.toLowerCase();
+    const mappedPlatform = ch.includes('tiktok')
+      ? 'TikTok'
+      : ch.includes('youtube')
+      ? 'YouTube Long-Form'
+      : ch.includes('linkedin')
+      ? 'LinkedIn / Threads'
+      : 'Instagram Reels';
+    setOrganicMetrics((prev) => ({
+      ...prev,
+      contentTitle: found.title,
+      platform: mappedPlatform,
+    }));
+  }
+
+  async function handleAnalyzeOrganic(e: FormEvent) {
+    e.preventDefault();
+    if (isAnalyzing) return;
+    setIsAnalyzing(true);
+    setError(null);
+    setChallengerAds(null);
+    setChallengerError(null);
+
+    try {
+      const res = await requestOrganicContentAnalysis({
+        brand: activeBrand,
+        organicMetrics,
+        language,
+      });
+      setAnalysis(res.data);
+      setRevisionCount(0);
+      onNotify('Analisis performa konten organik & rencana eksperimen hook selesai dibuat.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal menganalisis performa konten organik.');
+    } finally {
+      setIsAnalyzing(false);
+    }
   }
 
   function handleCsvFileChange(e: ChangeEvent<HTMLInputElement>) {
@@ -167,7 +268,10 @@ export function AnalystView({ activeBrand, onAddQueueItems, onNotify }: AnalystV
         language,
         previousOutput: analysis,
         feedback,
-        campaignContext: `Metrics: ${JSON.stringify(metrics)}`,
+        campaignContext:
+          analystMode === 'organic'
+            ? `Organic Content Metrics: ${JSON.stringify(organicMetrics)}`
+            : `Metrics: ${JSON.stringify(metrics)}`,
       });
       setAnalysis(res.data);
       setRevisionCount((c) => c + 1);
@@ -204,23 +308,364 @@ export function AnalystView({ activeBrand, onAddQueueItems, onNotify }: AnalystV
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {SAMPLE_METRICS_PRESETS.map((preset, idx) => (
+            {analystMode === 'paid' ? (
+              SAMPLE_METRICS_PRESETS.map((preset, idx) => (
+                <button
+                  key={preset.campaignTitle}
+                  type="button"
+                  onClick={() => {
+                    setMetrics(preset);
+                    setCsvRows([]);
+                  }}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium text-white bg-[#233D63] hover:bg-[#2C4B78] border border-[#355582] rounded-lg whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Skenario {idx + 1}</span>
+                </button>
+              ))
+            ) : (
               <button
-                key={preset.campaignTitle}
                 type="button"
                 onClick={() => {
-                  setMetrics(preset);
-                  setCsvRows([]);
+                  setOrganicMetrics(SAMPLE_ORGANIC_METRICS_PRESET);
+                  setSelectedOrganicQueueId('');
                 }}
                 className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium text-white bg-[#233D63] hover:bg-[#2C4B78] border border-[#355582] rounded-lg whitespace-nowrap"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>Skenario {idx + 1}</span>
+                <span>Muat Contoh Reels</span>
               </button>
-            ))}
+            )}
           </div>
         </div>
 
+        {/* Mode Switcher: Paid Ads Funnel vs Organic Creator Post-Publish Lab */}
+        <div className="px-6 py-3 bg-white border-b border-[#E6DFD5] flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex p-1 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg">
+            <button
+              type="button"
+              onClick={() => {
+                setAnalystMode('paid');
+                setError(null);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                analystMode === 'paid'
+                  ? 'bg-[#162A47] text-white'
+                  : 'text-[#475569] hover:text-[#162A47]'
+              }`}
+            >
+              <Megaphone className="w-3.5 h-3.5" />
+              <span>Iklan &amp; Funnel (Paid Ads)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAnalystMode('organic');
+                setError(null);
+                setChallengerAds(null);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                analystMode === 'organic'
+                  ? 'bg-[#1A7A62] text-white'
+                  : 'text-[#475569] hover:text-[#162A47]'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span>Organik Kreator (Post-Publish Lab)</span>
+            </button>
+          </div>
+          <span className="text-xs text-[#64748B]">
+            {analystMode === 'paid'
+              ? 'Audit CTR, CPC, ROAS, CSV Meta/Google Ads & buat iklan Challenger'
+              : 'Audit 3s Hold Rate, Avg Watch %, Non-Follower Reach, DM Shares & Saves'}
+          </span>
+        </div>
+
+        {analystMode === 'organic' && (
+          <form onSubmit={handleAnalyzeOrganic} className="p-6 space-y-5">
+            {publishedBrandQueueItems.length > 0 && (
+              <div className="p-3.5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl space-y-2">
+                <label
+                  htmlFor="org-queue-pick"
+                  className="block text-xs font-bold text-[#162A47]"
+                >
+                  Pilih Konten dari Content Queue ({activeBrand.brandName}) — Opsional
+                </label>
+                <select
+                  id="org-queue-pick"
+                  value={selectedOrganicQueueId}
+                  onChange={(e) => handlePickOrganicQueueItem(e.target.value)}
+                  className="w-full h-9 px-3 text-xs font-medium text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+                >
+                  <option value="">— Isi judul konten secara manual —</option>
+                  {publishedBrandQueueItems.map((it) => (
+                    <option key={it.id} value={it.id}>
+                      [{it.status === 'Published' ? 'PUBLISHED' : it.status} · {it.channel}] {it.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="md:col-span-2">
+                <label htmlFor="org-title" className="block text-xs font-semibold text-[#475569] mb-1.5">
+                  Judul / Topik Konten yang Sudah Tayang
+                </label>
+                <input
+                  id="org-title"
+                  type="text"
+                  required
+                  value={organicMetrics.contentTitle}
+                  onChange={(e) => updateOrganicField('contentTitle', e.target.value)}
+                  className="w-full h-10 px-3 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="org-platform" className="block text-xs font-semibold text-[#475569] mb-1.5">
+                  Platform Organik
+                </label>
+                <select
+                  id="org-platform"
+                  value={organicMetrics.platform}
+                  onChange={(e) => updateOrganicField('platform', e.target.value)}
+                  className="w-full h-10 px-3 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+                >
+                  {ORGANIC_PLATFORMS.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div>
+                <label htmlFor="org-views" className="block text-xs font-semibold text-[#475569] mb-1">
+                  Total Views
+                </label>
+                <input
+                  id="org-views"
+                  type="number"
+                  min={0}
+                  value={organicMetrics.views}
+                  onChange={(e) => updateOrganicField('views', Number(e.target.value))}
+                  className="w-full h-10 px-3 font-mono text-sm tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="org-hold" className="block text-xs font-semibold text-[#475569] mb-1">
+                  3s Hold Rate (%)
+                </label>
+                <input
+                  id="org-hold"
+                  type="number"
+                  step="0.5"
+                  min={0}
+                  max={100}
+                  value={organicMetrics.holdRate3s}
+                  onChange={(e) => updateOrganicField('holdRate3s', Number(e.target.value))}
+                  className={`w-full h-10 px-3 font-mono text-sm tabular-nums bg-white border rounded-lg focus:outline-none ${
+                    organicBenchmarks.weakHook
+                      ? 'text-[#DF5B42] border-[#DF5B42]/70 focus:border-[#DF5B42]'
+                      : 'text-[#162A47] border-[#DDD4C7] focus:border-[#1A7A62]'
+                  }`}
+                />
+              </div>
+              <div>
+                <label htmlFor="org-watch" className="block text-xs font-semibold text-[#475569] mb-1">
+                  Avg Watch / Retensi (%)
+                </label>
+                <input
+                  id="org-watch"
+                  type="number"
+                  step="0.5"
+                  min={0}
+                  max={200}
+                  value={organicMetrics.avgWatchPct}
+                  onChange={(e) => updateOrganicField('avgWatchPct', Number(e.target.value))}
+                  className="w-full h-10 px-3 font-mono text-sm tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="org-nonfol" className="block text-xs font-semibold text-[#475569] mb-1">
+                  Non-Follower Reach (%)
+                </label>
+                <input
+                  id="org-nonfol"
+                  type="number"
+                  step="0.5"
+                  min={0}
+                  max={100}
+                  value={organicMetrics.nonFollowerPct}
+                  onChange={(e) =>
+                    updateOrganicField('nonFollowerPct', Number(e.target.value))
+                  }
+                  className="w-full h-10 px-3 font-mono text-sm tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="org-shares" className="block text-xs font-semibold text-[#475569] mb-1">
+                  DM Shares
+                </label>
+                <input
+                  id="org-shares"
+                  type="number"
+                  min={0}
+                  value={organicMetrics.dmShares}
+                  onChange={(e) => updateOrganicField('dmShares', Number(e.target.value))}
+                  className="w-full h-10 px-3 font-mono text-sm tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="org-saves" className="block text-xs font-semibold text-[#475569] mb-1">
+                  Saves (Simpan)
+                </label>
+                <input
+                  id="org-saves"
+                  type="number"
+                  min={0}
+                  value={organicMetrics.saves}
+                  onChange={(e) => updateOrganicField('saves', Number(e.target.value))}
+                  className="w-full h-10 px-3 font-mono text-sm tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="org-visits" className="block text-xs font-semibold text-[#475569] mb-1">
+                  Profile Visits
+                </label>
+                <input
+                  id="org-visits"
+                  type="number"
+                  min={0}
+                  value={organicMetrics.profileVisits}
+                  onChange={(e) => updateOrganicField('profileVisits', Number(e.target.value))}
+                  className="w-full h-10 px-3 font-mono text-sm tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="org-follows" className="block text-xs font-semibold text-[#475569] mb-1">
+                  New Follows
+                </label>
+                <input
+                  id="org-follows"
+                  type="number"
+                  min={0}
+                  value={organicMetrics.newFollows}
+                  onChange={(e) => updateOrganicField('newFollows', Number(e.target.value))}
+                  className="w-full h-10 px-3 font-mono text-sm tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Instant Creator Rule-of-Thumb Benchmarks */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 p-3.5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl text-xs">
+              <div>
+                <div className="text-[#64748B] font-medium">Status Hook 3 Detik</div>
+                <div
+                  className={`inline-flex items-center gap-1 font-bold mt-0.5 ${
+                    organicBenchmarks.weakHook ? 'text-[#DF5B42]' : 'text-[#1A7A62]'
+                  }`}
+                >
+                  {organicBenchmarks.weakHook ? (
+                    <>
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      <span>&lt;55% · Perlu Re-Hook</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>≥55% · Hook Kuat</span>
+                    </>
+                  )}
+                </div>
+              </div>
+              <div>
+                <div className="text-[#64748B] font-medium">DM Shares / 1K Views</div>
+                <div className="font-mono font-bold text-[#162A47] mt-0.5 tabular-nums">
+                  {organicBenchmarks.dmSharesPer1k.toFixed(1)}x
+                </div>
+              </div>
+              <div>
+                <div className="text-[#64748B] font-medium">Save Rate</div>
+                <div className="font-mono font-bold text-[#162A47] mt-0.5 tabular-nums">
+                  {organicBenchmarks.saveRate.toFixed(2)}%
+                </div>
+              </div>
+              <div>
+                <div className="text-[#64748B] font-medium">Profile → Follow Conv.</div>
+                <div className="font-mono font-bold text-[#162A47] mt-0.5 tabular-nums">
+                  {organicBenchmarks.followConv.toFixed(1)}%
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="org-notes" className="block text-xs font-semibold text-[#475569] mb-1.5">
+                Catatan Lapangan (Hook Pembuka, Durasi Video, Jam Upload, Format Visual)
+              </label>
+              <textarea
+                id="org-notes"
+                rows={2}
+                value={organicMetrics.notes}
+                onChange={(e) => updateOrganicField('notes', e.target.value)}
+                placeholder="Contoh: Durasi 52 detik, 3 detik pertama talking-head tanpa teks layar, drop tajam di detik ke-8..."
+                className="w-full px-3.5 py-2 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#E6DFD5]">
+              <div className="flex items-center gap-1 p-1 bg-[#F7F3EC] border border-[#E6DFD5] rounded-lg h-10">
+                <button
+                  type="button"
+                  onClick={() => setLanguage('id')}
+                  className={`px-3 h-8 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                    language === 'id' ? 'bg-[#162A47] text-white' : 'text-[#475569]'
+                  }`}
+                >
+                  Bahasa Indonesia
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLanguage('en')}
+                  className={`px-3 h-8 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                    language === 'en' ? 'bg-[#162A47] text-white' : 'text-[#475569]'
+                  }`}
+                >
+                  English
+                </button>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isAnalyzing}
+                className="inline-flex items-center gap-2 h-10 px-5 text-sm font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-50 whitespace-nowrap shrink-0"
+              >
+                {isAnalyzing ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Mendiagnosis Retensi &amp; Hook...</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-4 h-4" />
+                    <span>Audit Organik &amp; Rekomendasi Hook</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {error && (
+              <p className="text-xs font-medium text-[#DF5B42]" role="alert">
+                {error}
+              </p>
+            )}
+          </form>
+        )}
+
+        {analystMode === 'paid' && (
+          <>
         {/* CSV Upload & Row Picker Strip */}
         <div className="px-6 py-4 bg-[#FAF6F0] border-b border-[#E6DFD5] space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -515,6 +960,8 @@ export function AnalystView({ activeBrand, onAddQueueItems, onNotify }: AnalystV
             </p>
           )}
         </form>
+          </>
+        )}
       </section>
 
       {analysis && (
@@ -522,12 +969,17 @@ export function AnalystView({ activeBrand, onAddQueueItems, onNotify }: AnalystV
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-[#E6DFD5]">
             <div>
               <div className="flex items-center gap-2 text-xs text-[#64748B]">
-                <span>Status Kesehatan Kampanye</span>
+                <span>
+                  {analystMode === 'organic'
+                    ? 'Status Kesehatan Konten Organik'
+                    : 'Status Kesehatan Kampanye'}
+                </span>
                 <span aria-hidden="true">·</span>
                 <span className="font-bold text-[#162A47]">{analysis.overallHealth}</span>
               </div>
               <h2 className="text-lg font-bold text-[#162A47] mt-1">
-                Ringkasan Eksekutif — {metrics.campaignTitle}
+                Ringkasan Eksekutif —{' '}
+                {analystMode === 'organic' ? organicMetrics.contentTitle : metrics.campaignTitle}
               </h2>
               <p className="text-sm text-[#334155] mt-1.5 leading-relaxed max-w-3xl">
                 {analysis.executiveSummary}
@@ -535,30 +987,40 @@ export function AnalystView({ activeBrand, onAddQueueItems, onNotify }: AnalystV
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                disabled={isGeneratingAds}
-                onClick={() => handleGenerateChallengerAds(undefined, 'Seluruh Audit Funnel')}
-                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-50 whitespace-nowrap"
-              >
-                {isGeneratingAds ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Membuat Iklan...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Generate Paket Iklan Optimasi</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </>
-                )}
-              </button>
+              {analystMode === 'paid' && (
+                <button
+                  type="button"
+                  disabled={isGeneratingAds}
+                  onClick={() => handleGenerateChallengerAds(undefined, 'Seluruh Audit Funnel')}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-50 whitespace-nowrap"
+                >
+                  {isGeneratingAds ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Membuat Iklan...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>Generate Paket Iklan Optimasi</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </>
+                  )}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() =>
                   exportJsonFile(
-                    { metrics, analysis, challengerAds, generatedAt: new Date().toISOString() },
-                    'campaign-analysis-report.json'
+                    {
+                      mode: analystMode,
+                      metrics: analystMode === 'organic' ? organicMetrics : metrics,
+                      analysis,
+                      challengerAds,
+                      generatedAt: new Date().toISOString(),
+                    },
+                    analystMode === 'organic'
+                      ? 'organic-content-analysis.json'
+                      : 'campaign-analysis-report.json'
                   )
                 }
                 className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#DF5B42] hover:bg-[#C94B33] rounded-lg whitespace-nowrap"
@@ -635,17 +1097,22 @@ export function AnalystView({ activeBrand, onAddQueueItems, onNotify }: AnalystV
                     <div className="text-xs text-[#1A7A62] font-semibold">
                       Estimasi Dampak: {test.expectedImpact}
                     </div>
-                    <button
-                      type="button"
-                      disabled={isGeneratingAds}
-                      onClick={() =>
-                        handleGenerateChallengerAds(test, `Eksperimen 0${idx + 1}: ${test.hypothesis}`)
-                      }
-                      className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg disabled:opacity-50 whitespace-nowrap"
-                    >
-                      <span>Buat Variasi Iklan dari A/B Test Ini</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
+                    {analystMode === 'paid' && (
+                      <button
+                        type="button"
+                        disabled={isGeneratingAds}
+                        onClick={() =>
+                          handleGenerateChallengerAds(
+                            test,
+                            `Eksperimen 0${idx + 1}: ${test.hypothesis}`
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg disabled:opacity-50 whitespace-nowrap"
+                      >
+                        <span>Buat Variasi Iklan dari A/B Test Ini</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}

@@ -2,9 +2,11 @@ import {
   AlertTriangle,
   CalendarDays,
   Check,
+  CheckCircle2,
   Clapperboard,
   Copy,
   Download,
+  ExternalLink,
   Image as ImageIcon,
   ImagePlus,
   ListChecks,
@@ -65,7 +67,24 @@ interface ContentQueueViewProps {
   onNotify: (message: string) => void;
 }
 
-const STATUS_FILTERS: Array<'All' | QueueStatus> = ['All', 'Draft', 'Approved', 'Scheduled'];
+type StatusFilterOption = 'All' | 'PendingProduction' | QueueStatus;
+
+const STATUS_FILTERS: Array<{ id: StatusFilterOption; label: string }> = [
+  { id: 'All', label: 'Semua' },
+  { id: 'PendingProduction', label: 'Menunggu Produksi' },
+  { id: 'Draft', label: 'Draft' },
+  { id: 'In Production', label: 'In Production' },
+  { id: 'Approved', label: 'Approved' },
+  { id: 'Scheduled', label: 'Scheduled' },
+  { id: 'Published', label: 'Published' },
+];
+
+function formatShortDate(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' });
+}
 
 function findMatchedAvoidWords(text: string, avoidWords: string[]): string[] {
   const lower = text.toLowerCase();
@@ -89,7 +108,7 @@ export function ContentQueueView({
   onNotify,
 }: ContentQueueViewProps) {
   const [subTab, setSubTab] = useState<'queue' | 'calendar' | 'webhook'>('queue');
-  const [statusFilter, setStatusFilter] = useState<'All' | QueueStatus>('All');
+  const [statusFilter, setStatusFilter] = useState<StatusFilterOption>('All');
   const [channelFilter, setChannelFilter] = useState<string>('All');
   const [brandFilter, setBrandFilter] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -215,10 +234,22 @@ export function ContentQueueView({
         message: res.data.responsePreview || 'Terkirim sukses',
       });
 
+      if (!isTest && targetItems.length > 0) {
+        const publishedTimestamp = res.data.sentAt || new Date().toISOString();
+        targetItems.forEach((sentItem) => {
+          onUpdateItem({
+            ...sentItem,
+            status: 'Published',
+            publishedAt: sentItem.publishedAt || publishedTimestamp,
+            updatedAt: publishedTimestamp,
+          });
+        });
+      }
+
       onNotify(
         isTest
           ? `Tes Ping (${resolved.brandName}) ke ${res.data.urlHost} berhasil (HTTP ${res.data.statusCode}).`
-          : `${res.data.itemCount} konten [${resolved.brandName}] berhasil dikirim ke Webhook (${res.data.urlHost}).`
+          : `${res.data.itemCount} konten [${resolved.brandName}] terkirim ke Webhook (${res.data.urlHost}) & otomatis ditandai Published.`
       );
       return true;
     } catch (err) {
@@ -333,7 +364,11 @@ export function ContentQueueView({
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
-      if (statusFilter !== 'All' && item.status !== statusFilter) return false;
+      if (statusFilter === 'PendingProduction') {
+        if (item.status !== 'Draft' && item.status !== 'In Production') return false;
+      } else if (statusFilter !== 'All' && item.status !== statusFilter) {
+        return false;
+      }
       if (channelFilter !== 'All' && item.channel !== channelFilter) return false;
       if (brandFilter !== 'All' && item.brandName !== brandFilter) return false;
       if (
@@ -348,12 +383,17 @@ export function ContentQueueView({
     });
   }, [items, statusFilter, channelFilter, brandFilter, searchQuery]);
 
-  const counts = useMemo(() => {
+  const counts = useMemo((): Record<StatusFilterOption, number> => {
+    const draft = items.filter((i) => i.status === 'Draft').length;
+    const inProd = items.filter((i) => i.status === 'In Production').length;
     return {
       All: items.length,
-      Draft: items.filter((i) => i.status === 'Draft').length,
+      PendingProduction: draft + inProd,
+      Draft: draft,
+      'In Production': inProd,
       Approved: items.filter((i) => i.status === 'Approved').length,
       Scheduled: items.filter((i) => i.status === 'Scheduled').length,
+      Published: items.filter((i) => i.status === 'Published').length,
     };
   }, [items]);
 
@@ -365,9 +405,32 @@ export function ContentQueueView({
   const selectedGuardrail = selectedItem ? guardrailResults[selectedItem.id] : undefined;
 
   function statusTextClass(status: QueueStatus): string {
+    if (status === 'Published') return 'text-[#1A7A62] font-bold bg-[#E6F4F0]/60';
     if (status === 'Scheduled') return 'text-[#162A47] font-bold';
-    if (status === 'Approved') return 'text-[#1A7A62] font-bold';
+    if (status === 'Approved') return 'text-[#0F766E] font-bold';
+    if (status === 'In Production') return 'text-[#B45309] font-bold';
     return 'text-[#D26D14] font-bold';
+  }
+
+  function handleTogglePublished(item: ContentQueueItem) {
+    const now = new Date().toISOString();
+    if (item.status === 'Published') {
+      const revertStatus: QueueStatus = item.scheduledFor ? 'Scheduled' : 'Approved';
+      onUpdateItem({
+        ...item,
+        status: revertStatus,
+        updatedAt: now,
+      });
+      onNotify(`Status "${item.title}" dikembalikan ke ${revertStatus}.`);
+      return;
+    }
+    onUpdateItem({
+      ...item,
+      status: 'Published',
+      publishedAt: now,
+      updatedAt: now,
+    });
+    onNotify(`"${item.title}" ditandai Sudah Tayang (Published).`);
   }
 
   function verdictStyle(verdict: string): string {
@@ -508,7 +571,7 @@ export function ContentQueueView({
               24/7 Content Queue, Kalender 30 Hari &amp; Auto-Publish
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 mt-1">
-              Kelola status <strong>Draft/Approved/Scheduled</strong>, susun <strong>Kalender 30 Hari AI</strong>, audit <strong>Brand &amp; Ad Policy Guardrail</strong>, lalu ekspor atau kirim otomatis via <strong>Webhook</strong>.
+              Lacak status <strong>Draft → In Production → Approved → Scheduled → Published</strong>, susun <strong>Kalender 30 Hari AI</strong>, audit <strong>Guardrail</strong>, lalu ekspor atau kirim otomatis via <strong>Webhook</strong>.
             </p>
           </div>
 
@@ -680,25 +743,27 @@ export function ContentQueueView({
         <div className="px-6 py-4 bg-[#FAF6F0] border-b border-[#E6DFD5] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1 p-1 bg-white border border-[#E6DFD5] rounded-lg">
             {STATUS_FILTERS.map((st) => {
-              const active = statusFilter === st;
+              const active = statusFilter === st.id;
               return (
                 <button
-                  key={st}
+                  key={st.id}
                   type="button"
-                  onClick={() => setStatusFilter(st)}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  onClick={() => setStatusFilter(st.id)}
+                  className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                     active
-                      ? 'bg-[#162A47] text-white'
+                      ? st.id === 'Published'
+                        ? 'bg-[#1A7A62] text-white'
+                        : 'bg-[#162A47] text-white'
                       : 'text-[#475569] hover:text-[#162A47]'
                   }`}
                 >
-                  {st === 'All' ? 'Semua' : st}{' '}
+                  {st.label}{' '}
                   <span
                     className={`font-mono tabular-nums ml-1 ${
                       active ? 'text-[#5EEAD4]' : 'text-[#64748B]'
                     }`}
                   >
-                    {counts[st]}
+                    {counts[st.id]}
                   </span>
                 </button>
               );
@@ -831,6 +896,20 @@ export function ContentQueueView({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleTogglePublished(selectedItem)}
+                  className={`inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-lg whitespace-nowrap border transition-colors ${
+                    selectedItem.status === 'Published'
+                      ? 'text-[#1A7A62] bg-[#E6F4F0] border-[#1A7A62]/40 hover:bg-[#D5ECE6]'
+                      : 'text-[#162A47] bg-white border-[#DDD4C7] hover:bg-[#FAF6F0]'
+                  }`}
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[#1A7A62]" />
+                  <span>
+                    {selectedItem.status === 'Published' ? 'Sudah Tayang ✓' : 'Tandai Tayang'}
+                  </span>
+                </button>
                 {onSendToSeoStudio && (
                   <button
                     type="button"
@@ -960,7 +1039,7 @@ export function ContentQueueView({
               </div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div className="md:col-span-2">
                 <label htmlFor="q-edit-title" className="block text-xs font-semibold text-[#475569] mb-1">
                   Judul Aset
@@ -997,6 +1076,40 @@ export function ContentQueueView({
                   }
                   className="w-full h-10 px-3 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
                 />
+              </div>
+
+              <div>
+                <label htmlFor="q-edit-published-url" className="block text-xs font-semibold text-[#475569] mb-1">
+                  Link Tayang (Opsional)
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    id="q-edit-published-url"
+                    type="url"
+                    value={selectedItem.publishedUrl || ''}
+                    onChange={(e) =>
+                      onUpdateItem({
+                        ...selectedItem,
+                        publishedUrl: e.target.value.trim() || undefined,
+                        updatedAt: new Date().toISOString(),
+                      })
+                    }
+                    placeholder="https://instagram.com/reel/..."
+                    className="w-full h-10 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                  />
+                  {selectedItem.publishedUrl &&
+                    /^https?:\/\//i.test(selectedItem.publishedUrl) && (
+                      <a
+                        href={selectedItem.publishedUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Buka link postingan"
+                        className="inline-flex items-center justify-center w-10 h-10 shrink-0 text-[#1A7A62] bg-[#FAF6F0] hover:bg-[#E6F4F0] border border-[#DDD4C7] rounded-lg"
+                      >
+                        <ExternalLink className="w-4 h-4" />
+                      </a>
+                    )}
+                </div>
               </div>
             </div>
 
@@ -1108,6 +1221,15 @@ export function ContentQueueView({
                             </div>
                             <div className="text-xs text-[#64748B] mt-0.5 truncate max-w-sm">
                               {item.brandName} · {item.contentType} · Revisi {item.revisionCount}
+                              {item.status === 'Published' && (
+                                <>
+                                  {' '}
+                                  ·{' '}
+                                  <span className="text-[#1A7A62] font-bold">
+                                    Tayang{item.publishedAt ? ` ${formatShortDate(item.publishedAt)}` : ''}
+                                  </span>
+                                </>
+                              )}
                               {item.imageUrl && (
                                 <>
                                   {' '}
@@ -1147,10 +1269,15 @@ export function ContentQueueView({
                           value={item.status}
                           onChange={(e) => {
                             const nextStatus = e.target.value as QueueStatus;
+                            const now = new Date().toISOString();
                             onUpdateItem({
                               ...item,
                               status: nextStatus,
-                              updatedAt: new Date().toISOString(),
+                              publishedAt:
+                                nextStatus === 'Published'
+                                  ? item.publishedAt || now
+                                  : item.publishedAt,
+                              updatedAt: now,
                             });
                           }}
                           className={`h-8 px-2 text-xs bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none ${statusTextClass(
@@ -1158,8 +1285,10 @@ export function ContentQueueView({
                           )}`}
                         >
                           <option value="Draft">Draft</option>
+                          <option value="In Production">In Production</option>
                           <option value="Approved">Approved</option>
                           <option value="Scheduled">Scheduled</option>
+                          <option value="Published">Published</option>
                         </select>
                       </td>
 
@@ -1172,7 +1301,10 @@ export function ContentQueueView({
                             onUpdateItem({
                               ...item,
                               scheduledFor: e.target.value,
-                              status: e.target.value ? 'Scheduled' : item.status,
+                              status:
+                                e.target.value && item.status !== 'Published'
+                                  ? 'Scheduled'
+                                  : item.status,
                               updatedAt: new Date().toISOString(),
                             })
                           }
@@ -1182,6 +1314,27 @@ export function ContentQueueView({
 
                       <td className="py-3 px-5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleTogglePublished(item)}
+                            title={
+                              item.status === 'Published'
+                                ? 'Sudah Tayang (klik untuk kembalikan status)'
+                                : 'Tandai Sudah Tayang (Published)'
+                            }
+                            aria-label={
+                              item.status === 'Published'
+                                ? 'Batalkan status tayang'
+                                : 'Tandai sudah tayang'
+                            }
+                            className={`p-2 rounded-md transition-colors ${
+                              item.status === 'Published'
+                                ? 'text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6]'
+                                : 'text-[#64748B] hover:text-[#1A7A62] hover:bg-[#E6F4F0]'
+                            }`}
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                          </button>
                           <button
                             type="button"
                             disabled={checkingGuardrailId === item.id}

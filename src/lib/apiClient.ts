@@ -14,6 +14,7 @@ import type {
   ImageAspectRatio,
   MarketResearchOutput,
   OrchestratorBrief,
+  OrganicMetricsInput,
   OutputLanguage,
   PerformanceAdsOutput,
   SeoContentOutput,
@@ -113,6 +114,7 @@ export function requestSeoArticle(params: {
   campaignContext?: string;
   outputFormat?: SeoOutputFormat;
   sourceQueueDraft?: SeoSourceQueueDraft;
+  reframeAuthority?: boolean;
   language: OutputLanguage;
 }) {
   return postJson<SeoContentOutput>('/api/agents/seo', params);
@@ -124,6 +126,14 @@ export function requestCampaignAnalysis(params: {
   language: OutputLanguage;
 }) {
   return postJson<CampaignAnalysisOutput>('/api/agents/analyst', params);
+}
+
+export function requestOrganicContentAnalysis(params: {
+  brand: BrandBrain;
+  organicMetrics: OrganicMetricsInput;
+  language: OutputLanguage;
+}) {
+  return postJson<CampaignAnalysisOutput>('/api/agents/analyst-organic', params);
 }
 
 export function requestAgentRevision<T>(params: {

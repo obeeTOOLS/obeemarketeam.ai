@@ -170,6 +170,7 @@ export function SeoStudioView({
 
   const [selectedQueueId, setSelectedQueueId] = useState<string>(initialQueueItemId || '');
   const [outputFormat, setOutputFormat] = useState<SeoOutputFormat>('blog-article');
+  const [reframeAuthority, setReframeAuthority] = useState<boolean>(false);
   const [seedKeyword, setSeedKeyword] = useState(() => {
     if (initialQueueItemId) {
       const found = queueItems.find((q) => q.id === initialQueueItemId);
@@ -272,6 +273,7 @@ export function SeoStudioView({
         searchIntent,
         campaignContext,
         outputFormat,
+        reframeAuthority,
         sourceQueueDraft: selectedQueueItem
           ? {
               id: selectedQueueItem.id,
@@ -487,6 +489,25 @@ export function SeoStudioView({
                 );
               })}
             </div>
+
+            {/* Research-First Authority Reframer Toggle */}
+            <label className="mt-3 flex items-start gap-2.5 p-3 bg-[#FAF6F0]/80 border border-[#E6DFD5] rounded-xl cursor-pointer hover:border-[#1A7A62]/55 transition-colors">
+              <input
+                type="checkbox"
+                checked={reframeAuthority}
+                disabled={isGenerating}
+                onChange={(e) => setReframeAuthority(e.target.checked)}
+                className="mt-0.5 accent-[#1A7A62] w-4 h-4 shrink-0"
+              />
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-[#162A47]">
+                  Reframe ke Angle Otoritas / Creative Director (Opsional)
+                </div>
+                <p className="text-[11px] text-[#64748B] mt-0.5 leading-relaxed">
+                  Angkat topik teknis biasa menjadi sudut pandang strategis founder &amp; bisnis — bukan sekadar tutorial alat, melainkan keputusan kreatif dan dampaknya ke pertumbuhan klien.
+                </p>
+              </div>
+            </label>
           </div>
 
           {!selectedQueueItem && (latestCampaign || syncedFromCampaignName) && (

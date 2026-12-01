@@ -16,6 +16,7 @@ import {
   type GuardrailCheckOutput,
   type MarketResearchOutput,
   type OrchestratorBrief,
+  type OrganicMetricsInput,
   type OutputLanguage,
   type PerformanceAdsOutput,
   type SeoContentOutput,
@@ -559,6 +560,7 @@ export async function runSeoWriter(params: {
   campaignContext?: string;
   outputFormat?: SeoOutputFormat;
   sourceQueueDraft?: SeoSourceQueueDraft;
+  reframeAuthority?: boolean;
   language: OutputLanguage;
 }): Promise<SeoContentOutput> {
   const format: SeoOutputFormat = params.outputFormat ?? 'blog-article';
@@ -571,6 +573,15 @@ export async function runSeoWriter(params: {
         `- Original Channel / Type: ${params.sourceQueueDraft.channel} (${params.sourceQueueDraft.contentType})`,
         `- Original Draft / Notes:\n${params.sourceQueueDraft.body.slice(0, 3500)}`,
         'Preserve the authentic core message, story angle, and real insights from this queue draft while expanding it deeply into the target format below.',
+      ].join('\n')
+    : '';
+
+  const authorityReframerBlock = params.reframeAuthority
+    ? [
+        'RESEARCH-FIRST AUTHORITY REFRAMER (ACTIVE):',
+        '- Elevate any basic/technical topic into a sharp, high-authority Founder / Creative Director perspective.',
+        '- Frame the hook and core thesis around business impact, client psychology, strategic decision-making, or real-world craftsmanship trade-offs—never a generic basic tutorial.',
+        '- Show why professionals and discerning clients care about the underlying principle, not just surface-level tools or tricks.',
       ].join('\n')
     : '';
 
@@ -598,6 +609,7 @@ export async function runSeoWriter(params: {
     `SEARCH INTENT / ANGLE: ${params.searchIntent}`,
     params.campaignContext ? `CAMPAIGN CONTEXT: ${params.campaignContext}` : '',
     sourceDraftBlock,
+    authorityReframerBlock,
     '',
     formatDirective,
   ]
@@ -629,6 +641,51 @@ export async function runCampaignAnalyst(params: {
     JSON.stringify(params.metrics, null, 2),
     '',
     'Diagnose exact funnel bottlenecks with severity ratings (High/Medium/Low), propose 3-4 concrete A/B testing experiments with Variant A vs Variant B and expected impact, and list a prioritized 4-6 step action plan.',
+  ].join('\n\n');
+
+  return generateStructuredJson<CampaignAnalysisOutput>({
+    agent: 'analyst',
+    model: AGENT_MODELS.analyst,
+    systemInstruction,
+    userPrompt,
+    schema: AGENT_RESPONSE_SCHEMAS.analyst,
+  });
+}
+
+export async function runOrganicContentAnalysis(params: {
+  brand: BrandBrain;
+  organicMetrics: OrganicMetricsInput;
+  language: OutputLanguage;
+}): Promise<CampaignAnalysisOutput> {
+  const m = params.organicMetrics;
+  const sharePer1k = m.views > 0 ? Number(((m.dmShares / m.views) * 1000).toFixed(1)) : 0;
+  const saveRatePct = m.views > 0 ? Number(((m.saves / m.views) * 100).toFixed(2)) : 0;
+  const followConvPct =
+    m.profileVisits > 0 ? Number(((m.newFollows / m.profileVisits) * 100).toFixed(1)) : 0;
+
+  const systemInstruction = buildSystemInstruction('analyst', params.brand, params.language);
+  const userPrompt = [
+    'ORGANIC CREATOR POST-PUBLISH ANALYTICS AUDIT (REELS / TIKTOK / YOUTUBE / SOCIAL):',
+    JSON.stringify(
+      {
+        ...m,
+        derivedBenchmarks: {
+          dmSharesPer1kViews: sharePer1k,
+          saveRatePct,
+          profileToFollowConversionPct: followConvPct,
+        },
+      },
+      null,
+      2
+    ),
+    '',
+    'DIAGNOSTIC BENCHMARKS FOR ORGANIC CREATOR GROWTH:',
+    '- 3s Hold Rate < 55%: High-severity hook / visual contrast bottleneck (viewers scroll before hearing the core value).',
+    '- Avg Watch % < 40%: Pacing / mid-video drop-off bottleneck (needs tighter story beats or B-roll pattern interrupts).',
+    '- Non-Follower Reach < 40%: Topic framing is too insider/niche; needs broader curiosity angle.',
+    '- High Saves/Shares but Low Follow Conversion (< 10% of profile visits): Bio/positioning or outro CTA needs sharper reason to follow.',
+    '',
+    'Deliver an honest overallHealth verdict, executiveSummary, concrete bottlenecks with severity (High/Medium/Low), 3-4 practical A/B test experiments for the next remake/sequel video (Variant A = what was done vs Variant B = sharper hook/framing/visual cut), and a 4-6 step prioritized action plan.',
   ].join('\n\n');
 
   return generateStructuredJson<CampaignAnalysisOutput>({
