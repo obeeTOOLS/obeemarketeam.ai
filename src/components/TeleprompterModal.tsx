@@ -9,9 +9,11 @@ import {
   ListVideo,
   Minus,
   Pause,
+  Pencil,
   Play,
   Plus,
   RotateCcw,
+  Save,
   Square,
   Timer,
   X,
@@ -22,6 +24,7 @@ interface TeleprompterModalProps {
   title: string;
   subtitle?: string;
   scriptText: string;
+  onSaveScript?: (updatedScript: string) => void;
   onClose: () => void;
 }
 
@@ -170,9 +173,13 @@ export function TeleprompterModal({
   title,
   subtitle,
   scriptText,
+  onSaveScript,
   onClose,
 }: TeleprompterModalProps) {
-  const [activeMode, setActiveMode] = useState<'prompter' | 'shotlist'>('prompter');
+  const [activeMode, setActiveMode] = useState<'prompter' | 'edit' | 'shotlist'>('prompter');
+  const [liveScript, setLiveScript] = useState(scriptText);
+  const [draftScript, setDraftScript] = useState(scriptText);
+  const [savedNotice, setSavedNotice] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [useCountdown, setUseCountdown] = useState(true);
@@ -185,13 +192,69 @@ export function TeleprompterModal({
   const [checkedShots, setCheckedShots] = useState<Record<string, boolean>>({});
   const [copiedShotList, setCopiedShotList] = useState(false);
 
+  const originalScriptRef = useRef<string>(scriptText);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const floatScrollRef = useRef<number>(0);
+  const savedScrollPosRef = useRef<number>(0);
 
+  useEffect(() => {
+    setLiveScript(scriptText);
+    setDraftScript(scriptText);
+  }, [scriptText]);
+
+  const activeScriptForMetrics = activeMode === 'edit' ? draftScript : liveScript;
   const { blocks, shotList, spokenWordCount } = useMemo(
-    () => parseScript(scriptText),
-    [scriptText]
+    () => parseScript(activeScriptForMetrics),
+    [activeScriptForMetrics]
   );
+
+  const hasUnsavedChanges = draftScript !== liveScript;
+  const hasEditedFromOriginal = liveScript !== originalScriptRef.current || draftScript !== originalScriptRef.current;
+
+  function restoreScrollPosition() {
+    window.requestAnimationFrame(() => {
+      const el = scrollContainerRef.current;
+      if (!el) return;
+      el.scrollTop = savedScrollPosRef.current;
+      floatScrollRef.current = savedScrollPosRef.current;
+      const maxScroll = Math.max(1, el.scrollHeight - el.clientHeight);
+      setProgressPct(Math.round((el.scrollTop / maxScroll) * 100));
+    });
+  }
+
+  function enterEditMode() {
+    if (scrollContainerRef.current) {
+      savedScrollPosRef.current = scrollContainerRef.current.scrollTop;
+    }
+    setIsPlaying(false);
+    setCountdown(null);
+    setDraftScript(liveScript);
+    setActiveMode('edit');
+  }
+
+  function handleCommitEdits(returnToPrompter = true) {
+    const cleaned = draftScript;
+    setLiveScript(cleaned);
+    if (cleaned !== scriptText) {
+      onSaveScript?.(cleaned);
+    }
+    setSavedNotice(true);
+    window.setTimeout(() => setSavedNotice(false), 1800);
+    if (returnToPrompter) {
+      setActiveMode('prompter');
+      restoreScrollPosition();
+    }
+  }
+
+  function handleCancelEdits() {
+    setDraftScript(liveScript);
+    setActiveMode('prompter');
+    restoreScrollPosition();
+  }
+
+  function handleResetToOriginal() {
+    setDraftScript(originalScriptRef.current);
+  }
 
   const estimatedSeconds = Math.max(15, Math.round((spokenWordCount / 130) * 60));
   const estMinutesLabel =
@@ -291,9 +354,21 @@ export function TeleprompterModal({
     }
   }
 
-  // Keyboard shortcuts for hands-free filming (Space, Arrows, R, M, Esc)
+  // Keyboard shortcuts for hands-free filming (Space, Arrows, R, M, Esc) + Ctrl/Cmd+S in Edit mode
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
+      if (activeMode === 'edit') {
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+          e.preventDefault();
+          handleCommitEdits(true);
+          return;
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          handleCancelEdits();
+        }
+        return;
+      }
       if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
@@ -361,7 +436,14 @@ export function TeleprompterModal({
           <div className="inline-flex p-0.5 bg-[#070C15] border border-white/10 rounded-lg shrink-0">
             <button
               type="button"
-              onClick={() => setActiveMode('prompter')}
+              onClick={() => {
+                if (activeMode === 'edit' && hasUnsavedChanges) {
+                  handleCommitEdits(true);
+                } else {
+                  setActiveMode('prompter');
+                  restoreScrollPosition();
+                }
+              }}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                 activeMode === 'prompter'
                   ? 'bg-[#E87D1E] text-white'
@@ -373,7 +455,25 @@ export function TeleprompterModal({
             </button>
             <button
               type="button"
+              onClick={enterEditMode}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                activeMode === 'edit'
+                  ? 'bg-[#2563EB] text-white'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              <span>Edit Naskah</span>
+            </button>
+            <button
+              type="button"
               onClick={() => {
+                if (activeMode === 'edit' && hasUnsavedChanges) {
+                  handleCommitEdits(false);
+                }
+                if (scrollContainerRef.current) {
+                  savedScrollPosRef.current = scrollContainerRef.current.scrollTop;
+                }
                 setIsPlaying(false);
                 setActiveMode('shotlist');
               }}
@@ -389,8 +489,13 @@ export function TeleprompterModal({
           </div>
 
           <div className="min-w-0 hidden md:block">
-            <div className="text-xs font-bold text-white truncate max-w-xs lg:max-w-md">
-              {title}
+            <div className="text-xs font-bold text-white truncate max-w-xs lg:max-w-md flex items-center gap-2">
+              <span className="truncate">{title}</span>
+              {savedNotice && (
+                <span className="text-[11px] font-mono text-[#5EEAD4] shrink-0">
+                  ✓ Tersimpan ke naskah utama
+                </span>
+              )}
             </div>
             <div className="text-[11px] font-mono text-slate-400">
               {subtitle ? `${subtitle} · ` : ''}~{estMinutesLabel} ({spokenWordCount} kata bicara)
@@ -678,6 +783,67 @@ export function TeleprompterModal({
               <span>·</span>
               <span>Progres: {progressPct}%</span>
             </div>
+          </div>
+        </div>
+      ) : activeMode === 'edit' ? (
+        /* Inline Dark-Studio Script Editor (Auto-Syncs Back to Main Script) */
+        <div className="flex-1 overflow-y-auto bg-[#0A1220] p-4 sm:p-8 select-text flex flex-col">
+          <div className="max-w-4xl w-full mx-auto flex-1 flex flex-col space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/10">
+              <div>
+                <h2 className="text-base sm:text-lg font-bold text-white">
+                  Sesuaikan Kata &amp; Intonasi Naskah
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Perubahan otomatis tersimpan ke naskah utama &amp; kembali ke posisi baca terakhir · Estimasi bicara:{' '}
+                  <strong className="font-mono text-[#5EEAD4]">
+                    ~{estMinutesLabel} ({spokenWordCount} kata)
+                  </strong>
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {hasEditedFromOriginal && (
+                  <button
+                    type="button"
+                    onClick={handleResetToOriginal}
+                    className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-slate-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/15 rounded-lg whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset ke Awal</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCancelEdits}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-slate-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/15 rounded-lg whitespace-nowrap"
+                >
+                  <span>Batal</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleCommitEdits(true)}
+                  className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-bold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>Simpan &amp; Lanjut Baca</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="text-xs text-slate-400 bg-white/5 border border-white/10 rounded-lg px-3.5 py-2 leading-relaxed">
+              <strong className="text-[#F59E3F]">Tips Intonasi:</strong> Tekan Enter untuk membuat jeda napas antar kalimat. Tulis arahan adegan di dalam tanda kurung seperti{' '}
+              <code className="text-[#5EEAD4]">[B-ROLL: tunjukkan hasil foto]</code> agar otomatis tampil sebagai badge &amp; masuk ke Shot List. Tekan{' '}
+              <code className="text-white">Ctrl/Cmd + S</code> untuk langsung simpan &amp; baca lagi.
+            </div>
+
+            <textarea
+              aria-label="Edit naskah teleprompter"
+              value={draftScript}
+              onChange={(e) => setDraftScript(e.target.value)}
+              autoFocus
+              className="flex-1 min-h-[380px] w-full p-4 sm:p-5 bg-[#0F1B2E] border border-white/15 focus:border-[#E87D1E] focus:outline-none rounded-xl text-base sm:text-lg text-white leading-relaxed font-sans resize-none"
+            />
           </div>
         </div>
       ) : (

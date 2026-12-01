@@ -50,8 +50,8 @@ const WORKFLOW_STEPS: Array<{
       'Ubah slot Content Queue menjadi Artikel SEO, Script YouTube, atau Reels, lalu langsung rekam menggunakan Teleprompter bawaan tanpa pindah aplikasi.',
     howTo: [
       'Klik ikon Clapperboard di Content Queue (atau pilih di SEO Studio), tentukan format (Artikel Blog / Script YouTube / Reels), lalu centang "Reframe ke Angle Otoritas" bila perlu.',
-      'Klik "Buka Teleprompter" (tersedia di SEO Studio & Editor Content Queue) untuk layar penuh auto-scroll, atur kecepatan/font, Mirror mode, dan sembunyikan cue B-Roll.',
-      'Buka tab "Shot List" di dalam Teleprompter untuk mencentang setiap adegan B-Roll & Teks Layar selama proses syuting.',
+      'Klik "Buka Teleprompter" (di SEO Studio & Editor Queue) untuk layar penuh auto-scroll, atur kecepatan/font, Mirror mode, dan sembunyikan cue B-Roll.',
+      'Klik tab "Edit Naskah" di dalam Teleprompter bila ingin menyesuaikan kata/intonasi saat latihan — perubahan langsung tersimpan ke naskah utama & kembali ke posisi baca terakhir, lengkap dengan tab Shot List.',
     ],
     actionLabel: 'Buka SEO & Script Studio',
     targetTab: 'seo',

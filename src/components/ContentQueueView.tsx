@@ -1458,6 +1458,17 @@ export function ContentQueueView({
           title={teleprompterItem.title}
           subtitle={`${teleprompterItem.brandName} · ${teleprompterItem.channel}`}
           scriptText={teleprompterItem.body}
+          onSaveScript={(updatedScript) => {
+            const updated: ContentQueueItem = {
+              ...teleprompterItem,
+              body: updatedScript,
+              revisionCount: teleprompterItem.revisionCount + 1,
+              updatedAt: new Date().toISOString(),
+            };
+            onUpdateItem(updated);
+            setTeleprompterItem(updated);
+            onNotify('Perubahan naskah dari Teleprompter otomatis tersimpan ke Content Queue.');
+          }}
           onClose={() => setTeleprompterItem(null)}
         />
       )}

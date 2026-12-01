@@ -796,6 +796,10 @@ export function SeoStudioView({
               : 'Artikel / Naskah Bicara'
           }`}
           scriptText={result.fullArticleMarkdown}
+          onSaveScript={(updatedScript) => {
+            setResult((prev) => (prev ? { ...prev, fullArticleMarkdown: updatedScript } : prev));
+            onNotify('Perubahan kata dari Teleprompter otomatis tersimpan ke naskah utama.');
+          }}
           onClose={() => setTeleprompterOpen(false)}
         />
       )}
