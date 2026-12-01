@@ -1,13 +1,43 @@
 import {
   Camera,
+  ChevronRight,
+  Cloud,
+  ExternalLink,
+  Folder,
   FolderOpen,
+  HardDrive,
   Layers,
   Loader2,
+  LogOut,
+  RefreshCw,
+  Search,
+  Settings2,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import {
+  DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
+  DEFAULT_GOOGLE_DRIVE_FOLDER_URL,
+  DriveAuthExpiredError,
+  fetchDriveImageAsMediaAsset,
+  fetchDriveThumbnailBlobUrl,
+  listDriveFolderContents,
+  loadSavedDriveFolderId,
+  parseDriveFolderId,
+  saveDriveFolderId,
+  type DriveFolderContents,
+  type DriveImageItem,
+} from '../lib/googleDriveAssets';
+import {
+  clearGoogleDriveToken,
+  getGoogleDriveAccessToken,
+  getGoogleDriveCurrentUser,
+  initGoogleDriveAuth,
+  signInGoogleDrive,
+  signOutGoogleDrive,
+} from '../lib/googleDriveAuth';
 import {
   deleteMediaVaultAsset,
   listMediaVaultAssets,
@@ -28,6 +58,63 @@ interface MediaVaultModalProps {
   onClose: () => void;
 }
 
+function DriveThumbImg({
+  file,
+  accessToken,
+}: {
+  file: DriveImageItem;
+  accessToken: string | null;
+}) {
+  const [src, setSrc] = useState<string | null>(file.thumbnailLink || null);
+  const [fallbackTried, setFallbackTried] = useState(false);
+
+  useEffect(() => {
+    setSrc(file.thumbnailLink || null);
+    setFallbackTried(false);
+  }, [file.id, file.thumbnailLink]);
+
+  useEffect(() => {
+    if (!src && accessToken && !fallbackTried) {
+      let active = true;
+      setFallbackTried(true);
+      fetchDriveThumbnailBlobUrl(accessToken, file.id).then((blobUrl) => {
+        if (active && blobUrl) setSrc(blobUrl);
+      });
+      return () => {
+        active = false;
+      };
+    }
+  }, [src, accessToken, fallbackTried, file.id]);
+
+  if (!src) {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center bg-[#EFE8DD] text-[#64748B] gap-1">
+        <Camera className="w-5 h-5 opacity-60" />
+        <span className="text-[10px] font-mono">Pratinjau</span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={file.name}
+      referrerPolicy="no-referrer"
+      onError={() => {
+        if (!fallbackTried && accessToken) {
+          setFallbackTried(true);
+          fetchDriveThumbnailBlobUrl(accessToken, file.id).then((blobUrl) => {
+            setSrc(blobUrl);
+          });
+        } else {
+          setSrc(null);
+        }
+      }}
+      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+    />
+  );
+}
+
 export function MediaVaultModal({
   brandName,
   targetLabel,
@@ -37,20 +124,47 @@ export function MediaVaultModal({
   onNotify,
   onClose,
 }: MediaVaultModalProps) {
+  const [sourceTab, setSourceTab] = useState<'drive' | 'local'>('drive');
+
+  // Local IndexedDB state
   const [assets, setAssets] = useState<MediaVaultAsset[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isUploading, setIsUploading] = useState(false);
+  const [isLoadingLocal, setIsLoadingLocal] = useState(true);
+  const [isUploadingLocal, setIsUploadingLocal] = useState(false);
   const [uploadCategory, setUploadCategory] = useState<MediaVaultCategory>('Mengajar');
   const [filterCategory, setFilterCategory] = useState<'Semua' | MediaVaultCategory>('Semua');
   const [brandScope, setBrandScope] = useState<'all' | 'brand'>('all');
+
+  // Google Drive state
+  const [driveToken, setDriveToken] = useState<string | null>(() => getGoogleDriveAccessToken());
+  const [driveUserEmail, setDriveUserEmail] = useState<string | null>(
+    () => getGoogleDriveCurrentUser()?.email ?? null
+  );
+  const [needsAuth, setNeedsAuth] = useState<boolean>(() => !getGoogleDriveAccessToken());
+  const [isSigningIn, setIsSigningIn] = useState(false);
+
+  const [rootFolderId, setRootFolderId] = useState<string>(() => loadSavedDriveFolderId());
+  const [folderPath, setFolderPath] = useState<Array<{ id: string; name: string }>>([]);
+  const [folderContents, setFolderContents] = useState<DriveFolderContents | null>(null);
+  const [isLoadingDrive, setIsLoadingDrive] = useState(false);
+  const [driveSearch, setDriveSearch] = useState('');
+  const [editingFolderUrl, setEditingFolderUrl] = useState(false);
+  const [folderUrlDraft, setFolderUrlDraft] = useState<string>(
+    () => `https://drive.google.com/drive/folders/${loadSavedDriveFolderId()}`
+  );
+  const [downloadingFileId, setDownloadingFileId] = useState<string | null>(null);
+  const [autoFillProgress, setAutoFillProgress] = useState<{ done: number; total: number } | null>(
+    null
+  );
+
   const [error, setError] = useState<string | null>(null);
 
+  // Load local IndexedDB assets
   useEffect(() => {
     let active = true;
     listMediaVaultAssets().then((list) => {
       if (active) {
         setAssets(list);
-        setIsLoading(false);
+        setIsLoadingLocal(false);
       }
     });
     return () => {
@@ -58,6 +172,23 @@ export function MediaVaultModal({
     };
   }, []);
 
+  // Listen to Firebase Google Auth state
+  useEffect(() => {
+    const unsubscribe = initGoogleDriveAuth(
+      (user, token) => {
+        setDriveToken(token);
+        setDriveUserEmail(user.email || user.displayName || 'Akun Google');
+        setNeedsAuth(false);
+      },
+      () => {
+        setDriveToken(null);
+        setNeedsAuth(true);
+      }
+    );
+    return () => unsubscribe();
+  }, []);
+
+  // ESC closes modal
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -66,24 +197,201 @@ export function MediaVaultModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  const scopedAssets = useMemo(() => {
+  const activeDriveFolderId =
+    folderPath.length > 0 ? folderPath[folderPath.length - 1].id : rootFolderId;
+
+  const loadDriveFolder = useCallback(
+    async (folderIdToLoad: string, tokenOverride?: string | null) => {
+      const token = tokenOverride ?? driveToken ?? getGoogleDriveAccessToken();
+      if (!token) {
+        setNeedsAuth(true);
+        return;
+      }
+      setIsLoadingDrive(true);
+      setError(null);
+      try {
+        const contents = await listDriveFolderContents(token, folderIdToLoad);
+        setFolderContents(contents);
+        setFolderPath((prev) => {
+          if (prev.length === 0) {
+            return [{ id: contents.folderId, name: contents.folderName }];
+          }
+          const existingIdx = prev.findIndex((p) => p.id === contents.folderId);
+          if (existingIdx >= 0) {
+            return prev.slice(0, existingIdx + 1).map((p, i) =>
+              i === existingIdx ? { id: contents.folderId, name: contents.folderName } : p
+            );
+          }
+          return [...prev, { id: contents.folderId, name: contents.folderName }];
+        });
+      } catch (err) {
+        if (err instanceof DriveAuthExpiredError) {
+          clearGoogleDriveToken();
+          setDriveToken(null);
+          setNeedsAuth(true);
+          setError(err.message);
+        } else {
+          setError(
+            err instanceof Error ? err.message : 'Gagal membaca isi folder Google Drive.'
+          );
+        }
+      } finally {
+        setIsLoadingDrive(false);
+      }
+    },
+    [driveToken]
+  );
+
+  // Auto-load Drive folder whenever authenticated and on Drive tab
+  useEffect(() => {
+    if (sourceTab === 'drive' && driveToken && !needsAuth) {
+      void loadDriveFolder(activeDriveFolderId, driveToken);
+    }
+  }, [sourceTab, driveToken, needsAuth, activeDriveFolderId, loadDriveFolder]);
+
+  async function handleGoogleSignIn() {
+    setIsSigningIn(true);
+    setError(null);
+    try {
+      const { user, accessToken } = await signInGoogleDrive();
+      setDriveToken(accessToken);
+      setDriveUserEmail(user.email || user.displayName || 'Akun Google');
+      setNeedsAuth(false);
+      onNotify(`Terhubung ke Google Drive (${user.email || 'Akun Google'}).`);
+      await loadDriveFolder(activeDriveFolderId, accessToken);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Login Google dibatalkan atau gagal. Silakan coba lagi.'
+      );
+    } finally {
+      setIsSigningIn(false);
+    }
+  }
+
+  async function handleGoogleSignOut() {
+    await signOutGoogleDrive();
+    setDriveToken(null);
+    setDriveUserEmail(null);
+    setFolderContents(null);
+    setFolderPath([]);
+    setNeedsAuth(true);
+    onNotify('Koneksi Google Drive diputus dari sesi ini.');
+  }
+
+  function handleApplyFolderUrl() {
+    const parsed = parseDriveFolderId(folderUrlDraft);
+    if (!parsed) {
+      setError(
+        'Link atau ID folder Google Drive tidak valid. Contoh: https://drive.google.com/drive/folders/1z3OYUGbrblUv8QgkhY1BrboNolidWagQ'
+      );
+      return;
+    }
+    setError(null);
+    saveDriveFolderId(parsed);
+    setRootFolderId(parsed);
+    setFolderPath([]);
+    setEditingFolderUrl(false);
+    setFolderUrlDraft(`https://drive.google.com/drive/folders/${parsed}`);
+    if (driveToken) {
+      void loadDriveFolder(parsed, driveToken);
+    }
+    onNotify('Folder utama Google Drive diperbarui.');
+  }
+
+  async function handleSelectDrivePhoto(file: DriveImageItem) {
+    const token = driveToken ?? getGoogleDriveAccessToken();
+    if (!token) {
+      setNeedsAuth(true);
+      return;
+    }
+    setDownloadingFileId(file.id);
+    setError(null);
+    try {
+      const asset = await fetchDriveImageAsMediaAsset(token, file, {
+        brandName,
+        folderName: folderContents?.folderName || 'Google Drive',
+      });
+      onSelectPhoto(asset);
+      onClose();
+    } catch (err) {
+      if (err instanceof DriveAuthExpiredError) {
+        clearGoogleDriveToken();
+        setDriveToken(null);
+        setNeedsAuth(true);
+      }
+      setError(err instanceof Error ? err.message : 'Gagal mengambil foto dari Google Drive.');
+    } finally {
+      setDownloadingFileId(null);
+    }
+  }
+
+  async function handleAutoFillFromDrive(filesToLoad: DriveImageItem[]) {
+    if (!onFillCarouselSlides || filesToLoad.length === 0) return;
+    const token = driveToken ?? getGoogleDriveAccessToken();
+    if (!token) {
+      setNeedsAuth(true);
+      return;
+    }
+
+    setAutoFillProgress({ done: 0, total: filesToLoad.length });
+    setError(null);
+    const loaded: MediaVaultAsset[] = [];
+
+    try {
+      for (let i = 0; i < filesToLoad.length; i += 1) {
+        const asset = await fetchDriveImageAsMediaAsset(token, filesToLoad[i], {
+          brandName,
+          folderName: folderContents?.folderName || 'Google Drive',
+        });
+        loaded.push(asset);
+        setAutoFillProgress({ done: i + 1, total: filesToLoad.length });
+      }
+      if (loaded.length > 0) {
+        onFillCarouselSlides(loaded);
+        onClose();
+      }
+    } catch (err) {
+      if (err instanceof DriveAuthExpiredError) {
+        clearGoogleDriveToken();
+        setDriveToken(null);
+        setNeedsAuth(true);
+      }
+      setError(
+        err instanceof Error ? err.message : 'Gagal mengisi otomatis slide dari Google Drive.'
+      );
+    } finally {
+      setAutoFillProgress(null);
+    }
+  }
+
+  const filteredDriveImages = useMemo(() => {
+    const list = folderContents?.images ?? [];
+    const q = driveSearch.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((f) => f.name.toLowerCase().includes(q));
+  }, [folderContents, driveSearch]);
+
+  // Local IndexedDB filtering & upload
+  const scopedLocalAssets = useMemo(() => {
     if (brandScope === 'brand') {
       return assets.filter((a) => a.brandName.toLowerCase() === brandName.toLowerCase());
     }
     return assets;
   }, [assets, brandScope, brandName]);
 
-  const filteredAssets = useMemo(() => {
-    if (filterCategory === 'Semua') return scopedAssets;
-    return scopedAssets.filter((a) => a.category === filterCategory);
-  }, [scopedAssets, filterCategory]);
+  const filteredLocalAssets = useMemo(() => {
+    if (filterCategory === 'Semua') return scopedLocalAssets;
+    return scopedLocalAssets.filter((a) => a.category === filterCategory);
+  }, [scopedLocalAssets, filterCategory]);
 
-  async function handleUploadFiles(e: ChangeEvent<HTMLInputElement>) {
+  async function handleUploadLocalFiles(e: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? []).slice(0, 20);
     e.target.value = '';
     if (files.length === 0) return;
 
-    setIsUploading(true);
+    setIsUploadingLocal(true);
     setError(null);
     const created: MediaVaultAsset[] = [];
     const failedNames: string[] = [];
@@ -106,7 +414,7 @@ export function MediaVaultModal({
         setAssets((prev) => [...created, ...prev]);
         setFilterCategory(uploadCategory);
         onNotify(
-          `${created.length} foto disimpan permanen ke Pustaka Foto (${uploadCategory}).`
+          `${created.length} foto disimpan permanen ke Pustaka Foto Lokal (${uploadCategory}).`
         );
       }
       if (failedNames.length > 0) {
@@ -119,17 +427,17 @@ export function MediaVaultModal({
         err instanceof Error ? err.message : 'Gagal menyimpan foto ke Pustaka Foto browser.'
       );
     } finally {
-      setIsUploading(false);
+      setIsUploadingLocal(false);
     }
   }
 
-  async function handleDelete(asset: MediaVaultAsset) {
+  async function handleDeleteLocal(asset: MediaVaultAsset) {
     try {
       await deleteMediaVaultAsset(asset.id);
       setAssets((prev) => prev.filter((a) => a.id !== asset.id));
-      onNotify(`Foto "${asset.label}" dihapus dari Pustaka Foto.`);
+      onNotify(`Foto "${asset.label}" dihapus dari Pustaka Lokal.`);
     } catch {
-      setError('Gagal menghapus foto dari Pustaka Foto.');
+      setError('Gagal menghapus foto dari Pustaka Lokal.');
     }
   }
 
@@ -142,203 +450,578 @@ export function MediaVaultModal({
     >
       <div className="w-full max-w-4xl max-h-[90vh] bg-white border border-[#E6DFD5] rounded-2xl overflow-hidden shadow-2xl flex flex-col">
         {/* Header */}
-        <div className="bg-[#162A47] px-5 py-4 flex items-center justify-between gap-3 shrink-0">
+        <div className="bg-[#162A47] px-5 py-4 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-mono text-[#5EEAD4]">
               <FolderOpen className="w-3.5 h-3.5" />
-              <span>Pustaka Foto Aset Lokal (IndexedDB · Siap Pakai Ulang)</span>
+              <span>Pustaka Foto Aset · Google Drive Bersama &amp; Lokal</span>
             </div>
             <h2 className="text-base sm:text-lg font-bold text-white mt-0.5">
               Pilih Foto untuk {targetLabel}
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Tutup Pustaka Foto"
-            className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-white bg-[#233D63] hover:bg-[#2C4B78] rounded-lg shrink-0"
-          >
-            <X className="w-4 h-4" />
-            <span>Tutup</span>
-          </button>
-        </div>
 
-        {/* Upload Bar */}
-        <div className="px-5 py-3.5 bg-[#FAF6F0] border-b border-[#E6DFD5] flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-[#162A47]">Simpan ke Kategori:</span>
-            <select
-              aria-label="Kategori upload foto"
-              value={uploadCategory}
-              onChange={(e) => setUploadCategory(e.target.value as MediaVaultCategory)}
-              className="h-9 px-2.5 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg"
-            >
-              {MEDIA_VAULT_CATEGORIES.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
+          <div className="flex items-center gap-2">
+            <div className="inline-flex items-center gap-1 p-0.5 bg-[#0F2038] border border-[#2A456D] rounded-lg text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setSourceTab('drive');
+                  setError(null);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition-colors whitespace-nowrap ${
+                  sourceTab === 'drive'
+                    ? 'bg-[#E87D1E] text-white'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Cloud className="w-3.5 h-3.5" />
+                <span>Google Drive</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSourceTab('local');
+                  setError(null);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition-colors whitespace-nowrap ${
+                  sourceTab === 'local'
+                    ? 'bg-[#1A7A62] text-white'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <HardDrive className="w-3.5 h-3.5" />
+                <span>Lokal ({assets.length})</span>
+              </button>
+            </div>
 
-            <label className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg cursor-pointer whitespace-nowrap">
-              {isUploading ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Menyimpan Foto...</span>
-                </>
-              ) : (
-                <>
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>+ Tambah Foto ke Pustaka (Bisa Banyak)</span>
-                </>
-              )}
-              <input
-                type="file"
-                multiple
-                disabled={isUploading}
-                accept="image/png,image/jpeg,image/webp"
-                onChange={handleUploadFiles}
-                className="hidden"
-              />
-            </label>
-          </div>
-
-          <div className="flex items-center gap-1 p-0.5 bg-white border border-[#DDD4C7] rounded-lg text-xs">
             <button
               type="button"
-              onClick={() => setBrandScope('all')}
-              className={`px-2.5 py-1 rounded-md font-semibold ${
-                brandScope === 'all' ? 'bg-[#162A47] text-white' : 'text-[#475569]'
-              }`}
+              onClick={onClose}
+              aria-label="Tutup Pustaka Foto"
+              className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-white bg-[#233D63] hover:bg-[#2C4B78] rounded-lg shrink-0"
             >
-              Semua ({assets.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setBrandScope('brand')}
-              className={`px-2.5 py-1 rounded-md font-semibold ${
-                brandScope === 'brand' ? 'bg-[#162A47] text-white' : 'text-[#475569]'
-              }`}
-            >
-              {brandName}
+              <X className="w-4 h-4" />
+              <span>Tutup</span>
             </button>
           </div>
-        </div>
-
-        {/* Category Filter + Auto-Fill Carousel Bar */}
-        <div className="px-5 py-2.5 bg-white border-b border-[#E6DFD5] flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(['Semua', ...MEDIA_VAULT_CATEGORIES] as const).map((cat) => {
-              const count =
-                cat === 'Semua'
-                  ? scopedAssets.length
-                  : scopedAssets.filter((a) => a.category === cat).length;
-              const active = filterCategory === cat;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setFilterCategory(cat)}
-                  className={`h-7 px-2.5 text-xs font-semibold rounded-md border transition-colors ${
-                    active
-                      ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
-                      : 'bg-[#FAF6F0] text-[#475569] border-[#E6DFD5] hover:text-[#162A47]'
-                  }`}
-                >
-                  {cat} ({count})
-                </button>
-              );
-            })}
-          </div>
-
-          {onFillCarouselSlides && carouselSlideCount && filteredAssets.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                onFillCarouselSlides(filteredAssets.slice(0, carouselSlideCount));
-                onClose();
-              }}
-              className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg whitespace-nowrap"
-            >
-              <Layers className="w-3.5 h-3.5 text-[#5EEAD4]" />
-              <span>
-                Isi Otomatis Slide 1–{Math.min(carouselSlideCount, filteredAssets.length)} dari Filter Ini
-              </span>
-            </button>
-          )}
         </div>
 
         {error && (
-          <div className="px-5 py-2 bg-[#FEF2F0] border-b border-[#DF5B42]/30 text-xs font-medium text-[#DF5B42]">
+          <div className="px-5 py-2.5 bg-[#FEF2F0] border-b border-[#DF5B42]/30 text-xs font-medium text-[#DF5B42] shrink-0">
             {error}
           </div>
         )}
 
-        {/* Photo Grid */}
-        <div className="flex-1 overflow-y-auto p-5">
-          {isLoading ? (
-            <div className="py-16 flex items-center justify-center gap-2 text-sm text-[#64748B]">
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Memuat Pustaka Foto...</span>
-            </div>
-          ) : filteredAssets.length === 0 ? (
-            <div className="py-14 text-center space-y-2 max-w-md mx-auto">
-              <Camera className="w-8 h-8 text-[#94A3B8] mx-auto" />
-              <h3 className="text-sm font-bold text-[#162A47]">
-                {assets.length === 0
-                  ? 'Pustaka Foto Masih Kosong'
-                  : `Belum Ada Foto di Kategori "${filterCategory}"`}
-              </h3>
-              <p className="text-xs text-[#64748B] leading-relaxed">
-                Unggah koleksi foto kegiatan mengajar, produksi foto/video, dan behind-the-scenes sekali saja di atas. Semua foto tersimpan rapi di perangkat ini untuk dipakai ulang 1 klik kapan saja.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
-              {filteredAssets.map((asset) => (
-                <div
-                  key={asset.id}
-                  className="group relative bg-[#FAF6F0] border border-[#E6DFD5] hover:border-[#E87D1E] rounded-xl overflow-hidden flex flex-col transition-all"
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSelectPhoto(asset);
-                      onClose();
-                    }}
-                    className="text-left flex-1 flex flex-col"
-                  >
-                    <div className="w-full aspect-[4/3] bg-[#E6DFD5] overflow-hidden">
-                      <img
-                        src={asset.thumbDataUrl || asset.dataUrl}
-                        alt={asset.label}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+        {/* TAB 1: GOOGLE DRIVE SHARED ASSET FOLDER */}
+        {sourceTab === 'drive' && (
+          <>
+            {needsAuth || !driveToken ? (
+              <div className="flex-1 overflow-y-auto p-6 sm:p-10 flex items-center justify-center bg-[#FAF6F0]/60">
+                <div className="max-w-md w-full bg-white border border-[#E6DFD5] rounded-2xl p-6 text-center space-y-4">
+                  <div className="w-12 h-12 mx-auto rounded-xl bg-[#FAF6F0] border border-[#E6DFD5] flex items-center justify-center text-[#162A47]">
+                    <Cloud className="w-6 h-6 text-[#1A7A62]" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <h3 className="text-base font-bold text-[#162A47]">
+                      Hubungkan Folder Aset Google Drive
+                    </h3>
+                    <p className="text-xs text-[#475569] leading-relaxed">
+                      Masuk dengan akun Google Anda (atau akun Google asisten yang sudah diberi izin akses ke folder aset) untuk menelusuri foto mengajar, produksi, &amp; BTS langsung dari Google Drive.
+                    </p>
+                  </div>
+
+                  <div className="p-3 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl text-left text-[11px] text-[#475569] space-y-1">
+                    <div className="font-semibold text-[#162A47]">Folder Default Terpasang:</div>
+                    <div className="font-mono text-[#1A7A62] break-all">
+                      {DEFAULT_GOOGLE_DRIVE_FOLDER_URL}
+                    </div>
+                  </div>
+
+                  {/* Official Google Sign-In Button Styling */}
+                  <div className="pt-1 flex justify-center">
+                    <button
+                      type="button"
+                      disabled={isSigningIn}
+                      onClick={handleGoogleSignIn}
+                      className="inline-flex items-center justify-center gap-3 h-11 px-5 bg-white hover:bg-[#F8FAFC] text-[#1F1F1F] text-sm font-medium border border-[#747775] rounded-full shadow-xs transition-colors disabled:opacity-60 cursor-pointer"
+                    >
+                      {isSigningIn ? (
+                        <Loader2 className="w-4 h-4 animate-spin text-[#4285F4]" />
+                      ) : (
+                        <svg
+                          version="1.1"
+                          xmlns="http://www.w3.org/2000/svg"
+                          viewBox="0 0 48 48"
+                          className="w-5 h-5 block shrink-0"
+                          aria-hidden="true"
+                        >
+                          <path
+                            fill="#EA4335"
+                            d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                          />
+                          <path
+                            fill="#4285F4"
+                            d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                          />
+                          <path
+                            fill="#FBBC05"
+                            d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                          />
+                          <path
+                            fill="#34A853"
+                            d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                          />
+                          <path fill="none" d="M0 0h48v48H0z" />
+                        </svg>
+                      )}
+                      <span>{isSigningIn ? 'Menghubungkan...' : 'Sign in with Google'}</span>
+                    </button>
+                  </div>
+
+                  <p className="text-[11px] text-[#64748B]">
+                    Akses hanya baca (read-only) — aplikasi tidak pernah mengubah atau menghapus file di Google Drive Anda.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* Drive Top Control Bar */}
+                <div className="px-5 py-3 bg-[#FAF6F0] border-b border-[#E6DFD5] space-y-2.5 shrink-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-semibold text-[#1A7A62]">Terhubung:</span>
+                      <span className="font-mono text-[#162A47]">{driveUserEmail}</span>
+                      <a
+                        href={`https://drive.google.com/drive/folders/${activeDriveFolderId}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[#D26D14] hover:underline font-medium"
+                      >
+                        <span>Buka di Drive</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setEditingFolderUrl((v) => !v)}
+                        className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg"
+                      >
+                        <Settings2 className="w-3.5 h-3.5" />
+                        <span>Ubah Folder</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isLoadingDrive}
+                        onClick={() => void loadDriveFolder(activeDriveFolderId)}
+                        className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${isLoadingDrive ? 'animate-spin' : ''}`}
+                        />
+                        <span>Segarkan</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleGoogleSignOut}
+                        title="Keluar akun Google"
+                        className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#64748B] hover:text-[#DF5B42] bg-white border border-[#DDD4C7] rounded-lg"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>Keluar</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {editingFolderUrl && (
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+                      <input
+                        type="text"
+                        value={folderUrlDraft}
+                        onChange={(e) => setFolderUrlDraft(e.target.value)}
+                        placeholder="Tempel link folder Google Drive atau ID folder..."
+                        className="flex-1 h-9 px-3 text-xs font-mono text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                      />
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleApplyFolderUrl}
+                          className="h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap"
+                        >
+                          Buka Folder Ini
+                        </button>
+                        {rootFolderId !== DEFAULT_GOOGLE_DRIVE_FOLDER_ID && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              saveDriveFolderId(DEFAULT_GOOGLE_DRIVE_FOLDER_ID);
+                              setRootFolderId(DEFAULT_GOOGLE_DRIVE_FOLDER_ID);
+                              setFolderPath([]);
+                              setFolderUrlDraft(DEFAULT_GOOGLE_DRIVE_FOLDER_URL);
+                              setEditingFolderUrl(false);
+                              void loadDriveFolder(DEFAULT_GOOGLE_DRIVE_FOLDER_ID);
+                            }}
+                            className="h-9 px-3 text-xs font-semibold text-[#475569] bg-white border border-[#DDD4C7] rounded-lg whitespace-nowrap"
+                          >
+                            Reset Default
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Breadcrumb + Search + Auto-Fill Carousel Bar */}
+                <div className="px-5 py-2.5 bg-white border-b border-[#E6DFD5] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1 text-xs min-w-0">
+                    {folderPath.map((crumb, idx) => {
+                      const isLast = idx === folderPath.length - 1;
+                      return (
+                        <div key={crumb.id} className="inline-flex items-center gap-1 min-w-0">
+                          {idx > 0 && <ChevronRight className="w-3.5 h-3.5 text-[#94A3B8]" />}
+                          <button
+                            type="button"
+                            disabled={isLast}
+                            onClick={() => {
+                              setFolderPath((prev) => prev.slice(0, idx + 1));
+                            }}
+                            className={`truncate max-w-[180px] ${
+                              isLast
+                                ? 'font-bold text-[#162A47]'
+                                : 'font-medium text-[#1A7A62] hover:underline'
+                            }`}
+                          >
+                            {crumb.name}
+                          </button>
+                        </div>
+                      );
+                    })}
+                    {folderContents && (
+                      <span className="text-[#64748B] font-mono tabular-nums ml-1.5">
+                        ({folderContents.images.length} foto
+                        {folderContents.subfolders.length > 0
+                          ? ` · ${folderContents.subfolders.length} subfolder`
+                          : ''}
+                        )
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={driveSearch}
+                        onChange={(e) => setDriveSearch(e.target.value)}
+                        placeholder="Cari nama foto..."
+                        className="h-8 pl-8 pr-2.5 w-44 text-xs text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
                       />
                     </div>
-                    <div className="p-2.5 space-y-0.5">
-                      <div className="text-[11px] font-bold text-[#1A7A62] truncate">
-                        {asset.category}
-                      </div>
-                      <div className="text-xs font-semibold text-[#162A47] truncate">
-                        {asset.label}
-                      </div>
-                    </div>
-                  </button>
 
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(asset)}
-                    title="Hapus dari Pustaka"
-                    aria-label={`Hapus ${asset.label}`}
-                    className="absolute top-2 right-2 w-7 h-7 inline-flex items-center justify-center rounded-md bg-[#0B1424]/75 hover:bg-[#DF5B42] text-white transition-colors"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                    {onFillCarouselSlides &&
+                      carouselSlideCount &&
+                      filteredDriveImages.length > 0 && (
+                        <button
+                          type="button"
+                          disabled={Boolean(autoFillProgress) || Boolean(downloadingFileId)}
+                          onClick={() =>
+                            handleAutoFillFromDrive(
+                              filteredDriveImages.slice(0, carouselSlideCount)
+                            )
+                          }
+                          className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg disabled:opacity-60 whitespace-nowrap"
+                        >
+                          {autoFillProgress ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#5EEAD4]" />
+                              <span>
+                                Memuat {autoFillProgress.done}/{autoFillProgress.total}...
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <Layers className="w-3.5 h-3.5 text-[#5EEAD4]" />
+                              <span>
+                                Isi Otomatis Slide 1–
+                                {Math.min(carouselSlideCount, filteredDriveImages.length)}
+                              </span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                  </div>
                 </div>
-              ))}
+
+                {/* Drive Contents: Subfolders + Photo Grid */}
+                <div className="flex-1 overflow-y-auto p-5 space-y-4">
+                  {isLoadingDrive ? (
+                    <div className="py-16 flex items-center justify-center gap-2 text-sm text-[#64748B]">
+                      <Loader2 className="w-4 h-4 animate-spin text-[#E87D1E]" />
+                      <span>Membaca folder Google Drive...</span>
+                    </div>
+                  ) : (
+                    <>
+                      {/* Subfolder strip */}
+                      {folderContents && folderContents.subfolders.length > 0 && (
+                        <div className="space-y-2">
+                          <div className="text-[11px] font-bold text-[#64748B]">
+                            Subfolder Kategori di Drive
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {folderContents.subfolders.map((sf) => (
+                              <button
+                                key={sf.id}
+                                type="button"
+                                onClick={() => {
+                                  setDriveSearch('');
+                                  setFolderPath((prev) => [...prev, sf]);
+                                }}
+                                className="inline-flex items-center gap-2 px-3 py-2 bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#E6DFD5] hover:border-[#E87D1E] rounded-xl text-xs font-semibold text-[#162A47] transition-colors"
+                              >
+                                <Folder className="w-4 h-4 text-[#E87D1E]" />
+                                <span>{sf.name}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Photo Grid */}
+                      {filteredDriveImages.length === 0 ? (
+                        <div className="py-14 text-center space-y-2 max-w-md mx-auto">
+                          <Camera className="w-8 h-8 text-[#94A3B8] mx-auto" />
+                          <h3 className="text-sm font-bold text-[#162A47]">
+                            {driveSearch.trim()
+                              ? `Tidak ada foto yang cocok dengan "${driveSearch}"`
+                              : 'Belum Ada Foto di Folder Ini'}
+                          </h3>
+                          <p className="text-xs text-[#64748B] leading-relaxed">
+                            {folderContents?.subfolders.length
+                              ? 'Buka salah satu subfolder di atas, atau unggah foto JPG/PNG ke folder Google Drive Anda lalu klik Segarkan.'
+                              : 'Unggah foto kegiatan mengajar, produksi, atau BTS ke folder Google Drive Anda lalu klik tombol Segarkan di atas.'}
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
+                          {filteredDriveImages.map((file) => {
+                            const isBusy = downloadingFileId === file.id;
+                            return (
+                              <button
+                                key={file.id}
+                                type="button"
+                                disabled={Boolean(downloadingFileId) || Boolean(autoFillProgress)}
+                                onClick={() => handleSelectDrivePhoto(file)}
+                                className="group relative text-left bg-[#FAF6F0] border border-[#E6DFD5] hover:border-[#E87D1E] rounded-xl overflow-hidden flex flex-col transition-all disabled:opacity-60"
+                              >
+                                <div className="w-full aspect-[4/3] bg-[#E6DFD5] overflow-hidden relative">
+                                  <DriveThumbImg file={file} accessToken={driveToken} />
+                                  {isBusy && (
+                                    <div className="absolute inset-0 bg-[#162A47]/70 flex flex-col items-center justify-center gap-1 text-white">
+                                      <Loader2 className="w-5 h-5 animate-spin text-[#5EEAD4]" />
+                                      <span className="text-[11px] font-semibold">Memasang...</span>
+                                    </div>
+                                  )}
+                                </div>
+                                <div className="p-2.5 space-y-0.5">
+                                  <div className="text-[11px] font-semibold text-[#1A7A62] truncate">
+                                    {folderContents?.folderName || 'Google Drive'}
+                                  </div>
+                                  <div className="text-xs font-semibold text-[#162A47] truncate">
+                                    {file.name.replace(/\.[^.]+$/, '')}
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              </>
+            )}
+          </>
+        )}
+
+        {/* TAB 2: LOCAL INDEXEDDB VAULT (100% PRESERVED) */}
+        {sourceTab === 'local' && (
+          <>
+            {/* Upload Bar */}
+            <div className="px-5 py-3.5 bg-[#FAF6F0] border-b border-[#E6DFD5] flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-[#162A47]">Simpan ke Kategori:</span>
+                <select
+                  aria-label="Kategori upload foto"
+                  value={uploadCategory}
+                  onChange={(e) => setUploadCategory(e.target.value as MediaVaultCategory)}
+                  className="h-9 px-2.5 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg"
+                >
+                  {MEDIA_VAULT_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+
+                <label className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg cursor-pointer whitespace-nowrap">
+                  {isUploadingLocal ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Menyimpan Foto...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>+ Tambah Foto Lokal (Bisa Banyak)</span>
+                    </>
+                  )}
+                  <input
+                    type="file"
+                    multiple
+                    disabled={isUploadingLocal}
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={handleUploadLocalFiles}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <div className="flex items-center gap-1 p-0.5 bg-white border border-[#DDD4C7] rounded-lg text-xs">
+                <button
+                  type="button"
+                  onClick={() => setBrandScope('all')}
+                  className={`px-2.5 py-1 rounded-md font-semibold ${
+                    brandScope === 'all' ? 'bg-[#162A47] text-white' : 'text-[#475569]'
+                  }`}
+                >
+                  Semua ({assets.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBrandScope('brand')}
+                  className={`px-2.5 py-1 rounded-md font-semibold ${
+                    brandScope === 'brand' ? 'bg-[#162A47] text-white' : 'text-[#475569]'
+                  }`}
+                >
+                  {brandName}
+                </button>
+              </div>
             </div>
-          )}
-        </div>
+
+            {/* Category Filter + Auto-Fill Carousel Bar */}
+            <div className="px-5 py-2.5 bg-white border-b border-[#E6DFD5] flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(['Semua', ...MEDIA_VAULT_CATEGORIES] as const).map((cat) => {
+                  const count =
+                    cat === 'Semua'
+                      ? scopedLocalAssets.length
+                      : scopedLocalAssets.filter((a) => a.category === cat).length;
+                  const active = filterCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setFilterCategory(cat)}
+                      className={`h-7 px-2.5 text-xs font-semibold rounded-md border transition-colors ${
+                        active
+                          ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
+                          : 'bg-[#FAF6F0] text-[#475569] border-[#E6DFD5] hover:text-[#162A47]'
+                      }`}
+                    >
+                      {cat} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+
+              {onFillCarouselSlides && carouselSlideCount && filteredLocalAssets.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onFillCarouselSlides(filteredLocalAssets.slice(0, carouselSlideCount));
+                    onClose();
+                  }}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg whitespace-nowrap"
+                >
+                  <Layers className="w-3.5 h-3.5 text-[#5EEAD4]" />
+                  <span>
+                    Isi Otomatis Slide 1–{Math.min(carouselSlideCount, filteredLocalAssets.length)}{' '}
+                    dari Filter Ini
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {/* Local Photo Grid */}
+            <div className="flex-1 overflow-y-auto p-5">
+              {isLoadingLocal ? (
+                <div className="py-16 flex items-center justify-center gap-2 text-sm text-[#64748B]">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Memuat Pustaka Lokal...</span>
+                </div>
+              ) : filteredLocalAssets.length === 0 ? (
+                <div className="py-14 text-center space-y-2 max-w-md mx-auto">
+                  <Camera className="w-8 h-8 text-[#94A3B8] mx-auto" />
+                  <h3 className="text-sm font-bold text-[#162A47]">
+                    {assets.length === 0
+                      ? 'Pustaka Foto Lokal Masih Kosong'
+                      : `Belum Ada Foto di Kategori "${filterCategory}"`}
+                  </h3>
+                  <p className="text-xs text-[#64748B] leading-relaxed">
+                    Anda bisa memakai tab <strong>Google Drive</strong> di atas untuk aset bersama asisten, atau unggah foto cadangan di sini khusus untuk perangkat ini.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
+                  {filteredLocalAssets.map((asset) => (
+                    <div
+                      key={asset.id}
+                      className="group relative bg-[#FAF6F0] border border-[#E6DFD5] hover:border-[#E87D1E] rounded-xl overflow-hidden flex flex-col transition-all"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectPhoto(asset);
+                          onClose();
+                        }}
+                        className="text-left flex-1 flex flex-col"
+                      >
+                        <div className="w-full aspect-[4/3] bg-[#E6DFD5] overflow-hidden">
+                          <img
+                            src={asset.thumbDataUrl || asset.dataUrl}
+                            alt={asset.label}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                          />
+                        </div>
+                        <div className="p-2.5 space-y-0.5">
+                          <div className="text-[11px] font-bold text-[#1A7A62] truncate">
+                            {asset.category}
+                          </div>
+                          <div className="text-xs font-semibold text-[#162A47] truncate">
+                            {asset.label}
+                          </div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteLocal(asset)}
+                        title="Hapus dari Pustaka Lokal"
+                        aria-label={`Hapus ${asset.label}`}
+                        className="absolute top-2 right-2 w-7 h-7 inline-flex items-center justify-center rounded-md bg-[#0B1424]/75 hover:bg-[#DF5B42] text-white transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

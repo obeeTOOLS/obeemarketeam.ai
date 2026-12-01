@@ -58,15 +58,15 @@ const WORKFLOW_STEPS: Array<{
   },
   {
     step: 'Langkah 04',
-    title: 'Visual Studio, Repurpose 4 Kanal & Brief Produksi Asisten',
+    title: 'Visual Studio (Google Drive & Carousel), Repurpose 4 Kanal & Brief Asisten',
     accent: 'orange',
     description:
-      'Hasilkan poster & Carousel 5–7 slide, gandakan 1 konten ke 4 kanal, dan bagikan Lembar Brief Produksi siap syuting ke asisten/tim dalam 1 klik.',
+      'Pasang foto langsung dari folder Google Drive bersama asisten ke Poster & Carousel 5–7 slide, gandakan 1 konten ke 4 kanal, dan bagikan Lembar Brief Produksi.',
     howTo: [
-      'Di Visual Studio: gunakan "Kartu Visual" atau "Carousel 5–7 Slide" + "Optimasi Teks Slide AI" dan "Pustaka Foto" lokal (IndexedDB) untuk foto mengajar/produksi/BTS.',
-      'Klik "Repurpose 4 Kanal" pada item mana pun untuk menggandakan 1 ide/konten ke IG Carousel, Script Reels/TikTok, LinkedIn/Threads, dan WhatsApp/Email otomatis masuk Queue.',
-      'Filter "Menunggu Produksi" lalu klik "Brief Produksi" untuk menyalin brief siap kirim WhatsApp, mencetak lembar syuting PDF (Shot List + Checklist), atau menandai semua Draft menjadi In Production.',
-      'Jalankan Cek Guardrail AI, lalu klik "Tandai Tayang" (+ Link Tayang opsional) untuk konten yang diunggah manual.',
+      'Di Visual Studio: buka "Pustaka Foto" → tab "Google Drive" → masuk dengan Google untuk menelusuri folder aset bersama (beserta subfoldernya) dan pasang 1 klik ke Poster atau isi otomatis Slide 1–N Carousel.',
+      'Gunakan "Optimasi Teks Slide AI" di Carousel 5–7 Slide agar judul & poin rapi tanpa terpotong, plus tab "Lokal" bila butuh foto cadangan di perangkat.',
+      'Klik "Repurpose 4 Kanal" pada item mana pun untuk menggandakan 1 konten ke IG Carousel, Script Reels/TikTok, LinkedIn/Threads, dan WhatsApp/Email otomatis masuk Queue.',
+      'Filter "Menunggu Produksi" lalu klik "Brief Produksi" untuk menyalin brief siap kirim WhatsApp, mencetak lembar syuting PDF, atau menandai semua Draft menjadi In Production.',
     ],
     actionLabel: 'Buka Content Queue',
     targetTab: 'queue',
