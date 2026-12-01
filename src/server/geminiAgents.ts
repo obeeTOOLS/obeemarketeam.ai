@@ -10,6 +10,7 @@ import {
   type BrandMode,
   type CampaignAnalysisOutput,
   type CampaignMetricsInput,
+  type CarouselSlideDraft,
   type ContentCalendarOutput,
   type ContentStrategyOutput,
   type GroundingSource,
@@ -39,6 +40,7 @@ import {
 import {
   AGENT_RESPONSE_SCHEMAS,
   brandBrainIngestSchema,
+  carouselSlidesSchema,
   contentCalendarSchema,
   guardrailCheckSchema,
   organicRehookSchema,
@@ -1475,4 +1477,65 @@ export async function runVisualIdentityRecommendations(params: {
     brandPositioningNote: (raw.brandPositioningNote || '').trim(),
     options: normalizedOptions,
   };
+}
+
+export async function runCarouselCopyOptimizer(params: {
+  brand: BrandBrain;
+  itemTitle: string;
+  itemChannel: string;
+  itemBody: string;
+  slideCount: number;
+  language: OutputLanguage;
+}): Promise<{ slides: CarouselSlideDraft[] }> {
+  const safeCount = Math.max(3, Math.min(8, Math.round(params.slideCount || 5)));
+  const personalMode = isPersonalBrand(params.brand);
+  const systemInstruction = [
+    buildSystemInstruction('copywriter', params.brand, params.language),
+    '',
+    'INSTAGRAM CAROUSEL MICRO-COPY RULES:',
+    `- Transform the provided source post/script into EXACTLY ${safeCount} crisp, complete, high-retention carousel slides:`,
+    '  * Slide 1: role = "cover" — punchy scroll-stopping hook headline (6–10 words MAX, complete thought, NEVER cut off) + short 1-sentence teaser subtitle.',
+    `  * Slides 2 to ${safeCount - 1}: role = "content" — each slide covers ONE sharp takeaway, story beat, or practical step. Headline 5–9 words MAX; body 1–2 crisp sentences (max 150 chars).`,
+    `  * Slide ${safeCount}: role = "cta" — warm closing takeaway & clear Save/Share/Comment call-to-action.`,
+    '- NEVER prefix body text with "Slide 1:", "Slide 2:", "HOOK:", or "[B-ROLL: ...]". Write clean, publication-ready visual slide copy only.',
+    personalMode
+      ? '- Maintain authentic first-person creator voice from Brand Brain (zero robotic corporate hype).'
+      : '- Strictly respect Brand Brain tone and avoidWords.',
+    `- Write ALL slide text in ${languageLabel(params.language)}.`,
+  ].join('\n');
+
+  const userPrompt = [
+    `SOURCE TITLE: ${params.itemTitle}`,
+    `CHANNEL: ${params.itemChannel}`,
+    `TARGET SLIDE COUNT: ${safeCount}`,
+    `SOURCE CONTENT:\n${params.itemBody.slice(0, 4500)}`,
+    `Return exactly ${safeCount} slides in sequential order.`,
+  ].join('\n\n');
+
+  const raw = await generateStructuredJson<{
+    slides: Array<{ role: string; kicker: string; headline: string; body: string }>;
+  }>({
+    agent: 'copywriter',
+    model: AGENT_MODELS.copywriter,
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    systemInstruction,
+    userPrompt,
+    schema: carouselSlidesSchema,
+  });
+
+  const normalized: CarouselSlideDraft[] = (Array.isArray(raw.slides) ? raw.slides : [])
+    .slice(0, safeCount)
+    .map((s, idx, arr) => {
+      const role: CarouselSlideDraft['role'] =
+        idx === 0 ? 'cover' : idx === arr.length - 1 ? 'cta' : 'content';
+      return {
+        id: `slide-ai-${idx + 1}-${Date.now()}`,
+        role,
+        kicker: (s.kicker || (role === 'cover' ? params.itemChannel : role === 'cta' ? 'SIMPAN & DISKUSI' : `POIN 0${idx}`)).trim().slice(0, 32),
+        headline: (s.headline || params.itemTitle).trim(),
+        body: (s.body || '').trim(),
+      };
+    });
+
+  return { slides: normalized };
 }

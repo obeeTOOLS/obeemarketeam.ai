@@ -7,6 +7,7 @@ import type {
   BrandMode,
   CampaignAnalysisOutput,
   CampaignMetricsInput,
+  CarouselSlideDraft,
   ContentCalendarOutput,
   ContentQueueItem,
   ContentStrategyOutput,
@@ -234,4 +235,15 @@ export function requestVisualIdentityRecommendations(params: {
   language: OutputLanguage;
 }) {
   return postJson<VisualIdentityRecommendationsResult>('/api/agents/visual-recommend', params);
+}
+
+export function requestCarouselSlidesOptimize(params: {
+  brand: BrandBrain;
+  itemTitle: string;
+  itemChannel: string;
+  itemBody: string;
+  slideCount: number;
+  language: OutputLanguage;
+}) {
+  return postJson<{ slides: CarouselSlideDraft[] }>('/api/agents/carousel-slides', params);
 }

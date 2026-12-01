@@ -15,6 +15,7 @@ import {
   runAgentRevision,
   runBrandBrainUrlIngest,
   runCampaignAnalyst,
+  runCarouselCopyOptimizer,
   runContentCalendarGenerator,
   runContentCopywriter,
   runGuardrailAudit,
@@ -740,6 +741,36 @@ export function createApiApp(): Express {
           err instanceof Error
             ? err.message
             : 'Gagal menghasilkan 3 variasi script Re-Hook dari hasil analisis organik.',
+      });
+    }
+  });
+
+  app.post('/api/agents/carousel-slides', async (req: Request, res: Response) => {
+    try {
+      const { brand, itemTitle, itemChannel, itemBody, slideCount, language } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Brand Brain configuration is required.' });
+        return;
+      }
+      if (typeof itemBody !== 'string' || !itemBody.trim()) {
+        res.status(400).json({ error: 'Isi naskah konten diperlukan untuk memecah slide carousel.' });
+        return;
+      }
+      const data = await runCarouselCopyOptimizer({
+        brand,
+        itemTitle: typeof itemTitle === 'string' ? itemTitle.trim().slice(0, 180) : 'Carousel Post',
+        itemChannel: typeof itemChannel === 'string' ? itemChannel.trim().slice(0, 60) : 'Instagram',
+        itemBody: itemBody.trim(),
+        slideCount: Number(slideCount) || 5,
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: AGENT_MODELS.copywriter });
+    } catch (err) {
+      res.status(500).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Gagal mengoptimalkan teks slide carousel dengan AI.',
       });
     }
   });

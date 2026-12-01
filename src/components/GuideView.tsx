@@ -64,7 +64,8 @@ const WORKFLOW_STEPS: Array<{
       'Hasilkan poster satuan atau Carousel 5–7 slide otomatis sesuai Brand Guideline, audit Guardrail, dan pantau status produksi dalam 5 tahap.',
     howTo: [
       'Gunakan filter "Menunggu Produksi" (Draft & In Production) untuk memantau daftar syuting/editing yang belum selesai.',
-      'Di Visual Studio item Queue: pilih "Kartu Visual" untuk poster tunggal, atau buka tab "Carousel 5–7 Slide" untuk memecah naskah ke slide Cover, Poin Isi, & CTA. Anda bisa menambah foto nyata (mengajar, produksi, BTS) per slide atau Upload Banyak Foto sekaligus dengan pilihan gaya Foto Jernih (Split) maupun Latar Penuh (Sinematik) + pengatur Fokus Crop.',
+      'Di Visual Studio item Queue: gunakan "Kartu Visual" (poster tunggal) atau tab "Carousel 5–7 Slide" + tombol "Optimasi Teks Slide AI" agar judul & poin tiap slide ringkas tanpa terpotong.',
+      'Simpan koleksi foto mengajar, produksi foto/video, & BTS sekali saja di "Pustaka Foto" (IndexedDB lokal) lalu pasang 1 klik ke slide pilihan atau isi otomatis seluruh slide dengan gaya Foto Jernih (Split) / Latar Penuh (Sinematik) + Fokus Crop.',
       'Gunakan "1-Klik Poster Semua Slot", jalankan Cek Guardrail AI, lalu klik "Tandai Tayang" (+ Link Tayang opsional) untuk konten yang diunggah manual.',
     ],
     actionLabel: 'Buka Content Queue',

@@ -556,6 +556,38 @@ export const organicRehookSchema: Schema = {
   required: ['targetPlatform', 'strategySummary', 'variations'],
 };
 
+export const carouselSlidesSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    slides: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          role: {
+            type: Type.STRING,
+            description: 'Exactly one of: cover, content, cta',
+          },
+          kicker: {
+            type: Type.STRING,
+            description: 'Short uppercase label (2-3 words max, e.g. BEHIND THE SCENE, POIN 01, SIMPAN & SHARE)',
+          },
+          headline: {
+            type: Type.STRING,
+            description: 'Punchy complete slide headline (5-10 words max, NEVER truncated mid-sentence)',
+          },
+          body: {
+            type: Type.STRING,
+            description: 'Concise readable slide explanation (1-2 short sentences, max 160 characters, zero "Slide 1:" prefix)',
+          },
+        },
+        required: ['role', 'kicker', 'headline', 'body'],
+      },
+    },
+  },
+  required: ['slides'],
+};
+
 export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   orchestrator: orchestratorBriefSchema,
   researcher: marketResearchSchema,

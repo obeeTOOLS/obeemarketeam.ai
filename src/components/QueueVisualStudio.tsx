@@ -3,6 +3,7 @@ import {
   Check,
   Copy,
   Download,
+  FolderOpen,
   ImagePlus,
   Layers,
   Link2,
@@ -10,11 +11,12 @@ import {
   Palette,
   Plus,
   RotateCcw,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { uploadQueueVisualMedia } from '../lib/apiClient';
+import { requestCarouselSlidesOptimize, uploadQueueVisualMedia } from '../lib/apiClient';
 import {
   buildCarouselSlidesFromItem,
   BUILTIN_THEMES,
@@ -25,6 +27,7 @@ import {
   renderPosterOnCanvas,
   suggestRatioForChannel,
 } from '../lib/posterRenderer';
+import { MediaVaultModal } from './MediaVaultModal';
 import {
   getBrandVisualIdentity,
   type BrandBrain,
@@ -100,6 +103,8 @@ export function QueueVisualStudio({
     done: number;
     total: number;
   } | null>(null);
+  const [isOptimizingSlides, setIsOptimizingSlides] = useState(false);
+  const [vaultTarget, setVaultTarget] = useState<null | 'single' | 'carousel'>(null);
 
   const [manualUrl, setManualUrl] = useState(item.imageUrl || '');
   const [isHosting, setIsHosting] = useState(false);
@@ -445,6 +450,43 @@ export function QueueVisualStudio({
       }))
     );
     onNotify('Foto & gaya tampilan berhasil diterapkan ke seluruh slide carousel.');
+  }
+
+  async function handleOptimizeCarouselCopyWithAi() {
+    if (isOptimizingSlides) return;
+    setIsOptimizingSlides(true);
+    setError(null);
+    try {
+      const targetCount = carouselSlides.length;
+      const res = await requestCarouselSlidesOptimize({
+        brand: activeBrand,
+        itemTitle: item.title,
+        itemChannel: item.channel,
+        itemBody: item.body,
+        slideCount: targetCount,
+        language: activeBrand.defaultLanguage,
+      });
+      if (res.data.slides && res.data.slides.length >= 3) {
+        setCarouselSlides((prev) =>
+          res.data.slides.map((aiSlide, idx) => ({
+            ...aiSlide,
+            photoDataUrl: prev[idx]?.photoDataUrl,
+            photoLayout: prev[idx]?.photoLayout,
+            photoFocusY: prev[idx]?.photoFocusY,
+          }))
+        );
+        setActiveSlideIndex(0);
+        onNotify(
+          `Teks ${res.data.slides.length} slide Carousel berhasil dirapikan AI (foto tiap slide tetap terjaga).`
+        );
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Gagal mengoptimalkan teks slide carousel dengan AI.'
+      );
+    } finally {
+      setIsOptimizingSlides(false);
+    }
   }
 
   function handleAddContentSlide() {
@@ -915,10 +957,10 @@ export function QueueVisualStudio({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <label className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg cursor-pointer">
                     <Camera className="w-3.5 h-3.5 text-[#E87D1E]" />
-                    <span>{bgPhotoSrc ? 'Ganti Foto' : '+ Foto Kegiatan / BTS / Produk'}</span>
+                    <span>{bgPhotoSrc ? 'Ganti Foto' : '+ Foto Kegiatan / BTS'}</span>
                     <input
                       type="file"
                       accept="image/png,image/jpeg,image/webp"
@@ -926,6 +968,14 @@ export function QueueVisualStudio({
                       className="hidden"
                     />
                   </label>
+                  <button
+                    type="button"
+                    onClick={() => setVaultTarget('single')}
+                    className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-lg"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5" />
+                    <span>Pustaka Foto</span>
+                  </button>
                   {bgPhotoSrc && (
                     <button
                       type="button"
@@ -1076,9 +1126,35 @@ export function QueueVisualStudio({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isOptimizingSlides}
+                  onClick={handleOptimizeCarouselCopyWithAi}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg disabled:opacity-60 whitespace-nowrap"
+                >
+                  {isOptimizingSlides ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Merapikan Teks AI...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5 text-[#5EEAD4]" />
+                      <span>Optimasi Teks Slide AI</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVaultTarget('carousel')}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  <span>Pustaka Foto</span>
+                </button>
                 <label className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg cursor-pointer whitespace-nowrap">
                   <Camera className="w-3.5 h-3.5" />
-                  <span>Upload Banyak Foto (Slide 1–{carouselSlides.length})</span>
+                  <span>Upload Banyak Foto</span>
                   <input
                     type="file"
                     multiple
@@ -1206,7 +1282,7 @@ export function QueueVisualStudio({
                       <div className="flex flex-wrap items-center gap-1.5">
                         <label className="inline-flex items-center gap-1.5 h-7 px-2.5 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-md cursor-pointer">
                           <Upload className="w-3 h-3" />
-                          <span>{selectedSlide.photoDataUrl ? 'Ganti Foto' : '+ Tambah Foto'}</span>
+                          <span>{selectedSlide.photoDataUrl ? 'Ganti Foto' : '+ Upload Foto'}</span>
                           <input
                             type="file"
                             accept="image/png,image/jpeg,image/webp"
@@ -1214,6 +1290,14 @@ export function QueueVisualStudio({
                             className="hidden"
                           />
                         </label>
+                        <button
+                          type="button"
+                          onClick={() => setVaultTarget('carousel')}
+                          className="inline-flex items-center gap-1 h-7 px-2.5 text-xs font-semibold text-[#1A7A62] bg-white hover:bg-[#E6F4F0] border border-[#1A7A62]/40 rounded-md"
+                        >
+                          <FolderOpen className="w-3 h-3" />
+                          <span>Dari Pustaka</span>
+                        </button>
                         {selectedSlide.photoDataUrl && (
                           <>
                             <button
@@ -1498,6 +1582,55 @@ export function QueueVisualStudio({
             <span>Lampirkan URL</span>
           </button>
         </div>
+      )}
+
+      {vaultTarget && (
+        <MediaVaultModal
+          brandName={activeBrand.brandName}
+          targetLabel={
+            vaultTarget === 'single'
+              ? 'Kartu Visual (Poster Tunggal)'
+              : `Carousel Slide 0${Math.min(activeSlideIndex, Math.max(0, carouselSlides.length - 1)) + 1}`
+          }
+          carouselSlideCount={vaultTarget === 'carousel' ? carouselSlides.length : undefined}
+          onSelectPhoto={(asset) => {
+            if (vaultTarget === 'single') {
+              setBgPhotoSrc(asset.dataUrl);
+              onNotify(`Foto "${asset.label}" dipasang ke Kartu Visual.`);
+            } else {
+              const targetIdx = Math.min(activeSlideIndex, Math.max(0, carouselSlides.length - 1));
+              handleUpdateCarouselSlide(targetIdx, {
+                photoDataUrl: asset.dataUrl,
+                photoLayout: carouselSlides[targetIdx]?.photoLayout ?? 'split-top',
+                photoFocusY: carouselSlides[targetIdx]?.photoFocusY ?? 35,
+              });
+              onNotify(`Foto "${asset.label}" dipasang ke Slide 0${targetIdx + 1}.`);
+            }
+          }}
+          onFillCarouselSlides={
+            vaultTarget === 'carousel'
+              ? (selectedAssets) => {
+                  setCarouselSlides((prev) =>
+                    prev.map((slide, idx) =>
+                      selectedAssets[idx]
+                        ? {
+                            ...slide,
+                            photoDataUrl: selectedAssets[idx].dataUrl,
+                            photoLayout: slide.photoLayout ?? 'split-top',
+                            photoFocusY: slide.photoFocusY ?? 35,
+                          }
+                        : slide
+                    )
+                  );
+                  onNotify(
+                    `${selectedAssets.length} foto dari Pustaka Foto otomatis dipasang ke Slide 01–0${selectedAssets.length}.`
+                  );
+                }
+              : undefined
+          }
+          onNotify={onNotify}
+          onClose={() => setVaultTarget(null)}
+        />
       )}
     </div>
   );
