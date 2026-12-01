@@ -827,6 +827,61 @@ export interface RenderCarouselSlideOptions {
   slideIndex: number;
   totalSlides: number;
   logoImg?: HTMLImageElement | null;
+  slidePhotoImg?: HTMLImageElement | null;
+}
+
+const genericImageCache = new Map<string, Promise<HTMLImageElement | null>>();
+
+export function loadImageElementCached(src?: string): Promise<HTMLImageElement | null> {
+  if (!src) return Promise.resolve(null);
+  const existing = genericImageCache.get(src);
+  if (existing) return existing;
+
+  if (genericImageCache.size > 40) {
+    const oldestKey = genericImageCache.keys().next().value;
+    if (oldestKey) genericImageCache.delete(oldestKey);
+  }
+
+  const promise = new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+  genericImageCache.set(src, promise);
+  return promise;
+}
+
+function drawCoverImageInBox(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius: number,
+  focusY = 35
+): void {
+  const imgW = img.naturalWidth || img.width || 1;
+  const imgH = img.naturalHeight || img.height || 1;
+  const scale = Math.max(w / imgW, h / imgH);
+  const drawW = imgW * scale;
+  const drawH = imgH * scale;
+  const offsetX = x + (w - drawW) / 2;
+  const clampedFocus = Math.max(0, Math.min(100, focusY)) / 100;
+  const offsetY = y + (h - drawH) * clampedFocus;
+
+  ctx.save();
+  if (radius > 0) {
+    drawRoundedRect(ctx, x, y, w, h, radius);
+    ctx.clip();
+  } else {
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+  }
+  ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+  ctx.restore();
 }
 
 export function renderCarouselSlideOnCanvas(
@@ -846,6 +901,7 @@ export function renderCarouselSlideOnCanvas(
     slideIndex,
     totalSlides,
     logoImg,
+    slidePhotoImg,
   } = options;
 
   const { width, height } = RATIO_CONFIG[aspectRatio];
@@ -860,22 +916,34 @@ export function renderCarouselSlideOnCanvas(
       ? buildBrandGuidelinePalette(activeBrand)
       : BUILTIN_THEMES[theme];
 
+  const hasPhoto = Boolean(slidePhotoImg);
+  const photoMode = slide.photoLayout ?? 'split-top';
+  const isFullBgPhoto = hasPhoto && photoMode === 'full-bg';
+  const isSplitPhoto = hasPhoto && photoMode === 'split-top';
+  const photoFocusY = typeof slide.photoFocusY === 'number' ? slide.photoFocusY : 35;
+
   const isCover = slide.role === 'cover';
   const isCta = slide.role === 'cta';
   const isLast = slideIndex >= totalSlides - 1;
   const headingFont = getHeadingFontFamily(fontStyle);
   const headingWeight = fontStyle === 'bold-promo' ? '900' : '800';
-  const padX = Math.round(width * 0.085);
-  const padY = Math.round(height * 0.07);
+  const padX = Math.round(width * 0.082);
+  const padY = Math.round(height * 0.068);
   const contentWidth = width - padX * 2;
   const watermarkText =
     brandVisual.watermarkHandle?.trim() ||
     `@${activeBrand.brandName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'brand'}`;
   const slideCounter = `${String(slideIndex + 1).padStart(2, '0')} / ${String(totalSlides).padStart(2, '0')}`;
 
-  // Background gradient (cover & CTA get subtle contrast emphasis)
+  const effectiveTitleColor = isFullBgPhoto ? '#FFFFFF' : palette.titleColor;
+  const effectiveBodyColor = isFullBgPhoto ? 'rgba(255, 255, 255, 0.88)' : palette.bodyColor;
+  const effectiveLineColor = isFullBgPhoto ? 'rgba(255, 255, 255, 0.24)' : palette.lineColor;
+  const effectiveBadgeBg = isFullBgPhoto ? 'rgba(15, 23, 42, 0.56)' : palette.badgeBg;
+  const effectiveBadgeText = isFullBgPhoto ? '#FFFFFF' : palette.badgeText;
+
+  // 1. Background gradient
   const grad = ctx.createLinearGradient(0, 0, width, height);
-  if (isCta && layoutStyle === 'bold-split') {
+  if (isCta && layoutStyle === 'bold-split' && !hasPhoto) {
     grad.addColorStop(0, palette.accent);
     grad.addColorStop(1, palette.bgBottom);
   } else {
@@ -885,43 +953,69 @@ export function renderCarouselSlideOnCanvas(
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle decorative geometry tied to brand accent
-  ctx.save();
-  ctx.fillStyle = withAlpha(palette.accent, isCover ? 0.14 : 0.09);
-  ctx.beginPath();
-  ctx.arc(width - padX * 0.4, isCover ? height * 0.18 : height * 0.85, Math.min(width, height) * 0.28, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+  // 2. Full-bleed background photo + cinematic gradient scrim (when photoMode === 'full-bg')
+  if (isFullBgPhoto && slidePhotoImg) {
+    drawCoverImageInBox(ctx, slidePhotoImg, 0, 0, width, height, 0, photoFocusY);
+
+    const scrim = ctx.createLinearGradient(0, 0, 0, height);
+    scrim.addColorStop(0, 'rgba(10, 18, 32, 0.42)');
+    scrim.addColorStop(0.32, 'rgba(10, 18, 32, 0.16)');
+    scrim.addColorStop(0.55, 'rgba(10, 18, 32, 0.66)');
+    scrim.addColorStop(1, 'rgba(10, 18, 32, 0.92)');
+    ctx.fillStyle = scrim;
+    ctx.fillRect(0, 0, width, height);
+  } else {
+    // Subtle decorative geometry tied to brand accent
+    ctx.save();
+    ctx.fillStyle = withAlpha(palette.accent, isCover ? 0.13 : 0.08);
+    ctx.beginPath();
+    ctx.arc(
+      width - padX * 0.4,
+      isCover ? height * 0.18 : height * 0.85,
+      Math.min(width, height) * 0.26,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+    ctx.restore();
+  }
 
   // Top progress bar across all slides
   const barGap = 10;
   const totalBarW = width - padX * 2;
   const segW = (totalBarW - barGap * (totalSlides - 1)) / totalSlides;
-  const barY = Math.round(padY * 0.55);
+  const barY = Math.round(padY * 0.52);
   for (let i = 0; i < totalSlides; i++) {
-    ctx.fillStyle = i <= slideIndex ? palette.accent : palette.lineColor;
+    ctx.fillStyle = i <= slideIndex ? palette.accent : effectiveLineColor;
     drawRoundedRect(ctx, padX + i * (segW + barGap), barY, segW, 6, 3);
     ctx.fill();
   }
 
-  // Optional minimal frame border
-  if (layoutStyle === 'minimal-frame') {
+  // Optional minimal frame border (only when not full-bleed photo)
+  if (layoutStyle === 'minimal-frame' && !isFullBgPhoto) {
     ctx.strokeStyle = palette.lineColor;
     ctx.lineWidth = 3;
-    drawRoundedRect(ctx, padX * 0.55, barY + 26, width - padX * 1.1, height - barY - padY * 0.9, 24);
+    drawRoundedRect(
+      ctx,
+      padX * 0.52,
+      barY + 24,
+      width - padX * 1.04,
+      height - barY - padY * 0.86,
+      24
+    );
     ctx.stroke();
   }
 
   // Header: Brand Logo/Name + Slide Counter
-  const headerY = barY + 52;
+  const headerY = barY + 46;
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
 
   if (logoImg) {
-    const logoH = 54;
-    const { drawW } = drawContainedLogo(ctx, logoImg, padX, headerY, 130, logoH);
+    const logoH = 50;
+    const { drawW } = drawContainedLogo(ctx, logoImg, padX, headerY, 124, logoH);
     ctx.font = `700 24px "Plus Jakarta Sans", system-ui, sans-serif`;
-    ctx.fillStyle = palette.titleColor;
+    ctx.fillStyle = effectiveTitleColor;
     ctx.textBaseline = 'middle';
     ctx.fillText(activeBrand.brandName, padX + drawW + 16, headerY + logoH / 2);
     ctx.textBaseline = 'top';
@@ -929,28 +1023,28 @@ export function renderCarouselSlideOnCanvas(
     ctx.fillStyle = palette.accent;
     ctx.fillRect(padX, headerY + 4, 48, 7);
     ctx.font = `700 24px "Plus Jakarta Sans", system-ui, sans-serif`;
-    ctx.fillStyle = palette.titleColor;
-    ctx.fillText(activeBrand.brandName, padX, headerY + 22);
+    ctx.fillStyle = effectiveTitleColor;
+    ctx.fillText(activeBrand.brandName, padX, headerY + 20);
   }
 
   // Slide Counter pill on top right
   ctx.font = `700 22px "JetBrains Mono", monospace`;
   const counterW = ctx.measureText(slideCounter).width + 32;
-  const counterH = 44;
-  ctx.fillStyle = palette.badgeBg;
+  const counterH = 42;
+  ctx.fillStyle = effectiveBadgeBg;
   drawRoundedRect(ctx, width - padX - counterW, headerY + 4, counterW, counterH, 10);
   ctx.fill();
-  ctx.fillStyle = palette.badgeText;
+  ctx.fillStyle = effectiveBadgeText;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(slideCounter, width - padX - counterW / 2, headerY + 4 + counterH / 2);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
 
-  // Bold-split accent bar on cover or CTA
+  // Bold-split accent bar on cover
   if (layoutStyle === 'bold-split' && isCover) {
     ctx.fillStyle = palette.accent;
-    ctx.fillRect(0, height - 18, width, 18);
+    ctx.fillRect(0, height - 16, width, 16);
   }
 
   // Main Slide Content Block
@@ -962,87 +1056,185 @@ export function renderCarouselSlideOnCanvas(
     fontStyle === 'bold-promo' ? headlineRaw.toUpperCase() : headlineRaw;
   const bodyRaw = slide.body.trim();
 
-  const isCentered = layoutStyle === 'minimal-frame' || isCta;
-  const textX = isCentered ? width / 2 : padX;
-  const maxTextW = isCentered ? contentWidth * 0.9 : contentWidth;
+  const footerY = height - padY - 56;
 
-  // Big editorial slide number watermark on content slides
-  if (!isCover && !isCta) {
-    ctx.font = `800 130px "JetBrains Mono", monospace`;
-    ctx.fillStyle = withAlpha(palette.accent, 0.16);
+  if (isSplitPhoto && slidePhotoImg) {
+    // SPLIT PHOTO LAYOUT: Crisp un-tinted photo card on top + clean brand typography below
+    const photoY = headerY + 70;
+    const photoH = Math.round(height * (aspectRatio === '4:5' ? 0.39 : 0.36));
+    const photoRadius = 20;
+
+    drawCoverImageInBox(ctx, slidePhotoImg, padX, photoY, contentWidth, photoH, photoRadius, photoFocusY);
+
+    ctx.strokeStyle = withAlpha(palette.accent, 0.35);
+    ctx.lineWidth = 2.5;
+    drawRoundedRect(ctx, padX, photoY, contentWidth, photoH, photoRadius);
+    ctx.stroke();
+
+    const isCentered = layoutStyle === 'minimal-frame' || isCta;
+    const textX = isCentered ? width / 2 : padX;
+    const maxTextW = isCentered ? contentWidth * 0.94 : contentWidth;
+
+    const kickerY = photoY + photoH + 34;
+    ctx.font = `700 20px "JetBrains Mono", monospace`;
+    ctx.fillStyle = palette.accent;
     ctx.textAlign = isCentered ? 'center' : 'left';
-    ctx.fillText(`0${slideIndex}`, textX, Math.round(height * 0.21));
-  }
+    ctx.fillText(kickerText, textX, kickerY);
 
-  // Kicker label
-  const kickerY = isCover
-    ? Math.round(height * 0.26)
-    : isCta
-    ? Math.round(height * 0.28)
-    : Math.round(height * 0.31);
-
-  ctx.font = `700 22px "JetBrains Mono", monospace`;
-  ctx.fillStyle = palette.accent;
-  ctx.textAlign = isCentered ? 'center' : 'left';
-  ctx.fillText(kickerText, textX, kickerY);
-
-  // Headline
-  const headlineSize = isCover ? 74 : isCta ? 66 : 58;
-  const headlineLH = Math.round(headlineSize * 1.18);
-  ctx.font = `${headingWeight} ${headlineSize}px ${headingFont}`;
-  ctx.fillStyle = palette.titleColor;
-  const headlineLines = wrapTextLines(ctx, renderedHeadline, maxTextW, 4);
-  const headlineStartY = kickerY + 46;
-  headlineLines.forEach((line, idx) => {
-    ctx.fillText(line, textX, headlineStartY + idx * headlineLH);
-  });
-
-  // Accent divider
-  const dividerY = headlineStartY + headlineLines.length * headlineLH + 26;
-  ctx.fillStyle = palette.accent;
-  if (isCentered) {
-    drawRoundedRect(ctx, width / 2 - 44, dividerY, 88, 7, 4);
-  } else {
-    drawRoundedRect(ctx, padX, dividerY, 88, 7, 4);
-  }
-  ctx.fill();
-
-  // Body text
-  if (bodyRaw) {
-    const bodySize = isCover ? 32 : 34;
-    const bodyLH = Math.round(bodySize * 1.46);
-    ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
-    ctx.fillStyle = palette.bodyColor;
-    const bodyLines = wrapTextLines(ctx, bodyRaw, maxTextW, isCover ? 4 : 6);
-    const bodyStartY = dividerY + 34;
-    bodyLines.forEach((line, idx) => {
-      ctx.fillText(line, textX, bodyStartY + idx * bodyLH);
+    const headlineSize = isCover ? 52 : aspectRatio === '1:1' ? 42 : 46;
+    const headlineLH = Math.round(headlineSize * 1.18);
+    ctx.font = `${headingWeight} ${headlineSize}px ${headingFont}`;
+    ctx.fillStyle = effectiveTitleColor;
+    const headlineLines = wrapTextLines(ctx, renderedHeadline, maxTextW, 3);
+    const headlineStartY = kickerY + 36;
+    headlineLines.forEach((line, idx) => {
+      ctx.fillText(line, textX, headlineStartY + idx * headlineLH);
     });
+
+    const dividerY = headlineStartY + headlineLines.length * headlineLH + 18;
+    ctx.fillStyle = palette.accent;
+    if (isCentered) {
+      drawRoundedRect(ctx, width / 2 - 40, dividerY, 80, 6, 3);
+    } else {
+      drawRoundedRect(ctx, padX, dividerY, 80, 6, 3);
+    }
+    ctx.fill();
+
+    if (bodyRaw) {
+      const bodyStartY = dividerY + 24;
+      const availableH = Math.max(0, footerY - 34 - bodyStartY);
+      const bodySize = aspectRatio === '1:1' ? 25 : 28;
+      const bodyLH = Math.round(bodySize * 1.42);
+      const maxLines = Math.max(1, Math.min(4, Math.floor(availableH / bodyLH)));
+      ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
+      ctx.fillStyle = effectiveBodyColor;
+      const bodyLines = wrapTextLines(ctx, bodyRaw, maxTextW, maxLines);
+      bodyLines.forEach((line, idx) => {
+        ctx.fillText(line, textX, bodyStartY + idx * bodyLH);
+      });
+    }
+  } else if (isFullBgPhoto) {
+    // FULL-BLEED CINEMATIC PHOTO LAYOUT: Open photo subject on top, legible typography anchored lower
+    const isCentered = layoutStyle === 'minimal-frame' || isCta;
+    const textX = isCentered ? width / 2 : padX;
+    const maxTextW = isCentered ? contentWidth * 0.92 : contentWidth;
+
+    const kickerY = Math.round(height * (aspectRatio === '4:5' ? 0.48 : 0.43));
+    ctx.font = `700 22px "JetBrains Mono", monospace`;
+    ctx.fillStyle = palette.accent;
+    ctx.textAlign = isCentered ? 'center' : 'left';
+    ctx.fillText(kickerText, textX, kickerY);
+
+    const headlineSize = isCover ? 64 : isCta ? 58 : 52;
+    const headlineLH = Math.round(headlineSize * 1.16);
+    ctx.font = `${headingWeight} ${headlineSize}px ${headingFont}`;
+    ctx.fillStyle = '#FFFFFF';
+    const headlineLines = wrapTextLines(ctx, renderedHeadline, maxTextW, 3);
+    const headlineStartY = kickerY + 40;
+    headlineLines.forEach((line, idx) => {
+      ctx.fillText(line, textX, headlineStartY + idx * headlineLH);
+    });
+
+    const dividerY = headlineStartY + headlineLines.length * headlineLH + 22;
+    ctx.fillStyle = palette.accent;
+    if (isCentered) {
+      drawRoundedRect(ctx, width / 2 - 44, dividerY, 88, 6, 3);
+    } else {
+      drawRoundedRect(ctx, padX, dividerY, 88, 6, 3);
+    }
+    ctx.fill();
+
+    if (bodyRaw) {
+      const bodyStartY = dividerY + 28;
+      const availableH = Math.max(0, footerY - 34 - bodyStartY);
+      const bodySize = aspectRatio === '1:1' ? 28 : 31;
+      const bodyLH = Math.round(bodySize * 1.44);
+      const maxLines = Math.max(1, Math.min(4, Math.floor(availableH / bodyLH)));
+      ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.90)';
+      const bodyLines = wrapTextLines(ctx, bodyRaw, maxTextW, maxLines);
+      bodyLines.forEach((line, idx) => {
+        ctx.fillText(line, textX, bodyStartY + idx * bodyLH);
+      });
+    }
+  } else {
+    // PURE EDITORIAL TYPOGRAPHY LAYOUT (no photo)
+    const isCentered = layoutStyle === 'minimal-frame' || isCta;
+    const textX = isCentered ? width / 2 : padX;
+    const maxTextW = isCentered ? contentWidth * 0.9 : contentWidth;
+
+    if (!isCover && !isCta) {
+      ctx.font = `800 130px "JetBrains Mono", monospace`;
+      ctx.fillStyle = withAlpha(palette.accent, 0.16);
+      ctx.textAlign = isCentered ? 'center' : 'left';
+      ctx.fillText(`0${slideIndex}`, textX, Math.round(height * 0.21));
+    }
+
+    const kickerY = isCover
+      ? Math.round(height * 0.26)
+      : isCta
+      ? Math.round(height * 0.28)
+      : Math.round(height * 0.31);
+
+    ctx.font = `700 22px "JetBrains Mono", monospace`;
+    ctx.fillStyle = palette.accent;
+    ctx.textAlign = isCentered ? 'center' : 'left';
+    ctx.fillText(kickerText, textX, kickerY);
+
+    const headlineSize = isCover ? 74 : isCta ? 66 : 58;
+    const headlineLH = Math.round(headlineSize * 1.18);
+    ctx.font = `${headingWeight} ${headlineSize}px ${headingFont}`;
+    ctx.fillStyle = effectiveTitleColor;
+    const headlineLines = wrapTextLines(ctx, renderedHeadline, maxTextW, 4);
+    const headlineStartY = kickerY + 46;
+    headlineLines.forEach((line, idx) => {
+      ctx.fillText(line, textX, headlineStartY + idx * headlineLH);
+    });
+
+    const dividerY = headlineStartY + headlineLines.length * headlineLH + 26;
+    ctx.fillStyle = palette.accent;
+    if (isCentered) {
+      drawRoundedRect(ctx, width / 2 - 44, dividerY, 88, 7, 4);
+    } else {
+      drawRoundedRect(ctx, padX, dividerY, 88, 7, 4);
+    }
+    ctx.fill();
+
+    if (bodyRaw) {
+      const bodySize = isCover ? 32 : 34;
+      const bodyLH = Math.round(bodySize * 1.46);
+      ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
+      ctx.fillStyle = effectiveBodyColor;
+      const bodyLines = wrapTextLines(ctx, bodyRaw, maxTextW, isCover ? 4 : 6);
+      const bodyStartY = dividerY + 34;
+      bodyLines.forEach((line, idx) => {
+        ctx.fillText(line, textX, bodyStartY + idx * bodyLH);
+      });
+    }
   }
 
   // Footer: Watermark + Swipe / CTA pill
-  const footerY = height - padY - 58;
-  ctx.strokeStyle = palette.lineColor;
+  ctx.strokeStyle = effectiveLineColor;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(padX, footerY - 22);
-  ctx.lineTo(width - padX, footerY - 22);
+  ctx.moveTo(padX, footerY - 20);
+  ctx.lineTo(width - padX, footerY - 20);
   ctx.stroke();
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.font = `600 22px "JetBrains Mono", monospace`;
-  ctx.fillStyle = palette.bodyColor;
+  ctx.fillStyle = effectiveBodyColor;
   ctx.fillText(watermarkText, padX, footerY + 26);
 
   const swipeLabel = isLast ? 'SIMPAN & SHARE ★' : 'GESER →';
   ctx.font = `700 22px "Plus Jakarta Sans", system-ui, sans-serif`;
   const pillW = ctx.measureText(swipeLabel).width + 44;
   const pillH = 52;
-  ctx.fillStyle = isLast || isCover ? palette.ctaBg : palette.badgeBg;
+  ctx.fillStyle = isLast || isCover ? palette.ctaBg : effectiveBadgeBg;
   drawRoundedRect(ctx, width - padX - pillW, footerY, pillW, pillH, 12);
   ctx.fill();
-  ctx.fillStyle = isLast || isCover ? palette.ctaText : palette.badgeText;
+  ctx.fillStyle = isLast || isCover ? palette.ctaText : effectiveBadgeText;
   ctx.textAlign = 'center';
   ctx.fillText(swipeLabel, width - padX - pillW / 2, footerY + pillH / 2);
   ctx.textAlign = 'left';

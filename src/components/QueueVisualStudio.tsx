@@ -1,4 +1,5 @@
 import {
+  Camera,
   Check,
   Copy,
   Download,
@@ -18,6 +19,7 @@ import {
   buildCarouselSlidesFromItem,
   BUILTIN_THEMES,
   extractCreativeCopy,
+  loadImageElementCached,
   RATIO_CONFIG,
   renderCarouselSlideOnCanvas,
   renderPosterOnCanvas,
@@ -26,6 +28,7 @@ import {
 import {
   getBrandVisualIdentity,
   type BrandBrain,
+  type CarouselPhotoLayout,
   type CarouselSlideDraft,
   type ContentQueueItem,
   type ImageAspectRatio,
@@ -194,25 +197,38 @@ export function QueueVisualStudio({
     logoLoadedTick,
   ]);
 
-  // Render live previews for all slides when in Carousel mode
+  // Render live previews for all slides when in Carousel mode (including per-slide photos)
   useEffect(() => {
     if (mode !== 'carousel') return;
-    const offscreen = document.createElement('canvas');
-    const previews = carouselSlides.map((slide, idx) => {
-      renderCarouselSlideOnCanvas(offscreen, {
-        activeBrand,
-        aspectRatio: carouselRatio,
-        theme,
-        layoutStyle,
-        fontStyle,
-        slide,
-        slideIndex: idx,
-        totalSlides: carouselSlides.length,
-        logoImg: logoImgRef.current,
+    let cancelled = false;
+    (async () => {
+      const loadedPhotos = await Promise.all(
+        carouselSlides.map((s) => loadImageElementCached(s.photoDataUrl))
+      );
+      if (cancelled) return;
+      const offscreen = document.createElement('canvas');
+      const previews = carouselSlides.map((slide, idx) => {
+        renderCarouselSlideOnCanvas(offscreen, {
+          activeBrand,
+          aspectRatio: carouselRatio,
+          theme,
+          layoutStyle,
+          fontStyle,
+          slide,
+          slideIndex: idx,
+          totalSlides: carouselSlides.length,
+          logoImg: logoImgRef.current,
+          slidePhotoImg: loadedPhotos[idx],
+        });
+        return offscreen.toDataURL('image/jpeg', 0.76);
       });
-      return offscreen.toDataURL('image/jpeg', 0.72);
-    });
-    setCarouselPreviewUrls(previews);
+      if (!cancelled) {
+        setCarouselPreviewUrls(previews);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [
     mode,
     carouselSlides,
@@ -225,8 +241,40 @@ export function QueueVisualStudio({
     logoLoadedTick,
   ]);
 
-  function renderCarouselSlideHighRes(slideIdx: number): string {
+  function resizePhotoFileToDataUrl(file: File, maxDim = 1600): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Gagal membaca file foto.'));
+      reader.onload = () => {
+        const rawUrl = String(reader.result || '');
+        const img = new Image();
+        img.onerror = () => reject(new Error('Format foto tidak dapat dibaca browser.'));
+        img.onload = () => {
+          const w0 = img.naturalWidth || img.width || 1;
+          const h0 = img.naturalHeight || img.height || 1;
+          const scale = Math.min(1, maxDim / Math.max(w0, h0));
+          const w = Math.max(320, Math.round(w0 * scale));
+          const h = Math.max(320, Math.round(h0 * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(rawUrl);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', 0.9));
+        };
+        img.src = rawUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function renderCarouselSlideHighResAsync(slideIdx: number): Promise<string> {
     const slide = carouselSlides[slideIdx];
+    const slidePhotoImg = await loadImageElementCached(slide.photoDataUrl);
     const offscreen = document.createElement('canvas');
     renderCarouselSlideOnCanvas(offscreen, {
       activeBrand,
@@ -238,12 +286,13 @@ export function QueueVisualStudio({
       slideIndex: slideIdx,
       totalSlides: carouselSlides.length,
       logoImg: logoImgRef.current,
+      slidePhotoImg,
     });
     return offscreen.toDataURL('image/jpeg', 0.93);
   }
 
-  function handleDownloadCarouselSlide(slideIdx: number) {
-    const dataUrl = renderCarouselSlideHighRes(slideIdx);
+  async function handleDownloadCarouselSlide(slideIdx: number) {
+    const dataUrl = await renderCarouselSlideHighResAsync(slideIdx);
     const link = document.createElement('a');
     const num = String(slideIdx + 1).padStart(2, '0');
     link.download = `carousel-${item.id}-slide-${num}.jpg`;
@@ -255,7 +304,7 @@ export function QueueVisualStudio({
 
   async function handleDownloadAllCarouselSlides() {
     for (let i = 0; i < carouselSlides.length; i++) {
-      handleDownloadCarouselSlide(i);
+      await handleDownloadCarouselSlide(i);
       await new Promise((r) => setTimeout(r, 140));
     }
     onNotify(`${carouselSlides.length} slide Carousel (.JPEG) mulai diunduh.`);
@@ -269,7 +318,7 @@ export function QueueVisualStudio({
 
     try {
       for (let i = 0; i < carouselSlides.length; i++) {
-        const dataUrl = renderCarouselSlideHighRes(i);
+        const dataUrl = await renderCarouselSlideHighResAsync(i);
         const res = await uploadQueueVisualMedia({ dataUrl, aspectRatio: carouselRatio });
         uploadedUrls.push(res.data.imageUrl);
         setCarouselUploadProgress({ done: i + 1, total: carouselSlides.length });
@@ -299,17 +348,103 @@ export function QueueVisualStudio({
 
   function handleChangeCarouselCount(nextCount: number) {
     setCarouselSlideCount(nextCount);
-    setCarouselSlides(buildCarouselSlidesFromItem(item, activeBrand, nextCount));
+    setCarouselSlides((prev) => {
+      const rebuilt = buildCarouselSlidesFromItem(item, activeBrand, nextCount);
+      return rebuilt.map((slide, idx) => ({
+        ...slide,
+        photoDataUrl: prev[idx]?.photoDataUrl,
+        photoLayout: prev[idx]?.photoLayout,
+        photoFocusY: prev[idx]?.photoFocusY,
+      }));
+    });
     setActiveSlideIndex(0);
   }
 
   function handleUpdateCarouselSlide(
     idx: number,
-    patch: Partial<Pick<CarouselSlideDraft, 'kicker' | 'headline' | 'body'>>
+    patch: Partial<
+      Pick<CarouselSlideDraft, 'kicker' | 'headline' | 'body' | 'photoDataUrl' | 'photoLayout' | 'photoFocusY'>
+    >
   ) {
     setCarouselSlides((prev) =>
       prev.map((s, i) => (i === idx ? { ...s, ...patch } : s))
     );
+  }
+
+  async function handleSingleSlidePhotoUpload(
+    slideIdx: number,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      setError('Ukuran satu file foto maksimal 15 MB.');
+      return;
+    }
+    try {
+      setError(null);
+      const dataUrl = await resizePhotoFileToDataUrl(file);
+      const existingLayout = carouselSlides[slideIdx]?.photoLayout ?? 'split-top';
+      handleUpdateCarouselSlide(slideIdx, {
+        photoDataUrl: dataUrl,
+        photoLayout: existingLayout,
+        photoFocusY: carouselSlides[slideIdx]?.photoFocusY ?? 35,
+      });
+      onNotify(`Foto berhasil dipasang di Slide 0${slideIdx + 1}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memuat foto untuk slide.');
+    }
+  }
+
+  async function handleBulkCarouselPhotosUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []).slice(0, carouselSlides.length);
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    try {
+      setError(null);
+      const dataUrls: string[] = [];
+      for (const file of files) {
+        if (file.size > 15 * 1024 * 1024) continue;
+        const dataUrl = await resizePhotoFileToDataUrl(file);
+        dataUrls.push(dataUrl);
+      }
+      if (dataUrls.length === 0) {
+        setError('Tidak ada foto valid yang dapat dimuat (maks. 15 MB per foto).');
+        return;
+      }
+      setCarouselSlides((prev) =>
+        prev.map((slide, idx) =>
+          dataUrls[idx]
+            ? {
+                ...slide,
+                photoDataUrl: dataUrls[idx],
+                photoLayout: slide.photoLayout ?? 'split-top',
+                photoFocusY: slide.photoFocusY ?? 35,
+              }
+            : slide
+        )
+      );
+      onNotify(
+        `${dataUrls.length} foto otomatis dipasang ke Slide 01–0${dataUrls.length}. Klik tiap slide untuk mengatur gaya Split/Full atau fokus wajah.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memuat beberapa foto sekaligus.');
+    }
+  }
+
+  function handleApplyPhotoToAllSlides(sourceSlide: CarouselSlideDraft) {
+    if (!sourceSlide.photoDataUrl) return;
+    setCarouselSlides((prev) =>
+      prev.map((s) => ({
+        ...s,
+        photoDataUrl: sourceSlide.photoDataUrl,
+        photoLayout: sourceSlide.photoLayout ?? 'split-top',
+        photoFocusY: sourceSlide.photoFocusY ?? 35,
+      }))
+    );
+    onNotify('Foto & gaya tampilan berhasil diterapkan ke seluruh slide carousel.');
   }
 
   function handleAddContentSlide() {
@@ -782,8 +917,8 @@ export function QueueVisualStudio({
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <div className="flex items-center gap-2">
                   <label className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg cursor-pointer">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>{bgPhotoSrc ? 'Ganti Foto Produk' : '+ Foto Produk (Opsional)'}</span>
+                    <Camera className="w-3.5 h-3.5 text-[#E87D1E]" />
+                    <span>{bgPhotoSrc ? 'Ganti Foto' : '+ Foto Kegiatan / BTS / Produk'}</span>
                     <input
                       type="file"
                       accept="image/png,image/jpeg,image/webp"
@@ -941,19 +1076,36 @@ export function QueueVisualStudio({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg cursor-pointer whitespace-nowrap">
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>Upload Banyak Foto (Slide 1–{carouselSlides.length})</span>
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={handleBulkCarouselPhotosUpload}
+                    className="hidden"
+                  />
+                </label>
                 <button
                   type="button"
                   onClick={() => {
-                    setCarouselSlides(
-                      buildCarouselSlidesFromItem(item, activeBrand, carouselSlideCount)
-                    );
+                    setCarouselSlides((prev) => {
+                      const rebuilt = buildCarouselSlidesFromItem(item, activeBrand, carouselSlideCount);
+                      return rebuilt.map((s, i) => ({
+                        ...s,
+                        photoDataUrl: prev[i]?.photoDataUrl,
+                        photoLayout: prev[i]?.photoLayout,
+                        photoFocusY: prev[i]?.photoFocusY,
+                      }));
+                    });
                     setActiveSlideIndex(0);
-                    onNotify('Slide carousel direset otomatis dari naskah konten.');
+                    onNotify('Teks slide carousel direset dari naskah (foto tetap terjaga).');
                   }}
                   className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Reset dari Naskah</span>
+                  <span>Reset Teks</span>
                 </button>
                 <button
                   type="button"
@@ -990,8 +1142,13 @@ export function QueueVisualStudio({
                     }`}
                   >
                     <div className="flex items-center justify-between px-1 pb-1 text-[11px]">
-                      <span className="font-mono font-bold text-[#162A47]">
-                        0{idx + 1} · {roleLabel}
+                      <span className="font-mono font-bold text-[#162A47] inline-flex items-center gap-1">
+                        <span>
+                          0{idx + 1} · {roleLabel}
+                        </span>
+                        {slide.photoDataUrl && (
+                          <Camera className="w-3 h-3 text-[#1A7A62]" aria-label="Ada foto" />
+                        )}
                       </span>
                       {isSelected && (
                         <span className="text-[10px] font-bold text-[#E87D1E]">Edit</span>
@@ -1036,6 +1193,112 @@ export function QueueVisualStudio({
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>Hapus Slide</span>
                       </button>
+                    )}
+                  </div>
+
+                  {/* Per-Slide Real Photography Controls */}
+                  <div className="p-3 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-[#162A47]">
+                        <Camera className="w-3.5 h-3.5 text-[#E87D1E]" />
+                        <span>Foto Aset Slide 0{safeIdx + 1} (Mengajar / Produksi / BTS)</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <label className="inline-flex items-center gap-1.5 h-7 px-2.5 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-md cursor-pointer">
+                          <Upload className="w-3 h-3" />
+                          <span>{selectedSlide.photoDataUrl ? 'Ganti Foto' : '+ Tambah Foto'}</span>
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            onChange={(e) => handleSingleSlidePhotoUpload(safeIdx, e)}
+                            className="hidden"
+                          />
+                        </label>
+                        {selectedSlide.photoDataUrl && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleApplyPhotoToAllSlides(selectedSlide)}
+                              className="h-7 px-2.5 text-xs font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-md"
+                            >
+                              Pakai di Semua Slide
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUpdateCarouselSlide(safeIdx, { photoDataUrl: undefined })
+                              }
+                              className="h-7 px-2 text-xs font-semibold text-[#DF5B42] hover:underline"
+                            >
+                              Hapus Foto
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {selectedSlide.photoDataUrl ? (
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-1.5 border-t border-[#E6DFD5] text-xs">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[#475569] font-semibold">Gaya Foto:</span>
+                          {(
+                            [
+                              { id: 'split-top', label: 'Foto Jernih (Split)' },
+                              { id: 'full-bg', label: 'Latar Penuh (Sinematik)' },
+                            ] as Array<{ id: CarouselPhotoLayout; label: string }>
+                          ).map((opt) => {
+                            const active = (selectedSlide.photoLayout ?? 'split-top') === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateCarouselSlide(safeIdx, { photoLayout: opt.id })
+                                }
+                                className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors ${
+                                  active
+                                    ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
+                                    : 'bg-white text-[#162A47] border-[#DDD4C7]'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="flex items-center gap-1">
+                          <span className="text-[#475569] font-semibold">Fokus Crop:</span>
+                          {[
+                            { val: 15, label: 'Atas' },
+                            { val: 45, label: 'Tengah' },
+                            { val: 82, label: 'Bawah' },
+                          ].map((pos) => {
+                            const currentFocus = selectedSlide.photoFocusY ?? 35;
+                            const active = Math.abs(currentFocus - pos.val) <= 18;
+                            return (
+                              <button
+                                key={pos.label}
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateCarouselSlide(safeIdx, { photoFocusY: pos.val })
+                                }
+                                className={`h-7 px-2 text-[11px] font-semibold rounded-md border transition-colors ${
+                                  active
+                                    ? 'bg-[#162A47] text-white border-[#162A47]'
+                                    : 'bg-white text-[#475569] border-[#DDD4C7]'
+                                }`}
+                              >
+                                {pos.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-[#64748B]">
+                        Belum ada foto di slide ini (tampilan tipografi bersih). Unggah foto kegiatan/BTS di sini, atau klik <strong>Upload Banyak Foto</strong> di atas untuk mengisi semua slide sekaligus.
+                      </p>
                     )}
                   </div>
 

@@ -525,12 +525,17 @@ export interface OrganicRehookOutput {
   variations: OrganicRehookVariation[];
 }
 
+export type CarouselPhotoLayout = 'split-top' | 'full-bg';
+
 export interface CarouselSlideDraft {
   id: string;
   role: 'cover' | 'content' | 'cta';
   kicker: string;
   headline: string;
   body: string;
+  photoDataUrl?: string;
+  photoLayout?: CarouselPhotoLayout;
+  photoFocusY?: number;
 }
 
 export interface ContentQueueItem {
