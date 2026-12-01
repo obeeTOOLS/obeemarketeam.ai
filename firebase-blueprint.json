@@ -1,0 +1,394 @@
+{
+  "entities": {
+    "WorkspaceMeta": {
+      "title": "WorkspaceMeta",
+      "description": "Root workspace metadata owned by a single authenticated user, storing active brand selection, shared Drive folder ID, and webhook routing profiles.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the workspace owner."
+        },
+        "activeBrandId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Currently selected Brand Brain ID."
+        },
+        "driveFolderId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Configured Google Drive asset folder ID."
+        },
+        "webhookProfiles": {
+          "type": "object",
+          "description": "Multi-client Webhook configuration (non-secret URLs and provider settings; auth tokens remain strictly in memory)."
+        },
+        "webhookLogs": {
+          "type": "array",
+          "description": "Recent webhook dispatch logs (bounded to 40 entries)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set on creation (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated on every write."
+        }
+      },
+      "required": ["ownerId", "activeBrandId", "createdAt", "updatedAt"]
+    },
+    "BrandBrainDoc": {
+      "title": "BrandBrainDoc",
+      "description": "A Brand Brain profile (business or personal brand) synced across the user's devices.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "brandName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "brandMode": {
+          "type": "string",
+          "enum": ["business", "personal"]
+        },
+        "personalProfile": {
+          "type": "object"
+        },
+        "showcaseProjects": {
+          "type": "array"
+        },
+        "industryNiche": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "productDetails": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "usp": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "targetAudience": {
+          "type": "object"
+        },
+        "toneOfVoice": {
+          "type": "object"
+        },
+        "competitors": {
+          "type": "array"
+        },
+        "defaultLanguage": {
+          "type": "string",
+          "enum": ["id", "en"]
+        },
+        "visualIdentity": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "brandName",
+        "industryNiche",
+        "productDetails",
+        "usp",
+        "targetAudience",
+        "toneOfVoice",
+        "competitors",
+        "defaultLanguage",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ContentQueueItemDoc": {
+      "title": "ContentQueueItemDoc",
+      "description": "A scheduled or draft content item in the 24/7 Content Queue.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "campaignId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "brandName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "agentSource": {
+          "type": "string",
+          "enum": ["orchestrator", "researcher", "copywriter", "ads", "seo", "analyst"]
+        },
+        "channel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "contentType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 40000
+        },
+        "metadataSummary": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Draft", "In Production", "Approved", "Scheduled", "Published"]
+        },
+        "scheduledFor": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "publishedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "publishedUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "carouselImageUrls": {
+          "type": "array"
+        },
+        "imageAspectRatio": {
+          "type": "string",
+          "enum": ["1:1", "4:5", "9:16", "16:9"]
+        },
+        "revisionCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "brandName",
+        "title",
+        "agentSource",
+        "channel",
+        "contentType",
+        "body",
+        "metadataSummary",
+        "status",
+        "scheduledFor",
+        "revisionCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CampaignKitDoc": {
+      "title": "CampaignKitDoc",
+      "description": "A generated multi-agent Campaign Kit persisted per user workspace.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "brandId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "brandName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "goal": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "adObjective": {
+          "type": "string",
+          "enum": ["Traffic", "Leads", "Sales"]
+        },
+        "language": {
+          "type": "string",
+          "enum": ["id", "en"]
+        },
+        "orchestratorBrief": {
+          "type": "object"
+        },
+        "marketResearch": {
+          "type": "object"
+        },
+        "contentStrategy": {
+          "type": "object"
+        },
+        "performanceAds": {
+          "type": "object"
+        },
+        "seoContent": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "brandId",
+        "brandName",
+        "goal",
+        "adObjective",
+        "language",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ContentCalendarDoc": {
+      "title": "ContentCalendarDoc",
+      "description": "A 30-day AI Content Calendar scoped to a Brand Brain inside the user's workspace.",
+      "type": "object",
+      "properties": {
+        "brandId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "monthTheme": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "startDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "strategyNote": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "slots": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "brandId",
+        "ownerId",
+        "monthTheme",
+        "startDate",
+        "strategyNote",
+        "slots",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/workspaces/{userId}": {
+      "schema": { "$ref": "#/entities/WorkspaceMeta" },
+      "description": "Root workspace metadata document for a single authenticated user."
+    },
+    "/workspaces/{userId}/brands/{brandId}": {
+      "schema": { "$ref": "#/entities/BrandBrainDoc" },
+      "description": "Brand Brain profiles owned by userId."
+    },
+    "/workspaces/{userId}/queue/{itemId}": {
+      "schema": { "$ref": "#/entities/ContentQueueItemDoc" },
+      "description": "24/7 Content Queue items owned by userId."
+    },
+    "/workspaces/{userId}/campaigns/{campaignId}": {
+      "schema": { "$ref": "#/entities/CampaignKitDoc" },
+      "description": "Generated multi-agent Campaign Kits owned by userId."
+    },
+    "/workspaces/{userId}/calendars/{brandId}": {
+      "schema": { "$ref": "#/entities/ContentCalendarDoc" },
+      "description": "30-Day AI Content Calendars keyed by brandId, owned by userId."
+    }
+  }
+}

@@ -1,4 +1,16 @@
-import { BookOpen, Menu, User, X } from 'lucide-react';
+import {
+  AlertCircle,
+  BookOpen,
+  CheckCircle2,
+  Cloud,
+  Loader2,
+  LogOut,
+  Menu,
+  RefreshCw,
+  User,
+  X,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { isPersonalBrand, type BrandBrain } from '../shared/marketingTypes';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -11,6 +23,19 @@ export type WorkspaceTab =
   | 'blueprint'
   | 'guide';
 
+export type CloudSyncStatus = 'signed-out' | 'syncing' | 'synced' | 'error';
+
+export interface CloudSyncNavProps {
+  status: CloudSyncStatus;
+  userEmail: string | null;
+  userName: string | null;
+  errorMessage: string | null;
+  isBusy: boolean;
+  onSignIn: () => void;
+  onSignOut: () => void;
+  onForceSync: () => void;
+}
+
 interface TopNavProps {
   activeTab: WorkspaceTab;
   onSelectTab: (tab: WorkspaceTab) => void;
@@ -22,6 +47,7 @@ interface TopNavProps {
   onOpenMobile: () => void;
   onCloseMobile: () => void;
   onNotify?: (message: string) => void;
+  cloudSync: CloudSyncNavProps;
 }
 
 const PRIMARY_NAV_ITEMS: Array<{ id: WorkspaceTab; label: string }> = [
@@ -32,6 +58,29 @@ const PRIMARY_NAV_ITEMS: Array<{ id: WorkspaceTab; label: string }> = [
   { id: 'queue', label: 'Content Queue' },
   { id: 'blueprint', label: 'Schema & Prompts' },
 ];
+
+function GoogleLogoSvg() {
+  return (
+    <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+      />
+    </svg>
+  );
+}
 
 export function TopNav({
   activeTab,
@@ -44,7 +93,22 @@ export function TopNav({
   onOpenMobile,
   onCloseMobile,
   onNotify,
+  cloudSync,
 }: TopNavProps) {
+  const [cloudMenuOpen, setCloudMenuOpen] = useState(false);
+  const cloudMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!cloudMenuOpen) return;
+    function handleClickOutside(e: MouseEvent) {
+      if (cloudMenuRef.current && !cloudMenuRef.current.contains(e.target as Node)) {
+        setCloudMenuOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [cloudMenuOpen]);
+
   return (
     <>
       {/* Signature Deep Navy Ecosystem Header */}
@@ -159,15 +223,118 @@ export function TopNav({
                 <span>Personal Brand</span>
               </span>
             )}
-            <span className="hidden md:inline text-[#CBD5E1]" aria-hidden="true">
+            <span className="hidden xl:inline text-[#CBD5E1]" aria-hidden="true">
               ·
             </span>
-            <span className="hidden md:inline text-xs text-[#475569] truncate max-w-md">
+            <span className="hidden xl:inline text-xs text-[#475569] truncate max-w-xs">
               {activeBrand.industryNiche}
             </span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {/* Cross-Device Cloud Sync Control */}
+            <div className="relative" ref={cloudMenuRef}>
+              {cloudSync.status === 'signed-out' ? (
+                <button
+                  type="button"
+                  onClick={cloudSync.onSignIn}
+                  disabled={cloudSync.isBusy}
+                  title="Masuk dengan akun Google untuk sinkronisasi otomatis antar Laptop, HP, dan Tablet"
+                  className="inline-flex items-center gap-2 h-8 px-3 text-xs font-semibold text-[#1F1F1F] bg-white hover:bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 shadow-xs"
+                >
+                  {cloudSync.isBusy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#162A47]" />
+                  ) : (
+                    <GoogleLogoSvg />
+                  )}
+                  <span>Sign in with Google</span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setCloudMenuOpen((prev) => !prev)}
+                    className={`inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                      cloudSync.status === 'error'
+                        ? 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA] hover:bg-[#FEE2E2]'
+                        : cloudSync.status === 'syncing'
+                        ? 'bg-[#FFF7ED] text-[#C65F0E] border-[#FED7AA] hover:bg-[#FFEDD5]'
+                        : 'bg-[#EEF7F4] text-[#14634F] border-[#B6DDD2] hover:bg-[#E1F2EC]'
+                    }`}
+                  >
+                    {cloudSync.status === 'syncing' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : cloudSync.status === 'error' ? (
+                      <AlertCircle className="w-3.5 h-3.5" />
+                    ) : (
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {cloudSync.status === 'syncing'
+                        ? 'Menyinkronkan...'
+                        : cloudSync.status === 'error'
+                        ? 'Cloud Sync Perlu Cek'
+                        : 'Cloud Sync Aktif'}
+                    </span>
+                  </button>
+
+                  {cloudMenuOpen && (
+                    <div className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] bg-white border border-[#E6DFD5] rounded-xl shadow-xl z-50 p-3.5 space-y-3 text-left">
+                      <div className="flex items-start gap-2.5">
+                        <div className="w-8 h-8 rounded-lg bg-[#EEF7F4] text-[#1A7A62] flex items-center justify-center shrink-0">
+                          <Cloud className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#162A47] truncate">
+                            {cloudSync.userName || 'Akun Google Terhubung'}
+                          </p>
+                          <p className="text-[11px] text-[#64748B] truncate">
+                            {cloudSync.userEmail || 'Sinkronisasi real-time aktif'}
+                          </p>
+                        </div>
+                      </div>
+
+                      {cloudSync.errorMessage ? (
+                        <p className="text-[11px] text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-2.5 py-2 leading-relaxed">
+                          {cloudSync.errorMessage}
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-[#475569] bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg px-2.5 py-2 leading-relaxed">
+                          Brand Brain, Content Queue, Kampanye, Kalender 30 Hari, dan Webhook otomatis tersinkronisasi di semua perangkat (Laptop, HP, & Tablet) yang masuk dengan akun ini.
+                        </p>
+                      )}
+
+                      <div className="flex flex-col gap-1.5 pt-1 border-t border-[#F0EAE1]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCloudMenuOpen(false);
+                            cloudSync.onForceSync();
+                          }}
+                          disabled={cloudSync.isBusy}
+                          className="w-full inline-flex items-center justify-center gap-2 h-8 px-3 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg transition-colors disabled:opacity-60"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>Sinkronkan Data Perangkat Ini → Cloud</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCloudMenuOpen(false);
+                            cloudSync.onSignOut();
+                          }}
+                          className="w-full inline-flex items-center justify-center gap-2 h-8 px-3 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] rounded-lg transition-colors"
+                        >
+                          <LogOut className="w-3.5 h-3.5" />
+                          <span>Keluar Cloud Sync</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
             <button
               type="button"
               onClick={() => onSelectTab('brand')}

@@ -1,0 +1,467 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Security Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function workspaceExists(userId) {
+      return exists(/databases/$(database)/documents/workspaces/$(userId));
+    }
+
+    function workspaceExistsOrCreated(userId) {
+      return exists(/databases/$(database)/documents/workspaces/$(userId))
+        || existsAfter(/databases/$(database)/documents/workspaces/$(userId));
+    }
+
+    function isOptionalBoundedString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalBoundedList(data, field, maxItems) {
+      return !(field in data) || (data[field] is list && data[field].size() <= maxItems);
+    }
+
+    function isOptionalMap(data, field) {
+      return !(field in data) || (data[field] is map);
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidWorkspaceMeta(data, userId) {
+      return data.keys().hasAll(['ownerId', 'activeBrandId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId',
+          'activeBrandId',
+          'driveFolderId',
+          'webhookProfiles',
+          'webhookLogs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && isValidId(data.activeBrandId)
+        && isOptionalBoundedString(data, 'driveFolderId', 128)
+        && isOptionalMap(data, 'webhookProfiles')
+        && isOptionalBoundedList(data, 'webhookLogs', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBrandBrain(data, userId, brandId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'brandName',
+          'industryNiche',
+          'productDetails',
+          'usp',
+          'targetAudience',
+          'toneOfVoice',
+          'competitors',
+          'defaultLanguage',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'brandName',
+          'brandMode',
+          'personalProfile',
+          'showcaseProjects',
+          'industryNiche',
+          'productDetails',
+          'usp',
+          'targetAudience',
+          'toneOfVoice',
+          'competitors',
+          'defaultLanguage',
+          'visualIdentity',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == brandId
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 120
+        && (!('brandMode' in data) || data.brandMode in ['business', 'personal'])
+        && isOptionalMap(data, 'personalProfile')
+        && isOptionalBoundedList(data, 'showcaseProjects', 25)
+        && data.industryNiche is string && data.industryNiche.size() <= 300
+        && data.productDetails is string && data.productDetails.size() <= 4000
+        && data.usp is string && data.usp.size() <= 2000
+        && data.targetAudience is map
+        && data.toneOfVoice is map
+        && data.competitors is list && data.competitors.size() <= 20
+        && (data.competitors.size() == 0 || data.competitors[0] is string)
+        && data.defaultLanguage in ['id', 'en']
+        && isOptionalMap(data, 'visualIdentity')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQueueItem(data, userId, itemId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'brandName',
+          'title',
+          'agentSource',
+          'channel',
+          'contentType',
+          'body',
+          'metadataSummary',
+          'status',
+          'scheduledFor',
+          'revisionCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'campaignId',
+          'brandName',
+          'title',
+          'agentSource',
+          'channel',
+          'contentType',
+          'body',
+          'metadataSummary',
+          'status',
+          'scheduledFor',
+          'publishedAt',
+          'publishedUrl',
+          'imageUrl',
+          'carouselImageUrls',
+          'imageAspectRatio',
+          'revisionCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == itemId
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && isOptionalBoundedString(data, 'campaignId', 128)
+        && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 120
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 300
+        && data.agentSource in ['orchestrator', 'researcher', 'copywriter', 'ads', 'seo', 'analyst']
+        && data.channel is string && data.channel.size() >= 1 && data.channel.size() <= 100
+        && data.contentType is string && data.contentType.size() >= 1 && data.contentType.size() <= 160
+        && data.body is string && data.body.size() <= 40000
+        && data.metadataSummary is string && data.metadataSummary.size() <= 400
+        && data.status in ['Draft', 'In Production', 'Approved', 'Scheduled', 'Published']
+        && data.scheduledFor is string && data.scheduledFor.size() <= 64
+        && isOptionalBoundedString(data, 'publishedAt', 64)
+        && isOptionalBoundedString(data, 'publishedUrl', 500)
+        && isOptionalBoundedString(data, 'imageUrl', 1000)
+        && isOptionalBoundedList(data, 'carouselImageUrls', 12)
+        && (!('carouselImageUrls' in data) || data.carouselImageUrls.size() == 0 || data.carouselImageUrls[0] is string)
+        && (!('imageAspectRatio' in data) || data.imageAspectRatio in ['1:1', '4:5', '9:16', '16:9'])
+        && data.revisionCount is number && data.revisionCount >= 0 && data.revisionCount <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCampaignKit(data, userId, campaignId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'brandId',
+          'brandName',
+          'goal',
+          'adObjective',
+          'language',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'brandId',
+          'brandName',
+          'goal',
+          'adObjective',
+          'language',
+          'orchestratorBrief',
+          'marketResearch',
+          'contentStrategy',
+          'performanceAds',
+          'seoContent',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == campaignId
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.brandId is string && data.brandId.size() >= 1 && data.brandId.size() <= 128
+        && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 120
+        && data.goal is string && data.goal.size() >= 1 && data.goal.size() <= 1000
+        && data.adObjective in ['Traffic', 'Leads', 'Sales']
+        && data.language in ['id', 'en']
+        && isOptionalMap(data, 'orchestratorBrief')
+        && isOptionalMap(data, 'marketResearch')
+        && isOptionalMap(data, 'contentStrategy')
+        && isOptionalMap(data, 'performanceAds')
+        && isOptionalMap(data, 'seoContent')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCalendar(data, userId, brandId) {
+      return data.keys().hasAll([
+          'brandId',
+          'ownerId',
+          'monthTheme',
+          'startDate',
+          'strategyNote',
+          'slots',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'brandId',
+          'ownerId',
+          'monthTheme',
+          'startDate',
+          'strategyNote',
+          'slots',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.brandId)
+        && data.brandId == brandId
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.monthTheme is string && data.monthTheme.size() >= 1 && data.monthTheme.size() <= 300
+        && data.startDate is string && data.startDate.size() >= 1 && data.startDate.size() <= 32
+        && data.strategyNote is string && data.strategyNote.size() <= 2000
+        && data.slots is list && data.slots.size() <= 60
+        && (data.slots.size() == 0 || data.slots[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Workspace Root Collection ---
+    match /workspaces/{userId} {
+      allow get: if isVerifiedOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId)
+        && isValidWorkspaceMeta(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidWorkspaceMeta(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['activeBrandId', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['driveFolderId', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['webhookProfiles', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['webhookLogs', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['activeBrandId', 'driveFolderId', 'webhookProfiles', 'webhookLogs', 'updatedAt'])
+        );
+      allow delete: if isVerifiedOwner(userId) && existing().ownerId == request.auth.uid;
+
+      // --- Subcollection: Brand Brains ---
+      match /brands/{brandId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(brandId) && existing().ownerId == request.auth.uid;
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(brandId)
+          && isValidBrandBrain(incoming(), userId, brandId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && workspaceExistsOrCreated(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(brandId)
+          && isValidBrandBrain(incoming(), userId, brandId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && workspaceExists(userId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'brandName',
+            'brandMode',
+            'personalProfile',
+            'showcaseProjects',
+            'industryNiche',
+            'productDetails',
+            'usp',
+            'targetAudience',
+            'toneOfVoice',
+            'competitors',
+            'defaultLanguage',
+            'visualIdentity',
+            'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(brandId)
+          && existing().ownerId == request.auth.uid
+          && workspaceExists(userId);
+      }
+
+      // --- Subcollection: 24/7 Content Queue ---
+      match /queue/{itemId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(itemId) && existing().ownerId == request.auth.uid;
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(itemId)
+          && isValidQueueItem(incoming(), userId, itemId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && workspaceExistsOrCreated(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(itemId)
+          && isValidQueueItem(incoming(), userId, itemId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && workspaceExists(userId)
+          && (
+            // Action: Status, Schedule & Publish Tracking Update
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'scheduledFor',
+              'publishedAt',
+              'publishedUrl',
+              'updatedAt'
+            ]) ||
+            // Action: Visual Poster / Carousel Attachment Update
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'imageUrl',
+              'carouselImageUrls',
+              'imageAspectRatio',
+              'updatedAt'
+            ]) ||
+            // Action: Full Content / Script / Guardrail Editor Update
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'campaignId',
+              'brandName',
+              'title',
+              'agentSource',
+              'channel',
+              'contentType',
+              'body',
+              'metadataSummary',
+              'status',
+              'scheduledFor',
+              'publishedAt',
+              'publishedUrl',
+              'imageUrl',
+              'carouselImageUrls',
+              'imageAspectRatio',
+              'revisionCount',
+              'updatedAt'
+            ])
+          );
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(itemId)
+          && existing().ownerId == request.auth.uid
+          && workspaceExists(userId);
+      }
+
+      // --- Subcollection: Multi-Agent Campaign Kits ---
+      match /campaigns/{campaignId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(campaignId) && existing().ownerId == request.auth.uid;
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(campaignId)
+          && isValidCampaignKit(incoming(), userId, campaignId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && workspaceExistsOrCreated(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(campaignId)
+          && isValidCampaignKit(incoming(), userId, campaignId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && workspaceExists(userId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'brandId',
+            'brandName',
+            'goal',
+            'adObjective',
+            'language',
+            'orchestratorBrief',
+            'marketResearch',
+            'contentStrategy',
+            'performanceAds',
+            'seoContent',
+            'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(campaignId)
+          && existing().ownerId == request.auth.uid
+          && workspaceExists(userId);
+      }
+
+      // --- Subcollection: 30-Day AI Content Calendars ---
+      match /calendars/{brandId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(brandId) && existing().ownerId == request.auth.uid;
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(brandId)
+          && isValidCalendar(incoming(), userId, brandId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && workspaceExistsOrCreated(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(brandId)
+          && isValidCalendar(incoming(), userId, brandId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().brandId == existing().brandId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && workspaceExists(userId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'monthTheme',
+            'startDate',
+            'strategyNote',
+            'slots',
+            'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(brandId)
+          && existing().ownerId == request.auth.uid
+          && workspaceExists(userId);
+      }
+    }
+  }
+}

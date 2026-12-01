@@ -24,7 +24,7 @@ import {
   Webhook,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { requestGuardrailAudit, requestWebhookPublish } from '../lib/apiClient';
 import {
   exportJsonFile,
@@ -32,14 +32,6 @@ import {
   exportQueueToMarkdown,
 } from '../lib/exporters';
 import { generateAndUploadAutoPoster } from '../lib/posterRenderer';
-import {
-  loadCalendarsByBrand,
-  loadWebhookLogs,
-  loadWebhookProfiles,
-  saveCalendarsByBrand,
-  saveWebhookLogs,
-  saveWebhookProfiles,
-} from '../lib/storage';
 import type {
   BrandBrain,
   BrandWebhookOverride,
@@ -70,6 +62,14 @@ interface ContentQueueViewProps {
   onAddItems: (items: ContentQueueItem[]) => void;
   onDeleteItem: (id: string) => void;
   onSendToSeoStudio?: (item: ContentQueueItem) => void;
+  calendarsByBrand: Record<string, ContentCalendarOutput>;
+  onSaveCalendar: (brandId: string, calendar: ContentCalendarOutput) => void;
+  webhookProfiles: WebhookProfilesStore;
+  onChangeWebhookProfiles: (
+    updater: (prev: WebhookProfilesStore) => WebhookProfilesStore
+  ) => void;
+  webhookLogs: WebhookDispatchLog[];
+  onAppendWebhookLog: (entry: WebhookDispatchLog) => void;
   onNotify: (message: string) => void;
 }
 
@@ -111,6 +111,12 @@ export function ContentQueueView({
   onAddItems,
   onDeleteItem,
   onSendToSeoStudio,
+  calendarsByBrand,
+  onSaveCalendar,
+  webhookProfiles,
+  onChangeWebhookProfiles,
+  webhookLogs,
+  onAppendWebhookLog,
   onNotify,
 }: ContentQueueViewProps) {
   const [subTab, setSubTab] = useState<'queue' | 'calendar' | 'webhook'>('queue');
@@ -131,16 +137,8 @@ export function ContentQueueView({
   );
   const [guardrailError, setGuardrailError] = useState<string | null>(null);
 
-  // Paket 2 + Multi-Account: 30-Day Calendars per brand + Multi-Client Webhook Profiles
-  const [calendarsByBrand, setCalendarsByBrand] = useState<Record<string, ContentCalendarOutput>>(
-    () => loadCalendarsByBrand()
-  );
-  const [webhookProfiles, setWebhookProfiles] = useState<WebhookProfilesStore>(() =>
-    loadWebhookProfiles()
-  );
   // Auth tokens per scope ('__shared__' or brandId) kept strictly in React session memory
   const [authTokensByScope, setAuthTokensByScope] = useState<Record<string, string>>({});
-  const [webhookLogs, setWebhookLogs] = useState<WebhookDispatchLog[]>(() => loadWebhookLogs());
   const [sendingWebhookId, setSendingWebhookId] = useState<string | null>(null);
   const [isSendingWebhookBatch, setIsSendingWebhookBatch] = useState(false);
   const [bulkPosterProgress, setBulkPosterProgress] = useState<{
@@ -148,18 +146,6 @@ export function ContentQueueView({
     total: number;
   } | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    saveCalendarsByBrand(calendarsByBrand);
-  }, [calendarsByBrand]);
-
-  useEffect(() => {
-    saveWebhookProfiles(webhookProfiles);
-  }, [webhookProfiles]);
-
-  useEffect(() => {
-    saveWebhookLogs(webhookLogs);
-  }, [webhookLogs]);
 
   function resolveWebhookTargetForBrand(brandId: string | undefined, fallbackBrandName: string) {
     const matchedBrand =
@@ -197,7 +183,7 @@ export function ContentQueueView({
   );
 
   function appendWebhookLog(entry: WebhookDispatchLog) {
-    setWebhookLogs((prev) => [entry, ...prev].slice(0, 20));
+    onAppendWebhookLog(entry);
   }
 
   async function dispatchToWebhook(
@@ -717,9 +703,7 @@ export function ContentQueueView({
             activeBrand={activeBrand}
             campaigns={campaigns}
             savedCalendar={calendarsByBrand[activeBrand.id] ?? null}
-            onSaveCalendar={(brandId, cal) =>
-              setCalendarsByBrand((prev) => ({ ...prev, [brandId]: cal }))
-            }
+            onSaveCalendar={onSaveCalendar}
             onAddQueueItems={onAddItems}
             onSwitchToQueue={() => setSubTab('queue')}
             onNotify={onNotify}
@@ -734,10 +718,10 @@ export function ContentQueueView({
             profiles={webhookProfiles}
             authTokensByScope={authTokensByScope}
             onChangeSharedConfig={(nextShared: WebhookConfig) =>
-              setWebhookProfiles((prev) => ({ ...prev, shared: nextShared }))
+              onChangeWebhookProfiles((prev) => ({ ...prev, shared: nextShared }))
             }
             onChangeBrandOverride={(brandId: string, nextOverride: BrandWebhookOverride) =>
-              setWebhookProfiles((prev) => ({
+              onChangeWebhookProfiles((prev) => ({
                 ...prev,
                 byBrand: { ...prev.byBrand, [brandId]: nextOverride },
               }))

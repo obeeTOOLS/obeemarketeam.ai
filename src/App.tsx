@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { useEffect, useRef, useState } from 'react';
 import { AnalystView } from './components/AnalystView';
 import { BlueprintView } from './components/BlueprintView';
 import { BrandBrainView } from './components/BrandBrainView';
@@ -7,27 +8,70 @@ import { ContentQueueView } from './components/ContentQueueView';
 import { GuideView } from './components/GuideView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SeoStudioView } from './components/SeoStudioView';
-import { TopNav, type WorkspaceTab } from './components/TopNav';
+import { TopNav, type CloudSyncStatus, type WorkspaceTab } from './components/TopNav';
 import { useAutoRotateSupport } from './hooks/useAutoRotateSupport';
+import {
+  clearKnownCloudTimestamps,
+  deleteCloudBrand,
+  deleteCloudQueueItem,
+  ensureCloudWorkspaceInitialized,
+  saveCloudWorkspaceMeta,
+  subscribeCloudWorkspace,
+  uploadBundleItemsToCloud,
+  upsertCloudBrand,
+  upsertCloudCalendar,
+  upsertCloudCampaign,
+  upsertCloudQueueItem,
+  upsertCloudQueueItems,
+  type LocalWorkspaceBundle,
+} from './lib/cloudSync';
 import { exportJsonFile } from './lib/exporters';
+import { auth } from './lib/firebase';
+import { signInForCloudSync, signOutGoogleDrive } from './lib/googleDriveAuth';
 import {
   buildWorkspaceBackupSnapshot,
   loadActiveBrandId,
   loadBrands,
+  loadCalendarsByBrand,
   loadCampaigns,
   loadQueue,
+  loadWebhookLogs,
+  loadWebhookProfiles,
   restoreWorkspaceBackupSnapshot,
   saveActiveBrandId,
   saveBrands,
+  saveCalendarsByBrand,
   saveCampaigns,
   saveQueue,
+  saveWebhookLogs,
+  saveWebhookProfiles,
   type WorkspaceBackupSnapshot,
 } from './lib/storage';
 import type {
   BrandBrain,
   CampaignKit,
+  ContentCalendarOutput,
   ContentQueueItem,
+  WebhookDispatchLog,
+  WebhookProfilesStore,
 } from './shared/marketingTypes';
+
+function formatCloudErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  if (raw.includes('auth/popup-blocked')) {
+    return 'Popup login diblokir browser. Izinkan popup lalu coba lagi.';
+  }
+  if (raw.includes('auth/unauthorized-domain')) {
+    return 'Domain aplikasi belum terdaftar di Firebase Authorized Domains.';
+  }
+  if (raw.includes('permission-denied') || raw.includes('Missing or insufficient permissions')) {
+    return 'Akses Cloud Sync ditolak. Pastikan email akun Google terverifikasi lalu masuk ulang.';
+  }
+  if (raw.includes('unavailable') || raw.includes('offline')) {
+    return 'Perangkat sedang offline. Perubahan tetap aman secara lokal dan akan tersinkronisasi saat online.';
+  }
+  return 'Gagal menyinkronkan ke Cloud. Coba klik Sinkronkan Ulang.';
+}
 
 export default function App() {
   useAutoRotateSupport();
@@ -44,11 +88,47 @@ export default function App() {
     () => loadCampaigns()[0]?.id ?? null
   );
   const [queueItems, setQueueItems] = useState<ContentQueueItem[]>(() => loadQueue());
+  const [calendarsByBrand, setCalendarsByBrand] = useState<Record<string, ContentCalendarOutput>>(
+    () => loadCalendarsByBrand()
+  );
+  const [webhookProfiles, setWebhookProfiles] = useState<WebhookProfilesStore>(() =>
+    loadWebhookProfiles()
+  );
+  const [webhookLogs, setWebhookLogs] = useState<WebhookDispatchLog[]>(() => loadWebhookLogs());
   const [pendingSeoQueueItemId, setPendingSeoQueueItemId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  // Real-time Cross-Device Cloud Sync State (Firebase Auth + Firestore)
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>('signed-out');
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [isCloudBusy, setIsCloudBusy] = useState(false);
+
+  const debouncedTimersRef = useRef<Map<string, number>>(new Map());
+  const pendingCloudActiveBrandRef = useRef<string | null>(null);
+  const latestBundleRef = useRef<LocalWorkspaceBundle>({
+    brands,
+    activeBrandId,
+    campaigns,
+    queue: queueItems,
+    calendarsByBrand,
+    webhookProfiles,
+    webhookLogs,
+  });
+
+  latestBundleRef.current = {
+    brands,
+    activeBrandId,
+    campaigns,
+    queue: queueItems,
+    calendarsByBrand,
+    webhookProfiles,
+    webhookLogs,
+  };
+
   const activeBrand = brands.find((b) => b.id === activeBrandId) ?? brands[0];
 
+  // Mirror all workspace collections to localStorage as fast offline cache
   useEffect(() => {
     saveBrands(brands);
   }, [brands]);
@@ -65,30 +145,311 @@ export default function App() {
     saveQueue(queueItems);
   }, [queueItems]);
 
+  useEffect(() => {
+    saveCalendarsByBrand(calendarsByBrand);
+  }, [calendarsByBrand]);
+
+  useEffect(() => {
+    saveWebhookProfiles(webhookProfiles);
+  }, [webhookProfiles]);
+
+  useEffect(() => {
+    saveWebhookLogs(webhookLogs);
+  }, [webhookLogs]);
+
+  function clearDebouncedTimers() {
+    for (const timerId of debouncedTimersRef.current.values()) {
+      window.clearTimeout(timerId);
+    }
+    debouncedTimersRef.current.clear();
+  }
+
+  function scheduleDebouncedCloudWrite(key: string, fn: () => Promise<void>, delayMs = 450) {
+    const existing = debouncedTimersRef.current.get(key);
+    if (existing) {
+      window.clearTimeout(existing);
+    }
+    const timerId = window.setTimeout(() => {
+      debouncedTimersRef.current.delete(key);
+      void fn().catch((err) => {
+        console.error('Cloud sync debounced write error:', err);
+        setCloudStatus('error');
+        setCloudError(formatCloudErrorMessage(err));
+      });
+    }, delayMs);
+    debouncedTimersRef.current.set(key, timerId);
+  }
+
+  function runImmediateCloudWrite(fn: (uid: string) => Promise<void>) {
+    if (!cloudUser || !cloudUser.emailVerified) return;
+    const uid = cloudUser.uid;
+    void fn(uid).catch((err) => {
+      console.error('Cloud sync write error:', err);
+      setCloudStatus('error');
+      setCloudError(formatCloudErrorMessage(err));
+    });
+  }
+
   function notify(message: string) {
     setToastMessage(message);
     window.clearTimeout((window as unknown as { __toastTimer?: number }).__toastTimer);
     (window as unknown as { __toastTimer?: number }).__toastTimer = window.setTimeout(() => {
       setToastMessage(null);
-    }, 3500);
+    }, 4000);
+  }
+
+  // Subscribe to Firebase Auth & real-time Firestore workspace listeners
+  useEffect(() => {
+    let cancelled = false;
+    let unsubCloud: (() => void) | null = null;
+
+    const unsubAuth = onAuthStateChanged(auth, async (user) => {
+      if (unsubCloud) {
+        unsubCloud();
+        unsubCloud = null;
+      }
+      clearDebouncedTimers();
+
+      if (!user) {
+        clearKnownCloudTimestamps();
+        setCloudUser(null);
+        setCloudStatus('signed-out');
+        setCloudError(null);
+        return;
+      }
+
+      setCloudUser(user);
+
+      if (!user.emailVerified) {
+        setCloudStatus('error');
+        setCloudError('Email akun Google belum terverifikasi. Verifikasi email untuk mengaktifkan Cloud Sync.');
+        return;
+      }
+
+      setCloudStatus('syncing');
+      setCloudError(null);
+
+      try {
+        const initResult = await ensureCloudWorkspaceInitialized(
+          user.uid,
+          latestBundleRef.current
+        );
+        if (cancelled) return;
+
+        if (initResult.migratedFromLocal) {
+          notify(
+            `Cloud Sync aktif! ${initResult.itemCount} data lokal dari perangkat ini berhasil diunggah ke Cloud.`
+          );
+        }
+
+        unsubCloud = subscribeCloudWorkspace(user.uid, {
+          onMeta: (meta) => {
+            if (cancelled) return;
+            if (meta.webhookProfiles) {
+              setWebhookProfiles(meta.webhookProfiles);
+            }
+            if (meta.webhookLogs) {
+              setWebhookLogs(meta.webhookLogs);
+            }
+            if (meta.activeBrandId) {
+              pendingCloudActiveBrandRef.current = meta.activeBrandId;
+              setBrands((currentBrands) => {
+                if (currentBrands.some((b) => b.id === meta.activeBrandId)) {
+                  setActiveBrandId(meta.activeBrandId);
+                }
+                return currentBrands;
+              });
+            }
+            setCloudStatus('synced');
+            setCloudError(null);
+          },
+          onBrands: (cloudBrands) => {
+            if (cancelled || cloudBrands.length === 0) return;
+            setBrands(cloudBrands);
+            setActiveBrandId((prevId) => {
+              const preferred = pendingCloudActiveBrandRef.current;
+              if (preferred && cloudBrands.some((b) => b.id === preferred)) {
+                return preferred;
+              }
+              if (cloudBrands.some((b) => b.id === prevId)) {
+                return prevId;
+              }
+              return cloudBrands[0].id;
+            });
+            setCloudStatus('synced');
+            setCloudError(null);
+          },
+          onQueue: (cloudQueue) => {
+            if (cancelled) return;
+            setQueueItems(cloudQueue);
+            setCloudStatus('synced');
+            setCloudError(null);
+          },
+          onCampaigns: (cloudCampaigns) => {
+            if (cancelled) return;
+            setCampaigns(cloudCampaigns);
+            setActiveCampaignId((prev) => {
+              if (prev && cloudCampaigns.some((c) => c.id === prev)) return prev;
+              return cloudCampaigns[0]?.id ?? null;
+            });
+            setCloudStatus('synced');
+            setCloudError(null);
+          },
+          onCalendars: (cloudCalendars) => {
+            if (cancelled) return;
+            setCalendarsByBrand(cloudCalendars);
+            setCloudStatus('synced');
+            setCloudError(null);
+          },
+          onError: (err) => {
+            if (cancelled) return;
+            console.error('Cloud workspace listener error:', err);
+            setCloudStatus('error');
+            setCloudError(formatCloudErrorMessage(err));
+          },
+        });
+
+        setCloudStatus('synced');
+      } catch (err) {
+        if (cancelled) return;
+        console.error('Cloud workspace initialization error:', err);
+        setCloudStatus('error');
+        setCloudError(formatCloudErrorMessage(err));
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      clearDebouncedTimers();
+      if (unsubCloud) unsubCloud();
+      unsubAuth();
+    };
+  }, []);
+
+  async function handleCloudSignIn() {
+    setIsCloudBusy(true);
+    setCloudError(null);
+    try {
+      const { user, hasDriveAccess } = await signInForCloudSync();
+      notify(
+        hasDriveAccess
+          ? `Terhubung sebagai ${user.email || 'Akun Google'} (Cloud Sync + Google Drive aktif).`
+          : `Terhubung sebagai ${user.email || 'Akun Google'} (Cloud Sync aktif).`
+      );
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err ?? '');
+      if (raw.includes('auth/popup-closed-by-user') || raw.includes('auth/cancelled-popup-request')) {
+        return;
+      }
+      const friendly = formatCloudErrorMessage(err);
+      setCloudError(friendly);
+      notify(friendly);
+    } finally {
+      setIsCloudBusy(false);
+    }
+  }
+
+  async function handleCloudSignOut() {
+    setIsCloudBusy(true);
+    try {
+      clearDebouncedTimers();
+      clearKnownCloudTimestamps();
+      await signOutGoogleDrive();
+      notify('Cloud Sync dinonaktifkan di perangkat ini. Data lokal tetap tersimpan aman.');
+    } catch (err) {
+      console.error('Sign out error:', err);
+      notify('Gagal keluar dari akun Google. Coba lagi.');
+    } finally {
+      setIsCloudBusy(false);
+    }
+  }
+
+  async function handleForceSyncLocalToCloud() {
+    if (!cloudUser || !cloudUser.emailVerified) return;
+    setIsCloudBusy(true);
+    setCloudStatus('syncing');
+    setCloudError(null);
+    try {
+      const bundle = latestBundleRef.current;
+      const count = await uploadBundleItemsToCloud(cloudUser.uid, bundle);
+      await saveCloudWorkspaceMeta(cloudUser.uid, {
+        activeBrandId: bundle.activeBrandId,
+        webhookProfiles: bundle.webhookProfiles,
+        webhookLogs: bundle.webhookLogs,
+      });
+      setCloudStatus('synced');
+      notify(`Sinkronisasi selesai! ${count} item dari perangkat ini sudah diperbarui di Cloud.`);
+    } catch (err) {
+      console.error('Force sync error:', err);
+      const friendly = formatCloudErrorMessage(err);
+      setCloudStatus('error');
+      setCloudError(friendly);
+      notify(friendly);
+    } finally {
+      setIsCloudBusy(false);
+    }
+  }
+
+  function handleSelectBrand(id: string, showToast = false) {
+    setActiveBrandId(id);
+    pendingCloudActiveBrandRef.current = id;
+    runImmediateCloudWrite((uid) =>
+      saveCloudWorkspaceMeta(uid, {
+        activeBrandId: id,
+        webhookProfiles: latestBundleRef.current.webhookProfiles,
+        webhookLogs: latestBundleRef.current.webhookLogs,
+      })
+    );
+    if (showToast) {
+      const selected = brands.find((b) => b.id === id);
+      if (selected) {
+        notify(`Konteks aktif beralih ke Brand Brain "${selected.brandName}".`);
+      }
+    }
   }
 
   function handleSaveBrand(updated: BrandBrain) {
     setBrands((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+    if (cloudUser && cloudUser.emailVerified) {
+      const uid = cloudUser.uid;
+      scheduleDebouncedCloudWrite(`brand:${updated.id}`, () => upsertCloudBrand(uid, updated), 450);
+    }
   }
 
   function handleCreateBrand(brand: BrandBrain) {
     setBrands((prev) => [brand, ...prev]);
     setActiveBrandId(brand.id);
+    pendingCloudActiveBrandRef.current = brand.id;
+    runImmediateCloudWrite(async (uid) => {
+      await upsertCloudBrand(uid, brand);
+      await saveCloudWorkspaceMeta(uid, {
+        activeBrandId: brand.id,
+        webhookProfiles: latestBundleRef.current.webhookProfiles,
+        webhookLogs: latestBundleRef.current.webhookLogs,
+      });
+    });
   }
 
   function handleDeleteBrand(id: string) {
+    let nextActiveId = activeBrandId;
     setBrands((prev) => {
       const next = prev.filter((b) => b.id !== id);
       if (next.length > 0 && activeBrandId === id) {
-        setActiveBrandId(next[0].id);
+        nextActiveId = next[0].id;
+        setActiveBrandId(nextActiveId);
+        pendingCloudActiveBrandRef.current = nextActiveId;
       }
       return next;
+    });
+    runImmediateCloudWrite(async (uid) => {
+      await deleteCloudBrand(uid, id);
+      if (nextActiveId !== id) {
+        await saveCloudWorkspaceMeta(uid, {
+          activeBrandId: nextActiveId,
+          webhookProfiles: latestBundleRef.current.webhookProfiles,
+          webhookLogs: latestBundleRef.current.webhookLogs,
+        });
+      }
     });
   }
 
@@ -100,18 +461,71 @@ export default function App() {
       }
       return [kit, ...prev];
     });
+    runImmediateCloudWrite((uid) => upsertCloudCampaign(uid, kit));
   }
 
   function handleAddQueueItems(items: ContentQueueItem[]) {
     setQueueItems((prev) => [...items, ...prev]);
+    runImmediateCloudWrite((uid) => upsertCloudQueueItems(uid, items));
   }
 
   function handleUpdateQueueItem(updated: ContentQueueItem) {
     setQueueItems((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+    if (cloudUser && cloudUser.emailVerified) {
+      const uid = cloudUser.uid;
+      scheduleDebouncedCloudWrite(`queue:${updated.id}`, () => upsertCloudQueueItem(uid, updated), 450);
+    }
   }
 
   function handleDeleteQueueItem(id: string) {
+    const timer = debouncedTimersRef.current.get(`queue:${id}`);
+    if (timer) {
+      window.clearTimeout(timer);
+      debouncedTimersRef.current.delete(`queue:${id}`);
+    }
     setQueueItems((prev) => prev.filter((item) => item.id !== id));
+    runImmediateCloudWrite((uid) => deleteCloudQueueItem(uid, id));
+  }
+
+  function handleSaveCalendar(brandId: string, calendar: ContentCalendarOutput) {
+    setCalendarsByBrand((prev) => ({ ...prev, [brandId]: calendar }));
+    runImmediateCloudWrite((uid) => upsertCloudCalendar(uid, brandId, calendar));
+  }
+
+  function handleChangeWebhookProfiles(
+    updater: (prev: WebhookProfilesStore) => WebhookProfilesStore
+  ) {
+    setWebhookProfiles((prev) => {
+      const next = updater(prev);
+      if (cloudUser && cloudUser.emailVerified) {
+        const uid = cloudUser.uid;
+        scheduleDebouncedCloudWrite(
+          'meta:webhooks',
+          () =>
+            saveCloudWorkspaceMeta(uid, {
+              activeBrandId: latestBundleRef.current.activeBrandId,
+              webhookProfiles: next,
+              webhookLogs: latestBundleRef.current.webhookLogs,
+            }),
+          500
+        );
+      }
+      return next;
+    });
+  }
+
+  function handleAppendWebhookLog(entry: WebhookDispatchLog) {
+    setWebhookLogs((prev) => {
+      const next = [entry, ...prev].slice(0, 20);
+      runImmediateCloudWrite((uid) =>
+        saveCloudWorkspaceMeta(uid, {
+          activeBrandId: latestBundleRef.current.activeBrandId,
+          webhookProfiles: latestBundleRef.current.webhookProfiles,
+          webhookLogs: next,
+        })
+      );
+      return next;
+    });
   }
 
   function handleOpenQueueItemInSeo(item: ContentQueueItem) {
@@ -119,7 +533,7 @@ export default function App() {
       (b) => b.brandName.toLowerCase() === item.brandName.toLowerCase()
     );
     if (matchedBrand && matchedBrand.id !== activeBrandId) {
-      setActiveBrandId(matchedBrand.id);
+      handleSelectBrand(matchedBrand.id, false);
     }
     setPendingSeoQueueItemId(item.id);
     setActiveTab('seo');
@@ -144,9 +558,45 @@ export default function App() {
     restoreWorkspaceBackupSnapshot(snapshot);
     setBrands(snapshot.brands);
     setActiveBrandId(snapshot.activeBrandId);
+    pendingCloudActiveBrandRef.current = snapshot.activeBrandId;
     setCampaigns(snapshot.campaigns);
     setActiveCampaignId(snapshot.campaigns[0]?.id ?? null);
     setQueueItems(snapshot.queue);
+    setCalendarsByBrand(snapshot.calendarsByBrand);
+    setWebhookProfiles(snapshot.webhookProfiles);
+
+    if (cloudUser && cloudUser.emailVerified) {
+      const uid = cloudUser.uid;
+      void (async () => {
+        try {
+          setCloudStatus('syncing');
+          await uploadBundleItemsToCloud(uid, {
+            brands: snapshot.brands,
+            activeBrandId: snapshot.activeBrandId,
+            campaigns: snapshot.campaigns,
+            queue: snapshot.queue,
+            calendarsByBrand: snapshot.calendarsByBrand,
+            webhookProfiles: snapshot.webhookProfiles,
+            webhookLogs: latestBundleRef.current.webhookLogs,
+          });
+          await saveCloudWorkspaceMeta(uid, {
+            activeBrandId: snapshot.activeBrandId,
+            webhookProfiles: snapshot.webhookProfiles,
+            webhookLogs: latestBundleRef.current.webhookLogs,
+          });
+          setCloudStatus('synced');
+          notify(
+            `Workspace dipulihkan & disinkronkan ke Cloud (${snapshot.brands.length} Brand, ${snapshot.queue.length} Queue).`
+          );
+        } catch (err) {
+          console.error('Restore cloud sync error:', err);
+          setCloudStatus('error');
+          setCloudError(formatCloudErrorMessage(err));
+        }
+      })();
+      return;
+    }
+
     notify(
       `Workspace dipulihkan: ${snapshot.brands.length} Brand, ${snapshot.queue.length} Queue, dan ${Object.keys(snapshot.calendarsByBrand).length} Kalender 30 Hari aktif!`
     );
@@ -159,18 +609,22 @@ export default function App() {
         onSelectTab={setActiveTab}
         brands={brands}
         activeBrand={activeBrand}
-        onSelectBrand={(id) => {
-          setActiveBrandId(id);
-          const selected = brands.find((b) => b.id === id);
-          if (selected) {
-            notify(`Konteks aktif beralih ke Brand Brain "${selected.brandName}".`);
-          }
-        }}
+        onSelectBrand={(id) => handleSelectBrand(id, true)}
         queueCount={queueItems.length}
         mobileOpen={mobileMenuOpen}
         onOpenMobile={() => setMobileMenuOpen(true)}
         onCloseMobile={() => setMobileMenuOpen(false)}
         onNotify={notify}
+        cloudSync={{
+          status: cloudStatus,
+          userEmail: cloudUser?.email ?? null,
+          userName: cloudUser?.displayName ?? null,
+          errorMessage: cloudError,
+          isBusy: isCloudBusy,
+          onSignIn: () => void handleCloudSignIn(),
+          onSignOut: () => void handleCloudSignOut(),
+          onForceSync: () => void handleForceSyncLocalToCloud(),
+        }}
       />
 
       <main className="flex-1 w-full max-w-7xl mx-auto pwa-safe-x py-5 sm:py-6 pwa-safe-bottom">
@@ -194,7 +648,7 @@ export default function App() {
               campaigns: campaigns.length,
               queue: queueItems.length,
             }}
-            onSelectBrand={setActiveBrandId}
+            onSelectBrand={(id) => handleSelectBrand(id, false)}
             onSaveBrand={handleSaveBrand}
             onCreateBrand={handleCreateBrand}
             onDeleteBrand={handleDeleteBrand}
@@ -229,7 +683,7 @@ export default function App() {
           <ContentQueueView
             brands={brands}
             activeBrand={activeBrand}
-            onSelectBrand={setActiveBrandId}
+            onSelectBrand={(id) => handleSelectBrand(id, false)}
             campaigns={campaigns}
             items={queueItems}
             onUpdateItem={handleUpdateQueueItem}
@@ -237,6 +691,12 @@ export default function App() {
             onAddItems={handleAddQueueItems}
             onDeleteItem={handleDeleteQueueItem}
             onSendToSeoStudio={handleOpenQueueItemInSeo}
+            calendarsByBrand={calendarsByBrand}
+            onSaveCalendar={handleSaveCalendar}
+            webhookProfiles={webhookProfiles}
+            onChangeWebhookProfiles={handleChangeWebhookProfiles}
+            webhookLogs={webhookLogs}
+            onAppendWebhookLog={handleAppendWebhookLog}
             onNotify={notify}
           />
         )}

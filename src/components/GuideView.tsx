@@ -16,14 +16,14 @@ const WORKFLOW_STEPS: Array<{
 }> = [
   {
     step: 'Langkah 01',
-    title: 'Setup Brand Brain, Mode Personal & Showcase Vault',
+    title: 'Cloud Sync Lintas Perangkat, Brand Brain & Showcase Vault',
     accent: 'teal',
     description:
-      'Semua agen AI membaca konteks merek dari Brand Brain secara otomatis. Isi sekali agar setiap riset, kalender, caption, poster, artikel, dan script video selalu konsisten.',
+      'Masuk sekali dengan akun Google agar seluruh Brand Brain, Content Queue, Kampanye, Kalender 30 Hari, dan Webhook otomatis tersinkronisasi real-time di Laptop, HP, dan Tablet.',
     howTo: [
-      'Pilih Mode Bisnis (untuk klien/brand) atau Mode Personal Brand (sudut pandang orang pertama founder/kreator dengan kata ganti aku/saya/gua).',
-      'Gunakan Auto-Ingest dari URL Website/IG/TikTok, atur Identitas Visual, dan tambahkan proyek nyata di Showcase Vault agar AI memakai studi kasus lapangan Anda.',
-      'Gunakan tombol "Backup & Restore" di pojok kanan atas Brand Brain untuk mengunduh atau memindahkan seluruh data workspace (.json) antara Laptop & HP PWA.',
+      'Klik tombol "Sign in with Google" di bar atas pada perangkat utama (Laptop) untuk otomatis mengunggah seluruh data lokal ke Cloud Sync, lalu masuk dengan akun Google yang sama di HP & Tablet.',
+      'Pilih Mode Bisnis (untuk klien/brand) atau Mode Personal Brand (sudut pandang orang pertama founder/kreator), gunakan Auto-Ingest URL, atur Identitas Visual, dan isi Showcase Vault.',
+      'Tetap tersedia tombol "Backup & Restore (.json)" di Brand Brain untuk arsip manual — memulihkan backup saat Cloud Sync aktif juga langsung memperbarui semua perangkat.',
     ],
     actionLabel: 'Buka Brand Brain',
     targetTab: 'brand',
