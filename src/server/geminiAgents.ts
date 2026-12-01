@@ -248,10 +248,12 @@ async function generateStructuredJson<T>(params: {
   schema: Schema;
   thinkingLevelOverride?: ThinkingLevel;
   primaryTimeoutMs?: number;
+  fallbackTimeoutMs?: number;
 }): Promise<T> {
   const resolvedContents: MultimodalContents = params.contents ?? params.userPrompt ?? '';
   const resolvedThinking = params.thinkingLevelOverride ?? AGENT_THINKING_LEVEL[params.agent];
-  const primaryTimeoutMs = params.primaryTimeoutMs ?? 24_000;
+  const primaryTimeoutMs = params.primaryTimeoutMs ?? 28_000;
+  const fallbackTimeoutMs = params.fallbackTimeoutMs ?? 22_000;
   let lastError: unknown;
   let shouldFallback = false;
 
@@ -294,7 +296,7 @@ async function generateStructuredJson<T>(params: {
           systemInstruction: params.systemInstruction,
           contents: resolvedContents,
           schema: params.schema,
-          timeoutMs: 16_000,
+          timeoutMs: fallbackTimeoutMs,
         });
       } catch (fbErr) {
         lastError = fbErr;
@@ -895,6 +897,7 @@ export async function runBrandBrainUrlIngest(params: {
     model: AGENT_MODELS.researcher,
     thinkingLevelOverride: ThinkingLevel.LOW,
     primaryTimeoutMs: 18_000,
+    fallbackTimeoutMs: 16_000,
     systemInstruction,
     userPrompt,
     schema: brandBrainIngestSchema,
@@ -1000,6 +1003,50 @@ function buildCalendarDateSequence(startDate: string, totalSlots: number): Array
   return rows;
 }
 
+function assignCalendarPillars(totalSlots: number, personalMode: boolean): string[] {
+  const pattern = personalMode
+    ? [
+        'Awareness',
+        'Engagement',
+        'Awareness',
+        'Social Proof',
+        'Engagement',
+        'Awareness',
+        'Engagement',
+        'Social Proof',
+        'Awareness',
+        'Conversion',
+      ]
+    : [
+        'Awareness',
+        'Engagement',
+        'Social Proof',
+        'Conversion',
+        'Awareness',
+        'Engagement',
+        'Conversion',
+        'Social Proof',
+        'Awareness',
+        'Conversion',
+      ];
+  return Array.from({ length: totalSlots }, (_, idx) => pattern[idx % pattern.length]);
+}
+
+function splitIntoBalancedChunks<T>(items: T[], maxChunkSize: number): T[][] {
+  if (items.length <= maxChunkSize) return [items];
+  const chunkCount = Math.ceil(items.length / maxChunkSize);
+  const baseSize = Math.floor(items.length / chunkCount);
+  const remainder = items.length % chunkCount;
+  const chunks: T[][] = [];
+  let cursor = 0;
+  for (let i = 0; i < chunkCount; i++) {
+    const size = baseSize + (i < remainder ? 1 : 0);
+    chunks.push(items.slice(cursor, cursor + size));
+    cursor += size;
+  }
+  return chunks;
+}
+
 export async function runContentCalendarGenerator(params: {
   brand: BrandBrain;
   monthTheme: string;
@@ -1013,8 +1060,15 @@ export async function runContentCalendarGenerator(params: {
   const safeChannels =
     params.channels.length > 0 ? params.channels.slice(0, 6) : ['Instagram', 'TikTok', 'Email'];
   const datePlan = buildCalendarDateSequence(params.startDate, safeSlots);
-
   const personalMode = isPersonalBrand(params.brand);
+  const pillarPlan = assignCalendarPillars(safeSlots, personalMode);
+
+  const enrichedPlan = datePlan.map((row, idx) => ({
+    ...row,
+    pillar: pillarPlan[idx],
+    suggestedChannel: safeChannels[idx % safeChannels.length],
+  }));
+
   const systemInstruction = [
     personalMode
       ? 'You are a Senior Personal Brand Content Director orchestrating a 30-day authentic Founder / Creator multi-channel content calendar.'
@@ -1023,48 +1077,83 @@ export async function runContentCalendarGenerator(params: {
     '',
     'CALENDAR RULES:',
     personalMode
-      ? '1. Distribute posts strategically across the 4 pillars with authentic Personal Brand framing: Awareness (~40% Behind-the-Scenes & Field Stories), Engagement (~30% Candid Industry Opinions & Practical Tips), Social Proof (~20% Founder Journey, Client Wins & Community Collaborations), and Conversion (~10% Subtle Soft-Mention / Invitation to collaborate or explore affiliated work).'
-      : '1. Distribute posts strategically across 4 pillars: Awareness (~30%), Engagement (~25%), Social Proof (~20%), and Conversion (~25%).',
+      ? '1. Follow the assigned pillar for each slot with authentic Personal Brand framing: Awareness (Behind-the-Scenes & Field Stories), Engagement (Candid Industry Opinions & Practical Tips), Social Proof (Founder Journey, Client Wins & Community Collaborations), and Conversion (Subtle Soft-Mention / Invitation to collaborate or explore affiliated work).'
+      : '1. Follow the assigned pillar for each slot cleanly across Awareness, Engagement, Social Proof, and Conversion.',
     personalMode
-      ? '2. Rotate channels naturally and specify human-first formats (e.g., Candid BTS Photo + Story Caption, Talking-Head Reels 30s, Minimalist Carousel 5 Slide, LinkedIn Founder Reflection). Prefer real candid photos/video cues over salesy promo posters.'
-      : '2. Rotate channels naturally across the requested channel list and specify concrete formats (e.g., Reels 30s, Carousel 6 Slide, TikTok Storytime, Broadcast Email, SEO Blog Teaser).',
-    '3. Every slot must have a sharp, non-generic hook, a ready-to-publish captionBody (concise 2-4 punchy paragraphs or bullet beats, zero fluff), a clear CTA, and a practical visualCue.',
+      ? '2. Specify human-first formats (e.g., Candid BTS Photo + Story Caption, Talking-Head Reels 30s, Minimalist Carousel 5 Slide, LinkedIn Founder Reflection). Prefer real candid photos/video cues over salesy promo posters.'
+      : '2. Specify concrete formats per channel (e.g., Reels 30s, Carousel 6 Slide, TikTok Storytime, Broadcast Email, SEO Blog Teaser).',
+    '3. Every slot must have a sharp, non-generic hook, a ready-to-publish captionBody (crisp 2-3 punchy paragraphs, ~60-100 words, zero fluff), a clear CTA, and a practical visualCue.',
     '4. Strictly obey all Brand Brain tone rules and NEVER use any Forbidden / Taboo words.',
     `5. Write all natural-language fields in ${languageLabel(params.language)}.`,
   ].join('\n');
 
-  const userPrompt = [
-    `MONTHLY THEME / GOAL: ${params.monthTheme}`,
-    params.campaignContext ? `ACTIVE CAMPAIGN CONTEXT:\n${params.campaignContext}` : '',
-    `ACTIVE CHANNELS TO ROTATE: ${safeChannels.join(', ')}`,
-    `EXACT NUMBER OF SLOTS TO GENERATE: ${safeSlots}`,
-    'USE THESE EXACT DATES & WEEK NUMBERS IN ORDER:',
-    datePlan
-      .map((r) => `Day ${r.dayNumber} (Week ${r.weekNumber}) -> ${r.scheduledDate}`)
-      .join('\n'),
-    '',
-    `Return exactly ${safeSlots} calendar slots in chronological order with realistic Indonesian/global prime-time bestTime (HH:MM, 24-hour format).`,
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  // Split 12-30 slot calendars into 3-4 parallel batches so generation finishes rapidly without hitting rate limits or timeouts
+  const maxChunkSize = safeSlots <= 18 ? 5 : 8;
+  const chunks = splitIntoBalancedChunks(enrichedPlan, maxChunkSize);
+  const phaseGuidance = [
+    'Phase focus: Strong opening, behind-the-scenes authenticity, foundational pain points & curiosity hooks.',
+    'Phase focus: Deeper practical education, candid viewpoints, audience interaction & relatable stories.',
+    'Phase focus: Social proof, real project walkthroughs, client/community lessons & authority building.',
+    'Phase focus: Objection handling, transformation recap & crisp invitation / conversion call.',
+  ];
 
-  const result = await generateStructuredJson<ContentCalendarOutput>({
-    agent: 'copywriter',
-    model: AGENT_MODELS.copywriter,
-    systemInstruction,
-    userPrompt,
-    schema: contentCalendarSchema,
+  const chunkResults = await Promise.all(
+    chunks.map((chunk, chunkIndex) => {
+      const phaseNote =
+        chunks.length === 1
+          ? 'Cover the full 4-week narrative arc from awareness to conversion.'
+          : `BATCH ${chunkIndex + 1} OF ${chunks.length} — ${phaseGuidance[Math.min(chunkIndex, phaseGuidance.length - 1)]} Ensure every angle is distinct from earlier/later weeks.`;
+
+      const userPrompt = [
+        `MONTHLY THEME / GOAL: ${params.monthTheme}`,
+        params.campaignContext ? `ACTIVE CAMPAIGN CONTEXT:\n${params.campaignContext}` : '',
+        `ACTIVE CHANNELS: ${safeChannels.join(', ')}`,
+        phaseNote,
+        `EXACT NUMBER OF SLOTS TO GENERATE IN THIS BATCH: ${chunk.length}`,
+        'USE THESE EXACT DATES, WEEK NUMBERS, CHANNELS, AND PILLARS IN ORDER:',
+        chunk
+          .map(
+            (r) =>
+              `Day ${r.dayNumber} (Week ${r.weekNumber}) -> ${r.scheduledDate} | Channel: ${r.suggestedChannel} | Pillar: ${r.pillar}`
+          )
+          .join('\n'),
+        '',
+        `Return exactly ${chunk.length} calendar slots in chronological order with realistic Indonesian/global prime-time bestTime (HH:MM, 24-hour format). Keep each captionBody concise (2-3 punchy paragraphs) yet ready to publish.`,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      return generateStructuredJson<ContentCalendarOutput>({
+        agent: 'copywriter',
+        model: AGENT_MODELS.copywriter,
+        thinkingLevelOverride: ThinkingLevel.LOW,
+        primaryTimeoutMs: 34_000,
+        fallbackTimeoutMs: 22_000,
+        systemInstruction,
+        userPrompt,
+        schema: contentCalendarSchema,
+      });
+    })
+  );
+
+  // Merge all batch slots in exact chronological order and normalize defensively
+  const rawMergedSlots = chunkResults.flatMap((res, chunkIdx) => {
+    const expectedChunk = chunks[chunkIdx];
+    return (res.slots ?? []).slice(0, expectedChunk.length).map((slot, localIdx) => ({
+      slot,
+      planned: expectedChunk[localIdx],
+    }));
   });
 
-  // Normalize dates and compute exact pillar counts defensively
-  const normalizedSlots = (result.slots ?? []).map((slot, idx) => {
-    const planned = datePlan[idx];
+  const normalizedSlots = rawMergedSlots.map(({ slot, planned }, idx) => {
     const cleanTime = /^\d{2}:\d{2}$/.test(slot.bestTime) ? slot.bestTime : '10:00';
     return {
       ...slot,
       dayNumber: planned?.dayNumber ?? slot.dayNumber ?? idx + 1,
       weekNumber: planned?.weekNumber ?? slot.weekNumber ?? Math.min(4, Math.floor(idx / 7) + 1),
       scheduledDate: planned?.scheduledDate ?? slot.scheduledDate,
+      channel: slot.channel?.trim() || planned?.suggestedChannel || safeChannels[idx % safeChannels.length],
+      pillar: slot.pillar?.trim() || planned?.pillar || 'Awareness',
       bestTime: cleanTime,
     };
   });
@@ -1072,8 +1161,11 @@ export async function runContentCalendarGenerator(params: {
   const countPillar = (needle: string) =>
     normalizedSlots.filter((s) => s.pillar.toLowerCase().includes(needle)).length;
 
+  const primaryMeta = chunkResults[0];
+
   return {
-    ...result,
+    monthTheme: primaryMeta?.monthTheme || params.monthTheme,
+    strategySummary: primaryMeta?.strategySummary || '',
     pillarDistribution: {
       awareness: countPillar('aware'),
       engagement: countPillar('engag'),
