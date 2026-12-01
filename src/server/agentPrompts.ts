@@ -1,4 +1,10 @@
-import type { AgentKey, BrandBrain, OutputLanguage } from '../shared/marketingTypes.ts';
+import {
+  getPersonalBrandProfile,
+  isPersonalBrand,
+  type AgentKey,
+  type BrandBrain,
+  type OutputLanguage,
+} from '../shared/marketingTypes.ts';
 
 export const AGENT_MODELS: Record<AgentKey, string> = {
   orchestrator: 'gemini-4-hydrogen',
@@ -64,21 +70,48 @@ export function formatBrandBrainContext(brand: BrandBrain): string {
     : [];
   const competitors = Array.isArray(brand.competitors) ? brand.competitors : [];
 
-  return [
+  const personalMode = isPersonalBrand(brand);
+  const personal = personalMode ? getPersonalBrandProfile(brand) : null;
+
+  const baseLines = [
     '=== BRAND BRAIN (MANDATORY CONTEXT — INHERIT STRICTLY) ===',
-    `Brand Name: ${brand.brandName}`,
+    `Account Mode: ${personalMode ? 'PERSONAL BRAND (FOUNDER / CREATOR FIRST-PERSON POV)' : 'BUSINESS / COMPANY BRAND'}`,
+    `${personalMode ? 'Personal Name / Account' : 'Brand Name'}: ${brand.brandName}`,
     `Industry / Niche: ${brand.industryNiche ?? ''}`,
-    `Product / Service Details: ${brand.productDetails ?? ''}`,
-    `Unique Selling Proposition (USP): ${brand.usp ?? ''}`,
+    `${personalMode ? 'Expertise, Work & Experience' : 'Product / Service Details'}: ${brand.productDetails ?? ''}`,
+    `${personalMode ? 'Personal Positioning / Unique POV' : 'Unique Selling Proposition (USP)'}: ${brand.usp ?? ''}`,
     `Target Demographics: ${demographics}`,
     `Target Psychographics: ${psychographics}`,
     `Core Pain Points: ${corePainPoints.join(' | ')}`,
     `Tone of Voice Style: ${toneStyle}`,
     `Style Guidelines (Do Use): ${doUse.join(' | ')}`,
     `Forbidden / Taboo Words (NEVER USE): ${avoidWords.join(' | ')}`,
-    `Key Competitors: ${competitors.join(', ')}`,
-    '=== END BRAND BRAIN ===',
-  ].join('\n');
+    `${personalMode ? 'Peers / Industry Benchmarks' : 'Key Competitors'}: ${competitors.join(', ')}`,
+  ];
+
+  if (personalMode && personal) {
+    baseLines.push(
+      '',
+      '=== PERSONAL BRAND VOICE OVERRIDE (STRICTLY ENFORCE) ===',
+      `Founder / Creator Role: ${personal.roleTitle || 'Founder / Practitioner'}`,
+      `First-Person Pronoun to Use Consistently: "${personal.pronoun}" (NEVER write as a faceless corporate "kami mempersembahkan" / "brand kami menawarkan")`,
+      `Core Personal Story Pillars: ${personal.storyPillars.join(' | ')}`,
+      personal.affiliatedBusiness
+        ? `Affiliated Business / Project (SOFT-MENTION ONLY, max ~10% natural bridge, never hard-sell): ${personal.affiliatedBusiness}`
+        : 'Affiliated Business: None specified (focus purely on personal authority, stories, and trust).',
+      personal.signatureSignOff
+        ? `Preferred Conversational Sign-Off / Discussion Prompt: ${personal.signatureSignOff}`
+        : 'Preferred Closing: Warm, conversational two-way question inviting comments or DMs rather than pushy sales CTAs.',
+      'PERSONAL BRAND CONTENT RULES:',
+      '- Lead with lived experiences, behind-the-scenes stories, candid lessons, or sharp field opinions—sound like a real human founder sharing notes, NEVER like an ad agency template.',
+      '- Follow the 40/30/20/10 balance: 40% Behind-the-Scenes & Process Breakdown, 30% Practical Opinions/Industry POV, 20% Founder Journey & Community, 10% Soft-Mention to affiliated work/business.',
+      '- For Paid Ads / Landing Pages / Emails in Personal Brand mode: write in authentic founder-letter / talking-head creator POV ("Aku sering lihat...", "Minggu lalu di lokasi...") focused on trust, consultation, or collaboration rather than loud discount banners.',
+      '=== END PERSONAL BRAND VOICE OVERRIDE ==='
+    );
+  }
+
+  baseLines.push('=== END BRAND BRAIN ===');
+  return baseLines.join('\n');
 }
 
 export const RAW_SYSTEM_PROMPTS: Record<AgentKey, string> = {

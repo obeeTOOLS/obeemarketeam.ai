@@ -31,19 +31,20 @@ import {
   exportCampaignKitToMarkdown,
   exportJsonFile,
 } from '../lib/exporters';
-import type {
-  AdObjective,
-  AgentKey,
-  BrandBrain,
-  CampaignKit,
-  ContentQueueItem,
-  ContentStrategyOutput,
-  MarketResearchOutput,
-  OrchestratorBrief,
-  OutputLanguage,
-  PerformanceAdsOutput,
-  SeoContentOutput,
-  StepStatus,
+import {
+  isPersonalBrand,
+  type AdObjective,
+  type AgentKey,
+  type BrandBrain,
+  type CampaignKit,
+  type ContentQueueItem,
+  type ContentStrategyOutput,
+  type MarketResearchOutput,
+  type OrchestratorBrief,
+  type OutputLanguage,
+  type PerformanceAdsOutput,
+  type SeoContentOutput,
+  type StepStatus,
 } from '../shared/marketingTypes';
 import { RefineBar } from './RefineBar';
 
@@ -63,6 +64,12 @@ const SAMPLE_GOALS = [
   'Launch promo akhir tahun diskon 35% + bonus travel kit untuk pembeli pertama',
   'Kampanye edukasi 14 hari untuk membangun leads webinar gratis Q1',
   'Flash sale gajian 72 jam khusus bundling hemat untuk repeat customer',
+];
+
+const PERSONAL_SAMPLE_GOALS = [
+  'Seri konten 7 hari cerita di balik layar proyek kreatif terbaru + pelajaran praktis untuk pemilik bisnis',
+  'Membangun otoritas founder lewat opini tren visual branding & kolaborasi UMKM tanpa hard-selling',
+  'Cerita perjalanan membangun tim kreatif dan undangan diskusi / kolaborasi proyek bersama komunitas',
 ];
 
 export function CampaignStudioView({
@@ -542,8 +549,17 @@ export function CampaignStudioView({
               One-Click Campaign Generator
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 mt-1">
-              Masukkan satu tujuan kampanye. Orchestrator akan memicu Researcher → Copywriter → Performance Ads mewarisi Brand Brain{' '}
-              <strong className="font-semibold text-[#F59E3F]">{activeBrand.brandName}</strong>.
+              {isPersonalBrand(activeBrand) ? (
+                <>
+                  Mode <strong className="font-semibold text-[#5EEAD4]">Personal Brand</strong> aktif untuk{' '}
+                  <strong className="font-semibold text-[#F59E3F]">{activeBrand.brandName}</strong> — seluruh agen otomatis menulis dengan sudut pandang orang pertama (storytelling founder).
+                </>
+              ) : (
+                <>
+                  Masukkan satu tujuan kampanye. Orchestrator akan memicu Researcher → Copywriter → Performance Ads mewarisi Brand Brain{' '}
+                  <strong className="font-semibold text-[#F59E3F]">{activeBrand.brandName}</strong>.
+                </>
+              )}
             </p>
           </div>
 
@@ -582,7 +598,9 @@ export function CampaignStudioView({
         <form onSubmit={handleRunFullCampaign} className="p-6 space-y-5">
           <div>
             <label htmlFor="campaign-goal-input" className="block text-sm font-semibold text-[#162A47] mb-1.5">
-              Tujuan Kampanye (Campaign Goal)
+              {isPersonalBrand(activeBrand)
+                ? 'Tema Cerita / Tujuan Konten Personal'
+                : 'Tujuan Kampanye (Campaign Goal)'}
             </label>
             <textarea
               id="campaign-goal-input"
@@ -591,12 +609,16 @@ export function CampaignStudioView({
               disabled={isPipelineRunning}
               value={goal}
               onChange={(e) => setGoal(e.target.value)}
-              placeholder="Contoh: Launch promo akhir tahun diskon 35% + bonus travel kit untuk pembeli pertama..."
+              placeholder={
+                isPersonalBrand(activeBrand)
+                  ? 'Contoh: Seri cerita di balik layar proyek terbaru + pelajaran praktis membangun brand visual tanpa hard-selling...'
+                  : 'Contoh: Launch promo akhir tahun diskon 35% + bonus travel kit untuk pembeli pertama...'
+              }
               className="w-full px-3.5 py-2.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none leading-relaxed disabled:bg-[#F7F3EC]"
             />
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2">
               <span className="text-xs text-[#64748B]">Contoh cepat:</span>
-              {SAMPLE_GOALS.map((sample) => (
+              {(isPersonalBrand(activeBrand) ? PERSONAL_SAMPLE_GOALS : SAMPLE_GOALS).map((sample) => (
                 <button
                   key={sample}
                   type="button"
@@ -604,7 +626,7 @@ export function CampaignStudioView({
                   onClick={() => setGoal(sample)}
                   className="text-xs font-medium text-[#1A7A62] hover:text-[#14634F] hover:underline text-left"
                 >
-                  {sample.slice(0, 44)}...
+                  {sample.slice(0, 46)}...
                 </button>
               ))}
             </div>

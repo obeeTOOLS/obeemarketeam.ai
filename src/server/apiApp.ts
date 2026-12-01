@@ -572,11 +572,12 @@ export function createApiApp(): Express {
 
   app.post('/api/agents/ingest-url', async (req: Request, res: Response) => {
     try {
-      const { brandUrl, competitorUrls, socialSnippet, language } = req.body ?? {};
+      const { brandUrl, competitorUrls, socialSnippet, brandMode, language } = req.body ?? {};
       const rawUrl = typeof brandUrl === 'string' ? brandUrl.trim() : '';
       const validBrandUrl = rawUrl ? sanitizePublicUrl(rawUrl) : null;
       const cleanedSnippet =
         typeof socialSnippet === 'string' ? socialSnippet.trim().slice(0, 6000) : '';
+      const normalizedBrandMode = brandMode === 'personal' ? 'personal' : 'business';
 
       if (rawUrl && !validBrandUrl) {
         res.status(400).json({
@@ -608,6 +609,7 @@ export function createApiApp(): Express {
         brandUrl: validBrandUrl ?? undefined,
         competitorUrls: validCompetitors,
         socialSnippet: cleanedSnippet || undefined,
+        brandMode: normalizedBrandMode,
         language: normalizeLanguage(language),
       });
       res.json({ data, model: AGENT_MODELS.researcher });

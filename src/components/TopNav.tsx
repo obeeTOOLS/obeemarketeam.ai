@@ -1,5 +1,5 @@
-import { BookOpen, Menu, X } from 'lucide-react';
-import type { BrandBrain } from '../shared/marketingTypes';
+import { BookOpen, Menu, User, X } from 'lucide-react';
+import { isPersonalBrand, type BrandBrain } from '../shared/marketingTypes';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export type WorkspaceTab =
@@ -148,10 +148,17 @@ export function TopNav({
             >
               {brands.map((brand) => (
                 <option key={brand.id} value={brand.id}>
-                  {brand.brandName} ({brand.defaultLanguage.toUpperCase()})
+                  {brand.brandName}
+                  {isPersonalBrand(brand) ? ' · Personal' : ''} ({brand.defaultLanguage.toUpperCase()})
                 </option>
               ))}
             </select>
+            {isPersonalBrand(activeBrand) && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FFF5EA] border border-[#E87D1E]/40 text-[11px] font-semibold text-[#C65F0E] whitespace-nowrap">
+                <User className="w-3 h-3" />
+                <span>Personal Brand</span>
+              </span>
+            )}
             <span className="hidden md:inline text-[#CBD5E1]" aria-hidden="true">
               ·
             </span>

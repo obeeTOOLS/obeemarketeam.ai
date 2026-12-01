@@ -1,11 +1,13 @@
 import { GoogleGenAI, ThinkingLevel, type Schema } from '@google/genai';
 import {
   DEFAULT_BRAND_VISUAL_IDENTITY,
+  isPersonalBrand,
   sanitizeHexColor,
   type AbTestRecommendation,
   type AdObjective,
   type AgentKey,
   type BrandBrain,
+  type BrandMode,
   type CampaignAnalysisOutput,
   type CampaignMetricsInput,
   type ContentCalendarOutput,
@@ -696,10 +698,12 @@ export async function runBrandBrainUrlIngest(params: {
   brandUrl?: string;
   competitorUrls: string[];
   socialSnippet?: string;
+  brandMode?: BrandMode;
   language: OutputLanguage;
 }): Promise<UrlIngestResult> {
   const brandUrl = params.brandUrl?.trim() || '';
   const socialSnippet = params.socialSnippet?.trim() || '';
+  const isPersonalIngest = params.brandMode === 'personal';
   const socialMatch = brandUrl ? detectSocialProfile(brandUrl) : null;
   const competitorEntries = params.competitorUrls.slice(0, 8).map((url) => ({
     url,
@@ -839,13 +843,20 @@ export async function runBrandBrainUrlIngest(params: {
 
   // Step 2: Synthesize into strict BrandBrain JSON with LOW thinking for crisp, fast response well inside serverless limits
   const systemInstruction = [
-    'You are a Senior Brand Strategist extracting a structured Brand Brain Knowledge Base from website intelligence, public social media research, multi-competitor benchmarks, and/or real Bio & Caption samples provided by the brand owner.',
+    isPersonalIngest
+      ? 'You are a Senior Personal Brand Strategist extracting a structured Personal Brand Brain (Founder / Creator Knowledge Base) from public profile intelligence and/or real Bio & Caption samples provided by the account owner.'
+      : 'You are a Senior Brand Strategist extracting a structured Brand Brain Knowledge Base from website intelligence, public social media research, multi-competitor benchmarks, and/or real Bio & Caption samples provided by the brand owner.',
     `Write all natural-language values in ${languageLabel(params.language)}.`,
+    isPersonalIngest
+      ? 'PERSONAL BRAND MODE RULES: Frame "productDetails" as the person\'s core expertise, body of work, projects, and value they share; frame "usp" as their distinct founder/creator perspective & credibility; frame "toneOfVoice.style" in warm first-person storytelling ("aku/saya") avoiding corporate promo clichés; include pushy sales phrases in "toneOfVoice.avoidWords".'
+      : '',
     'When USER-PROVIDED BIO / SAMPLE CAPTIONS / PRODUCT INFO are present, treat them as 100% absolute ground truth for exact industryNiche, productDetails, USP, Tone of Voice, and customer pain points. Anchor ALL competitor differentiation strictly to that real product category.',
     'STRICT ANTI-HALLUCINATION RULE: If the brand URL is an Instagram/TikTok/Facebook profile AND verified public product data was NOT found AND the user did not provide Bio/Product Info, DO NOT pretend you know their exact product with false confidence! Start "extractionNotes" with "[DATA MEDIA SOSIAL TERBATAS — LENGKAPI BIO/INFO PRODUK]" and explicitly inform the user that Instagram/social login walls blocked reading the bio, so they should paste 1-2 sentences of Bio/product info and re-extract.',
     'When MULTIPLE COMPETITORS are provided: (1) include EVERY provided competitor (clean brand name or @handle) in the "competitors" array, (2) craft a sharp, genuinely differentiated "usp" and "toneOfVoice" that explicitly separates this brand from those competitors so it does not sound generic or identical to them, and (3) briefly summarize the key competitive differentiation angle in "extractionNotes".',
     'Be concrete and specific—avoid generic filler. Set defaultLanguage strictly to "id" or "en".',
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   const userPrompt = [
     brandUrl ? `PRIMARY BRAND URL: ${brandUrl}` : '',
@@ -932,6 +943,7 @@ export async function runGuardrailAudit(params: {
   body: string;
   language: OutputLanguage;
 }): Promise<GuardrailCheckOutput> {
+  const personalMode = isPersonalBrand(params.brand);
   const systemInstruction = [
     'You are a Brand Compliance & Paid Ad Policy Guardrail Auditor (Meta Ads Policy, Google Ads Policy, Indonesian BPOM/consumer claim ethics, and Brand Voice enforcement).',
     formatBrandBrainContext(params.brand),
@@ -939,7 +951,9 @@ export async function runGuardrailAudit(params: {
     'AUDIT CRITERIA:',
     '1. Taboo Words: Flag ANY appearance or close synonym of the Brand Brain Forbidden/Taboo Words.',
     '2. Ad Policy Risk: Flag exaggerated guarantees ("100% pasti", "sembuh seketika"), before-after unrealistic claims, personal-attribute callouts that violate Meta Ads Policy, or misleading urgency.',
-    '3. Brand Voice & Clarity: Ensure tone strictly matches Brand Brain style and guidelines.',
+    personalMode
+      ? '3. Personal Brand Authenticity: Flag stiff corporate phrasing ("kami hadirkan", "solusi terbaik kami") or pushy hard-selling hype that breaks first-person founder storytelling authenticity; ensure safeRewrite reads naturally in the configured first-person pronoun.'
+      : '3. Brand Voice & Clarity: Ensure tone strictly matches Brand Brain style and guidelines.',
     '4. Verdict: "Pass" if zero High/Medium issues, "Warning" if Medium/Low issues exist, "Fail" if any Forbidden Word or High Ad Policy violation exists.',
     '5. Always provide a complete, natural, persuasive safeRewrite preserving the conversion power while resolving every single flagged issue.',
     `Write all explanations and safeRewrite in ${languageLabel(params.language)}.`,
@@ -1000,13 +1014,20 @@ export async function runContentCalendarGenerator(params: {
     params.channels.length > 0 ? params.channels.slice(0, 6) : ['Instagram', 'TikTok', 'Email'];
   const datePlan = buildCalendarDateSequence(params.startDate, safeSlots);
 
+  const personalMode = isPersonalBrand(params.brand);
   const systemInstruction = [
-    'You are a Senior Social Media & Content Calendar Director orchestrating a 30-day autonomous multi-channel marketing calendar.',
+    personalMode
+      ? 'You are a Senior Personal Brand Content Director orchestrating a 30-day authentic Founder / Creator multi-channel content calendar.'
+      : 'You are a Senior Social Media & Content Calendar Director orchestrating a 30-day autonomous multi-channel marketing calendar.',
     formatBrandBrainContext(params.brand),
     '',
     'CALENDAR RULES:',
-    '1. Distribute posts strategically across 4 pillars: Awareness (~30%), Engagement (~25%), Social Proof (~20%), and Conversion (~25%).',
-    '2. Rotate channels naturally across the requested channel list and specify concrete formats (e.g., Reels 30s, Carousel 6 Slide, TikTok Storytime, Broadcast Email, SEO Blog Teaser).',
+    personalMode
+      ? '1. Distribute posts strategically across the 4 pillars with authentic Personal Brand framing: Awareness (~40% Behind-the-Scenes & Field Stories), Engagement (~30% Candid Industry Opinions & Practical Tips), Social Proof (~20% Founder Journey, Client Wins & Community Collaborations), and Conversion (~10% Subtle Soft-Mention / Invitation to collaborate or explore affiliated work).'
+      : '1. Distribute posts strategically across 4 pillars: Awareness (~30%), Engagement (~25%), Social Proof (~20%), and Conversion (~25%).',
+    personalMode
+      ? '2. Rotate channels naturally and specify human-first formats (e.g., Candid BTS Photo + Story Caption, Talking-Head Reels 30s, Minimalist Carousel 5 Slide, LinkedIn Founder Reflection). Prefer real candid photos/video cues over salesy promo posters.'
+      : '2. Rotate channels naturally across the requested channel list and specify concrete formats (e.g., Reels 30s, Carousel 6 Slide, TikTok Storytime, Broadcast Email, SEO Blog Teaser).',
     '3. Every slot must have a sharp, non-generic hook, a ready-to-publish captionBody (concise 2-4 punchy paragraphs or bullet beats, zero fluff), a clear CTA, and a practical visualCue.',
     '4. Strictly obey all Brand Brain tone rules and NEVER use any Forbidden / Taboo words.',
     `5. Write all natural-language fields in ${languageLabel(params.language)}.`,
@@ -1152,15 +1173,17 @@ export async function runVisualIdentityRecommendations(params: {
   stylePreference?: string;
   language: OutputLanguage;
 }): Promise<VisualIdentityRecommendationsResult> {
+  const personalMode = isPersonalBrand(params.brand);
   const systemInstruction = [
-    'You are a Senior Creative Director & Brand Identity Designer crafting ready-to-use Visual Identity Guidelines for new or rebranding social media accounts.',
+    personalMode
+      ? 'You are a Senior Creative Director designing understated, high-trust Personal Brand Visual Identity Guidelines for a founder/creator (ideal for editorial quote carousels, minimal story notes, and clean overlays that complement real photography rather than loud promo ads).'
+      : 'You are a Senior Creative Director & Brand Identity Designer crafting ready-to-use Visual Identity Guidelines for new or rebranding social media accounts.',
     formatBrandBrainContext(params.brand),
     '',
     'DESIGN RULES:',
-    '1. Propose exactly 3 distinct, cohesive visual identity concepts tailored specifically to this brand niche, audience psychology, USP, and tone of voice:',
-    '   - Option 1: Category Authority / Trustworthy Signature',
-    '   - Option 2: Warm Editorial / Distinctive Lifestyle',
-    '   - Option 3: High-Impact Scroll-Stopper / Bold Campaign',
+    personalMode
+      ? '1. Propose exactly 3 distinct, refined personal-brand visual directions tailored to this founder/creator:\n   - Option 1: Editorial Thought Leader (clean warm neutral or deep charcoal/navy with refined serif/sans)\n   - Option 2: Warm Authentic Journal (approachable lifestyle/studio warmth, minimal frame)\n   - Option 3: Modern Creative Director (confident high-contrast signature accent for key insight slides)'
+      : '1. Propose exactly 3 distinct, cohesive visual identity concepts tailored specifically to this brand niche, audience psychology, USP, and tone of voice:\n   - Option 1: Category Authority / Trustworthy Signature\n   - Option 2: Warm Editorial / Distinctive Lifestyle\n   - Option 3: High-Impact Scroll-Stopper / Bold Campaign',
     '2. Every option MUST have high visual contrast between primaryColor/secondaryColor and textColor so social media posters are crisp and readable.',
     '3. Return exact 6-digit uppercase HEX colors (#RRGGBB), valid fontStyle ("modern-sans" | "editorial-serif" | "bold-promo"), and valid layoutStyle ("editorial-card" | "minimal-frame" | "bold-split").',
     '4. Avoid generic rainbow palettes; curate agency-grade color harmony.',

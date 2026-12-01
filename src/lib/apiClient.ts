@@ -4,6 +4,7 @@ import type {
   AgentKey,
   BlueprintPayload,
   BrandBrain,
+  BrandMode,
   CampaignAnalysisOutput,
   CampaignMetricsInput,
   ContentCalendarOutput,
@@ -136,6 +137,7 @@ export function requestBrandBrainUrlIngest(params: {
   brandUrl?: string;
   competitorUrls: string[];
   socialSnippet?: string;
+  brandMode?: BrandMode;
   language: OutputLanguage;
 }) {
   return postJson<UrlIngestResult>('/api/agents/ingest-url', params);

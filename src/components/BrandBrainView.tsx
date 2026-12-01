@@ -1,5 +1,6 @@
 import {
   ArrowDown,
+  Briefcase,
   Camera,
   Check,
   Code2,
@@ -12,6 +13,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  User,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from 'react';
@@ -24,11 +26,16 @@ import {
   BRAND_BRAIN_PRESETS,
   BRAND_VISUAL_PRESETS,
   DEFAULT_BRAND_VISUAL_IDENTITY,
+  DEFAULT_PERSONAL_BRAND_PROFILE,
   getBrandVisualIdentity,
+  getPersonalBrandProfile,
+  isPersonalBrand,
   sanitizeHexColor,
   type BrandBrain,
+  type BrandMode,
   type BrandVisualIdentity,
   type OutputLanguage,
+  type PersonalPronoun,
   type VisualFontStyle,
   type VisualIdentityExtractResult,
   type VisualIdentityRecommendationOption,
@@ -207,7 +214,24 @@ export function BrandBrainView({
   onDeleteBrand,
   onNotify,
 }: BrandBrainViewProps) {
+  const initialPersonal = getPersonalBrandProfile(activeBrand);
   const [brandName, setBrandName] = useState(activeBrand.brandName);
+  const [brandMode, setBrandMode] = useState<BrandMode>(
+    isPersonalBrand(activeBrand) ? 'personal' : 'business'
+  );
+  const [personalRoleTitle, setPersonalRoleTitle] = useState(initialPersonal.roleTitle);
+  const [personalPronoun, setPersonalPronoun] = useState<PersonalPronoun>(
+    initialPersonal.pronoun
+  );
+  const [personalStoryPillarsText, setPersonalStoryPillarsText] = useState(
+    initialPersonal.storyPillars.join('\n')
+  );
+  const [personalAffiliatedBusiness, setPersonalAffiliatedBusiness] = useState(
+    initialPersonal.affiliatedBusiness || ''
+  );
+  const [personalSignatureSignOff, setPersonalSignatureSignOff] = useState(
+    initialPersonal.signatureSignOff || ''
+  );
   const [industryNiche, setIndustryNiche] = useState(activeBrand.industryNiche);
   const [productDetails, setProductDetails] = useState(activeBrand.productDetails);
   const [usp, setUsp] = useState(activeBrand.usp);
@@ -242,6 +266,7 @@ export function BrandBrainView({
   const [showJsonPreview, setShowJsonPreview] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const [ingestBrandUrl, setIngestBrandUrl] = useState('');
+  const [ingestBrandMode, setIngestBrandMode] = useState<BrandMode>('business');
   const [competitorUrlList, setCompetitorUrlList] = useState<string[]>([]);
   const [competitorDraftUrl, setCompetitorDraftUrl] = useState('');
   const [ingestSocialSnippet, setIngestSocialSnippet] = useState('');
@@ -265,7 +290,14 @@ export function BrandBrainView({
     (ingestBrandUrl.trim().length > 0 || ingestSocialSnippet.trim().length >= 25);
 
   useEffect(() => {
+    const personal = getPersonalBrandProfile(activeBrand);
     setBrandName(activeBrand.brandName);
+    setBrandMode(isPersonalBrand(activeBrand) ? 'personal' : 'business');
+    setPersonalRoleTitle(personal.roleTitle);
+    setPersonalPronoun(personal.pronoun);
+    setPersonalStoryPillarsText(personal.storyPillars.join('\n'));
+    setPersonalAffiliatedBusiness(personal.affiliatedBusiness || '');
+    setPersonalSignatureSignOff(personal.signatureSignOff || '');
     setIndustryNiche(activeBrand.industryNiche);
     setProductDetails(activeBrand.productDetails);
     setUsp(activeBrand.usp);
@@ -287,9 +319,24 @@ export function BrandBrainView({
   }, [activeBrand.id, activeBrand.updatedAt]);
 
   function buildDraftBrand(): BrandBrain {
+    const storyPillars = linesToArray(personalStoryPillarsText);
     return {
       id: activeBrand.id,
-      brandName: brandName.trim() || 'Brand Tanpa Nama',
+      brandName: brandName.trim() || (brandMode === 'personal' ? 'Profil Personal' : 'Brand Tanpa Nama'),
+      brandMode,
+      personalProfile:
+        brandMode === 'personal'
+          ? {
+              roleTitle: personalRoleTitle.trim(),
+              pronoun: personalPronoun,
+              storyPillars:
+                storyPillars.length > 0
+                  ? storyPillars
+                  : [...DEFAULT_PERSONAL_BRAND_PROFILE.storyPillars],
+              affiliatedBusiness: personalAffiliatedBusiness.trim() || undefined,
+              signatureSignOff: personalSignatureSignOff.trim() || undefined,
+            }
+          : undefined,
       industryNiche: industryNiche.trim(),
       productDetails: productDetails.trim(),
       usp: usp.trim(),
@@ -337,7 +384,7 @@ export function BrandBrainView({
     onSaveBrand(updated);
     setJustSaved(true);
     onNotify(
-      `Brand Brain & Visual Identity "${updated.brandName}" disimpan dan aktif untuk semua agen & poster.`
+      `Brand Brain${updated.brandMode === 'personal' ? ' (Mode Personal Brand)' : ''} "${updated.brandName}" disimpan dan aktif untuk semua agen & poster.`
     );
     setTimeout(() => setJustSaved(false), 2500);
   }
@@ -346,6 +393,7 @@ export function BrandBrainView({
     const newBrand: BrandBrain = {
       id: `brand_${Date.now()}`,
       brandName: 'Brand Baru',
+      brandMode: 'business',
       industryNiche: 'DTC / SaaS / Layanan Profesional',
       productDetails: '',
       usp: '',
@@ -365,11 +413,18 @@ export function BrandBrainView({
       updatedAt: new Date().toISOString(),
     };
     onCreateBrand(newBrand);
-    onNotify('Profil Brand Brain baru dibuat. Silakan isi detail merek & visual identity Anda.');
+    onNotify('Profil Brand Brain baru dibuat. Pilih Mode Bisnis atau Mode Personal Brand di Bagian 01.');
   }
 
   function handleLoadPreset(preset: BrandBrain) {
+    const personal = getPersonalBrandProfile(preset);
     setBrandName(preset.brandName);
+    setBrandMode(isPersonalBrand(preset) ? 'personal' : 'business');
+    setPersonalRoleTitle(personal.roleTitle);
+    setPersonalPronoun(personal.pronoun);
+    setPersonalStoryPillarsText(personal.storyPillars.join('\n'));
+    setPersonalAffiliatedBusiness(personal.affiliatedBusiness || '');
+    setPersonalSignatureSignOff(personal.signatureSignOff || '');
     setIndustryNiche(preset.industryNiche);
     setProductDetails(preset.productDetails);
     setUsp(preset.usp);
@@ -554,6 +609,7 @@ export function BrandBrainView({
         brandUrl: ingestBrandUrl.trim() || undefined,
         competitorUrls: mergedCompetitors,
         socialSnippet: ingestSocialSnippet.trim() || undefined,
+        brandMode: ingestBrandMode,
         language: defaultLanguage,
       });
       const extracted = res.data;
@@ -589,9 +645,20 @@ export function BrandBrainView({
             watermarkHandle: guessedHandle,
           };
 
+      const nextPersonalProfile =
+        ingestBrandMode === 'personal'
+          ? {
+              ...DEFAULT_PERSONAL_BRAND_PROFILE,
+              roleTitle: (extracted.industryNiche || '').trim().slice(0, 120),
+              pronoun: (safeLang === 'en' ? 'I' : 'aku') as PersonalPronoun,
+            }
+          : undefined;
+
       const appliedBrand: BrandBrain = {
         id: targetBrandId,
         brandName: (extracted.brandName || '').trim() || 'Brand Hasil Ekstraksi',
+        brandMode: ingestBrandMode,
+        personalProfile: nextPersonalProfile,
         industryNiche: (extracted.industryNiche || '').trim(),
         productDetails: (extracted.productDetails || '').trim(),
         usp: (extracted.usp || '').trim(),
@@ -613,6 +680,14 @@ export function BrandBrainView({
 
       // Update local form immediately AND persist directly into Brand Brain list so sections 01-04 + top brand selector stay synced
       setBrandName(appliedBrand.brandName);
+      setBrandMode(ingestBrandMode);
+      if (nextPersonalProfile) {
+        setPersonalRoleTitle(nextPersonalProfile.roleTitle);
+        setPersonalPronoun(nextPersonalProfile.pronoun);
+        setPersonalStoryPillarsText(nextPersonalProfile.storyPillars.join('\n'));
+        setPersonalAffiliatedBusiness(nextPersonalProfile.affiliatedBusiness || '');
+        setPersonalSignatureSignOff(nextPersonalProfile.signatureSignOff || '');
+      }
       setIndustryNiche(appliedBrand.industryNiche);
       setProductDetails(appliedBrand.productDetails);
       setUsp(appliedBrand.usp);
@@ -692,18 +767,24 @@ export function BrandBrainView({
           <div className="flex flex-wrap items-center gap-1.5">
             {brands.map((b) => {
               const active = b.id === activeBrand.id;
+              const personal = isPersonalBrand(b);
               return (
                 <button
                   key={b.id}
                   type="button"
                   onClick={() => onSelectBrand(b.id)}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                     active
                       ? 'bg-[#162A47] text-white'
                       : 'bg-white text-[#162A47] border border-[#DDD4C7] hover:bg-[#F2EAE0]'
                   }`}
                 >
-                  {b.brandName}
+                  {personal && (
+                    <User
+                      className={`w-3 h-3 shrink-0 ${active ? 'text-[#F59E3F]' : 'text-[#E87D1E]'}`}
+                    />
+                  )}
+                  <span>{b.brandName}</span>
                 </button>
               );
             })}
@@ -753,10 +834,44 @@ export function BrandBrainView({
             )}
           </div>
 
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-semibold text-[#162A47]">Jenis akun yang diekstrak:</span>
+            <div className="inline-flex p-0.5 bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg">
+              <button
+                type="button"
+                disabled={isIngesting}
+                onClick={() => setIngestBrandMode('business')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-md transition-colors ${
+                  ingestBrandMode === 'business'
+                    ? 'bg-[#162A47] text-white'
+                    : 'text-[#475569] hover:text-[#162A47]'
+                }`}
+              >
+                <Briefcase className="w-3.5 h-3.5" />
+                <span>Akun Bisnis / Brand</span>
+              </button>
+              <button
+                type="button"
+                disabled={isIngesting}
+                onClick={() => setIngestBrandMode('personal')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-md transition-colors ${
+                  ingestBrandMode === 'personal'
+                    ? 'bg-[#E87D1E] text-white'
+                    : 'text-[#475569] hover:text-[#162A47]'
+                }`}
+              >
+                <User className="w-3.5 h-3.5" />
+                <span>Personal Brand (Founder)</span>
+              </button>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
             <div className="md:col-span-9">
               <label htmlFor="ingest-brand-url" className="block text-xs font-semibold text-[#475569] mb-1">
-                URL Website atau Profil Media Sosial Brand Utama
+                {ingestBrandMode === 'personal'
+                  ? 'URL Profil Media Sosial Personal (mis. Instagram / LinkedIn / Website Pribadi)'
+                  : 'URL Website atau Profil Media Sosial Brand Utama'}
               </label>
               <input
                 id="ingest-brand-url"
@@ -764,7 +879,11 @@ export function BrandBrainView({
                 disabled={isIngesting}
                 value={ingestBrandUrl}
                 onChange={(e) => setIngestBrandUrl(e.target.value)}
-                placeholder="https://brandanda.com atau https://instagram.com/brandanda"
+                placeholder={
+                  ingestBrandMode === 'personal'
+                    ? 'https://www.instagram.com/lalumahendra/ atau https://linkedin.com/in/namaanda'
+                    : 'https://brandanda.com atau https://instagram.com/brandanda'
+                }
                 className="w-full h-10 px-3 text-sm text-[#162A47] bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-lg focus:bg-white focus:border-[#1A7A62] focus:outline-none"
               />
             </div>
@@ -1015,22 +1134,56 @@ export function BrandBrainView({
         <form ref={formSectionRef} onSubmit={handleSave} className="divide-y divide-[#E6DFD5]">
           {/* Section 1 */}
           <div className="p-6 space-y-5">
-            <div className="flex items-center gap-3">
-              <span aria-hidden="true" className="w-7 h-1.5 rounded-full bg-[#1A7A62]" />
-              <div>
-                <h2 className="text-base font-bold text-[#162A47]">
-                  01. Identitas Merek & Proposisi Nilai
-                </h2>
-                <p className="text-xs text-[#64748B]">
-                  Detail produk dan USP menjadi landasan utama untuk sudut pandang iklan dan copywriting.
-                </p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span aria-hidden="true" className="w-7 h-1.5 rounded-full bg-[#1A7A62]" />
+                <div>
+                  <h2 className="text-base font-bold text-[#162A47]">
+                    {brandMode === 'personal'
+                      ? '01. Identitas Personal Brand & Sudut Pandang Founder'
+                      : '01. Identitas Merek & Proposisi Nilai'}
+                  </h2>
+                  <p className="text-xs text-[#64748B]">
+                    {brandMode === 'personal'
+                      ? 'Semua agen AI otomatis menulis dengan sudut pandang orang pertama (storytelling founder/kreator) tanpa nada hard-selling kaku.'
+                      : 'Detail produk dan USP menjadi landasan utama untuk sudut pandang iklan dan copywriting.'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Account Mode Switcher: Business vs Personal Brand */}
+              <div className="inline-flex p-1 bg-[#FAF6F0] border border-[#DDD4C7] rounded-xl self-start sm:self-auto shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setBrandMode('business')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                    brandMode === 'business'
+                      ? 'bg-[#162A47] text-white shadow-xs'
+                      : 'text-[#475569] hover:text-[#162A47]'
+                  }`}
+                >
+                  <Briefcase className="w-3.5 h-3.5" />
+                  <span>Mode Bisnis</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBrandMode('personal')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                    brandMode === 'personal'
+                      ? 'bg-[#E87D1E] text-white shadow-xs'
+                      : 'text-[#475569] hover:text-[#162A47]'
+                  }`}
+                >
+                  <User className="w-3.5 h-3.5" />
+                  <span>Mode Personal Brand</span>
+                </button>
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <div>
                 <label htmlFor="bb-name" className="block text-sm font-medium text-[#162A47] mb-1.5">
-                  Nama Brand
+                  {brandMode === 'personal' ? 'Nama Personal / Akun' : 'Nama Brand'}
                 </label>
                 <input
                   id="bb-name"
@@ -1038,14 +1191,18 @@ export function BrandBrainView({
                   required
                   value={brandName}
                   onChange={(e) => setBrandName(e.target.value)}
-                  placeholder="Contoh: NusaSkin Lab"
+                  placeholder={
+                    brandMode === 'personal'
+                      ? 'Contoh: Lalu Mahendra'
+                      : 'Contoh: NusaSkin Lab'
+                  }
                   className="w-full h-10 px-3.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
                 />
               </div>
 
               <div>
                 <label htmlFor="bb-niche" className="block text-sm font-medium text-[#162A47] mb-1.5">
-                  Industri / Niche
+                  {brandMode === 'personal' ? 'Bidang Keahlian / Niche Personal' : 'Industri / Niche'}
                 </label>
                 <input
                   id="bb-niche"
@@ -1053,15 +1210,138 @@ export function BrandBrainView({
                   required
                   value={industryNiche}
                   onChange={(e) => setIndustryNiche(e.target.value)}
-                  placeholder="Contoh: Skincare Barrier Repair Lokal (DTC)"
+                  placeholder={
+                    brandMode === 'personal'
+                      ? 'Contoh: Creative Direction, Fotografi Komersial & Ekosistem UMKM'
+                      : 'Contoh: Skincare Barrier Repair Lokal (DTC)'
+                  }
                   className="w-full h-10 px-3.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
                 />
               </div>
             </div>
 
+            {brandMode === 'personal' && (
+              <div className="p-4 sm:p-5 bg-[#FFF9F2] border border-[#E87D1E]/45 rounded-xl space-y-4">
+                <div className="flex items-start gap-2.5">
+                  <User className="w-4 h-4 text-[#E87D1E] shrink-0 mt-0.5" />
+                  <div>
+                    <h3 className="text-sm font-bold text-[#162A47]">
+                      Pengaturan Sudut Pandang Personal Brand (Founder / Kreator)
+                    </h3>
+                    <p className="text-xs text-[#64748B] mt-0.5">
+                      Otomatis menerapkan komposisi 40% cerita balik layar, 30% opini &amp; insight industri, 20% perjalanan founder/komunitas, dan 10% soft-mention ke bisnis Anda.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label
+                      htmlFor="bb-personal-role"
+                      className="block text-xs font-semibold text-[#162A47] mb-1"
+                    >
+                      Peran / Posisi Utama Anda
+                    </label>
+                    <input
+                      id="bb-personal-role"
+                      type="text"
+                      value={personalRoleTitle}
+                      onChange={(e) => setPersonalRoleTitle(e.target.value)}
+                      placeholder="Contoh: Founder @obeecreatives & Creative Director"
+                      className="w-full h-9 px-3 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <span className="block text-xs font-semibold text-[#162A47] mb-1">
+                      Kata Ganti Orang Pertama di Konten
+                    </span>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {(
+                        [
+                          { id: 'aku', label: 'Aku' },
+                          { id: 'saya', label: 'Saya' },
+                          { id: 'gua', label: 'Gua' },
+                          { id: 'I', label: 'I (EN)' },
+                        ] as Array<{ id: PersonalPronoun; label: string }>
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setPersonalPronoun(opt.id)}
+                          className={`h-9 text-xs font-semibold rounded-lg border transition-colors ${
+                            personalPronoun === opt.id
+                              ? 'bg-[#162A47] text-white border-[#162A47]'
+                              : 'bg-white text-[#475569] border-[#DDD4C7] hover:border-[#E87D1E]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label
+                      htmlFor="bb-personal-biz"
+                      className="block text-xs font-semibold text-[#162A47] mb-1"
+                    >
+                      Bisnis / Karya Terafiliasi (Soft-Mention Opsional)
+                    </label>
+                    <input
+                      id="bb-personal-biz"
+                      type="text"
+                      value={personalAffiliatedBusiness}
+                      onChange={(e) => setPersonalAffiliatedBusiness(e.target.value)}
+                      placeholder="Contoh: @obeecreatives (www.obeecreatives.com)"
+                      className="w-full h-9 px-3 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="bb-personal-signoff"
+                      className="block text-xs font-semibold text-[#162A47] mb-1"
+                    >
+                      Gaya Penutup / Ajakan Diskusi (Opsional)
+                    </label>
+                    <input
+                      id="bb-personal-signoff"
+                      type="text"
+                      value={personalSignatureSignOff}
+                      onChange={(e) => setPersonalSignatureSignOff(e.target.value)}
+                      placeholder="Contoh: Kalau di bidangmu gimana? Tulis di komentar ya."
+                      className="w-full h-9 px-3 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="bb-personal-pillars"
+                    className="block text-xs font-semibold text-[#162A47] mb-1"
+                  >
+                    Pilar Cerita Personal (1 topik per baris)
+                  </label>
+                  <textarea
+                    id="bb-personal-pillars"
+                    rows={3}
+                    value={personalStoryPillarsText}
+                    onChange={(e) => setPersonalStoryPillarsText(e.target.value)}
+                    placeholder="Behind-the-scenes proyek komersial&#10;Opini jujur seputar industri kreatif & UMKM&#10;Cerita perjalanan founder & kolaborasi komunitas"
+                    className="w-full px-3 py-2 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none leading-relaxed"
+                  />
+                </div>
+              </div>
+            )}
+
             <div>
               <label htmlFor="bb-product" className="block text-sm font-medium text-[#162A47] mb-1.5">
-                Detail Produk / Layanan & Harga
+                {brandMode === 'personal'
+                  ? 'Keahlian, Karya & Pengalaman Utama yang Dibagikan'
+                  : 'Detail Produk / Layanan & Harga'}
               </label>
               <textarea
                 id="bb-product"
@@ -1069,14 +1349,20 @@ export function BrandBrainView({
                 required
                 value={productDetails}
                 onChange={(e) => setProductDetails(e.target.value)}
-                placeholder="Jelaskan fitur utama, kemasan/paket, sertifikasi, kisaran harga, dan manfaat utama..."
+                placeholder={
+                  brandMode === 'personal'
+                    ? 'Jelaskan latar belakang Anda, proyek/karya yang biasa dikerjakan, topik yang Anda kuasai, serta nilai yang ingin dibagikan ke audiens...'
+                    : 'Jelaskan fitur utama, kemasan/paket, sertifikasi, kisaran harga, dan manfaat utama...'
+                }
                 className="w-full px-3.5 py-2.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none leading-relaxed"
               />
             </div>
 
             <div>
               <label htmlFor="bb-usp" className="block text-sm font-medium text-[#162A47] mb-1.5">
-                Unique Selling Proposition (USP)
+                {brandMode === 'personal'
+                  ? 'Sudut Pandang Unik / Personal Positioning'
+                  : 'Unique Selling Proposition (USP)'}
               </label>
               <textarea
                 id="bb-usp"
@@ -1084,7 +1370,11 @@ export function BrandBrainView({
                 required
                 value={usp}
                 onChange={(e) => setUsp(e.target.value)}
-                placeholder="Apa keunggulan paling nyata yang membedakan produk Anda dari kompetitor?"
+                placeholder={
+                  brandMode === 'personal'
+                    ? 'Apa ciri khas pemikiran, pengalaman lapangan, atau sudut pandang Anda yang membuat audiens percaya dan ingin mengikuti?'
+                    : 'Apa keunggulan paling nyata yang membedakan produk Anda dari kompetitor?'
+                }
                 className="w-full px-3.5 py-2.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none leading-relaxed"
               />
             </div>

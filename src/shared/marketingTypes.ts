@@ -1,5 +1,29 @@
 export type OutputLanguage = 'id' | 'en';
 
+export type BrandMode = 'business' | 'personal';
+
+export type PersonalPronoun = 'aku' | 'saya' | 'gua' | 'I';
+
+export interface PersonalBrandProfile {
+  roleTitle: string;
+  pronoun: PersonalPronoun;
+  storyPillars: string[];
+  affiliatedBusiness?: string;
+  signatureSignOff?: string;
+}
+
+export const DEFAULT_PERSONAL_BRAND_PROFILE: PersonalBrandProfile = {
+  roleTitle: '',
+  pronoun: 'aku',
+  storyPillars: [
+    'Behind-the-scenes & breakdown proses kerja di lapangan',
+    'Opini jujur & insight praktis seputar industri dan bisnis',
+    'Cerita perjalanan founder, tim, dan kolaborasi komunitas',
+  ],
+  affiliatedBusiness: '',
+  signatureSignOff: '',
+};
+
 export type AdObjective = 'Traffic' | 'Leads' | 'Sales';
 
 export type QueueStatus = 'Draft' | 'Approved' | 'Scheduled';
@@ -188,9 +212,35 @@ export function getBrandVisualIdentity(brand?: BrandBrain): BrandVisualIdentity 
   };
 }
 
+export function isPersonalBrand(brand?: BrandBrain): boolean {
+  return brand?.brandMode === 'personal';
+}
+
+export function getPersonalBrandProfile(brand?: BrandBrain): PersonalBrandProfile {
+  const raw = brand?.personalProfile;
+  const pronoun: PersonalPronoun =
+    raw?.pronoun === 'saya' || raw?.pronoun === 'gua' || raw?.pronoun === 'I' || raw?.pronoun === 'aku'
+      ? raw.pronoun
+      : brand?.defaultLanguage === 'en'
+        ? 'I'
+        : 'aku';
+  return {
+    roleTitle: raw?.roleTitle?.trim() || '',
+    pronoun,
+    storyPillars:
+      Array.isArray(raw?.storyPillars) && raw.storyPillars.length > 0
+        ? raw.storyPillars.map((item) => item.trim()).filter(Boolean)
+        : [...DEFAULT_PERSONAL_BRAND_PROFILE.storyPillars],
+    affiliatedBusiness: raw?.affiliatedBusiness?.trim() || '',
+    signatureSignOff: raw?.signatureSignOff?.trim() || '',
+  };
+}
+
 export interface BrandBrain {
   id: string;
   brandName: string;
+  brandMode?: BrandMode;
+  personalProfile?: PersonalBrandProfile;
   industryNiche: string;
   productDetails: string;
   usp: string;
@@ -638,6 +688,58 @@ export const BRAND_BRAIN_PRESETS: BrandBrain[] = [
       watermarkHandle: '@flowledger.io',
     },
     updatedAt: '2026-11-29T09:00:00.000Z',
+  },
+  {
+    id: 'brand_personal_founder',
+    brandName: 'Founder Kreatif (Personal)',
+    brandMode: 'personal',
+    personalProfile: {
+      roleTitle: 'Founder & Creative Director — Visual Branding & Ekonomi Kreatif',
+      pronoun: 'aku',
+      storyPillars: [
+        'Behind-the-scenes proyek fotografi komersial & arah visual klien',
+        'Pelajaran membangun agensi kreatif, tim freelancer, dan ekosistem UMKM',
+        'Opini jujur tentang tren visual branding, fotografi, dan positioning bisnis',
+        'Cerita perjalanan founder & kolaborasi komunitas kreatif daerah',
+      ],
+      affiliatedBusiness: '@obeecreatives (obeecreatives.com)',
+      signatureSignOff: 'Kalau di proyek atau bisnismu sendiri gimana pengalamannya? Tulis di komentar ya.',
+    },
+    industryNiche: 'Personal Brand Founder · Creative Direction, Fotografi Komersial & Ekosistem UMKM',
+    productDetails:
+      'Berbagi pengalaman nyata sebagai founder studio kreatif dan praktisi produksi visual komersial (portrait, company profile, advertising), mentoring freelancer kreatif, serta kolaborasi pengembangan brand lokal.',
+    usp: 'Perspektif praktisi lapangan yang menggabungkan rasa estetika visual dengan realitas bisnis klien—bercerita jujur dari balik layar, bukan teori buku teks atau jualan keras.',
+    targetAudience: {
+      demographics: 'Pemilik bisnis, founder UMKM naik kelas, brand manager, kreator muda, dan fotografer/desainer usia 23–42 tahun di Indonesia',
+      psychographics:
+        'Haus akan insight nyata dari praktisi yang benar-benar terjun di lapangan, bosan dengan konten motivasi klise atau hard-selling, menghargai kejujuran proses dan kualitas karya.',
+      corePainPoints: [
+        'Bingung menerjemahkan identitas bisnis ke arah visual yang meyakinkan dan menjual',
+        'Kesulitan membangun konsistensi karya sekaligus mengelola klien dan tim kreatif',
+        'Merasa akun bisnis terlalu kaku sehingga audiens sulit membangun rasa percaya secara personal',
+      ],
+    },
+    toneOfVoice: {
+      style: 'Orang pertama (aku) yang hangat, reflektif, lugas seperti ngobrol santai dengan rekan kreatif/bisnis, kaya cerita lapangan',
+      doUse: [
+        'Cerita nyata dari pengalaman proyek dan balik layar',
+        'Kalimat mengalir yang mengajak diskusi dua arah',
+        'Sudut pandang jujur yang membumi tanpa menggurui',
+      ],
+      avoidWords: ['Promo spesial', 'Diskon besar-besaran', 'Solusi terbaik no. 1', 'Jangan lewatkan', 'Buruan order'],
+    },
+    competitors: ['Creative Director & Founder lokal', 'Praktisi Visual Branding'],
+    defaultLanguage: 'id',
+    visualIdentity: {
+      primaryColor: '#FAF6F0',
+      secondaryColor: '#EFE6DA',
+      accentColor: '#E87D1E',
+      textColor: '#162A47',
+      fontStyle: 'editorial-serif',
+      layoutStyle: 'minimal-frame',
+      watermarkHandle: '@founder.kreatif',
+    },
+    updatedAt: '2026-11-30T09:00:00.000Z',
   },
 ];
 
