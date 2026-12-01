@@ -27,7 +27,12 @@ import {
 } from './lib/cloudSync';
 import { exportJsonFile } from './lib/exporters';
 import { auth } from './lib/firebase';
-import { signInForCloudSync, signOutGoogleDrive } from './lib/googleDriveAuth';
+import {
+  parseGoogleAuthError,
+  signInForCloudSync,
+  signOutGoogleDrive,
+  type GoogleAuthErrorDetail,
+} from './lib/googleDriveAuth';
 import {
   buildWorkspaceBackupSnapshot,
   loadActiveBrandId,
@@ -102,6 +107,7 @@ export default function App() {
   const [cloudUser, setCloudUser] = useState<User | null>(null);
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>('signed-out');
   const [cloudError, setCloudError] = useState<string | null>(null);
+  const [cloudDomainIssue, setCloudDomainIssue] = useState<GoogleAuthErrorDetail | null>(null);
   const [isCloudBusy, setIsCloudBusy] = useState(false);
 
   const debouncedTimersRef = useRef<Map<string, number>>(new Map());
@@ -329,6 +335,7 @@ export default function App() {
   async function handleCloudSignIn() {
     setIsCloudBusy(true);
     setCloudError(null);
+    setCloudDomainIssue(null);
     try {
       const { user, hasDriveAccess } = await signInForCloudSync();
       notify(
@@ -337,13 +344,21 @@ export default function App() {
           : `Terhubung sebagai ${user.email || 'Akun Google'} (Cloud Sync aktif).`
       );
     } catch (err) {
-      const raw = err instanceof Error ? err.message : String(err ?? '');
-      if (raw.includes('auth/popup-closed-by-user') || raw.includes('auth/cancelled-popup-request')) {
+      const parsed = parseGoogleAuthError(err);
+      if (parsed.silent) {
         return;
       }
-      const friendly = formatCloudErrorMessage(err);
-      setCloudError(friendly);
-      notify(friendly);
+      if (parsed.isUnauthorizedDomain) {
+        setCloudDomainIssue(parsed);
+        setCloudStatus('error');
+        setCloudError(parsed.message);
+        notify(
+          `Domain "${parsed.hostname}" perlu ditambahkan di Firebase Authorized Domains (klik tombol Cloud Sync untuk tautan cepat).`
+        );
+        return;
+      }
+      setCloudError(parsed.message);
+      notify(parsed.message);
     } finally {
       setIsCloudBusy(false);
     }
@@ -620,6 +635,8 @@ export default function App() {
           userEmail: cloudUser?.email ?? null,
           userName: cloudUser?.displayName ?? null,
           errorMessage: cloudError,
+          unauthorizedDomainHost: cloudDomainIssue?.hostname ?? null,
+          unauthorizedDomainUrl: cloudDomainIssue?.consoleUrl ?? null,
           isBusy: isCloudBusy,
           onSignIn: () => void handleCloudSignIn(),
           onSignOut: () => void handleCloudSignOut(),

@@ -4,11 +4,72 @@ import {
   signInWithPopup,
   type User,
 } from 'firebase/auth';
-import { auth } from './firebase';
+import { FIREBASE_PROJECT_ID, auth } from './firebase';
 
 export const GOOGLE_DRIVE_SCOPES = [
   'https://www.googleapis.com/auth/drive.readonly',
 ] as const;
+
+export interface GoogleAuthErrorDetail {
+  silent?: boolean;
+  isUnauthorizedDomain?: boolean;
+  hostname?: string;
+  consoleUrl?: string;
+  message: string;
+}
+
+export function getFirebaseAuthorizedDomainsUrl(): string {
+  return `https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/settings`;
+}
+
+export function parseGoogleAuthError(err: unknown): GoogleAuthErrorDetail {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code ?? '')
+      : '';
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  const combined = `${code} ${raw}`;
+
+  if (
+    combined.includes('auth/popup-closed-by-user') ||
+    combined.includes('auth/cancelled-popup-request')
+  ) {
+    return {
+      silent: true,
+      message: '',
+    };
+  }
+
+  if (combined.includes('auth/unauthorized-domain')) {
+    const hostname =
+      typeof window !== 'undefined' && window.location?.hostname
+        ? window.location.hostname
+        : 'domain ini';
+    return {
+      isUnauthorizedDomain: true,
+      hostname,
+      consoleUrl: getFirebaseAuthorizedDomainsUrl(),
+      message: `Domain "${hostname}" belum terdaftar di Firebase Authorized Domains. Tambahkan domain ini sekali di Firebase Console agar login Google Drive & Cloud Sync bisa berjalan.`,
+    };
+  }
+
+  if (combined.includes('auth/popup-blocked')) {
+    return {
+      message:
+        'Popup login Google diblokir oleh browser. Izinkan popup untuk situs ini lalu klik Sign in with Google lagi.',
+    };
+  }
+
+  if (combined.includes('auth/network-request-failed')) {
+    return {
+      message: 'Koneksi internet terputus saat menghubungi Google. Periksa jaringan lalu coba lagi.',
+    };
+  }
+
+  return {
+    message: raw || 'Login Google gagal. Silakan coba lagi.',
+  };
+}
 
 const provider = new GoogleAuthProvider();
 for (const scope of GOOGLE_DRIVE_SCOPES) {

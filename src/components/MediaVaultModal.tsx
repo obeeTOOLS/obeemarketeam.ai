@@ -1,7 +1,9 @@
 import {
   Camera,
+  Check,
   ChevronRight,
   Cloud,
+  Copy,
   ExternalLink,
   Folder,
   FolderOpen,
@@ -35,8 +37,10 @@ import {
   getGoogleDriveAccessToken,
   getGoogleDriveCurrentUser,
   initGoogleDriveAuth,
+  parseGoogleAuthError,
   signInGoogleDrive,
   signOutGoogleDrive,
+  type GoogleAuthErrorDetail,
 } from '../lib/googleDriveAuth';
 import {
   deleteMediaVaultAsset,
@@ -157,6 +161,8 @@ export function MediaVaultModal({
   );
 
   const [error, setError] = useState<string | null>(null);
+  const [unauthorizedDomain, setUnauthorizedDomain] = useState<GoogleAuthErrorDetail | null>(null);
+  const [copiedDomain, setCopiedDomain] = useState(false);
 
   // Load local IndexedDB assets
   useEffect(() => {
@@ -252,6 +258,7 @@ export function MediaVaultModal({
   async function handleGoogleSignIn() {
     setIsSigningIn(true);
     setError(null);
+    setUnauthorizedDomain(null);
     try {
       const { user, accessToken } = await signInGoogleDrive();
       setDriveToken(accessToken);
@@ -260,13 +267,28 @@ export function MediaVaultModal({
       onNotify(`Terhubung ke Google Drive (${user.email || 'Akun Google'}).`);
       await loadDriveFolder(activeDriveFolderId, accessToken);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Login Google dibatalkan atau gagal. Silakan coba lagi.'
-      );
+      const parsed = parseGoogleAuthError(err);
+      if (parsed.silent) {
+        return;
+      }
+      if (parsed.isUnauthorizedDomain) {
+        setUnauthorizedDomain(parsed);
+      } else {
+        setError(parsed.message);
+      }
     } finally {
       setIsSigningIn(false);
+    }
+  }
+
+  async function handleCopyCurrentDomain(hostname: string) {
+    try {
+      await navigator.clipboard.writeText(hostname);
+      setCopiedDomain(true);
+      onNotify(`Domain "${hostname}" disalin ke clipboard.`);
+      window.setTimeout(() => setCopiedDomain(false), 2500);
+    } catch {
+      onNotify(`Salin domain secara manual: ${hostname}`);
     }
   }
 
@@ -507,7 +529,52 @@ export function MediaVaultModal({
           </div>
         </div>
 
-        {error && (
+        {unauthorizedDomain && (
+          <div className="px-5 py-3.5 bg-[#FFF7ED] border-b border-[#F59E3F]/40 text-xs text-[#7C2D12] space-y-2.5 shrink-0">
+            <div className="font-bold text-[#9A3412]">
+              Domain aplikasi ini perlu didaftarkan sekali di Firebase Authorized Domains
+            </div>
+            <p className="leading-relaxed text-[#7C2D12]">
+              Saat membuka Marketeam AI dari domain{' '}
+              <span className="font-mono font-bold text-[#162A47] bg-white px-1.5 py-0.5 rounded border border-[#E6DFD5]">
+                {unauthorizedDomain.hostname}
+              </span>
+              , Firebase mewajibkan domain tersebut masuk daftar izin terlebih dahulu agar login Google Drive &amp; Cloud Sync berjalan aman.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {unauthorizedDomain.hostname && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyCurrentDomain(unauthorizedDomain.hostname!)}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 bg-white hover:bg-[#FAF6F0] text-[#162A47] font-semibold rounded-lg border border-[#DDD4C7] transition-colors cursor-pointer"
+                >
+                  {copiedDomain ? (
+                    <Check className="w-3.5 h-3.5 text-[#1A7A62]" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>{copiedDomain ? 'Domain Disalin' : `Salin "${unauthorizedDomain.hostname}"`}</span>
+                </button>
+              )}
+              {unauthorizedDomain.consoleUrl && (
+                <a
+                  href={unauthorizedDomain.consoleUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 h-8 px-3 bg-[#162A47] hover:bg-[#1E385D] text-white font-semibold rounded-lg transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Buka Firebase Authorized Domains</span>
+                </a>
+              )}
+            </div>
+            <p className="text-[11px] text-[#9A3412]/90">
+              Langkah cepat: Klik tombol di atas → pilih tab <strong>Authorized domains</strong> → klik <strong>Add domain</strong> → tempel domain yang disalin → klik <strong>Add</strong>, lalu klik <strong>Sign in with Google</strong> lagi.
+            </p>
+          </div>
+        )}
+
+        {error && !unauthorizedDomain && (
           <div className="px-5 py-2.5 bg-[#FEF2F0] border-b border-[#DF5B42]/30 text-xs font-medium text-[#DF5B42] shrink-0">
             {error}
           </div>
