@@ -849,3 +849,28 @@ export const SAMPLE_METRICS_PRESETS: CampaignMetricsInput[] = [
       'High click-through rate on cashflow forecasting keywords, but 74% of visitors drop off on the signup form asking for credit card upfront.',
   },
 ];
+
+export type RepurposeTargetChannel =
+  | 'ig-carousel'
+  | 'reels-tiktok'
+  | 'linkedin-threads'
+  | 'wa-email';
+
+export interface RepurposedAssetItem {
+  targetKey: RepurposeTargetChannel;
+  channel: string;
+  contentType: string;
+  title: string;
+  hook: string;
+  body: string;
+  visualCue: string;
+  cta: string;
+  hashtags: string[];
+}
+
+export interface ContentRepurposeOutput {
+  sourceTitle: string;
+  coreMessage: string;
+  assets: RepurposedAssetItem[];
+}
+

@@ -12,6 +12,7 @@ import {
   type CampaignMetricsInput,
   type CarouselSlideDraft,
   type ContentCalendarOutput,
+  type ContentRepurposeOutput,
   type ContentStrategyOutput,
   type GroundingSource,
   type GuardrailCheckOutput,
@@ -21,6 +22,8 @@ import {
   type OrganicRehookOutput,
   type OutputLanguage,
   type PerformanceAdsOutput,
+  type RepurposeTargetChannel,
+  type RepurposedAssetItem,
   type SeoContentOutput,
   type SeoOutputFormat,
   type SeoSourceQueueDraft,
@@ -42,6 +45,7 @@ import {
   brandBrainIngestSchema,
   carouselSlidesSchema,
   contentCalendarSchema,
+  contentRepurposeSchema,
   guardrailCheckSchema,
   organicRehookSchema,
   visualIdentityExtractSchema,
@@ -1539,3 +1543,139 @@ export async function runCarouselCopyOptimizer(params: {
 
   return { slides: normalized };
 }
+
+const VALID_REPURPOSE_TARGETS: RepurposeTargetChannel[] = [
+  'ig-carousel',
+  'reels-tiktok',
+  'linkedin-threads',
+  'wa-email',
+];
+
+const REPURPOSE_TARGET_META: Record<
+  RepurposeTargetChannel,
+  { channel: string; contentType: string; rule: string }
+> = {
+  'ig-carousel': {
+    channel: 'Instagram',
+    contentType: 'Carousel 5-7 Slide',
+    rule: 'Write 5 distinct short paragraph beats separated by blank lines (Beat 1 = Cover hook, Beats 2-4 = crisp actionable takeaways, Beat 5 = warm Save/Share CTA). NEVER prefix paragraphs with "Slide 1:" or "Poin 1:".',
+  },
+  'reels-tiktok': {
+    channel: 'Reels / TikTok',
+    contentType: 'Script Video 45s',
+    rule: 'Write a natural spoken 35–45 second script ready for a Teleprompter. Include 3–4 inline visual/shooting cues formatted strictly as [VISUAL: ...] or [B-ROLL: ...] on their own lines so the Shot List parser extracts them automatically.',
+  },
+  'linkedin-threads': {
+    channel: 'LinkedIn / Threads',
+    contentType: 'Authority Post',
+    rule: 'Write a sharp, high-credibility insight post with a strong 1-line opening hook, airy 1–2 sentence paragraphs, a real practitioner takeaway, and a thoughtful discussion question at the end.',
+  },
+  'wa-email': {
+    channel: 'WhatsApp / Email',
+    contentType: 'Broadcast & Newsletter',
+    rule: 'Write a warm, personal direct message / newsletter broadcast (concise, scannable, conversational, zero spammy hype) with a clear Subject/Opening line and 1 soft reply/action CTA.',
+  },
+};
+
+export async function runContentRepurposer(params: {
+  brand: BrandBrain;
+  sourceTitle: string;
+  sourceChannel: string;
+  sourceBody: string;
+  targets: RepurposeTargetChannel[];
+  language: OutputLanguage;
+}): Promise<ContentRepurposeOutput> {
+  const safeTargets = Array.from(
+    new Set(
+      (Array.isArray(params.targets) ? params.targets : []).filter((t): t is RepurposeTargetChannel =>
+        VALID_REPURPOSE_TARGETS.includes(t)
+      )
+    )
+  );
+  const finalTargets: RepurposeTargetChannel[] =
+    safeTargets.length > 0 ? safeTargets : [...VALID_REPURPOSE_TARGETS];
+
+  const personalMode = isPersonalBrand(params.brand);
+  const targetInstructions = finalTargets
+    .map(
+      (key) =>
+        `- targetKey "${key}" (${REPURPOSE_TARGET_META[key].channel} · ${REPURPOSE_TARGET_META[key].contentType}): ${REPURPOSE_TARGET_META[key].rule}`
+    )
+    .join('\n');
+
+  const systemInstruction = [
+    buildSystemInstruction('copywriter', params.brand, params.language),
+    '',
+    'MULTI-CHANNEL CONTENT REPURPOSING ENGINE RULES:',
+    `- Transform the single source piece into EXACTLY ${finalTargets.length} native channel adaptations matching the requested targetKeys in order.`,
+    '- Do NOT copy-paste the same text across channels. Re-architect pacing, hook, and structure natively for each platform.',
+    targetInstructions,
+    personalMode
+      ? '- Keep the exact first-person personal voice from Brand Brain across every adaptation.'
+      : '- Strictly follow Brand Brain tone of voice and avoidWords.',
+    `- Write ALL output fields in ${languageLabel(params.language)}.`,
+  ].join('\n');
+
+  const userPrompt = [
+    `SOURCE TITLE: ${params.sourceTitle}`,
+    `SOURCE CHANNEL: ${params.sourceChannel}`,
+    `REQUESTED TARGET KEYS (return exact match in order): ${finalTargets.join(', ')}`,
+    `SOURCE CONTENT:\n${params.sourceBody.slice(0, 5000)}`,
+  ].join('\n\n');
+
+  const raw = await generateStructuredJson<{
+    coreMessage: string;
+    assets: Array<{
+      targetKey: string;
+      channel: string;
+      contentType: string;
+      title: string;
+      hook: string;
+      body: string;
+      visualCue: string;
+      cta: string;
+      hashtags: string[];
+    }>;
+  }>({
+    agent: 'copywriter',
+    model: AGENT_MODELS.copywriter,
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    systemInstruction,
+    userPrompt,
+    schema: contentRepurposeSchema,
+  });
+
+  const assets: RepurposedAssetItem[] = (Array.isArray(raw.assets) ? raw.assets : [])
+    .slice(0, finalTargets.length)
+    .map((item, idx) => {
+      const normalizedKey: RepurposeTargetChannel = VALID_REPURPOSE_TARGETS.includes(
+        item.targetKey as RepurposeTargetChannel
+      )
+        ? (item.targetKey as RepurposeTargetChannel)
+        : finalTargets[idx] ?? 'ig-carousel';
+      const fallbackMeta = REPURPOSE_TARGET_META[normalizedKey];
+      return {
+        targetKey: normalizedKey,
+        channel: (item.channel || fallbackMeta.channel).trim(),
+        contentType: (item.contentType || fallbackMeta.contentType).trim(),
+        title: (item.title || `${fallbackMeta.channel} — ${params.sourceTitle}`).trim().slice(0, 90),
+        hook: (item.hook || '').trim(),
+        body: (item.body || '').trim(),
+        visualCue: (item.visualCue || '').trim(),
+        cta: (item.cta || '').trim(),
+        hashtags: Array.isArray(item.hashtags)
+          ? item.hashtags
+              .map((h) => String(h).trim())
+              .filter(Boolean)
+              .slice(0, 8)
+          : [],
+      };
+    });
+
+  return {
+    sourceTitle: params.sourceTitle,
+    coreMessage: (raw.coreMessage || params.sourceTitle).trim(),
+    assets,
+  };
+}
+

@@ -18,6 +18,7 @@ import {
   runCarouselCopyOptimizer,
   runContentCalendarGenerator,
   runContentCopywriter,
+  runContentRepurposer,
   runGuardrailAudit,
   runMarketResearcher,
   runOrchestratorBrief,
@@ -38,6 +39,7 @@ import {
   type CampaignMetricsInput,
   type OrganicMetricsInput,
   type OutputLanguage,
+  type RepurposeTargetChannel,
 } from '../shared/marketingTypes.ts';
 
 const VALID_AGENTS: AgentKey[] = [
@@ -771,6 +773,42 @@ export function createApiApp(): Express {
           err instanceof Error
             ? err.message
             : 'Gagal mengoptimalkan teks slide carousel dengan AI.',
+      });
+    }
+  });
+
+  app.post('/api/agents/repurpose', async (req: Request, res: Response) => {
+    try {
+      const { brand, sourceTitle, sourceChannel, sourceBody, targets, language } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Brand Brain configuration is required.' });
+        return;
+      }
+      if (typeof sourceBody !== 'string' || !sourceBody.trim()) {
+        res.status(400).json({ error: 'Isi naskah sumber wajib ada untuk di-repurpose.' });
+        return;
+      }
+      const data = await runContentRepurposer({
+        brand,
+        sourceTitle:
+          typeof sourceTitle === 'string' && sourceTitle.trim()
+            ? sourceTitle.trim().slice(0, 180)
+            : 'Konten Sumber',
+        sourceChannel:
+          typeof sourceChannel === 'string' && sourceChannel.trim()
+            ? sourceChannel.trim().slice(0, 60)
+            : 'Instagram',
+        sourceBody: sourceBody.trim(),
+        targets: Array.isArray(targets) ? (targets as RepurposeTargetChannel[]) : [],
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: AGENT_MODELS.copywriter });
+    } catch (err) {
+      res.status(500).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Gagal mengubah konten ke multi-kanal dengan AI.',
       });
     }
   });

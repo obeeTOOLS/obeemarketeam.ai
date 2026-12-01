@@ -4,6 +4,7 @@ import {
   Check,
   CheckCircle2,
   Clapperboard,
+  ClipboardList,
   Copy,
   Download,
   ExternalLink,
@@ -15,6 +16,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Repeat,
   Search,
   Send,
   ShieldCheck,
@@ -51,7 +53,9 @@ import type {
   WebhookProfilesStore,
 } from '../shared/marketingTypes';
 import { ContentCalendarPanel } from './ContentCalendarPanel';
+import { ProductionBriefModal } from './ProductionBriefModal';
 import { QueueVisualStudio } from './QueueVisualStudio';
+import { RepurposeModal } from './RepurposeModal';
 import { TeleprompterModal } from './TeleprompterModal';
 import { WebhookPublishPanel } from './WebhookPublishPanel';
 
@@ -116,6 +120,8 @@ export function ContentQueueView({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [teleprompterItem, setTeleprompterItem] = useState<ContentQueueItem | null>(null);
+  const [repurposeItem, setRepurposeItem] = useState<ContentQueueItem | null>(null);
+  const [briefModalOpen, setBriefModalOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Guardrail state per selected item
@@ -592,6 +598,15 @@ export function ContentQueueView({
             </button>
             <button
               type="button"
+              disabled={items.length === 0}
+              onClick={() => setBriefModalOpen(true)}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#233D63] hover:bg-[#2C4B78] border border-[#355582] rounded-lg disabled:opacity-40 whitespace-nowrap shrink-0"
+            >
+              <ClipboardList className="w-3.5 h-3.5 text-[#5EEAD4]" />
+              <span>Brief Produksi</span>
+            </button>
+            <button
+              type="button"
               disabled={filteredItems.length === 0}
               onClick={() => {
                 exportQueueToCsv(filteredItems);
@@ -920,6 +935,14 @@ export function ContentQueueView({
                 >
                   <MonitorPlay className="w-3.5 h-3.5 text-[#5EEAD4]" />
                   <span>Teleprompter</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRepurposeItem(selectedItem)}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg whitespace-nowrap"
+                >
+                  <Repeat className="w-3.5 h-3.5 text-[#1A7A62]" />
+                  <span>Repurpose 4 Kanal</span>
                 </button>
                 {onSendToSeoStudio && (
                   <button
@@ -1391,6 +1414,15 @@ export function ContentQueueView({
                               <Send className="w-4 h-4" />
                             )}
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => setRepurposeItem(item)}
+                            title="Repurpose ke 4 Kanal (Carousel, Reels, LinkedIn, WA/Email)"
+                            aria-label="Repurpose konten ke multi-kanal AI"
+                            className="p-2 text-[#1A7A62] hover:bg-[#E6F4F0] rounded-md"
+                          >
+                            <Repeat className="w-4 h-4" />
+                          </button>
                           {onSendToSeoStudio && (
                             <button
                               type="button"
@@ -1482,6 +1514,45 @@ export function ContentQueueView({
             onNotify('Perubahan naskah dari Teleprompter otomatis tersimpan ke Content Queue.');
           }}
           onClose={() => setTeleprompterItem(null)}
+        />
+      )}
+
+      {repurposeItem && (
+        <RepurposeModal
+          brand={
+            brands.find(
+              (b) => b.brandName.toLowerCase() === repurposeItem.brandName.toLowerCase()
+            ) ?? activeBrand
+          }
+          sourceItem={repurposeItem}
+          onAddItemsToQueue={(newItems) => {
+            onAddItems(newItems);
+          }}
+          onClose={() => setRepurposeItem(null)}
+          onNotify={onNotify}
+        />
+      )}
+
+      {briefModalOpen && (
+        <ProductionBriefModal
+          allItems={items}
+          filteredItems={filteredItems}
+          activeFilterSummary={[
+            STATUS_FILTERS.find((s) => s.id === statusFilter)?.label || 'Semua',
+            brandFilter === 'All' ? 'Semua Klien' : brandFilter,
+            channelFilter === 'All' ? 'Semua Kanal' : channelFilter,
+          ].join(' · ')}
+          onMarkItemsInProduction={(ids) => {
+            const idSet = new Set(ids);
+            const nowIso = new Date().toISOString();
+            items.forEach((it) => {
+              if (idSet.has(it.id) && it.status === 'Draft') {
+                onUpdateItem({ ...it, status: 'In Production', updatedAt: nowIso });
+              }
+            });
+          }}
+          onClose={() => setBriefModalOpen(false)}
+          onNotify={onNotify}
         />
       )}
     </div>

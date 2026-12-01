@@ -6,6 +6,7 @@ import type {
   LandingPageCopy,
   MetaAdVariation,
   OrganicRehookVariation,
+  RepurposedAssetItem,
   SeoContentOutput,
   SocialPostItem,
 } from '../shared/marketingTypes';
@@ -417,3 +418,173 @@ export function buildQueueItemFromOrganicRehook(
     updatedAt: new Date().toISOString(),
   };
 }
+
+export function buildQueueItemFromRepurposed(
+  asset: RepurposedAssetItem,
+  meta: { brandName: string; sourceTitle: string; staggerIndex: number }
+): ContentQueueItem {
+  const sections: string[] = [];
+  if (asset.targetKey === 'ig-carousel') {
+    // Keep body clean and paragraph-separated so Carousel 5-7 Slide splits smoothly
+    sections.push(asset.body);
+    if (asset.visualCue) sections.push(`VISUAL DIRECTION:\n${asset.visualCue}`);
+    if (asset.hashtags.length > 0) sections.push(`HASHTAGS:\n${asset.hashtags.join(' ')}`);
+  } else {
+    if (asset.hook) sections.push(`HOOK:\n${asset.hook}`);
+    sections.push(asset.body);
+    if (asset.cta) sections.push(`CTA:\n${asset.cta}`);
+    if (asset.visualCue) sections.push(`VISUAL DIRECTION:\n${asset.visualCue}`);
+    if (asset.hashtags.length > 0) sections.push(`HASHTAGS:\n${asset.hashtags.join(' ')}`);
+  }
+
+  return {
+    id: `q_${Date.now()}_${meta.staggerIndex}_${Math.random().toString(36).slice(2, 6)}`,
+    brandName: meta.brandName,
+    title: asset.title,
+    agentSource: 'copywriter',
+    channel: asset.channel,
+    contentType: asset.contentType,
+    body: sections.join('\n\n'),
+    metadataSummary: `Repurpose · ${asset.contentType} (dari: ${meta.sourceTitle.slice(0, 32)})`,
+    status: 'Draft',
+    scheduledFor: defaultScheduleSlot(24 * (meta.staggerIndex + 1)),
+    revisionCount: 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function extractVisualCuesFromBody(body: string): string[] {
+  const cues: string[] = [];
+  const bracketMatches = body.match(/\[(?:VISUAL|B-ROLL|SHOT|SCREEN|TEXT ON SCREEN|CUT TO|CAMERA|AUDIO)[^\]]*\]/gi);
+  if (bracketMatches) {
+    for (const match of bracketMatches) {
+      const cleaned = match.replace(/^\[|\]$/g, '').trim();
+      if (cleaned && !cues.includes(cleaned)) cues.push(cleaned);
+    }
+  }
+  const dirMatch = body.match(/VISUAL DIRECTION:\s*([^\n]+(?:\n(?!HASHTAGS:|CTA:|HOOK:|BODY:)[^\n]+)*)/i);
+  if (dirMatch?.[1]) {
+    const cleaned = dirMatch[1].replace(/\s+/g, ' ').trim();
+    if (cleaned && !cues.includes(cleaned)) cues.push(`Arah Visual: ${cleaned}`);
+  }
+  return cues.slice(0, 8);
+}
+
+export function formatProductionBriefForWhatsApp(
+  items: ContentQueueItem[],
+  options: {
+    briefTitle: string;
+    includeFullScript: boolean;
+    includeShotList: boolean;
+    includeChecklist: boolean;
+  }
+): string {
+  const dateLabel = new Date().toLocaleDateString('id-ID', {
+    weekday: 'long',
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  });
+  const lines: string[] = [
+    `*${options.briefTitle.toUpperCase()}*`,
+    `Tanggal: ${dateLabel} | Total: ${items.length} Konten`,
+    '================================',
+    '',
+  ];
+
+  items.forEach((item, idx) => {
+    const schedule = item.scheduledFor
+      ? item.scheduledFor.replace('T', ' ')
+      : 'Belum dijadwalkan';
+    const cues = extractVisualCuesFromBody(item.body);
+    const hasVisual =
+      item.carouselImageUrls && item.carouselImageUrls.length > 0
+        ? `Carousel ${item.carouselImageUrls.length} slide siap`
+        : item.imageUrl
+        ? 'Poster siap'
+        : 'Belum ada visual';
+
+    lines.push(`*${idx + 1}. ${item.title}*`);
+    lines.push(`Klien: ${item.brandName} | Kanal: ${item.channel} (${item.contentType})`);
+    lines.push(`Status: ${item.status} | Jadwal: ${schedule} | Aset: ${hasVisual}`);
+
+    if (options.includeShotList && cues.length > 0) {
+      lines.push('*Shot List / Cue Visual:*');
+      cues.forEach((cue, cIdx) => lines.push(`  ${cIdx + 1}) ${cue}`));
+    }
+
+    if (options.includeFullScript) {
+      lines.push('*Naskah:*');
+      lines.push(item.body.trim());
+    }
+
+    if (options.includeChecklist) {
+      lines.push('*Checklist Produksi:*');
+      lines.push('[ ] Naskah & intonasi final');
+      lines.push('[ ] Foto / footage aset siap');
+      lines.push('[ ] Rekam / desain selesai');
+      lines.push('[ ] Siap jadwal & tayang');
+    }
+
+    lines.push('--------------------------------');
+    lines.push('');
+  });
+
+  return lines.join('\n').trim();
+}
+
+export function exportProductionBriefToMarkdown(
+  items: ContentQueueItem[],
+  options: {
+    briefTitle: string;
+    includeFullScript: boolean;
+    includeShotList: boolean;
+    includeChecklist: boolean;
+  }
+): void {
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  const lines: string[] = [
+    `# ${options.briefTitle}`,
+    `- **Tanggal:** ${dateStamp}`,
+    `- **Total Konten:** ${items.length}`,
+    '',
+    '---',
+    '',
+  ];
+
+  items.forEach((item, idx) => {
+    const cues = extractVisualCuesFromBody(item.body);
+    lines.push(`## ${idx + 1}. ${item.title}`);
+    lines.push(
+      `- **Brand:** ${item.brandName} | **Kanal:** ${item.channel} (${item.contentType}) | **Status:** ${item.status}`
+    );
+    if (item.scheduledFor) {
+      lines.push(`- **Target Jadwal:** ${item.scheduledFor.replace('T', ' ')}`);
+    }
+    if (options.includeShotList && cues.length > 0) {
+      lines.push('', '### Shot List & Cue Visual');
+      cues.forEach((cue) => lines.push(`- ${cue}`));
+    }
+    if (options.includeFullScript) {
+      lines.push('', '### Naskah & Copy', '', item.body.trim());
+    }
+    if (options.includeChecklist) {
+      lines.push(
+        '',
+        '### Checklist Produksi',
+        '- [ ] Naskah & intonasi final',
+        '- [ ] Foto / footage aset siap',
+        '- [ ] Rekam / desain selesai',
+        '- [ ] Siap jadwal & tayang'
+      );
+    }
+    lines.push('', '---', '');
+  });
+
+  triggerDownload(
+    `brief-produksi-${dateStamp}.md`,
+    lines.join('\n'),
+    'text/markdown;charset=utf-8;'
+  );
+}
+

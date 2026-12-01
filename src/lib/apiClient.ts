@@ -10,6 +10,7 @@ import type {
   CarouselSlideDraft,
   ContentCalendarOutput,
   ContentQueueItem,
+  ContentRepurposeOutput,
   ContentStrategyOutput,
   GuardrailCheckOutput,
   ImageAspectRatio,
@@ -19,6 +20,7 @@ import type {
   OrganicRehookOutput,
   OutputLanguage,
   PerformanceAdsOutput,
+  RepurposeTargetChannel,
   SeoContentOutput,
   SeoOutputFormat,
   SeoSourceQueueDraft,
@@ -246,4 +248,15 @@ export function requestCarouselSlidesOptimize(params: {
   language: OutputLanguage;
 }) {
   return postJson<{ slides: CarouselSlideDraft[] }>('/api/agents/carousel-slides', params);
+}
+
+export function requestContentRepurpose(params: {
+  brand: BrandBrain;
+  sourceTitle: string;
+  sourceChannel: string;
+  sourceBody: string;
+  targets: RepurposeTargetChannel[];
+  language: OutputLanguage;
+}) {
+  return postJson<ContentRepurposeOutput>('/api/agents/repurpose', params);
 }

@@ -588,6 +588,72 @@ export const carouselSlidesSchema: Schema = {
   required: ['slides'],
 };
 
+export const contentRepurposeSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    coreMessage: {
+      type: Type.STRING,
+      description: '1 concise sentence summarizing the core takeaway being adapted across channels',
+    },
+    assets: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          targetKey: {
+            type: Type.STRING,
+            description: 'Exactly one of: ig-carousel, reels-tiktok, linkedin-threads, wa-email',
+          },
+          channel: {
+            type: Type.STRING,
+            description: 'Human-readable channel label (e.g. Instagram Carousel, Reels / TikTok, LinkedIn / Threads, WhatsApp / Email)',
+          },
+          contentType: {
+            type: Type.STRING,
+            description: 'Format label (e.g. Carousel 5-7 Slide, Script Video 45s, Authority Thread, Broadcast & Newsletter)',
+          },
+          title: {
+            type: Type.STRING,
+            description: 'Short, scroll-stopping asset title (max 70 chars)',
+          },
+          hook: {
+            type: Type.STRING,
+            description: 'Opening hook or subject line tailored to the target platform',
+          },
+          body: {
+            type: Type.STRING,
+            description: 'Full publication-ready copy adapted natively for the target platform',
+          },
+          visualCue: {
+            type: Type.STRING,
+            description: 'Concrete visual / shot direction for videographer, designer, or photo vault selection',
+          },
+          cta: {
+            type: Type.STRING,
+            description: 'Clear, natural closing call-to-action',
+          },
+          hashtags: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+        },
+        required: [
+          'targetKey',
+          'channel',
+          'contentType',
+          'title',
+          'hook',
+          'body',
+          'visualCue',
+          'cta',
+          'hashtags',
+        ],
+      },
+    },
+  },
+  required: ['coreMessage', 'assets'],
+};
+
 export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   orchestrator: orchestratorBriefSchema,
   researcher: marketResearchSchema,
