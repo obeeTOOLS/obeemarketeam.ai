@@ -15,6 +15,7 @@ import type {
   MarketResearchOutput,
   OrchestratorBrief,
   OrganicMetricsInput,
+  OrganicRehookOutput,
   OutputLanguage,
   PerformanceAdsOutput,
   SeoContentOutput,
@@ -165,6 +166,16 @@ export function requestAdsFromAnalysis(params: {
   language: OutputLanguage;
 }) {
   return postJson<PerformanceAdsOutput>('/api/agents/ads-from-analysis', params);
+}
+
+export function requestOrganicRehooksFromAnalysis(params: {
+  brand: BrandBrain;
+  organicMetrics: OrganicMetricsInput;
+  analysis: CampaignAnalysisOutput;
+  focusedAbTest?: AbTestRecommendation;
+  language: OutputLanguage;
+}) {
+  return postJson<OrganicRehookOutput>('/api/agents/organic-rehooks', params);
 }
 
 export function requestGuardrailAudit(params: {

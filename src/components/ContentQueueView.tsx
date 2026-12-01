@@ -1155,10 +1155,20 @@ export function ContentQueueView({
                   updatedAt: new Date().toISOString(),
                 })
               }
+              onAttachCarousel={(coverUrl, carouselImageUrls, imageAspectRatio) =>
+                onUpdateItem({
+                  ...selectedItem,
+                  imageUrl: coverUrl,
+                  carouselImageUrls,
+                  imageAspectRatio,
+                  updatedAt: new Date().toISOString(),
+                })
+              }
               onRemoveVisual={() =>
                 onUpdateItem({
                   ...selectedItem,
                   imageUrl: undefined,
+                  carouselImageUrls: undefined,
                   imageAspectRatio: undefined,
                   updatedAt: new Date().toISOString(),
                 })
@@ -1246,7 +1256,9 @@ export function ContentQueueView({
                                   {' '}
                                   ·{' '}
                                   <span className="text-[#1A7A62] font-semibold">
-                                    Visual ({item.imageAspectRatio || '1:1'})
+                                    {item.carouselImageUrls && item.carouselImageUrls.length > 1
+                                      ? `Carousel (${item.carouselImageUrls.length} slide · ${item.imageAspectRatio || '4:5'})`
+                                      : `Visual (${item.imageAspectRatio || '1:1'})`}
                                   </span>
                                 </>
                               )}

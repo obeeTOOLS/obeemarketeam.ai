@@ -525,6 +525,37 @@ export const visualIdentityRecommendationsSchema: Schema = {
   required: ['brandPositioningNote', 'options'],
 };
 
+export const organicRehookSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    targetPlatform: { type: Type.STRING },
+    strategySummary: { type: Type.STRING },
+    variations: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          variationName: { type: Type.STRING },
+          hookAngle: { type: Type.STRING },
+          opening3SecScript: { type: Type.STRING },
+          visualCue3Sec: { type: Type.STRING },
+          fullRevisedScript: { type: Type.STRING },
+          ctaLine: { type: Type.STRING },
+        },
+        required: [
+          'variationName',
+          'hookAngle',
+          'opening3SecScript',
+          'visualCue3Sec',
+          'fullRevisedScript',
+          'ctaLine',
+        ],
+      },
+    },
+  },
+  required: ['targetPlatform', 'strategySummary', 'variations'],
+};
+
 export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   orchestrator: orchestratorBriefSchema,
   researcher: marketResearchSchema,

@@ -58,14 +58,14 @@ const WORKFLOW_STEPS: Array<{
   },
   {
     step: 'Langkah 04',
-    title: 'Produksi Visual, Guardrail & Pipeline 5 Tahap',
+    title: 'Visual Studio (Poster & Carousel 5–7 Slide) + Pipeline 5 Tahap',
     accent: 'orange',
     description:
-      'Pantau mana konten yang masih menunggu diproduksi, sedang diedit, siap tayang, hingga sudah dipublikasikan dalam satu papan kendali.',
+      'Hasilkan poster satuan atau Carousel 5–7 slide otomatis sesuai Brand Guideline, audit Guardrail, dan pantau status produksi dalam 5 tahap.',
     howTo: [
-      'Gunakan filter "Menunggu Produksi" (gabungan Draft & In Production) untuk memantau daftar syuting/editing yang belum selesai.',
-      'Gunakan "1-Klik Poster Semua Slot" untuk melengkapi poster massal, atau klik ikon Pensil/Gambar untuk mengedit naskah & desain.',
-      'Jalankan Cek Guardrail AI sebelum tayang, dan klik ikon centang "Tandai Tayang" (+ simpan Link Tayang opsional) untuk konten yang diunggah manual.',
+      'Gunakan filter "Menunggu Produksi" (Draft & In Production) untuk memantau daftar syuting/editing yang belum selesai.',
+      'Di Visual Studio item Queue: pilih "Kartu Visual" untuk poster tunggal, atau buka tab "Carousel 5–7 Slide" untuk memecah naskah menjadi slide Cover, Poin Isi, dan CTA yang bisa diedit, diunduh massal (.JPEG), lalu disimpan ke Queue.',
+      'Gunakan "1-Klik Poster Semua Slot", jalankan Cek Guardrail AI, lalu klik "Tandai Tayang" (+ Link Tayang opsional) untuk konten yang diunggah manual.',
     ],
     actionLabel: 'Buka Content Queue',
     targetTab: 'queue',
@@ -77,7 +77,7 @@ const WORKFLOW_STEPS: Array<{
     description:
       'Kirim konten berstatus Approved/Scheduled secara otomatis ke akun media sosial masing-masing klien tanpa risiko terkirim ganda.',
     howTo: [
-      'Pasang URL Webhook HTTPS Make.com / n8n / Zapier di tab Webhook Auto-Publish (otomatis membawa brandName & imageUrl poster .JPEG).',
+      'Pasang URL Webhook HTTPS Make.com / n8n / Zapier di tab Webhook Auto-Publish (otomatis membawa brandName, imageUrl, serta carouselImageUrls bila item memakai Carousel).',
       'Saat kirim batch, sistem hanya mengirim konten berstatus Approved atau Scheduled sesuai klien yang dipilih atau auto-route semua klien.',
       'Begitu Webhook berhasil merespons sukses, status konten otomatis berubah menjadi Published beserta tanggal tayangnya.',
     ],
@@ -86,14 +86,14 @@ const WORKFLOW_STEPS: Array<{
   },
   {
     step: 'Langkah 06',
-    title: 'Audit Performa: Paid Ads & Organik Kreator Lab',
+    title: 'Closed-Loop Audit: Paid Ads & Organik 3 Variasi Re-Hook',
     accent: 'orange',
     description:
-      'Tutup siklus konten dengan data nyata pasca-tayang agar eksperimen konten dan iklan berikutnya jauh lebih tajam.',
+      'Tutup siklus konten dengan data nyata pasca-tayang agar eksperimen iklan Challenger dan script Re-Hook berikutnya langsung siap eksekusi.',
     howTo: [
       'Mode Iklan & Funnel (Paid Ads): unggah CSV Meta/Google Ads atau isi CTR/CPC/ROAS, lalu klik "Generate Paket Iklan Optimasi" (Challenger Ads).',
-      'Mode Organik Kreator (Post-Publish Lab): pilih konten Published dari Content Queue lalu masukkan 3s Hold Rate, Avg Watch %, Non-Follower Reach, DM Shares, Saves, & Follows.',
-      'Sistem otomatis memberi sinyal jika 3s Hold Rate < 55% dan menyusun rekomendasi eksperimen hook & retensi untuk produksi berikutnya.',
+      'Mode Organik Kreator (Post-Publish Lab): pilih konten Published dari Queue, isi 3s Hold Rate, Avg Watch %, Non-Follower Reach, DM Shares, Saves, & Follows.',
+      'Klik "Generate 3 Script Re-Hook" (atau per A/B Test) untuk langsung melahirkan 3 variasi naskah pembuka baru yang bisa langsung dibaca di Teleprompter atau dikirim 1-klik ke Content Queue.',
     ],
     actionLabel: 'Buka Campaign Analyst',
     targetTab: 'analyst',
@@ -163,7 +163,7 @@ const AGENT_ROLES = [
     code: '05',
     name: 'Campaign & Organic Content Analyst',
     model: 'gemini-4-hydrogen (High Thinking)',
-    output: 'Audit Paid Ads (CSV/ROAS) & Organik Kreator Lab (3s Hold Rate, Watch %, Shares)',
+    output: 'Audit Paid Ads (CSV/Challenger Ads) & Organik Lab (3s Hold Rate → 3 Script Re-Hook)',
   },
 ];
 
@@ -178,7 +178,7 @@ export function GuideView({ onNavigate }: GuideViewProps) {
               Panduan Cara Kerja Marketeam AI
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 mt-1">
-              Alur kerja lengkap dari Brand Brain, Showcase Vault &amp; Backup Workspace, Kalender &amp; 1-Klik Poster, Script Video + Teleprompter, Tracking 5 Tahap, Webhook Auto-Publish, hingga Post-Publish Analytics Lab.
+              Alur kerja lengkap dari Brand Brain, Showcase Vault &amp; Backup Workspace, Kalender, Poster &amp; Carousel 5–7 Slide, Script + Teleprompter, Tracking 5 Tahap, Webhook Auto-Publish, hingga Closed-Loop Organik Re-Hook.
             </p>
           </div>
           <button

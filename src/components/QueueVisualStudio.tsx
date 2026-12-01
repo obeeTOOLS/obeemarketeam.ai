@@ -3,24 +3,30 @@ import {
   Copy,
   Download,
   ImagePlus,
+  Layers,
   Link2,
   Loader2,
   Palette,
+  Plus,
+  RotateCcw,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { uploadQueueVisualMedia } from '../lib/apiClient';
 import {
+  buildCarouselSlidesFromItem,
   BUILTIN_THEMES,
   extractCreativeCopy,
   RATIO_CONFIG,
+  renderCarouselSlideOnCanvas,
   renderPosterOnCanvas,
   suggestRatioForChannel,
 } from '../lib/posterRenderer';
 import {
   getBrandVisualIdentity,
   type BrandBrain,
+  type CarouselSlideDraft,
   type ContentQueueItem,
   type ImageAspectRatio,
   type VisualCardTheme,
@@ -32,6 +38,11 @@ interface QueueVisualStudioProps {
   activeBrand: BrandBrain;
   item: ContentQueueItem;
   onAttachVisual: (imageUrl: string, aspectRatio: ImageAspectRatio) => void;
+  onAttachCarousel?: (
+    coverUrl: string,
+    carouselUrls: string[],
+    aspectRatio: ImageAspectRatio
+  ) => void;
   onRemoveVisual: () => void;
   onNotify: (message: string) => void;
 }
@@ -52,12 +63,13 @@ export function QueueVisualStudio({
   activeBrand,
   item,
   onAttachVisual,
+  onAttachCarousel,
   onRemoveVisual,
   onNotify,
 }: QueueVisualStudioProps) {
   const brandVisual = useMemo(() => getBrandVisualIdentity(activeBrand), [activeBrand]);
 
-  const [mode, setMode] = useState<'studio' | 'upload' | 'url'>('studio');
+  const [mode, setMode] = useState<'studio' | 'carousel' | 'upload' | 'url'>('studio');
   const [aspectRatio, setAspectRatio] = useState<ImageAspectRatio>(
     () => item.imageAspectRatio || suggestRatioForChannel(item.channel, item.contentType)
   );
@@ -72,6 +84,19 @@ export function QueueVisualStudio({
   const [subcopy, setSubcopy] = useState(initialCopy.subcopy);
   const [ctaText, setCtaText] = useState(initialCopy.cta);
   const [bgPhotoSrc, setBgPhotoSrc] = useState<string | null>(null);
+
+  // Multi-Slide Carousel state (5–7 slides)
+  const [carouselRatio, setCarouselRatio] = useState<ImageAspectRatio>('4:5');
+  const [carouselSlideCount, setCarouselSlideCount] = useState<number>(5);
+  const [carouselSlides, setCarouselSlides] = useState<CarouselSlideDraft[]>(() =>
+    buildCarouselSlidesFromItem(item, activeBrand, 5)
+  );
+  const [activeSlideIndex, setActiveSlideIndex] = useState<number>(0);
+  const [carouselPreviewUrls, setCarouselPreviewUrls] = useState<string[]>([]);
+  const [carouselUploadProgress, setCarouselUploadProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
 
   const [manualUrl, setManualUrl] = useState(item.imageUrl || '');
   const [isHosting, setIsHosting] = useState(false);
@@ -96,6 +121,8 @@ export function QueueVisualStudio({
     setTheme('brand-guideline');
     setLayoutStyle(brandVisual.layoutStyle);
     setFontStyle(brandVisual.fontStyle);
+    setCarouselSlides(buildCarouselSlidesFromItem(item, activeBrand, carouselSlideCount));
+    setActiveSlideIndex(0);
     setError(null);
   }, [item.id, activeBrand.id, activeBrand.updatedAt, brandVisual.layoutStyle, brandVisual.fontStyle]);
 
@@ -166,6 +193,150 @@ export function QueueVisualStudio({
     photoLoadedTick,
     logoLoadedTick,
   ]);
+
+  // Render live previews for all slides when in Carousel mode
+  useEffect(() => {
+    if (mode !== 'carousel') return;
+    const offscreen = document.createElement('canvas');
+    const previews = carouselSlides.map((slide, idx) => {
+      renderCarouselSlideOnCanvas(offscreen, {
+        activeBrand,
+        aspectRatio: carouselRatio,
+        theme,
+        layoutStyle,
+        fontStyle,
+        slide,
+        slideIndex: idx,
+        totalSlides: carouselSlides.length,
+        logoImg: logoImgRef.current,
+      });
+      return offscreen.toDataURL('image/jpeg', 0.72);
+    });
+    setCarouselPreviewUrls(previews);
+  }, [
+    mode,
+    carouselSlides,
+    carouselRatio,
+    theme,
+    layoutStyle,
+    fontStyle,
+    activeBrand,
+    brandVisual,
+    logoLoadedTick,
+  ]);
+
+  function renderCarouselSlideHighRes(slideIdx: number): string {
+    const slide = carouselSlides[slideIdx];
+    const offscreen = document.createElement('canvas');
+    renderCarouselSlideOnCanvas(offscreen, {
+      activeBrand,
+      aspectRatio: carouselRatio,
+      theme,
+      layoutStyle,
+      fontStyle,
+      slide,
+      slideIndex: slideIdx,
+      totalSlides: carouselSlides.length,
+      logoImg: logoImgRef.current,
+    });
+    return offscreen.toDataURL('image/jpeg', 0.93);
+  }
+
+  function handleDownloadCarouselSlide(slideIdx: number) {
+    const dataUrl = renderCarouselSlideHighRes(slideIdx);
+    const link = document.createElement('a');
+    const num = String(slideIdx + 1).padStart(2, '0');
+    link.download = `carousel-${item.id}-slide-${num}.jpg`;
+    link.href = dataUrl;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+
+  async function handleDownloadAllCarouselSlides() {
+    for (let i = 0; i < carouselSlides.length; i++) {
+      handleDownloadCarouselSlide(i);
+      await new Promise((r) => setTimeout(r, 140));
+    }
+    onNotify(`${carouselSlides.length} slide Carousel (.JPEG) mulai diunduh.`);
+  }
+
+  async function handleSaveCarouselToQueue() {
+    if (carouselUploadProgress || carouselSlides.length === 0) return;
+    setError(null);
+    setCarouselUploadProgress({ done: 0, total: carouselSlides.length });
+    const uploadedUrls: string[] = [];
+
+    try {
+      for (let i = 0; i < carouselSlides.length; i++) {
+        const dataUrl = renderCarouselSlideHighRes(i);
+        const res = await uploadQueueVisualMedia({ dataUrl, aspectRatio: carouselRatio });
+        uploadedUrls.push(res.data.imageUrl);
+        setCarouselUploadProgress({ done: i + 1, total: carouselSlides.length });
+      }
+      const coverUrl = uploadedUrls[0];
+      if (coverUrl) {
+        if (onAttachCarousel) {
+          onAttachCarousel(coverUrl, uploadedUrls, carouselRatio);
+        } else {
+          onAttachVisual(coverUrl, carouselRatio);
+        }
+        setManualUrl(coverUrl);
+        onNotify(
+          `Carousel ${uploadedUrls.length} slide [${activeBrand.brandName}] berhasil disimpan ke Content Queue (Cover + URL semua slide siap untuk Webhook).`
+        );
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal mengunggah seluruh slide carousel ke server.'
+      );
+    } finally {
+      setCarouselUploadProgress(null);
+    }
+  }
+
+  function handleChangeCarouselCount(nextCount: number) {
+    setCarouselSlideCount(nextCount);
+    setCarouselSlides(buildCarouselSlidesFromItem(item, activeBrand, nextCount));
+    setActiveSlideIndex(0);
+  }
+
+  function handleUpdateCarouselSlide(
+    idx: number,
+    patch: Partial<Pick<CarouselSlideDraft, 'kicker' | 'headline' | 'body'>>
+  ) {
+    setCarouselSlides((prev) =>
+      prev.map((s, i) => (i === idx ? { ...s, ...patch } : s))
+    );
+  }
+
+  function handleAddContentSlide() {
+    if (carouselSlides.length >= 8) return;
+    const insertIdx = Math.max(1, carouselSlides.length - 1);
+    const nextSlide: CarouselSlideDraft = {
+      id: `slide-custom-${Date.now()}`,
+      role: 'content',
+      kicker: `POIN 0${insertIdx}`,
+      headline: `Poin Penting #${insertIdx}`,
+      body: 'Tulis insight singkat atau studi kasus lapangan yang mendukung cerita utama Anda.',
+    };
+    setCarouselSlides((prev) => [
+      ...prev.slice(0, insertIdx),
+      nextSlide,
+      ...prev.slice(insertIdx),
+    ]);
+    setActiveSlideIndex(insertIdx);
+  }
+
+  function handleDeleteCarouselSlide(idx: number) {
+    if (carouselSlides.length <= 3) return;
+    const target = carouselSlides[idx];
+    if (!target || target.role !== 'content') return;
+    setCarouselSlides((prev) => prev.filter((_, i) => i !== idx));
+    setActiveSlideIndex((prev) => Math.max(0, Math.min(prev, carouselSlides.length - 2)));
+  }
 
   async function handleSaveStudioCanvas() {
     const canvas = canvasRef.current;
@@ -329,7 +500,7 @@ export function QueueVisualStudio({
           </div>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-white border border-[#E6DFD5] rounded-lg self-start">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-white border border-[#E6DFD5] rounded-lg self-start">
           <button
             type="button"
             onClick={() => setMode('studio')}
@@ -341,6 +512,18 @@ export function QueueVisualStudio({
           >
             <Palette className="w-3.5 h-3.5" />
             <span>Kartu Visual</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('carousel')}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap ${
+              mode === 'carousel'
+                ? 'bg-[#1A7A62] text-white'
+                : 'text-[#475569] hover:text-[#162A47]'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>Carousel 5–7 Slide</span>
           </button>
           <button
             type="button"
@@ -380,7 +563,9 @@ export function QueueVisualStudio({
             />
             <div className="min-w-0">
               <div className="text-xs font-bold text-[#1A7A62]">
-                Visual Terlampir ({item.imageAspectRatio || aspectRatio}) · Otomatis terkirim di Webhook JSON
+                {item.carouselImageUrls && item.carouselImageUrls.length > 1
+                  ? `Carousel Terlampir (${item.carouselImageUrls.length} Slide · ${item.imageAspectRatio || aspectRatio}) · Cover + Slide URLs terkirim di Webhook`
+                  : `Visual Terlampir (${item.imageAspectRatio || aspectRatio}) · Otomatis terkirim di Webhook JSON`}
               </div>
               <div className="font-mono text-xs text-[#475569] truncate mt-0.5">
                 {attachedSafeUrl}
@@ -694,6 +879,282 @@ export function QueueVisualStudio({
           </div>
         </div>
       )}
+
+      {/* MODE 1B: Multi-Slide Carousel Generator (5–7 Slide Brand Guideline) */}
+      {mode === 'carousel' && (() => {
+        const selectedSlide = carouselSlides[activeSlideIndex] ?? carouselSlides[0];
+        const safeIdx = Math.min(activeSlideIndex, Math.max(0, carouselSlides.length - 1));
+        return (
+          <div className="space-y-4">
+            {/* Top Controls Bar */}
+            <div className="p-3.5 bg-white border border-[#E6DFD5] rounded-xl flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-semibold text-[#475569]">Jumlah Slide:</span>
+                  {[5, 6, 7].map((cnt) => (
+                    <button
+                      key={cnt}
+                      type="button"
+                      onClick={() => handleChangeCarouselCount(cnt)}
+                      className={`h-7 px-2.5 text-xs font-bold rounded-md border transition-colors ${
+                        carouselSlides.length === cnt
+                          ? 'bg-[#162A47] text-white border-[#162A47]'
+                          : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
+                      }`}
+                    >
+                      {cnt} Slide
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-semibold text-[#475569]">Rasio:</span>
+                  {(['4:5', '1:1'] as ImageAspectRatio[]).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setCarouselRatio(r)}
+                      className={`h-7 px-2.5 text-xs font-mono font-semibold rounded-md border transition-colors ${
+                        carouselRatio === r
+                          ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
+                          : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7]'
+                      }`}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-semibold text-[#475569]">Gaya:</span>
+                  <select
+                    aria-label="Layout carousel"
+                    value={layoutStyle}
+                    onChange={(e) => setLayoutStyle(e.target.value as VisualLayoutStyle)}
+                    className="h-7 px-2 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] rounded-md"
+                  >
+                    <option value="editorial-card">Editorial Card</option>
+                    <option value="minimal-frame">Minimal Frame</option>
+                    <option value="bold-split">Bold Split</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCarouselSlides(
+                      buildCarouselSlidesFromItem(item, activeBrand, carouselSlideCount)
+                    );
+                    setActiveSlideIndex(0);
+                    onNotify('Slide carousel direset otomatis dari naskah konten.');
+                  }}
+                  className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset dari Naskah</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={carouselSlides.length >= 8}
+                  onClick={handleAddContentSlide}
+                  className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-lg disabled:opacity-40"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Tambah Slide</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Horizontal Slide Thumbnail Strip */}
+            <div className="flex gap-3 overflow-x-auto pb-2">
+              {carouselSlides.map((slide, idx) => {
+                const isSelected = idx === safeIdx;
+                const previewSrc = carouselPreviewUrls[idx];
+                const roleLabel =
+                  slide.role === 'cover'
+                    ? 'Cover'
+                    : slide.role === 'cta'
+                    ? 'CTA'
+                    : `Poin ${idx}`;
+                return (
+                  <button
+                    key={slide.id}
+                    type="button"
+                    onClick={() => setActiveSlideIndex(idx)}
+                    className={`group shrink-0 w-36 text-left rounded-xl p-1.5 border-2 transition-all bg-white ${
+                      isSelected
+                        ? 'border-[#E87D1E] shadow-sm'
+                        : 'border-[#E6DFD5] hover:border-[#162A47]/40'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between px-1 pb-1 text-[11px]">
+                      <span className="font-mono font-bold text-[#162A47]">
+                        0{idx + 1} · {roleLabel}
+                      </span>
+                      {isSelected && (
+                        <span className="text-[10px] font-bold text-[#E87D1E]">Edit</span>
+                      )}
+                    </div>
+                    {previewSrc ? (
+                      <img
+                        src={previewSrc}
+                        alt={`Slide ${idx + 1}: ${slide.headline}`}
+                        className="w-full h-auto rounded-lg block border border-[#E6DFD5]"
+                      />
+                    ) : (
+                      <div className="w-full aspect-[4/5] rounded-lg bg-[#FAF6F0] flex items-center justify-center text-xs text-[#64748B]">
+                        Memuat...
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Selected Slide Editor + Large Preview */}
+            {selectedSlide && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                <div className="lg:col-span-7 p-4 bg-white border border-[#E6DFD5] rounded-xl space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-[#162A47]">
+                      Edit Slide 0{safeIdx + 1} dari 0{carouselSlides.length} (
+                      {selectedSlide.role === 'cover'
+                        ? 'Cover Pembuka'
+                        : selectedSlide.role === 'cta'
+                        ? 'Slide Penutup / CTA'
+                        : 'Slide Isi'}
+                      )
+                    </div>
+                    {selectedSlide.role === 'content' && carouselSlides.length > 3 && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCarouselSlide(safeIdx)}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#DF5B42] hover:underline"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Hapus Slide</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="car-kicker"
+                      className="block text-xs font-semibold text-[#475569] mb-1"
+                    >
+                      Label Atas (Kicker)
+                    </label>
+                    <input
+                      id="car-kicker"
+                      type="text"
+                      value={selectedSlide.kicker}
+                      onChange={(e) =>
+                        handleUpdateCarouselSlide(safeIdx, { kicker: e.target.value })
+                      }
+                      className="w-full h-9 px-3 text-xs font-mono text-[#162A47] bg-[#FAF6F0]/50 border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="car-headline"
+                      className="block text-xs font-semibold text-[#475569] mb-1"
+                    >
+                      Judul Utama Slide
+                    </label>
+                    <input
+                      id="car-headline"
+                      type="text"
+                      value={selectedSlide.headline}
+                      onChange={(e) =>
+                        handleUpdateCarouselSlide(safeIdx, { headline: e.target.value })
+                      }
+                      className="w-full h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="car-body"
+                      className="block text-xs font-semibold text-[#475569] mb-1"
+                    >
+                      Teks Penjelasan Slide
+                    </label>
+                    <textarea
+                      id="car-body"
+                      rows={3}
+                      value={selectedSlide.body}
+                      onChange={(e) =>
+                        handleUpdateCarouselSlide(safeIdx, { body: e.target.value })
+                      }
+                      className="w-full px-3 py-2 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none leading-relaxed"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E6DFD5]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadCarouselSlide(safeIdx)}
+                        className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Unduh Slide 0{safeIdx + 1}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDownloadAllCarouselSlides}
+                        className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Unduh Semua ({carouselSlides.length} JPEG)</span>
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={Boolean(carouselUploadProgress)}
+                      onClick={handleSaveCarouselToQueue}
+                      className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-60"
+                    >
+                      {carouselUploadProgress ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>
+                            Menyimpan {carouselUploadProgress.done}/{carouselUploadProgress.total}...
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <ImagePlus className="w-3.5 h-3.5" />
+                          <span>Simpan Cover &amp; Semua Slide ke Queue</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-5 flex flex-col items-center">
+                  <div className="w-full max-w-[290px] bg-white p-2 border border-[#E6DFD5] rounded-xl shadow-xs">
+                    {carouselPreviewUrls[safeIdx] ? (
+                      <img
+                        src={carouselPreviewUrls[safeIdx]}
+                        alt={`Pratinjau Slide ${safeIdx + 1}`}
+                        className="w-full h-auto rounded-lg block"
+                      />
+                    ) : null}
+                  </div>
+                  <span className="font-mono text-[11px] text-[#64748B] mt-2 text-center">
+                    Slide 0{safeIdx + 1}/0{carouselSlides.length} · {RATIO_CONFIG[carouselRatio].hint} JPEG · Brand Guideline {activeBrand.brandName}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* MODE 2: Upload Own Image (Canva / Product Photo) */}
       {mode === 'upload' && (

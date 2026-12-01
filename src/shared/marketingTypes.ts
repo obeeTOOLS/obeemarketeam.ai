@@ -510,6 +510,29 @@ export interface UploadedMediaResult {
   sizeBytes: number;
 }
 
+export interface OrganicRehookVariation {
+  variationName: string;
+  hookAngle: string;
+  opening3SecScript: string;
+  visualCue3Sec: string;
+  fullRevisedScript: string;
+  ctaLine: string;
+}
+
+export interface OrganicRehookOutput {
+  targetPlatform: string;
+  strategySummary: string;
+  variations: OrganicRehookVariation[];
+}
+
+export interface CarouselSlideDraft {
+  id: string;
+  role: 'cover' | 'content' | 'cta';
+  kicker: string;
+  headline: string;
+  body: string;
+}
+
 export interface ContentQueueItem {
   id: string;
   campaignId?: string;
@@ -528,6 +551,7 @@ export interface ContentQueueItem {
   publishedUrl?: string;
   imageUrl?: string;
   imageAspectRatio?: ImageAspectRatio;
+  carouselImageUrls?: string[];
 }
 
 export interface BlueprintPayload {

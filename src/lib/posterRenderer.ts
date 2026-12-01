@@ -3,6 +3,7 @@ import {
   getBrandVisualIdentity,
   sanitizeHexColor,
   type BrandBrain,
+  type CarouselSlideDraft,
   type ContentQueueItem,
   type ImageAspectRatio,
   type VisualCardTheme,
@@ -675,4 +676,375 @@ export async function generateAndUploadAutoPoster(
     imageUrl: res.data.imageUrl,
     aspectRatio,
   };
+}
+
+function cleanSlideSentence(raw: string): string {
+  return raw
+    .replace(/\[(?:VISUAL|B-ROLL|TEKS LAYAR|AUDIO|SFX|SHOT|CUT TO|CAMERA)[^\]]*\]/gi, '')
+    .replace(/^(?:HOOK|BODY|CTA|VISUAL DIRECTION|HASHTAGS|HEADLINE|PRIMARY TEXT|SUBJECT|PREVIEW|ANGLE HOOK|OPENING 3 DETIK|SCRIPT LENGKAP[^:]*|CTA PENUTUP)\s*:\s*/i, '')
+    .replace(/^#{1,6}\s+/, '')
+    .replace(/^[-*•]\s+/, '')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/\*(.*?)\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/#\S+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function buildCarouselSlidesFromItem(
+  item: ContentQueueItem,
+  brand: BrandBrain,
+  targetSlideCount = 5
+): CarouselSlideDraft[] {
+  const safeCount = Math.max(3, Math.min(8, Math.round(targetSlideCount)));
+  const contentCount = safeCount - 2;
+  const copy = extractCreativeCopy(item, brand);
+
+  // Extract meaningful narrative blocks from item.body
+  const rawBody = (item.body || '')
+    .replace(/\r\n/g, '\n')
+    .split(/\n*(?:VISUAL DIRECTION|HASHTAGS|TARGETING|KEYWORDS)\s*:/i)[0]
+    .trim();
+
+  const rawParagraphs = rawBody
+    .split(/\n+/)
+    .map((line) => cleanSlideSentence(line))
+    .filter((line) => line.length >= 16);
+
+  // Split long paragraphs into bite-sized sentences if needed
+  const candidateChunks: string[] = [];
+  for (const para of rawParagraphs) {
+    if (para.toLowerCase() === copy.headline.toLowerCase()) continue;
+    if (para.toLowerCase() === copy.cta.toLowerCase()) continue;
+    if (para.length > 175) {
+      const sentences = para
+        .split(/(?<=[.!?])\s+/)
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 14);
+      if (sentences.length > 1) {
+        candidateChunks.push(...sentences);
+        continue;
+      }
+    }
+    candidateChunks.push(para);
+  }
+
+  const fallbackPoints = [
+    copy.subcopy || brand.usp || 'Insight praktis yang langsung bisa diterapkan di proyek Anda.',
+    brand.targetAudience?.corePainPoints?.[0] ||
+      'Kesalahan paling umum yang sering terjadi di lapangan dan cara menghindarinya.',
+    brand.targetAudience?.corePainPoints?.[1] ||
+      'Langkah konkret yang membuat eksekusi lebih rapi, cepat, dan terukur.',
+    brand.usp || 'Fokus pada kualitas detail yang benar-benar dirasakan audiens.',
+    brand.toneOfVoice?.doUse?.[0] || 'Konsistensi kecil setiap minggu selalu menang dari ide besar yang tidak dieksekusi.',
+    'Simpan catatan ini agar mudah dibuka kembali saat mulai produksi.',
+  ];
+
+  const pool = candidateChunks.length > 0 ? candidateChunks : fallbackPoints;
+
+  const slides: CarouselSlideDraft[] = [
+    {
+      id: 'slide-cover',
+      role: 'cover',
+      kicker: item.channel.toUpperCase(),
+      headline: copy.headline.slice(0, 92),
+      body: (copy.subcopy || `Ringkasan praktis dari ${brand.brandName}`).slice(0, 140),
+    },
+  ];
+
+  // Distribute candidate chunks evenly across contentCount slides
+  for (let i = 0; i < contentCount; i++) {
+    let chunk = '';
+    if (pool.length >= contentCount) {
+      const start = Math.floor((i * pool.length) / contentCount);
+      const end = Math.max(start + 1, Math.floor(((i + 1) * pool.length) / contentCount));
+      chunk = pool.slice(start, end).join(' ');
+    } else {
+      chunk = pool[i] || fallbackPoints[i % fallbackPoints.length];
+    }
+
+    const parts = chunk.split(/(?<=[.!?])\s+/);
+    let slideHeadline = '';
+    let slideBody = '';
+
+    if (parts.length >= 2 && parts[0].length <= 82) {
+      slideHeadline = parts[0].replace(/[.]+$/, '');
+      slideBody = parts.slice(1).join(' ');
+    } else if (chunk.includes(':')) {
+      const colonIdx = chunk.indexOf(':');
+      if (colonIdx > 6 && colonIdx < 68) {
+        slideHeadline = chunk.slice(0, colonIdx).trim();
+        slideBody = chunk.slice(colonIdx + 1).trim();
+      }
+    }
+
+    if (!slideHeadline) {
+      const words = chunk.split(/\s+/);
+      if (words.length > 10) {
+        slideHeadline = words.slice(0, 8).join(' ');
+        slideBody = words.slice(8).join(' ');
+      } else {
+        slideHeadline = `Poin Utama #${i + 1}`;
+        slideBody = chunk;
+      }
+    }
+
+    slides.push({
+      id: `slide-content-${i + 1}`,
+      role: 'content',
+      kicker: `POIN 0${i + 1}`,
+      headline: slideHeadline.slice(0, 86),
+      body: (slideBody || chunk).slice(0, 220),
+    });
+  }
+
+  const personalSignOff = brand.personalProfile?.signatureSignOff?.trim();
+  const closingBody =
+    personalSignOff ||
+    (copy.cta && copy.cta.length > 18
+      ? copy.cta
+      : `Simpan carousel ini sebagai referensi, atau bagikan ke rekan tim yang sedang membutuhkannya.`);
+
+  slides.push({
+    id: 'slide-cta',
+    role: 'cta',
+    kicker: 'SIMPAN & DISKUSI',
+    headline: copy.cta.slice(0, 74) || 'Simpan Postingan Ini Sekarang',
+    body: closingBody.slice(0, 175),
+  });
+
+  return slides;
+}
+
+export interface RenderCarouselSlideOptions {
+  activeBrand: BrandBrain;
+  aspectRatio: ImageAspectRatio;
+  theme: VisualCardTheme;
+  layoutStyle: VisualLayoutStyle;
+  fontStyle: VisualFontStyle;
+  slide: CarouselSlideDraft;
+  slideIndex: number;
+  totalSlides: number;
+  logoImg?: HTMLImageElement | null;
+}
+
+export function renderCarouselSlideOnCanvas(
+  canvas: HTMLCanvasElement,
+  options: RenderCarouselSlideOptions
+): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const {
+    activeBrand,
+    aspectRatio,
+    theme,
+    layoutStyle,
+    fontStyle,
+    slide,
+    slideIndex,
+    totalSlides,
+    logoImg,
+  } = options;
+
+  const { width, height } = RATIO_CONFIG[aspectRatio];
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+
+  const brandVisual = getBrandVisualIdentity(activeBrand);
+  const palette: ResolvedCardPalette =
+    theme === 'brand-guideline'
+      ? buildBrandGuidelinePalette(activeBrand)
+      : BUILTIN_THEMES[theme];
+
+  const isCover = slide.role === 'cover';
+  const isCta = slide.role === 'cta';
+  const isLast = slideIndex >= totalSlides - 1;
+  const headingFont = getHeadingFontFamily(fontStyle);
+  const headingWeight = fontStyle === 'bold-promo' ? '900' : '800';
+  const padX = Math.round(width * 0.085);
+  const padY = Math.round(height * 0.07);
+  const contentWidth = width - padX * 2;
+  const watermarkText =
+    brandVisual.watermarkHandle?.trim() ||
+    `@${activeBrand.brandName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'brand'}`;
+  const slideCounter = `${String(slideIndex + 1).padStart(2, '0')} / ${String(totalSlides).padStart(2, '0')}`;
+
+  // Background gradient (cover & CTA get subtle contrast emphasis)
+  const grad = ctx.createLinearGradient(0, 0, width, height);
+  if (isCta && layoutStyle === 'bold-split') {
+    grad.addColorStop(0, palette.accent);
+    grad.addColorStop(1, palette.bgBottom);
+  } else {
+    grad.addColorStop(0, palette.bgTop);
+    grad.addColorStop(1, palette.bgBottom);
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, width, height);
+
+  // Subtle decorative geometry tied to brand accent
+  ctx.save();
+  ctx.fillStyle = withAlpha(palette.accent, isCover ? 0.14 : 0.09);
+  ctx.beginPath();
+  ctx.arc(width - padX * 0.4, isCover ? height * 0.18 : height * 0.85, Math.min(width, height) * 0.28, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Top progress bar across all slides
+  const barGap = 10;
+  const totalBarW = width - padX * 2;
+  const segW = (totalBarW - barGap * (totalSlides - 1)) / totalSlides;
+  const barY = Math.round(padY * 0.55);
+  for (let i = 0; i < totalSlides; i++) {
+    ctx.fillStyle = i <= slideIndex ? palette.accent : palette.lineColor;
+    drawRoundedRect(ctx, padX + i * (segW + barGap), barY, segW, 6, 3);
+    ctx.fill();
+  }
+
+  // Optional minimal frame border
+  if (layoutStyle === 'minimal-frame') {
+    ctx.strokeStyle = palette.lineColor;
+    ctx.lineWidth = 3;
+    drawRoundedRect(ctx, padX * 0.55, barY + 26, width - padX * 1.1, height - barY - padY * 0.9, 24);
+    ctx.stroke();
+  }
+
+  // Header: Brand Logo/Name + Slide Counter
+  const headerY = barY + 52;
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+
+  if (logoImg) {
+    const logoH = 54;
+    const { drawW } = drawContainedLogo(ctx, logoImg, padX, headerY, 130, logoH);
+    ctx.font = `700 24px "Plus Jakarta Sans", system-ui, sans-serif`;
+    ctx.fillStyle = palette.titleColor;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(activeBrand.brandName, padX + drawW + 16, headerY + logoH / 2);
+    ctx.textBaseline = 'top';
+  } else {
+    ctx.fillStyle = palette.accent;
+    ctx.fillRect(padX, headerY + 4, 48, 7);
+    ctx.font = `700 24px "Plus Jakarta Sans", system-ui, sans-serif`;
+    ctx.fillStyle = palette.titleColor;
+    ctx.fillText(activeBrand.brandName, padX, headerY + 22);
+  }
+
+  // Slide Counter pill on top right
+  ctx.font = `700 22px "JetBrains Mono", monospace`;
+  const counterW = ctx.measureText(slideCounter).width + 32;
+  const counterH = 44;
+  ctx.fillStyle = palette.badgeBg;
+  drawRoundedRect(ctx, width - padX - counterW, headerY + 4, counterW, counterH, 10);
+  ctx.fill();
+  ctx.fillStyle = palette.badgeText;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(slideCounter, width - padX - counterW / 2, headerY + 4 + counterH / 2);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+
+  // Bold-split accent bar on cover or CTA
+  if (layoutStyle === 'bold-split' && isCover) {
+    ctx.fillStyle = palette.accent;
+    ctx.fillRect(0, height - 18, width, 18);
+  }
+
+  // Main Slide Content Block
+  const kickerText = (slide.kicker || (isCover ? 'CAROUSEL' : isCta ? 'ACTION' : `POIN 0${slideIndex}`))
+    .toUpperCase()
+    .slice(0, 34);
+  const headlineRaw = slide.headline.trim() || activeBrand.brandName;
+  const renderedHeadline =
+    fontStyle === 'bold-promo' ? headlineRaw.toUpperCase() : headlineRaw;
+  const bodyRaw = slide.body.trim();
+
+  const isCentered = layoutStyle === 'minimal-frame' || isCta;
+  const textX = isCentered ? width / 2 : padX;
+  const maxTextW = isCentered ? contentWidth * 0.9 : contentWidth;
+
+  // Big editorial slide number watermark on content slides
+  if (!isCover && !isCta) {
+    ctx.font = `800 130px "JetBrains Mono", monospace`;
+    ctx.fillStyle = withAlpha(palette.accent, 0.16);
+    ctx.textAlign = isCentered ? 'center' : 'left';
+    ctx.fillText(`0${slideIndex}`, textX, Math.round(height * 0.21));
+  }
+
+  // Kicker label
+  const kickerY = isCover
+    ? Math.round(height * 0.26)
+    : isCta
+    ? Math.round(height * 0.28)
+    : Math.round(height * 0.31);
+
+  ctx.font = `700 22px "JetBrains Mono", monospace`;
+  ctx.fillStyle = palette.accent;
+  ctx.textAlign = isCentered ? 'center' : 'left';
+  ctx.fillText(kickerText, textX, kickerY);
+
+  // Headline
+  const headlineSize = isCover ? 74 : isCta ? 66 : 58;
+  const headlineLH = Math.round(headlineSize * 1.18);
+  ctx.font = `${headingWeight} ${headlineSize}px ${headingFont}`;
+  ctx.fillStyle = palette.titleColor;
+  const headlineLines = wrapTextLines(ctx, renderedHeadline, maxTextW, 4);
+  const headlineStartY = kickerY + 46;
+  headlineLines.forEach((line, idx) => {
+    ctx.fillText(line, textX, headlineStartY + idx * headlineLH);
+  });
+
+  // Accent divider
+  const dividerY = headlineStartY + headlineLines.length * headlineLH + 26;
+  ctx.fillStyle = palette.accent;
+  if (isCentered) {
+    drawRoundedRect(ctx, width / 2 - 44, dividerY, 88, 7, 4);
+  } else {
+    drawRoundedRect(ctx, padX, dividerY, 88, 7, 4);
+  }
+  ctx.fill();
+
+  // Body text
+  if (bodyRaw) {
+    const bodySize = isCover ? 32 : 34;
+    const bodyLH = Math.round(bodySize * 1.46);
+    ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
+    ctx.fillStyle = palette.bodyColor;
+    const bodyLines = wrapTextLines(ctx, bodyRaw, maxTextW, isCover ? 4 : 6);
+    const bodyStartY = dividerY + 34;
+    bodyLines.forEach((line, idx) => {
+      ctx.fillText(line, textX, bodyStartY + idx * bodyLH);
+    });
+  }
+
+  // Footer: Watermark + Swipe / CTA pill
+  const footerY = height - padY - 58;
+  ctx.strokeStyle = palette.lineColor;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(padX, footerY - 22);
+  ctx.lineTo(width - padX, footerY - 22);
+  ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = `600 22px "JetBrains Mono", monospace`;
+  ctx.fillStyle = palette.bodyColor;
+  ctx.fillText(watermarkText, padX, footerY + 26);
+
+  const swipeLabel = isLast ? 'SIMPAN & SHARE ★' : 'GESER →';
+  ctx.font = `700 22px "Plus Jakarta Sans", system-ui, sans-serif`;
+  const pillW = ctx.measureText(swipeLabel).width + 44;
+  const pillH = 52;
+  ctx.fillStyle = isLast || isCover ? palette.ctaBg : palette.badgeBg;
+  drawRoundedRect(ctx, width - padX - pillW, footerY, pillW, pillH, 12);
+  ctx.fill();
+  ctx.fillStyle = isLast || isCover ? palette.ctaText : palette.badgeText;
+  ctx.textAlign = 'center';
+  ctx.fillText(swipeLabel, width - padX - pillW / 2, footerY + pillH / 2);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
 }

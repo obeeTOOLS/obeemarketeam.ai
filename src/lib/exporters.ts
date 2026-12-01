@@ -5,6 +5,7 @@ import type {
   GoogleAdVariation,
   LandingPageCopy,
   MetaAdVariation,
+  OrganicRehookVariation,
   SeoContentOutput,
   SocialPostItem,
 } from '../shared/marketingTypes';
@@ -386,6 +387,33 @@ export function buildQueueItemFromSeo(
     status: 'Draft',
     scheduledFor: defaultScheduleSlot(48),
     revisionCount: meta.revisionCount ?? 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function buildQueueItemFromOrganicRehook(
+  variation: OrganicRehookVariation,
+  meta: { brandName: string; platform: string; sourceTitle: string }
+): ContentQueueItem {
+  const shortSource = meta.sourceTitle.trim().slice(0, 46);
+  return {
+    id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    brandName: meta.brandName,
+    title: `Re-Hook (${variation.variationName}) — ${shortSource}`,
+    agentSource: 'analyst',
+    channel: meta.platform || 'Instagram Reels',
+    contentType: `Script Re-Hook · ${variation.hookAngle.slice(0, 32)}`,
+    body: [
+      `ANGLE HOOK: ${variation.hookAngle}`,
+      `OPENING 3 DETIK:\n${variation.opening3SecScript}`,
+      `VISUAL 3 DETIK PERTAMA:\n[VISUAL: ${variation.visualCue3Sec}]`,
+      `SCRIPT LENGKAP (SIAP TELEPROMPTER):\n${variation.fullRevisedScript}`,
+      `CTA PENUTUP:\n${variation.ctaLine}`,
+    ].join('\n\n'),
+    metadataSummary: `Closed-Loop Re-Hook · ${meta.platform}`,
+    status: 'Draft',
+    scheduledFor: defaultScheduleSlot(24),
+    revisionCount: 0,
     updatedAt: new Date().toISOString(),
   };
 }

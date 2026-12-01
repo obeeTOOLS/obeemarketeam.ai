@@ -17,6 +17,7 @@ import {
   type MarketResearchOutput,
   type OrchestratorBrief,
   type OrganicMetricsInput,
+  type OrganicRehookOutput,
   type OutputLanguage,
   type PerformanceAdsOutput,
   type SeoContentOutput,
@@ -40,6 +41,7 @@ import {
   brandBrainIngestSchema,
   contentCalendarSchema,
   guardrailCheckSchema,
+  organicRehookSchema,
   visualIdentityExtractSchema,
   visualIdentityRecommendationsSchema,
 } from './agentSchemas.ts';
@@ -694,6 +696,61 @@ export async function runOrganicContentAnalysis(params: {
     systemInstruction,
     userPrompt,
     schema: AGENT_RESPONSE_SCHEMAS.analyst,
+  });
+}
+
+export async function runOrganicRehooksFromAnalysis(params: {
+  brand: BrandBrain;
+  organicMetrics: OrganicMetricsInput;
+  analysis: CampaignAnalysisOutput;
+  focusedAbTest?: AbTestRecommendation;
+  language: OutputLanguage;
+}): Promise<OrganicRehookOutput> {
+  const personalMode = isPersonalBrand(params.brand);
+  const systemInstruction = [
+    buildSystemInstruction('copywriter', params.brand, params.language),
+    '',
+    'CLOSED-LOOP ORGANIC RE-HOOK DIRECTIVE:',
+    '- You are rewriting and upgrading an existing organic video/content piece based on real Post-Publish Analytics bottlenecks (3s Hold Rate, Avg Watch %, Non-Follower Reach, DM Shares, Saves, Profile Visits → Follows).',
+    '- Produce EXACTLY 3 distinct, shoot-ready Re-Hook script variations:',
+    '  1. Variation 1 — Pattern Interrupt / Visual Curiosity Hook (fixes weak 3s Hold Rate immediately in the first sentence + opening visual action).',
+    '  2. Variation 2 — Contrarian Practitioner / Proof-First Hook (leads with an unexpected real-world lesson, Showcase Vault evidence, or bold insider claim).',
+    '  3. Variation 3 — High-Save / DM-Shareable Story Breakdown (engineered to maximize Saves, DM Shares, and non-follower curiosity).',
+    '- Write `fullRevisedScript` as natural spoken-word script ready to read directly on a Teleprompter.',
+    '- Include concise inline production cues in square brackets such as `[VISUAL: ...]` or `[B-ROLL: ...]` or `[TEKS LAYAR: ...]` so the creator can shoot and read cleanly in Teleprompter + Shot List mode.',
+    personalMode
+      ? '- CRITICAL: Keep authentic first-person creator voice from Brand Brain (use the exact pronoun configured in Brand Brain; zero corporate hard-selling).'
+      : '- Keep the exact Brand Brain tone of voice and strictly avoid all taboo/avoidWords.',
+    `- Write ALL fields strictly in ${languageLabel(params.language)}.`,
+  ].join('\n');
+
+  const userPrompt = [
+    `ORIGINAL CONTENT TITLE: ${params.organicMetrics.contentTitle}`,
+    `TARGET PLATFORM: ${params.organicMetrics.platform}`,
+    `POST-PUBLISH PERFORMANCE METRICS:\n${JSON.stringify(params.organicMetrics, null, 2)}`,
+    `ANALYST DIAGNOSIS & BOTTLENECKS:\n${JSON.stringify(
+      {
+        overallHealth: params.analysis.overallHealth,
+        executiveSummary: params.analysis.executiveSummary,
+        bottlenecks: params.analysis.bottlenecks,
+        priorityActionPlan: params.analysis.priorityActionPlan,
+      },
+      null,
+      2
+    )}`,
+    params.focusedAbTest
+      ? `PRIORITY A/B EXPERIMENT TO IMPLEMENT:\n${JSON.stringify(params.focusedAbTest, null, 2)}`
+      : `ALL RECOMMENDED A/B EXPERIMENTS:\n${JSON.stringify(params.analysis.abTests, null, 2)}`,
+    'Generate 3 shoot-ready Re-Hook script variations with distinct opening 3-second hooks, visual opening directions, full teleprompter-ready scripts (with [B-ROLL: ...] / [TEKS LAYAR: ...] cues), and natural closing CTAs.',
+  ].join('\n\n');
+
+  return generateStructuredJson<OrganicRehookOutput>({
+    agent: 'copywriter',
+    model: AGENT_MODELS.copywriter,
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    systemInstruction,
+    userPrompt,
+    schema: organicRehookSchema,
   });
 }
 

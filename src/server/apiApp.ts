@@ -21,6 +21,7 @@ import {
   runMarketResearcher,
   runOrchestratorBrief,
   runOrganicContentAnalysis,
+  runOrganicRehooksFromAnalysis,
   runPerformanceAds,
   runSeoWriter,
   runVisualIdentityExtractFromImages,
@@ -34,6 +35,7 @@ import {
   type BrandBrain,
   type CampaignAnalysisOutput,
   type CampaignMetricsInput,
+  type OrganicMetricsInput,
   type OutputLanguage,
 } from '../shared/marketingTypes.ts';
 
@@ -713,6 +715,35 @@ export function createApiApp(): Express {
     }
   });
 
+  app.post('/api/agents/organic-rehooks', async (req: Request, res: Response) => {
+    try {
+      const { brand, organicMetrics, analysis, focusedAbTest, language } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Brand Brain configuration is required.' });
+        return;
+      }
+      if (!organicMetrics || !analysis) {
+        res.status(400).json({ error: 'Metrik organik dan hasil analisis diperlukan.' });
+        return;
+      }
+      const data = await runOrganicRehooksFromAnalysis({
+        brand,
+        organicMetrics: organicMetrics as OrganicMetricsInput,
+        analysis: analysis as CampaignAnalysisOutput,
+        focusedAbTest: focusedAbTest as AbTestRecommendation | undefined,
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: AGENT_MODELS.copywriter });
+    } catch (err) {
+      res.status(500).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Gagal menghasilkan 3 variasi script Re-Hook dari hasil analisis organik.',
+      });
+    }
+  });
+
   app.post('/api/agents/guardrail', async (req: Request, res: Response) => {
     try {
       const { brand, title, channel, body, language } = req.body ?? {};
@@ -933,6 +964,12 @@ export function createApiApp(): Express {
             body: typeof item.body === 'string' ? item.body : '',
             metadataSummary: typeof item.metadataSummary === 'string' ? item.metadataSummary : '',
             imageUrl: sanitizeWebhookImageUrl(item.imageUrl, publicBaseUrl),
+            carouselImageUrls: Array.isArray(item.carouselImageUrls)
+              ? item.carouselImageUrls
+                  .map((u) => sanitizeWebhookImageUrl(u, publicBaseUrl))
+                  .filter(Boolean)
+                  .slice(0, 10)
+              : undefined,
             imageAspectRatio:
               typeof item.imageAspectRatio === 'string' && VALID_ASPECT_RATIOS.has(item.imageAspectRatio)
                 ? item.imageAspectRatio

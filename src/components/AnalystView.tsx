@@ -7,9 +7,11 @@ import {
   FileSpreadsheet,
   Loader2,
   Megaphone,
+  MonitorPlay,
   Play,
   PlusCircle,
   RotateCcw,
+  Sparkles,
   Upload,
 } from 'lucide-react';
 import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
@@ -18,11 +20,13 @@ import {
   requestAgentRevision,
   requestCampaignAnalysis,
   requestOrganicContentAnalysis,
+  requestOrganicRehooksFromAnalysis,
 } from '../lib/apiClient';
 import { downloadSampleAdsCsv, parseAdsReportCsv } from '../lib/csvMetricsParser';
 import {
   buildQueueItemFromGoogleAd,
   buildQueueItemFromMetaAd,
+  buildQueueItemFromOrganicRehook,
   exportJsonFile,
 } from '../lib/exporters';
 import {
@@ -34,11 +38,13 @@ import {
   type CampaignMetricsInput,
   type ContentQueueItem,
   type OrganicMetricsInput,
+  type OrganicRehookOutput,
   type OutputLanguage,
   type ParsedCsvCampaignRow,
   type PerformanceAdsOutput,
 } from '../shared/marketingTypes';
 import { RefineBar } from './RefineBar';
+import { TeleprompterModal } from './TeleprompterModal';
 
 interface AnalystViewProps {
   activeBrand: BrandBrain;
@@ -87,6 +93,13 @@ export function AnalystView({
   const [activeAbTestLabel, setActiveAbTestLabel] = useState<string | null>(null);
   const [challengerAds, setChallengerAds] = useState<PerformanceAdsOutput | null>(null);
   const [challengerError, setChallengerError] = useState<string | null>(null);
+
+  // Closed-Loop Organic Re-Hook Scripts state
+  const [isGeneratingRehooks, setIsGeneratingRehooks] = useState(false);
+  const [activeRehookLabel, setActiveRehookLabel] = useState<string | null>(null);
+  const [rehookResult, setRehookResult] = useState<OrganicRehookOutput | null>(null);
+  const [rehookError, setRehookError] = useState<string | null>(null);
+  const [teleprompterRehookIdx, setTeleprompterRehookIdx] = useState<number | null>(null);
 
   function updateField<K extends keyof CampaignMetricsInput>(
     key: K,
@@ -152,6 +165,8 @@ export function AnalystView({
     setError(null);
     setChallengerAds(null);
     setChallengerError(null);
+    setRehookResult(null);
+    setRehookError(null);
 
     try {
       const res = await requestOrganicContentAnalysis({
@@ -167,6 +182,49 @@ export function AnalystView({
     } finally {
       setIsAnalyzing(false);
     }
+  }
+
+  async function handleGenerateOrganicRehooks(
+    focusedAbTest?: AbTestRecommendation,
+    label?: string
+  ) {
+    if (!analysis || isGeneratingRehooks) return;
+    setIsGeneratingRehooks(true);
+    setRehookError(null);
+    setActiveRehookLabel(label ?? 'Seluruh Diagnosis Organik');
+
+    try {
+      const res = await requestOrganicRehooksFromAnalysis({
+        brand: activeBrand,
+        organicMetrics,
+        analysis,
+        focusedAbTest,
+        language,
+      });
+      setRehookResult(res.data);
+      onNotify('3 variasi script Re-Hook siap Teleprompter berhasil dibuat dari hasil audit organik.');
+    } catch (err) {
+      setRehookError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal menghasilkan 3 variasi script Re-Hook.'
+      );
+    } finally {
+      setIsGeneratingRehooks(false);
+    }
+  }
+
+  function handlePushAllRehooksToQueue() {
+    if (!rehookResult) return;
+    const items = rehookResult.variations.map((v) =>
+      buildQueueItemFromOrganicRehook(v, {
+        brandName: activeBrand.brandName,
+        platform: rehookResult.targetPlatform || organicMetrics.platform,
+        sourceTitle: organicMetrics.contentTitle,
+      })
+    );
+    onAddQueueItems(items);
+    onNotify(`${items.length} variasi script Re-Hook berhasil dikirim ke Content Queue.`);
   }
 
   function handleCsvFileChange(e: ChangeEvent<HTMLInputElement>) {
@@ -1007,6 +1065,27 @@ export function AnalystView({
                   )}
                 </button>
               )}
+              {analystMode === 'organic' && (
+                <button
+                  type="button"
+                  disabled={isGeneratingRehooks}
+                  onClick={() => handleGenerateOrganicRehooks(undefined, 'Seluruh Diagnosis Organik')}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg disabled:opacity-50 whitespace-nowrap"
+                >
+                  {isGeneratingRehooks ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Menulis 3 Script Re-Hook...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Generate 3 Script Re-Hook</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </>
+                  )}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() =>
@@ -1016,6 +1095,7 @@ export function AnalystView({
                       metrics: analystMode === 'organic' ? organicMetrics : metrics,
                       analysis,
                       challengerAds,
+                      rehookResult,
                       generatedAt: new Date().toISOString(),
                     },
                     analystMode === 'organic'
@@ -1065,7 +1145,9 @@ export function AnalystView({
 
           <div className="pt-5 border-t border-[#E6DFD5]">
             <h3 className="text-sm font-bold text-[#162A47] mb-3">
-              Rekomendasi Eksperimen A/B Testing (Closed-Loop ke Ads Agent)
+              {analystMode === 'organic'
+                ? 'Rekomendasi Eksperimen Hook & Retensi (Closed-Loop ke Script Re-Hook)'
+                : 'Rekomendasi Eksperimen A/B Testing (Closed-Loop ke Ads Agent)'}
             </h3>
             <div className="space-y-3">
               {analysis.abTests.map((test, idx) => (
@@ -1113,6 +1195,23 @@ export function AnalystView({
                         <ArrowRight className="w-3.5 h-3.5" />
                       </button>
                     )}
+                    {analystMode === 'organic' && (
+                      <button
+                        type="button"
+                        disabled={isGeneratingRehooks}
+                        onClick={() =>
+                          handleGenerateOrganicRehooks(
+                            test,
+                            `Eksperimen 0${idx + 1}: ${test.hypothesis}`
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg disabled:opacity-50 whitespace-nowrap"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-[#5EEAD4]" />
+                        <span>Buat 3 Script Re-Hook dari A/B Test Ini</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -1123,6 +1222,126 @@ export function AnalystView({
             <p className="text-xs font-medium text-[#DF5B42]" role="alert">
               {challengerError}
             </p>
+          )}
+
+          {rehookError && (
+            <p className="text-xs font-medium text-[#DF5B42]" role="alert">
+              {rehookError}
+            </p>
+          )}
+
+          {/* Closed-Loop Organic Re-Hook Scripts Output */}
+          {rehookResult && (
+            <div className="pt-6 border-t border-[#E6DFD5] space-y-5">
+              <div className="bg-[#162A47] rounded-xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-mono text-[#5EEAD4]">
+                    Closed-Loop Organik · 3 Variasi Script Re-Hook ({rehookResult.targetPlatform || organicMetrics.platform})
+                  </div>
+                  <h3 className="text-base font-bold text-white mt-0.5">
+                    Script Siap Rekam &amp; Teleprompter ({activeRehookLabel})
+                  </h3>
+                  {rehookResult.strategySummary && (
+                    <p className="text-xs text-slate-300 mt-1 max-w-2xl">
+                      {rehookResult.strategySummary}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={handlePushAllRehooksToQueue}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg whitespace-nowrap shrink-0"
+                >
+                  <PlusCircle className="w-3.5 h-3.5" />
+                  <span>Kirim Semua ({rehookResult.variations.length}) ke Queue</span>
+                </button>
+              </div>
+
+              <div className="space-y-4">
+                {rehookResult.variations.map((variation, idx) => (
+                  <div
+                    key={idx}
+                    className={`p-4 bg-[#FAF6F0]/70 border rounded-xl space-y-3 ${
+                      idx % 2 === 0 ? 'border-[#1A7A62]/45' : 'border-[#E87D1E]/55'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs text-[#475569]">
+                        <strong className="text-[#162A47] text-sm">
+                          0{idx + 1}. {variation.variationName}
+                        </strong>{' '}
+                        ·{' '}
+                        <span className="font-semibold text-[#1A7A62]">
+                          {variation.hookAngle}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setTeleprompterRehookIdx(idx)}
+                          className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#233D63] hover:bg-[#162A47] rounded-md whitespace-nowrap"
+                        >
+                          <MonitorPlay className="w-3.5 h-3.5 text-[#5EEAD4]" />
+                          <span>Teleprompter</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onAddQueueItems([
+                              buildQueueItemFromOrganicRehook(variation, {
+                                brandName: activeBrand.brandName,
+                                platform:
+                                  rehookResult.targetPlatform || organicMetrics.platform,
+                                sourceTitle: organicMetrics.contentTitle,
+                              }),
+                            ]);
+                            onNotify(
+                              `Script Re-Hook "${variation.variationName}" masuk ke Content Queue.`
+                            );
+                          }}
+                          className="inline-flex items-center gap-1 h-8 px-3 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md whitespace-nowrap"
+                        >
+                          <PlusCircle className="w-3.5 h-3.5" />
+                          <span>Ke Queue</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                      <div className="p-3 bg-white border border-[#E6DFD5] rounded-lg">
+                        <div className="font-bold text-[#E87D1E] mb-1">
+                          Hook Pembuka 3 Detik Pertama
+                        </div>
+                        <p className="text-[#162A47] font-semibold leading-relaxed">
+                          “{variation.opening3SecScript}”
+                        </p>
+                      </div>
+                      <div className="p-3 bg-white border border-[#E6DFD5] rounded-lg">
+                        <div className="font-bold text-[#1A7A62] mb-1">
+                          Arahan Visual 3 Detik Pertama
+                        </div>
+                        <p className="text-[#334155] leading-relaxed">
+                          {variation.visualCue3Sec}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="p-3.5 bg-white border border-[#E6DFD5] rounded-lg">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] mb-1.5">
+                        Naskah Lengkap (Siap Baca di Teleprompter)
+                      </div>
+                      <p className="text-sm text-[#162A47] whitespace-pre-line leading-relaxed">
+                        {variation.fullRevisedScript}
+                      </p>
+                      <div className="mt-2.5 pt-2 border-t border-[#E6DFD5] text-xs text-[#475569]">
+                        <strong className="text-[#162A47]">CTA Penutup:</strong>{' '}
+                        {variation.ctaLine}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
 
           {/* Closed-Loop Challenger Ads Output */}
@@ -1263,6 +1482,29 @@ export function AnalystView({
           />
         </div>
       )}
+
+      {teleprompterRehookIdx !== null &&
+        rehookResult &&
+        rehookResult.variations[teleprompterRehookIdx] && (
+          <TeleprompterModal
+            title={`Re-Hook: ${rehookResult.variations[teleprompterRehookIdx].variationName}`}
+            subtitle={`${activeBrand.brandName} · ${rehookResult.targetPlatform || organicMetrics.platform}`}
+            scriptText={rehookResult.variations[teleprompterRehookIdx].fullRevisedScript}
+            onSaveScript={(updatedText) => {
+              setRehookResult((prev) => {
+                if (!prev) return prev;
+                return {
+                  ...prev,
+                  variations: prev.variations.map((v, i) =>
+                    i === teleprompterRehookIdx ? { ...v, fullRevisedScript: updatedText } : v
+                  ),
+                };
+              });
+              onNotify('Perubahan naskah Re-Hook tersimpan otomatis.');
+            }}
+            onClose={() => setTeleprompterRehookIdx(null)}
+          />
+        )}
     </div>
   );
 }
