@@ -1,7 +1,8 @@
-import { CalendarDays, Check, Download, Loader2, Play, PlusCircle } from 'lucide-react';
+import { CalendarDays, Check, Download, ImagePlus, Loader2, Play, PlusCircle } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { requestContentCalendar } from '../lib/apiClient';
 import { exportQueueToCsv } from '../lib/exporters';
+import { generateAndUploadAutoPoster } from '../lib/posterRenderer';
 import type {
   BrandBrain,
   CalendarSlot,
@@ -17,6 +18,7 @@ interface ContentCalendarPanelProps {
   savedCalendar: ContentCalendarOutput | null;
   onSaveCalendar: (brandId: string, calendar: ContentCalendarOutput) => void;
   onAddQueueItems: (items: ContentQueueItem[]) => void;
+  onSwitchToQueue?: () => void;
   onNotify: (message: string) => void;
 }
 
@@ -96,6 +98,7 @@ export function ContentCalendarPanel({
   savedCalendar,
   onSaveCalendar,
   onAddQueueItems,
+  onSwitchToQueue,
   onNotify,
 }: ContentCalendarPanelProps) {
   const latestBrandCampaign = useMemo(
@@ -118,6 +121,7 @@ export function ContentCalendarPanel({
   const [error, setError] = useState<string | null>(null);
   const [weekFilter, setWeekFilter] = useState<number>(0); // 0 = All weeks
   const [queuedSlotKeys, setQueuedSlotKeys] = useState<Record<string, boolean>>({});
+  const [posterProgress, setPosterProgress] = useState<{ done: number; total: number } | null>(null);
 
   useEffect(() => {
     setMonthTheme(defaultThemeForBrand(activeBrand, latestBrandCampaign));
@@ -203,6 +207,64 @@ export function ContentCalendarPanel({
     onNotify(
       `${batch.length} slot kalender langsung masuk ke Content Queue dengan status Scheduled.`
     );
+  }
+
+  async function handleAutoPosterAllToQueue() {
+    if (!savedCalendar || savedCalendar.slots.length === 0 || posterProgress) return;
+    const total = savedCalendar.slots.length;
+    setError(null);
+    setPosterProgress({ done: 0, total });
+
+    try {
+      const baseItems = savedCalendar.slots.map((slot, idx) =>
+        slotToQueueItem(slot, activeBrand, idx)
+      );
+      const completedItems: ContentQueueItem[] = new Array(total);
+      let doneCount = 0;
+      let successPosterCount = 0;
+      const concurrency = 3;
+
+      for (let start = 0; start < total; start += concurrency) {
+        const slice = baseItems.slice(start, start + concurrency);
+        await Promise.all(
+          slice.map(async (item, localIdx) => {
+            const globalIdx = start + localIdx;
+            try {
+              const { imageUrl, aspectRatio } = await generateAndUploadAutoPoster(item, activeBrand);
+              completedItems[globalIdx] = {
+                ...item,
+                imageUrl,
+                imageAspectRatio: aspectRatio,
+                updatedAt: new Date().toISOString(),
+              };
+              successPosterCount += 1;
+            } catch {
+              completedItems[globalIdx] = item;
+            } finally {
+              doneCount += 1;
+              setPosterProgress({ done: doneCount, total });
+            }
+          })
+        );
+      }
+
+      onAddQueueItems(completedItems);
+      const allKeys: Record<string, boolean> = {};
+      savedCalendar.slots.forEach((s) => {
+        allKeys[`${s.dayNumber}-${s.scheduledDate}`] = true;
+      });
+      setQueuedSlotKeys(allKeys);
+      onNotify(
+        `${successPosterCount} dari ${total} poster otomatis (.JPEG) selesai dibuat & dijadwalkan ke Content Queue!`
+      );
+      if (onSwitchToQueue) {
+        onSwitchToQueue();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal membuat poster otomatis.');
+    } finally {
+      setPosterProgress(null);
+    }
   }
 
   function handleExportCalendarCsv() {
@@ -391,11 +453,32 @@ export function ContentCalendarPanel({
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
+                  disabled={Boolean(posterProgress)}
+                  onClick={handleAutoPosterAllToQueue}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg disabled:opacity-60 whitespace-nowrap shrink-0"
+                >
+                  {posterProgress ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>
+                        Membuat Poster {posterProgress.done}/{posterProgress.total}...
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <ImagePlus className="w-3.5 h-3.5" />
+                      <span>1-Klik Poster &amp; Masuk Queue ({savedCalendar.slots.length})</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(posterProgress)}
                   onClick={handlePushAllToQueue}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-60 whitespace-nowrap shrink-0"
                 >
                   <PlusCircle className="w-3.5 h-3.5" />
-                  <span>Jadwalkan Semua ke Queue ({savedCalendar.slots.length})</span>
+                  <span>Masuk Queue Saja ({savedCalendar.slots.length})</span>
                 </button>
                 <button
                   type="button"
