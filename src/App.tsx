@@ -246,6 +246,10 @@ export default function App() {
           notify(
             `Cloud Sync aktif! ${initResult.itemCount} data lokal dari perangkat ini berhasil diunggah ke Cloud.`
           );
+        } else if (initResult.mergedFromLocal) {
+          notify(
+            `Cloud Sync aktif! ${initResult.itemCount} data lokal dari perangkat ini berhasil digabungkan ke Cloud.`
+          );
         }
 
         unsubCloud = subscribeCloudWorkspace(user.uid, {
@@ -637,6 +641,11 @@ export default function App() {
           errorMessage: cloudError,
           unauthorizedDomainHost: cloudDomainIssue?.hostname ?? null,
           unauthorizedDomainUrl: cloudDomainIssue?.consoleUrl ?? null,
+          syncCounts: {
+            brands: brands.length,
+            campaigns: campaigns.length,
+            queue: queueItems.length,
+          },
           isBusy: isCloudBusy,
           onSignIn: () => void handleCloudSignIn(),
           onSignOut: () => void handleCloudSignOut(),

@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   query,
   serverTimestamp,
@@ -12,13 +13,14 @@ import {
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
-import type {
-  BrandBrain,
-  CampaignKit,
-  ContentCalendarOutput,
-  ContentQueueItem,
-  WebhookDispatchLog,
-  WebhookProfilesStore,
+import {
+  BRAND_BRAIN_PRESETS,
+  type BrandBrain,
+  type CampaignKit,
+  type ContentCalendarOutput,
+  type ContentQueueItem,
+  type WebhookDispatchLog,
+  type WebhookProfilesStore,
 } from '../shared/marketingTypes';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import {
@@ -29,6 +31,42 @@ import {
 
 // Track original Firestore createdAt timestamps so updates preserve immutable createdAt verbatim
 const knownCreatedAt = new Map<string, Timestamp>();
+
+const CLOUD_SYNCED_UID_STORAGE_KEY = 'marketeam_ai_cloud_synced_uid_v1';
+const STARTER_PRESET_BY_ID = new Map(BRAND_BRAIN_PRESETS.map((b) => [b.id, b]));
+
+function hasDeviceSyncedUid(uid: string): boolean {
+  try {
+    return window.localStorage.getItem(CLOUD_SYNCED_UID_STORAGE_KEY) === uid;
+  } catch {
+    return false;
+  }
+}
+
+function markDeviceSyncedUid(uid: string): void {
+  try {
+    window.localStorage.setItem(CLOUD_SYNCED_UID_STORAGE_KEY, uid);
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
+function isUntouchedStarterPreset(brand: BrandBrain): boolean {
+  const preset = STARTER_PRESET_BY_ID.get(brand.id);
+  if (!preset) return false;
+  return (
+    brand.brandName === preset.brandName &&
+    brand.productDetails === preset.productDetails &&
+    brand.usp === preset.usp
+  );
+}
+
+function sanitizeSyncImageUrl(url: string | undefined): string | null {
+  if (typeof url !== 'string') return null;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.startsWith('data:')) return null;
+  return trimmed.length <= 1000 ? trimmed : null;
+}
 
 export function clearKnownCloudTimestamps(): void {
   knownCreatedAt.clear();
@@ -197,14 +235,18 @@ function buildQueueItemPayload(
   if (item.publishedUrl) {
     payload.publishedUrl = clampString(item.publishedUrl, 500);
   }
-  if (item.imageUrl) {
-    payload.imageUrl = clampString(item.imageUrl, 1000);
+  const safeImageUrl = sanitizeSyncImageUrl(item.imageUrl);
+  if (safeImageUrl) {
+    payload.imageUrl = safeImageUrl;
   }
   if (Array.isArray(item.carouselImageUrls) && item.carouselImageUrls.length > 0) {
-    payload.carouselImageUrls = item.carouselImageUrls
-      .map((u) => clampString(u, 1000).trim())
-      .filter(Boolean)
+    const safeCarouselUrls = item.carouselImageUrls
+      .map((u) => sanitizeSyncImageUrl(u))
+      .filter((u): u is string => Boolean(u))
       .slice(0, 12);
+    if (safeCarouselUrls.length > 0) {
+      payload.carouselImageUrls = safeCarouselUrls;
+    }
   }
   if (item.imageAspectRatio && VALID_RATIOS.has(item.imageAspectRatio)) {
     payload.imageAspectRatio = item.imageAspectRatio;
@@ -281,10 +323,56 @@ export interface LocalWorkspaceBundle {
   webhookLogs: WebhookDispatchLog[];
 }
 
+interface CloudCollectionIds {
+  brandIds: Set<string>;
+  queueIds: Set<string>;
+  campaignIds: Set<string>;
+  calendarBrandIds: Set<string>;
+}
+
+async function fetchExistingCloudIdsAndTimestamps(uid: string): Promise<CloudCollectionIds> {
+  const loadIds = async (sub: 'brands' | 'queue' | 'campaigns' | 'calendars') => {
+    const path = `workspaces/${uid}/${sub}`;
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'workspaces', uid, sub), where('ownerId', '==', uid))
+      );
+      const ids = new Set<string>();
+      snap.forEach((docSnap) => {
+        ids.add(docSnap.id);
+        const createdTs = docSnap.data()?.createdAt;
+        if (createdTs instanceof Timestamp) {
+          knownCreatedAt.set(`${path}/${docSnap.id}`, createdTs);
+        }
+      });
+      return ids;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, path);
+    }
+  };
+
+  const [brandIds, queueIds, campaignIds, calendarBrandIds] = await Promise.all([
+    loadIds('brands'),
+    loadIds('queue'),
+    loadIds('campaigns'),
+    loadIds('calendars'),
+  ]);
+
+  return { brandIds, queueIds, campaignIds, calendarBrandIds };
+}
+
+function hasConfiguredWebhooks(profiles?: WebhookProfilesStore): boolean {
+  if (!profiles) return false;
+  if (profiles.shared?.url?.trim()) return true;
+  return Object.values(profiles.byBrand || {}).some(
+    (entry) => Boolean(entry?.url?.trim()) || Boolean(entry?.accountTag?.trim())
+  );
+}
+
 export async function ensureCloudWorkspaceInitialized(
   uid: string,
   localData: LocalWorkspaceBundle
-): Promise<{ migratedFromLocal: boolean; itemCount: number }> {
+): Promise<{ migratedFromLocal: boolean; mergedFromLocal: boolean; itemCount: number }> {
   const rootPath = `workspaces/${uid}`;
   const rootRef = doc(db, 'workspaces', uid);
 
@@ -300,7 +388,90 @@ export async function ensureCloudWorkspaceInitialized(
     if (data?.createdAt instanceof Timestamp) {
       knownCreatedAt.set(rootPath, data.createdAt);
     }
-    return { migratedFromLocal: false, itemCount: 0 };
+
+    // If this browser/device has already synced with this account before, Cloud is authoritative
+    // so deletions performed on other devices are never resurrected.
+    if (hasDeviceSyncedUid(uid)) {
+      return { migratedFromLocal: false, mergedFromLocal: false, itemCount: 0 };
+    }
+
+    // First-time sign-in on a new device (e.g. Office Laptop signing in AFTER an empty Home device):
+    // non-destructively merge any local Brands, Campaigns, Queue items, Calendars, and Webhooks
+    // that do not yet exist in Cloud so ZERO local work is lost!
+    const existingCloud = await fetchExistingCloudIdsAndTimestamps(uid);
+    const cloudLooksEmpty =
+      existingCloud.campaignIds.size === 0 && existingCloud.queueIds.size === 0;
+
+    const brandsToMerge = localData.brands.filter((brand) => {
+      const safeId = sanitizeFirestoreId(brand.id, 'brand');
+      if (!existingCloud.brandIds.has(safeId)) {
+        return existingCloud.brandIds.size === 0 || !isUntouchedStarterPreset(brand);
+      }
+      // If cloud was initialized by an empty device with starter presets, preserve edited starter brand
+      return cloudLooksEmpty && STARTER_PRESET_BY_ID.has(brand.id) && !isUntouchedStarterPreset(brand);
+    });
+
+    const queueToMerge = localData.queue.filter(
+      (item) => !existingCloud.queueIds.has(sanitizeFirestoreId(item.id, 'q'))
+    );
+
+    const campaignsToMerge = localData.campaigns.filter(
+      (kit) => !existingCloud.campaignIds.has(sanitizeFirestoreId(kit.id, 'cmp'))
+    );
+
+    const calendarsToMerge: Record<string, ContentCalendarOutput> = {};
+    for (const [brandId, cal] of Object.entries(localData.calendarsByBrand || {})) {
+      const safeBrandId = sanitizeFirestoreId(brandId, 'brand');
+      if (!existingCloud.calendarBrandIds.has(safeBrandId)) {
+        calendarsToMerge[brandId] = cal;
+      }
+    }
+
+    const uploaded = await uploadBundleItemsToCloud(
+      uid,
+      {
+        brands: brandsToMerge,
+        activeBrandId: localData.activeBrandId,
+        campaigns: campaignsToMerge,
+        queue: queueToMerge,
+        calendarsByBrand: calendarsToMerge,
+        webhookProfiles: localData.webhookProfiles,
+        webhookLogs: localData.webhookLogs,
+      },
+      { skipTimestampPrime: true }
+    );
+
+    // Also merge activeBrandId / webhookProfiles if Cloud currently has empty/default values
+    const cloudWebhooks = data?.webhookProfiles as WebhookProfilesStore | undefined;
+    const shouldMergeWebhooks =
+      !hasConfiguredWebhooks(cloudWebhooks) && hasConfiguredWebhooks(localData.webhookProfiles);
+    const cloudActiveBrandId = String(data?.activeBrandId || '');
+    const localActiveBrandId = sanitizeFirestoreId(localData.activeBrandId, 'brand');
+    const shouldUpdateActiveBrand =
+      (STARTER_PRESET_BY_ID.has(cloudActiveBrandId) || !cloudActiveBrandId) &&
+      Boolean(localActiveBrandId) &&
+      !STARTER_PRESET_BY_ID.has(localActiveBrandId);
+
+    if (shouldMergeWebhooks || shouldUpdateActiveBrand) {
+      await saveCloudWorkspaceMeta(uid, {
+        activeBrandId: shouldUpdateActiveBrand ? localActiveBrandId : cloudActiveBrandId || localActiveBrandId,
+        driveFolderId:
+          typeof data?.driveFolderId === 'string' && data.driveFolderId.trim()
+            ? data.driveFolderId
+            : loadSavedDriveFolderId() || DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
+        webhookProfiles: shouldMergeWebhooks ? localData.webhookProfiles : cloudWebhooks,
+        webhookLogs: Array.isArray(data?.webhookLogs)
+          ? (data.webhookLogs as WebhookDispatchLog[])
+          : localData.webhookLogs,
+      });
+    }
+
+    markDeviceSyncedUid(uid);
+    return {
+      migratedFromLocal: false,
+      mergedFromLocal: uploaded > 0 || shouldMergeWebhooks || shouldUpdateActiveBrand,
+      itemCount: uploaded,
+    };
   }
 
   // First time signing in on this account: migrate existing local device data into Firestore
@@ -336,14 +507,21 @@ export async function ensureCloudWorkspaceInitialized(
     // will be populated by onSnapshot immediately
   }
 
-  const uploaded = await uploadBundleItemsToCloud(uid, localData);
-  return { migratedFromLocal: true, itemCount: uploaded };
+  const uploaded = await uploadBundleItemsToCloud(uid, localData, { skipTimestampPrime: true });
+  markDeviceSyncedUid(uid);
+  return { migratedFromLocal: true, mergedFromLocal: false, itemCount: uploaded };
 }
 
 export async function uploadBundleItemsToCloud(
   uid: string,
-  localData: LocalWorkspaceBundle
+  localData: LocalWorkspaceBundle,
+  options?: { skipTimestampPrime?: boolean }
 ): Promise<number> {
+  // Ensure existing Firestore createdAt timestamps are known before batch writes so updates pass immutable rules
+  if (!options?.skipTimestampPrime) {
+    await fetchExistingCloudIdsAndTimestamps(uid);
+  }
+
   const ops: Array<{ path: string; ref: ReturnType<typeof doc>; data: Record<string, unknown> }> = [];
 
   for (const brand of localData.brands) {
@@ -510,6 +688,28 @@ export async function upsertCloudQueueItems(
   items: ContentQueueItem[]
 ): Promise<void> {
   if (items.length === 0) return;
+
+  // Prime createdAt for any item that might already exist in Firestore
+  const missingChecks = items.filter(
+    (item) => !knownCreatedAt.has(`workspaces/${uid}/queue/${sanitizeFirestoreId(item.id, 'q')}`)
+  );
+  if (missingChecks.length > 0 && missingChecks.length <= 15) {
+    await Promise.all(
+      missingChecks.map(async (item) => {
+        const safeId = sanitizeFirestoreId(item.id, 'q');
+        const path = `workspaces/${uid}/queue/${safeId}`;
+        try {
+          const snap = await getDoc(doc(db, 'workspaces', uid, 'queue', safeId));
+          if (snap.exists() && snap.data()?.createdAt instanceof Timestamp) {
+            knownCreatedAt.set(path, snap.data()?.createdAt as Timestamp);
+          }
+        } catch {
+          // ignore prefetch miss; writeBatch error handler will report real issues
+        }
+      })
+    );
+  }
+
   const CHUNK_SIZE = 40;
   for (let i = 0; i < items.length; i += CHUNK_SIZE) {
     const chunk = items.slice(i, i + CHUNK_SIZE);

@@ -33,6 +33,11 @@ export interface CloudSyncNavProps {
   errorMessage: string | null;
   unauthorizedDomainHost?: string | null;
   unauthorizedDomainUrl?: string | null;
+  syncCounts?: {
+    brands: number;
+    campaigns: number;
+    queue: number;
+  };
   isBusy: boolean;
   onSignIn: () => void;
   onSignOut: () => void;
@@ -319,9 +324,16 @@ export function TopNav({
                           )}
                         </div>
                       ) : (
-                        <p className="text-[11px] text-[#475569] bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg px-2.5 py-2 leading-relaxed">
-                          Brand Brain, Content Queue, Kampanye, Kalender 30 Hari, dan Webhook otomatis tersinkronisasi di semua perangkat (Laptop, HP, & Tablet) yang masuk dengan akun ini.
-                        </p>
+                        <div className="text-[11px] text-[#475569] bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg px-2.5 py-2 leading-relaxed space-y-1.5">
+                          {cloudSync.syncCounts && (
+                            <div className="font-mono text-[11px] font-semibold text-[#162A47]">
+                              Cloud: {cloudSync.syncCounts.brands} Brand · {cloudSync.syncCounts.campaigns} Kampanye · {cloudSync.syncCounts.queue} Queue
+                            </div>
+                          )}
+                          <p>
+                            Masuk dengan akun Google yang sama di perangkat lain (mis. laptop kantor, HP, &amp; tablet) agar data dari perangkat tersebut otomatis bergabung ke Cloud.
+                          </p>
+                        </div>
                       )}
 
                       <div className="flex flex-col gap-1.5 pt-1 border-t border-[#F0EAE1]">
