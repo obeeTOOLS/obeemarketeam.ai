@@ -1,4 +1,15 @@
-import { Check, Copy, Loader2, Play, PlusCircle } from 'lucide-react';
+import {
+  Check,
+  Clapperboard,
+  Copy,
+  FileText,
+  Film,
+  Inbox,
+  Loader2,
+  Play,
+  PlusCircle,
+  X,
+} from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { requestAgentRevision, requestSeoArticle } from '../lib/apiClient';
 import { buildQueueItemFromSeo } from '../lib/exporters';
@@ -8,12 +19,16 @@ import type {
   ContentQueueItem,
   OutputLanguage,
   SeoContentOutput,
+  SeoOutputFormat,
 } from '../shared/marketingTypes';
 import { RefineBar } from './RefineBar';
 
 interface SeoStudioViewProps {
   activeBrand: BrandBrain;
   campaigns: CampaignKit[];
+  queueItems: ContentQueueItem[];
+  initialQueueItemId?: string | null;
+  onConsumeInitialQueueItem?: () => void;
   onAddQueueItems: (items: ContentQueueItem[]) => void;
   onNotify: (message: string) => void;
 }
@@ -23,6 +38,44 @@ const INTENT_OPTIONS = [
   'Commercial Investigation (Perbandingan & Review)',
   'Transactional (Siap Beli / Promo)',
 ];
+
+const FORMAT_OPTIONS: Array<{
+  id: SeoOutputFormat;
+  label: string;
+  sublabel: string;
+  actionLabel: string;
+  loadingLabel: string;
+}> = [
+  {
+    id: 'blog-article',
+    label: 'Artikel Blog SEO',
+    sublabel: '900–1200 kata · E-E-A-T',
+    actionLabel: 'Generate Klaster & Artikel',
+    loadingLabel: 'Menulis Artikel SEO...',
+  },
+  {
+    id: 'youtube-script',
+    label: 'Script Video YouTube',
+    sublabel: '5–10 mnt · Chapter & B-Roll',
+    actionLabel: 'Generate Script YouTube',
+    loadingLabel: 'Menulis Script YouTube...',
+  },
+  {
+    id: 'short-video-script',
+    label: 'Script Reels / Shorts',
+    sublabel: '60–90 dtk · Talking-Head',
+    actionLabel: 'Generate Script Video Pendek',
+    loadingLabel: 'Menulis Script Video Pendek...',
+  },
+];
+
+function cleanTopicFromQueueTitle(title: string): string {
+  return title
+    .replace(/^Hari\s+\d+\s*[·—-]\s*/i, '')
+    .replace(/^Hari\s+\d+\s*\([^)]+\)\s*—\s*/i, '')
+    .replace(/^(Instagram|TikTok|Meta Ads|LinkedIn|Email|YouTube)\s*(?:—|-)\s*/i, '')
+    .trim();
+}
 
 function deriveDefaultSeedKeyword(brand: BrandBrain, latestCampaign?: CampaignKit): string {
   if (latestCampaign?.seoContent?.seedKeyword?.trim()) {
@@ -79,6 +132,9 @@ function buildKeywordSuggestions(brand: BrandBrain, latestCampaign?: CampaignKit
 export function SeoStudioView({
   activeBrand,
   campaigns,
+  queueItems,
+  initialQueueItemId,
+  onConsumeInitialQueueItem,
   onAddQueueItems,
   onNotify,
 }: SeoStudioViewProps) {
@@ -96,9 +152,31 @@ export function SeoStudioView({
     [activeBrand, latestCampaign]
   );
 
-  const [seedKeyword, setSeedKeyword] = useState(() =>
-    deriveDefaultSeedKeyword(activeBrand, latestCampaignWithSeo ?? latestCampaign)
+  // Partition Content Queue items so active brand items appear first
+  const activeBrandQueueItems = useMemo(
+    () =>
+      queueItems.filter(
+        (item) => item.brandName.toLowerCase() === activeBrand.brandName.toLowerCase()
+      ),
+    [queueItems, activeBrand.brandName]
   );
+  const otherBrandQueueItems = useMemo(
+    () =>
+      queueItems.filter(
+        (item) => item.brandName.toLowerCase() !== activeBrand.brandName.toLowerCase()
+      ),
+    [queueItems, activeBrand.brandName]
+  );
+
+  const [selectedQueueId, setSelectedQueueId] = useState<string>(initialQueueItemId || '');
+  const [outputFormat, setOutputFormat] = useState<SeoOutputFormat>('blog-article');
+  const [seedKeyword, setSeedKeyword] = useState(() => {
+    if (initialQueueItemId) {
+      const found = queueItems.find((q) => q.id === initialQueueItemId);
+      if (found) return cleanTopicFromQueueTitle(found.title) || found.title;
+    }
+    return deriveDefaultSeedKeyword(activeBrand, latestCampaignWithSeo ?? latestCampaign);
+  });
   const [searchIntent, setSearchIntent] = useState(INTENT_OPTIONS[0]);
   const [language, setLanguage] = useState<OutputLanguage>(activeBrand.defaultLanguage);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -117,10 +195,30 @@ export function SeoStudioView({
   const [revisionError, setRevisionError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  // Auto-sync seed keyword, language, and existing Campaign Studio SEO article whenever activeBrand or its campaigns update
+  const selectedQueueItem = useMemo(
+    () => (selectedQueueId ? queueItems.find((q) => q.id === selectedQueueId) ?? null : null),
+    [queueItems, selectedQueueId]
+  );
+
+  // Consume deep-link handoff from Content Queue ("Buat Script / Artikel")
+  useEffect(() => {
+    if (!initialQueueItemId) return;
+    const found = queueItems.find((q) => q.id === initialQueueItemId);
+    if (found) {
+      setSelectedQueueId(found.id);
+      setSeedKeyword(cleanTopicFromQueueTitle(found.title) || found.title);
+      setError(null);
+    }
+    onConsumeInitialQueueItem?.();
+  }, [initialQueueItemId, queueItems, onConsumeInitialQueueItem]);
+
+  // Auto-sync seed keyword, language, and existing Campaign Studio SEO article whenever activeBrand updates (unless locked to a queue handoff)
   useEffect(() => {
     const sourceCampaign = latestCampaignWithSeo ?? latestCampaign;
-    setSeedKeyword(deriveDefaultSeedKeyword(activeBrand, sourceCampaign));
+    if (!initialQueueItemId) {
+      setSelectedQueueId('');
+      setSeedKeyword(deriveDefaultSeedKeyword(activeBrand, sourceCampaign));
+    }
     setLanguage(activeBrand.defaultLanguage);
     setError(null);
     setRevisionError(null);
@@ -136,6 +234,16 @@ export function SeoStudioView({
       setSyncedFromCampaignName(null);
     }
   }, [activeBrand.id, activeBrand.updatedAt, latestCampaign?.id, latestCampaignWithSeo?.id]);
+
+  function handlePickQueueSource(nextId: string) {
+    setSelectedQueueId(nextId);
+    setError(null);
+    if (!nextId) return;
+    const found = queueItems.find((q) => q.id === nextId);
+    if (found) {
+      setSeedKeyword(cleanTopicFromQueueTitle(found.title) || found.title);
+    }
+  }
 
   async function handleGenerate(e: FormEvent) {
     e.preventDefault();
@@ -163,14 +271,30 @@ export function SeoStudioView({
         seedKeyword: seedKeyword.trim(),
         searchIntent,
         campaignContext,
+        outputFormat,
+        sourceQueueDraft: selectedQueueItem
+          ? {
+              id: selectedQueueItem.id,
+              title: selectedQueueItem.title,
+              channel: selectedQueueItem.channel,
+              contentType: selectedQueueItem.contentType,
+              body: selectedQueueItem.body,
+            }
+          : undefined,
         language,
       });
       setResult(res.data);
       setSyncedFromCampaignName(null);
       setRevisionCount(0);
-      onNotify(`Artikel SEO "${res.data.metaTags.titleTag}" selesai ditulis.`);
+      const formatLabel =
+        outputFormat === 'youtube-script'
+          ? 'Script YouTube'
+          : outputFormat === 'short-video-script'
+          ? 'Script Video Pendek'
+          : 'Artikel SEO';
+      onNotify(`${formatLabel} "${res.data.metaTags.titleTag}" selesai ditulis.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal membuat artikel SEO.');
+      setError(err instanceof Error ? err.message : 'Gagal membuat naskah SEO / Script.');
     } finally {
       setIsGenerating(false);
     }
@@ -181,50 +305,198 @@ export function SeoStudioView({
     setIsRevising(true);
     setRevisionError(null);
     try {
+      const activeFormat = result.outputFormat ?? outputFormat;
       const res = await requestAgentRevision<SeoContentOutput>({
         agent: 'seo',
         brand: activeBrand,
         language,
         previousOutput: result,
         feedback,
-        campaignContext: `Seed Keyword: ${seedKeyword}, Search Intent: ${searchIntent}`,
+        campaignContext: `Seed Keyword: ${seedKeyword}, Search Intent: ${searchIntent}, Target Format: ${activeFormat}`,
       });
-      setResult(res.data);
+      setResult({ ...res.data, outputFormat: activeFormat });
       setRevisionCount((c) => c + 1);
-      onNotify('Revisi artikel SEO selesai diterapkan.');
+      onNotify('Revisi naskah selesai diterapkan.');
     } catch (err) {
-      setRevisionError(err instanceof Error ? err.message : 'Gagal merevisi artikel SEO.');
+      setRevisionError(err instanceof Error ? err.message : 'Gagal merevisi naskah.');
     } finally {
       setIsRevising(false);
     }
   }
 
+  const activeFormatMeta =
+    FORMAT_OPTIONS.find((opt) => opt.id === outputFormat) ?? FORMAT_OPTIONS[0];
+  const resultFormat: SeoOutputFormat = result?.outputFormat ?? 'blog-article';
   const wordCount = result
     ? result.fullArticleMarkdown.trim().split(/\s+/).filter(Boolean).length
     : 0;
+  const estimatedMinutes = Math.max(1, Math.round(wordCount / 135));
+
+  const refineSuggestions =
+    resultFormat === 'youtube-script'
+      ? [
+          'Perkuat hook 15 detik pertama agar penonton langsung penasaran',
+          'Tambahkan lebih banyak cue B-Roll dan teks di layar di setiap segmen',
+          'Buat bahasa lebih santai seperti ngobrol langsung ke kamera tanpa kaku',
+        ]
+      : resultFormat === 'short-video-script'
+      ? [
+          'Padatkan lagi agar durasi bicara pas 60 detik dengan tempo lebih cepat',
+          'Tambahkan 3 opsi hook pembuka yang lebih tajam dan memancing komentar',
+          'Perjelas arahan ekspresi kamera dan teks layar di setiap beat',
+        ]
+      : [
+          'Tambahkan bagian FAQ berorientasi Featured Snippet Google',
+          'Buat gaya tulisan lebih praktis dengan checklist langkah demi langkah',
+          'Perpanjang bagian perbandingan dan perkuat CTA yang natural',
+        ];
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
       <section className="bg-white border border-[#E6DFD5] rounded-2xl overflow-hidden shadow-[0_2px_12px_rgba(22,42,71,0.05)]">
         <div className="bg-[#162A47] px-6 py-5">
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
-            SEO & Blog Writer Agent
+            SEO, Artikel &amp; Video Script Studio
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 mt-1">
-            Agent 4 (<span className="font-mono text-xs text-[#5EEAD4]">gemini-4-hydrogen · Fast</span>) — menghasilkan klaster keyword, meta tags SERP, kerangka heading, dan artikel SEO panjang siap terbit untuk{' '}
+            Agent 4 (<span className="font-mono text-xs text-[#5EEAD4]">gemini-4-hydrogen · Fast</span>) — ubah topik atau slot <strong>Content Queue</strong> menjadi <strong>Artikel Blog SEO</strong>, <strong>Script YouTube</strong>, atau <strong>Script Reels/Shorts</strong> dengan suara{' '}
             <strong className="font-semibold text-[#F59E3F]">{activeBrand.brandName}</strong>.
           </p>
         </div>
 
-        <form onSubmit={handleGenerate} className="p-6 space-y-4">
-          {(latestCampaign || syncedFromCampaignName) && (
+        <form onSubmit={handleGenerate} className="p-6 space-y-5">
+          {/* Source Selector: Pull Draft Directly from Content Queue */}
+          <div className="p-4 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Inbox className="w-4 h-4 text-[#1A7A62] shrink-0" />
+                <div>
+                  <label
+                    htmlFor="seo-queue-source"
+                    className="block text-xs font-bold text-[#162A47]"
+                  >
+                    Ambil Bahan dari Content Queue (Opsional · Content Repurposing)
+                  </label>
+                  <p className="text-[11px] text-[#64748B]">
+                    Pilih salah satu jadwal/draft Instagram atau Kalender Anda untuk dikembangkan menjadi Artikel Panjang atau Script Video YouTube/Reels.
+                  </p>
+                </div>
+              </div>
+
+              {selectedQueueItem && (
+                <button
+                  type="button"
+                  onClick={() => handlePickQueueSource('')}
+                  className="inline-flex items-center gap-1 h-7 px-2.5 text-xs font-semibold text-[#475569] hover:text-[#DF5B42] bg-white border border-[#DDD4C7] rounded-md self-start sm:self-center shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Lepas Bahan</span>
+                </button>
+              )}
+            </div>
+
+            <select
+              id="seo-queue-source"
+              value={selectedQueueId}
+              disabled={isGenerating}
+              onChange={(e) => handlePickQueueSource(e.target.value)}
+              className="w-full h-10 px-3 text-xs font-medium text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+            >
+              <option value="">
+                — Tulis topik manual (tanpa mengambil dari Content Queue) —
+              </option>
+              {activeBrandQueueItems.length > 0 && (
+                <optgroup label={`Content Queue · ${activeBrand.brandName} (${activeBrandQueueItems.length})`}>
+                  {activeBrandQueueItems.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      [{item.channel}] {item.title}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {otherBrandQueueItems.length > 0 && (
+                <optgroup label={`Klien / Profil Lain (${otherBrandQueueItems.length})`}>
+                  {otherBrandQueueItems.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      [{item.brandName} · {item.channel}] {item.title}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+
+            {selectedQueueItem && (
+              <div className="p-3 bg-white border border-[#1A7A62]/35 rounded-lg space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="font-bold text-[#1A7A62]">
+                    Sumber Aktif: {selectedQueueItem.channel} · {selectedQueueItem.contentType}
+                  </span>
+                  <span className="font-mono text-[#64748B]">
+                    {selectedQueueItem.brandName}
+                  </span>
+                </div>
+                <p className="text-xs text-[#334155] line-clamp-2 leading-relaxed">
+                  {selectedQueueItem.body}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Output Format Selector: Blog Article | YouTube Script | Reels/Shorts Script */}
+          <div>
+            <div className="text-xs font-semibold text-[#162A47] mb-2">
+              Pilih Format Output Naskah
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {FORMAT_OPTIONS.map((opt) => {
+                const active = outputFormat === opt.id;
+                const Icon =
+                  opt.id === 'youtube-script'
+                    ? Clapperboard
+                    : opt.id === 'short-video-script'
+                    ? Film
+                    : FileText;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={isGenerating}
+                    onClick={() => setOutputFormat(opt.id)}
+                    className={`flex items-start gap-2.5 p-3 rounded-xl border text-left transition-colors ${
+                      active
+                        ? 'bg-[#162A47] text-white border-[#162A47]'
+                        : 'bg-white text-[#162A47] border-[#DDD4C7] hover:bg-[#FAF6F0]'
+                    }`}
+                  >
+                    <Icon
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        active ? 'text-[#F59E3F]' : 'text-[#1A7A62]'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold leading-snug">{opt.label}</div>
+                      <div
+                        className={`text-[11px] mt-0.5 ${
+                          active ? 'text-slate-300' : 'text-[#64748B]'
+                        }`}
+                      >
+                        {opt.sublabel}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {!selectedQueueItem && (latestCampaign || syncedFromCampaignName) && (
             <div className="px-3.5 py-2.5 bg-[#FAF6F0] border border-[#1A7A62]/35 rounded-lg text-xs text-[#162A47] flex flex-wrap items-center justify-between gap-2">
               <div>
                 <strong className="text-[#1A7A62]">Sinkron dengan Campaign Studio:</strong>{' '}
                 {syncedFromCampaignName ? (
                   <>
-                    Menampilkan artikel SEO dari kampanye{' '}
-                    <span className="font-semibold">"{syncedFromCampaignName}"</span>. Anda bisa langsung revisi di bawah atau tulis artikel baru dengan keyword lain.
+                    Menampilkan naskah dari kampanye{' '}
+                    <span className="font-semibold">"{syncedFromCampaignName}"</span>. Anda bisa langsung revisi di bawah atau pilih bahan dari Content Queue di atas.
                   </>
                 ) : (
                   <>
@@ -232,7 +504,7 @@ export function SeoStudioView({
                     <span className="font-semibold">
                       "{latestCampaign?.orchestratorBrief?.campaignName || latestCampaign?.goal}"
                     </span>{' '}
-                    otomatis diwariskan ke artikel SEO yang Anda buat di sini.
+                    otomatis diwariskan ke naskah yang Anda buat di sini.
                   </>
                 )}
               </div>
@@ -242,7 +514,9 @@ export function SeoStudioView({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="md:col-span-2">
               <label htmlFor="seo-seed" className="block text-sm font-semibold text-[#162A47] mb-1.5">
-                Seed Keyword Utama
+                {outputFormat === 'blog-article'
+                  ? 'Seed Keyword / Topik Utama'
+                  : 'Topik / Judul Kerja Video'}
               </label>
               <input
                 id="seo-seed"
@@ -251,10 +525,10 @@ export function SeoStudioView({
                 disabled={isGenerating}
                 value={seedKeyword}
                 onChange={(e) => setSeedKeyword(e.target.value)}
-                placeholder={`Contoh: manfaat ${activeBrand.brandName} atau panduan ${activeBrand.industryNiche}`}
+                placeholder={`Contoh: manfaat ${activeBrand.brandName} atau cerita di balik layar ${activeBrand.industryNiche}`}
                 className="w-full h-11 px-3.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
               />
-              {keywordSuggestions.length > 0 && (
+              {keywordSuggestions.length > 0 && !selectedQueueItem && (
                 <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#64748B]">
                   <span className="font-medium text-[#475569]">Saran dari Brand &amp; Campaign:</span>
                   {keywordSuggestions.map((kw, idx) => (
@@ -274,14 +548,14 @@ export function SeoStudioView({
 
             <div>
               <label htmlFor="seo-intent" className="block text-sm font-semibold text-[#162A47] mb-1.5">
-                Search Intent
+                Tujuan / Search Intent
               </label>
               <select
                 id="seo-intent"
                 value={searchIntent}
                 disabled={isGenerating}
                 onChange={(e) => setSearchIntent(e.target.value)}
-                className="w-full h-10 px-3 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                className="w-full h-11 px-3 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
               >
                 {INTENT_OPTIONS.map((opt) => (
                   <option key={opt} value={opt}>
@@ -322,12 +596,12 @@ export function SeoStudioView({
               {isGenerating ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Menulis Artikel SEO...</span>
+                  <span>{activeFormatMeta.loadingLabel}</span>
                 </>
               ) : (
                 <>
                   <Play className="w-4 h-4" />
-                  <span>Generate Klaster & Artikel</span>
+                  <span>{activeFormatMeta.actionLabel}</span>
                 </>
               )}
             </button>
@@ -346,8 +620,11 @@ export function SeoStudioView({
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-[#E6DFD5]">
             <div className="space-y-1 max-w-2xl">
               <div className="text-xs font-mono text-[#1A7A62]">
-                https://{activeBrand.brandName.toLowerCase().replace(/[^a-z0-9]/g, '')}.com/blog/
-                {result.metaTags.slug}
+                {resultFormat === 'youtube-script'
+                  ? `YOUTUBE LONG-FORM SCRIPT · ~${estimatedMinutes} MENIT BICARA`
+                  : resultFormat === 'short-video-script'
+                  ? 'SHORT VIDEO SCRIPT (REELS / TIKTOK / SHORTS · 60–90 DETIK)'
+                  : `https://${activeBrand.brandName.toLowerCase().replace(/[^a-z0-9]/g, '')}.com/blog/${result.metaTags.slug}`}
               </div>
               <h2 className="text-lg font-bold text-[#162A47] leading-snug">
                 {result.metaTags.titleTag}
@@ -356,9 +633,9 @@ export function SeoStudioView({
                 {result.metaTags.metaDescription}
               </p>
               <div className="flex items-center gap-2 text-xs text-[#64748B] font-mono tabular-nums pt-1">
-                <span>Title: {result.metaTags.titleTag.length} char</span>
+                <span>Judul: {result.metaTags.titleTag.length} char</span>
                 <span aria-hidden="true">·</span>
-                <span>Meta: {result.metaTags.metaDescription.length} char</span>
+                <span>Deskripsi: {result.metaTags.metaDescription.length} char</span>
                 <span aria-hidden="true">·</span>
                 <span>{wordCount} kata</span>
               </div>
@@ -375,7 +652,7 @@ export function SeoStudioView({
                 className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] hover:bg-[#F2EAE0] rounded-lg whitespace-nowrap"
               >
                 {copied ? <Check className="w-3.5 h-3.5 text-[#1A7A62]" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copied ? 'Disalin' : 'Salin Markdown'}</span>
+                <span>{copied ? 'Disalin' : 'Salin Naskah'}</span>
               </button>
               <button
                 type="button"
@@ -386,7 +663,13 @@ export function SeoStudioView({
                       revisionCount,
                     }),
                   ]);
-                  onNotify('Artikel SEO ditambahkan ke Content Queue.');
+                  onNotify(
+                    resultFormat === 'youtube-script'
+                      ? 'Script YouTube ditambahkan ke Content Queue.'
+                      : resultFormat === 'short-video-script'
+                      ? 'Script Reels / Shorts ditambahkan ke Content Queue.'
+                      : 'Artikel SEO ditambahkan ke Content Queue.'
+                  );
                 }}
                 className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap"
               >
@@ -399,7 +682,9 @@ export function SeoStudioView({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div>
               <h3 className="text-sm font-bold text-[#162A47] mb-3">
-                Topical Keyword Clusters
+                {resultFormat === 'blog-article'
+                  ? 'Topical Keyword Clusters'
+                  : 'Klaster Tags & Kata Kunci Pencarian'}
               </h3>
               <div className="space-y-3">
                 {result.keywordClusters.map((cluster, idx) => (
@@ -422,7 +707,11 @@ export function SeoStudioView({
 
             <div>
               <h3 className="text-sm font-bold text-[#162A47] mb-3">
-                Struktur Heading (Outline)
+                {resultFormat === 'youtube-script'
+                  ? 'Chapter & Alur Video (Timestamp)'
+                  : resultFormat === 'short-video-script'
+                  ? 'Alur Beat Video (Detik ke Detik)'
+                  : 'Struktur Heading (Outline)'}
               </h3>
               <ul className="space-y-1.5 p-4 bg-[#FAF6F0]/70 border border-[#E6DFD5] rounded-xl text-xs text-[#334155] font-mono">
                 {result.outline.map((heading, idx) => (
@@ -434,7 +723,11 @@ export function SeoStudioView({
 
           <div className="pt-5 border-t border-[#E6DFD5]">
             <h3 className="text-sm font-bold text-[#162A47] mb-3">
-              Full-Length SEO Article (Markdown)
+              {resultFormat === 'youtube-script'
+                ? 'Script Video YouTube Lengkap (Siap Baca / Teleprompter)'
+                : resultFormat === 'short-video-script'
+                ? 'Script Talking-Head Reels / TikTok / Shorts'
+                : 'Full-Length SEO Article (Markdown)'}
             </h3>
             <div className="p-5 bg-[#FAF6F0]/60 border border-[#E6DFD5] rounded-xl max-h-[540px] overflow-y-auto">
               <pre className="whitespace-pre-wrap font-sans text-sm text-[#162A47] leading-relaxed">
@@ -444,15 +737,17 @@ export function SeoStudioView({
           </div>
 
           <RefineBar
-            agentLabel="SEO & Blog Writer"
+            agentLabel={
+              resultFormat === 'youtube-script'
+                ? 'YouTube Script Writer'
+                : resultFormat === 'short-video-script'
+                ? 'Short Video Script Writer'
+                : 'SEO & Blog Writer'
+            }
             revisionCount={revisionCount}
             isRevising={isRevising}
             error={revisionError}
-            suggestions={[
-              'Tambahkan bagian FAQ berorientasi Featured Snippet Google',
-              'Buat gaya tulisan lebih praktis dengan checklist langkah demi langkah',
-              'Perpanjang bagian perbandingan dan perkuat CTA ke produk kami',
-            ]}
+            suggestions={refineSuggestions}
             onRevise={handleRevise}
           />
         </div>

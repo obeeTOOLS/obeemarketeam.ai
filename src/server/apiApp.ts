@@ -490,7 +490,15 @@ export function createApiApp(): Express {
 
   app.post('/api/agents/seo', async (req: Request, res: Response) => {
     try {
-      const { brand, seedKeyword, searchIntent, campaignContext, language } = req.body ?? {};
+      const {
+        brand,
+        seedKeyword,
+        searchIntent,
+        campaignContext,
+        outputFormat,
+        sourceQueueDraft,
+        language,
+      } = req.body ?? {};
       if (!isValidBrand(brand)) {
         res.status(400).json({ error: 'Brand Brain configuration is required.' });
         return;
@@ -499,6 +507,33 @@ export function createApiApp(): Express {
         res.status(400).json({ error: 'Seed keyword is required.' });
         return;
       }
+      const normalizedFormat =
+        outputFormat === 'youtube-script' || outputFormat === 'short-video-script'
+          ? outputFormat
+          : 'blog-article';
+      const normalizedDraft =
+        sourceQueueDraft &&
+        typeof sourceQueueDraft === 'object' &&
+        typeof sourceQueueDraft.body === 'string' &&
+        sourceQueueDraft.body.trim()
+          ? {
+              id: typeof sourceQueueDraft.id === 'string' ? sourceQueueDraft.id : undefined,
+              title:
+                typeof sourceQueueDraft.title === 'string'
+                  ? sourceQueueDraft.title.trim()
+                  : seedKeyword.trim(),
+              channel:
+                typeof sourceQueueDraft.channel === 'string'
+                  ? sourceQueueDraft.channel.trim()
+                  : 'Instagram',
+              contentType:
+                typeof sourceQueueDraft.contentType === 'string'
+                  ? sourceQueueDraft.contentType.trim()
+                  : 'Content Queue',
+              body: sourceQueueDraft.body.trim().slice(0, 4000),
+            }
+          : undefined;
+
       const data = await runSeoWriter({
         brand,
         seedKeyword: seedKeyword.trim(),
@@ -507,6 +542,8 @@ export function createApiApp(): Express {
             ? searchIntent.trim()
             : 'Informational to Commercial Investigation',
         campaignContext: typeof campaignContext === 'string' ? campaignContext : undefined,
+        outputFormat: normalizedFormat,
+        sourceQueueDraft: normalizedDraft,
         language: normalizeLanguage(language),
       });
       res.json({ data, model: AGENT_MODELS.seo });

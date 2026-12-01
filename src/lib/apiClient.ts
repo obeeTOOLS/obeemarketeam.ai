@@ -17,6 +17,8 @@ import type {
   OutputLanguage,
   PerformanceAdsOutput,
   SeoContentOutput,
+  SeoOutputFormat,
+  SeoSourceQueueDraft,
   UploadedMediaResult,
   UrlIngestResult,
   VisualIdentityExtractResult,
@@ -109,6 +111,8 @@ export function requestSeoArticle(params: {
   seedKeyword: string;
   searchIntent: string;
   campaignContext?: string;
+  outputFormat?: SeoOutputFormat;
+  sourceQueueDraft?: SeoSourceQueueDraft;
   language: OutputLanguage;
 }) {
   return postJson<SeoContentOutput>('/api/agents/seo', params);

@@ -40,6 +40,7 @@ export default function App() {
     () => loadCampaigns()[0]?.id ?? null
   );
   const [queueItems, setQueueItems] = useState<ContentQueueItem[]>(() => loadQueue());
+  const [pendingSeoQueueItemId, setPendingSeoQueueItemId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const activeBrand = brands.find((b) => b.id === activeBrandId) ?? brands[0];
@@ -109,6 +110,18 @@ export default function App() {
     setQueueItems((prev) => prev.filter((item) => item.id !== id));
   }
 
+  function handleOpenQueueItemInSeo(item: ContentQueueItem) {
+    const matchedBrand = brands.find(
+      (b) => b.brandName.toLowerCase() === item.brandName.toLowerCase()
+    );
+    if (matchedBrand && matchedBrand.id !== activeBrandId) {
+      setActiveBrandId(matchedBrand.id);
+    }
+    setPendingSeoQueueItemId(item.id);
+    setActiveTab('seo');
+    notify(`Bahan "${item.title}" dimuat ke SEO & Script Studio.`);
+  }
+
   return (
     <div className="min-h-dvh flex flex-col bg-[#FAF6F0] text-[#162A47]">
       <TopNav
@@ -159,6 +172,9 @@ export default function App() {
           <SeoStudioView
             activeBrand={activeBrand}
             campaigns={campaigns}
+            queueItems={queueItems}
+            initialQueueItemId={pendingSeoQueueItemId}
+            onConsumeInitialQueueItem={() => setPendingSeoQueueItemId(null)}
             onAddQueueItems={handleAddQueueItems}
             onNotify={notify}
           />
@@ -183,6 +199,7 @@ export default function App() {
             onAddItem={(item) => handleAddQueueItems([item])}
             onAddItems={handleAddQueueItems}
             onDeleteItem={handleDeleteQueueItem}
+            onSendToSeoStudio={handleOpenQueueItemInSeo}
             onNotify={notify}
           />
         )}

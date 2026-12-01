@@ -346,23 +346,43 @@ export function buildQueueItemFromSeo(
   seo: SeoContentOutput,
   meta: { campaignId?: string; brandName: string; revisionCount?: number }
 ): ContentQueueItem {
+  const format = seo.outputFormat ?? 'blog-article';
+  const channel =
+    format === 'youtube-script'
+      ? 'YouTube'
+      : format === 'short-video-script'
+      ? 'Reels / Shorts'
+      : 'Blog / SEO';
+  const contentType =
+    format === 'youtube-script'
+      ? 'Script Video YouTube'
+      : format === 'short-video-script'
+      ? 'Script Video Pendek'
+      : 'Long-Form SEO Article';
+  const summaryPrefix =
+    format === 'youtube-script'
+      ? 'Script YouTube'
+      : format === 'short-video-script'
+      ? 'Script Reels/Shorts'
+      : 'SEO Article';
+
   return {
     id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     campaignId: meta.campaignId,
     brandName: meta.brandName,
     title: seo.metaTags.titleTag,
     agentSource: 'seo',
-    channel: 'Blog / SEO',
-    contentType: 'Long-Form SEO Article',
+    channel,
+    contentType,
     body: [
-      `TITLE TAG: ${seo.metaTags.titleTag}`,
-      `META DESCRIPTION: ${seo.metaTags.metaDescription}`,
-      `SLUG: /${seo.metaTags.slug}`,
-      `SEED KEYWORD: ${seo.seedKeyword} (${seo.searchIntent})`,
+      `JUDUL / TITLE: ${seo.metaTags.titleTag}`,
+      `DESKRIPSI / META: ${seo.metaTags.metaDescription}`,
+      format === 'blog-article' ? `SLUG: /${seo.metaTags.slug}` : `FORMAT: ${contentType}`,
+      `TOPIK: ${seo.seedKeyword} (${seo.searchIntent})`,
       '',
       seo.fullArticleMarkdown,
     ].join('\n'),
-    metadataSummary: `SEO Article · /${seo.metaTags.slug}`,
+    metadataSummary: `${summaryPrefix} · /${seo.metaTags.slug}`,
     status: 'Draft',
     scheduledFor: defaultScheduleSlot(48),
     revisionCount: meta.revisionCount ?? 0,

@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   CalendarDays,
   Check,
+  Clapperboard,
   Copy,
   Download,
   Image as ImageIcon,
@@ -60,6 +61,7 @@ interface ContentQueueViewProps {
   onAddItem: (item: ContentQueueItem) => void;
   onAddItems: (items: ContentQueueItem[]) => void;
   onDeleteItem: (id: string) => void;
+  onSendToSeoStudio?: (item: ContentQueueItem) => void;
   onNotify: (message: string) => void;
 }
 
@@ -83,6 +85,7 @@ export function ContentQueueView({
   onAddItem,
   onAddItems,
   onDeleteItem,
+  onSendToSeoStudio,
   onNotify,
 }: ContentQueueViewProps) {
   const [subTab, setSubTab] = useState<'queue' | 'calendar' | 'webhook'>('queue');
@@ -828,6 +831,16 @@ export function ContentQueueView({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {onSendToSeoStudio && (
+                  <button
+                    type="button"
+                    onClick={() => onSendToSeoStudio(selectedItem)}
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E3A63] rounded-lg whitespace-nowrap"
+                  >
+                    <Clapperboard className="w-3.5 h-3.5 text-[#F59E3F]" />
+                    <span>Buat Script / Artikel</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={sendingWebhookId === selectedItem.id}
@@ -1202,6 +1215,17 @@ export function ContentQueueView({
                               <Send className="w-4 h-4" />
                             )}
                           </button>
+                          {onSendToSeoStudio && (
+                            <button
+                              type="button"
+                              onClick={() => onSendToSeoStudio(item)}
+                              title="Kembangkan ke Artikel SEO / Script Video YouTube"
+                              aria-label="Kembangkan ke artikel atau script video di SEO Studio"
+                              className="p-2 text-[#162A47] hover:text-[#D26D14] hover:bg-[#FEF3E7] rounded-md"
+                            >
+                              <Clapperboard className="w-4 h-4" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => openItemEditor(item.id, true)}

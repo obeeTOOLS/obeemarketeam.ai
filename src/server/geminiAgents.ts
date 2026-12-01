@@ -19,6 +19,8 @@ import {
   type OutputLanguage,
   type PerformanceAdsOutput,
   type SeoContentOutput,
+  type SeoOutputFormat,
+  type SeoSourceQueueDraft,
   type UrlIngestResult,
   type VisualFontStyle,
   type VisualIdentityExtractResult,
@@ -555,26 +557,65 @@ export async function runSeoWriter(params: {
   seedKeyword: string;
   searchIntent: string;
   campaignContext?: string;
+  outputFormat?: SeoOutputFormat;
+  sourceQueueDraft?: SeoSourceQueueDraft;
   language: OutputLanguage;
 }): Promise<SeoContentOutput> {
+  const format: SeoOutputFormat = params.outputFormat ?? 'blog-article';
   const systemInstruction = buildSystemInstruction('seo', params.brand, params.language);
+
+  const sourceDraftBlock = params.sourceQueueDraft
+    ? [
+        'SOURCE DRAFT FROM CONTENT QUEUE (REPURPOSE & EXPAND THIS EXACT CORE IDEA):',
+        `- Original Title: ${params.sourceQueueDraft.title}`,
+        `- Original Channel / Type: ${params.sourceQueueDraft.channel} (${params.sourceQueueDraft.contentType})`,
+        `- Original Draft / Notes:\n${params.sourceQueueDraft.body.slice(0, 3500)}`,
+        'Preserve the authentic core message, story angle, and real insights from this queue draft while expanding it deeply into the target format below.',
+      ].join('\n')
+    : '';
+
+  const formatDirective =
+    format === 'youtube-script'
+      ? [
+          'TARGET OUTPUT FORMAT: YOUTUBE LONG-FORM VIDEO SCRIPT (5–10 MINUTES, ~950–1,300 WORDS, SPOKEN & NATURAL).',
+          '- Produce 3 topical keyword/tag clusters (4–6 searchable YouTube tags/keywords each) for video SEO.',
+          '- In metaTags: craft a high-CTR YouTube Video Title (titleTag), a compelling YouTube video description with hook + summary (metaDescription), and a clean topic slug.',
+          '- In outline: return timestamped YouTube Chapters (e.g., "00:00 Hook & Premis", "00:35 Realita di Lapangan", ...).',
+          '- In fullArticleMarkdown: write a complete, ready-to-read spoken YouTube script in clean Markdown with clear sections: [HOOK 0:00–0:20], [INTRO & KENAPA INI PENTING], 3–5 narrative story/insight chapters with practical cues like [B-ROLL / VISUAL: ...] and [ON-SCREEN TEXT: ...], plus [OUTRO & AJAKAN DISKUSI]. Write in natural spoken rhythm—easy to deliver directly in front of camera, zero stiff textbook prose.',
+        ].join('\n')
+      : format === 'short-video-script'
+      ? [
+          'TARGET OUTPUT FORMAT: SHORT-FORM TALKING-HEAD VIDEO SCRIPT (REELS / TIKTOK / YOUTUBE SHORTS, 60–90 SECONDS).',
+          '- Produce 3 hashtag/search keyword clusters (4–6 searchable short-video terms each).',
+          '- In metaTags: craft a punchy On-Screen Cover Title (titleTag), a short social caption summary (metaDescription), and a clean slug.',
+          '- In outline: return the exact beat-by-beat flow with timestamps (e.g., "00:00–00:03 Scroll-Stop Hook", "00:03–00:20 Konflik / Relatable Story", "00:20–00:55 Poin Utama", "00:55–01:15 Twist & CTA").',
+          '- In fullArticleMarkdown: write a complete, tight spoken script (~220–380 words) ready for teleprompter/talking-head delivery with [HOOK 0–3 DETIK], 2 alternative hook options at the top, beat-by-beat spoken lines, [VISUAL / CAMERA CUE: ...], [TEXT ON SCREEN: ...], and a natural conversational [CTA PENUTUP].',
+        ].join('\n')
+      : 'TARGET OUTPUT FORMAT: LONG-FORM SEO EDITORIAL ARTICLE — Produce 3 topical keyword clusters (4–6 keywords each), optimized meta tags (titleTag, metaDescription, slug), a clear H1/H2/H3 outline, and a complete, engaging, publication-ready SEO blog article in clean Markdown (approx. 900–1200 words) that naturally integrates the brand perspective or solution.';
+
   const userPrompt = [
-    `SEED KEYWORD: ${params.seedKeyword}`,
-    `SEARCH INTENT: ${params.searchIntent}`,
+    `SEED KEYWORD / TOPIC: ${params.seedKeyword}`,
+    `SEARCH INTENT / ANGLE: ${params.searchIntent}`,
     params.campaignContext ? `CAMPAIGN CONTEXT: ${params.campaignContext}` : '',
+    sourceDraftBlock,
     '',
-    'Produce 3 topical keyword clusters (4-6 keywords each), optimized meta tags (titleTag, metaDescription, slug), a clear H1/H2/H3 outline, and a complete, engaging, publication-ready SEO blog article in clean Markdown (approx. 900-1200 words) that naturally integrates the brand solution.',
+    formatDirective,
   ]
     .filter(Boolean)
     .join('\n\n');
 
-  return generateStructuredJson<SeoContentOutput>({
+  const result = await generateStructuredJson<SeoContentOutput>({
     agent: 'seo',
     model: AGENT_MODELS.seo,
     systemInstruction,
     userPrompt,
     schema: AGENT_RESPONSE_SCHEMAS.seo,
   });
+
+  return {
+    ...result,
+    outputFormat: format,
+  };
 }
 
 export async function runCampaignAnalyst(params: {

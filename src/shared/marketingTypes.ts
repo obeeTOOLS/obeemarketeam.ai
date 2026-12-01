@@ -379,9 +379,20 @@ export interface KeywordCluster {
   keywords: string[];
 }
 
+export type SeoOutputFormat = 'blog-article' | 'youtube-script' | 'short-video-script';
+
+export interface SeoSourceQueueDraft {
+  id?: string;
+  title: string;
+  channel: string;
+  contentType: string;
+  body: string;
+}
+
 export interface SeoContentOutput {
   seedKeyword: string;
   searchIntent: string;
+  outputFormat?: SeoOutputFormat;
   keywordClusters: KeywordCluster[];
   metaTags: {
     titleTag: string;
