@@ -253,6 +253,41 @@ function buildQueueItemPayload(
   if (item.imageAspectRatio && VALID_RATIOS.has(item.imageAspectRatio)) {
     payload.imageAspectRatio = item.imageAspectRatio;
   }
+  if (Array.isArray(item.instagramUserTags) && item.instagramUserTags.length > 0) {
+    const cleanTags = item.instagramUserTags
+      .map((tag) => ({
+        username: String(tag?.username || '')
+          .trim()
+          .replace(/^@+/, '')
+          .replace(/[^a-zA-Z0-9._]/g, '')
+          .slice(0, 30),
+        x: Math.max(0.05, Math.min(0.95, Number(tag?.x) || 0.5)),
+        y: Math.max(0.05, Math.min(0.95, Number(tag?.y) || 0.5)),
+      }))
+      .filter((tag) => tag.username.length > 0)
+      .slice(0, 20);
+    if (cleanTags.length > 0) {
+      payload.instagramUserTags = cleanTags;
+    }
+  }
+  if (Array.isArray(item.instagramCollaborators) && item.instagramCollaborators.length > 0) {
+    const cleanCollabs = Array.from(
+      new Set(
+        item.instagramCollaborators
+          .map((u) =>
+            String(u || '')
+              .trim()
+              .replace(/^@+/, '')
+              .replace(/[^a-zA-Z0-9._]/g, '')
+              .slice(0, 30)
+          )
+          .filter(Boolean)
+      )
+    ).slice(0, 3);
+    if (cleanCollabs.length > 0) {
+      payload.instagramCollaborators = cleanCollabs;
+    }
+  }
 
   return payload;
 }
@@ -1043,6 +1078,24 @@ export function subscribeCloudWorkspace(
               ? d.carouselImageUrls
               : undefined,
             imageAspectRatio: d.imageAspectRatio,
+            instagramUserTags: Array.isArray(d.instagramUserTags)
+              ? d.instagramUserTags
+                  .filter(
+                    (t: unknown): t is { username: string; x: number; y: number } =>
+                      Boolean(t && typeof t === 'object' && typeof (t as { username?: unknown }).username === 'string')
+                  )
+                  .map((t: { username: string; x: number; y: number }) => ({
+                    username: t.username,
+                    x: Math.max(0.05, Math.min(0.95, Number(t.x) || 0.5)),
+                    y: Math.max(0.05, Math.min(0.95, Number(t.y) || 0.5)),
+                  }))
+                  .slice(0, 20)
+              : undefined,
+            instagramCollaborators: Array.isArray(d.instagramCollaborators)
+              ? d.instagramCollaborators
+                  .filter((u: unknown): u is string => typeof u === 'string' && u.trim().length > 0)
+                  .slice(0, 3)
+              : undefined,
             revisionCount: Number(d.revisionCount) || 0,
             updatedAt: timestampToIso(d.updatedAt),
           });

@@ -290,6 +290,8 @@ service cloud.firestore {
           'imageUrl',
           'carouselImageUrls',
           'imageAspectRatio',
+          'instagramUserTags',
+          'instagramCollaborators',
           'revisionCount',
           'createdAt',
           'updatedAt'
@@ -314,6 +316,10 @@ service cloud.firestore {
         && isOptionalBoundedList(data, 'carouselImageUrls', 12)
         && (!('carouselImageUrls' in data) || data.carouselImageUrls.size() == 0 || data.carouselImageUrls[0] is string)
         && (!('imageAspectRatio' in data) || data.imageAspectRatio in ['1:1', '4:5', '9:16', '16:9'])
+        && isOptionalBoundedList(data, 'instagramUserTags', 20)
+        && (!('instagramUserTags' in data) || data.instagramUserTags.size() == 0 || data.instagramUserTags[0] is map)
+        && isOptionalBoundedList(data, 'instagramCollaborators', 3)
+        && (!('instagramCollaborators' in data) || data.instagramCollaborators.size() == 0 || data.instagramCollaborators[0] is string)
         && data.revisionCount is number && data.revisionCount >= 0 && data.revisionCount <= 10000
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -677,11 +683,13 @@ service cloud.firestore {
               'publishedUrl',
               'updatedAt'
             ]) ||
-            // Action 2: Visual Poster / Carousel Attachment Update
+            // Action 2: Visual Poster / Carousel / Instagram Tag & Collab Attachment Update
             incoming().diff(existing()).affectedKeys().hasOnly([
               'imageUrl',
               'carouselImageUrls',
               'imageAspectRatio',
+              'instagramUserTags',
+              'instagramCollaborators',
               'updatedAt'
             ]) ||
             // Action 3: Full Content / Script / Guardrail Editor Update
@@ -701,6 +709,8 @@ service cloud.firestore {
               'imageUrl',
               'carouselImageUrls',
               'imageAspectRatio',
+              'instagramUserTags',
+              'instagramCollaborators',
               'revisionCount',
               'updatedAt'
             ])

@@ -522,6 +522,13 @@ export function WebhookPublishPanel({
               </span>
             </li>
             <li>
+              <strong>Tag Foto &amp; Undang Kolaborator (Instagram):</strong> Setiap item kini otomatis membawa <code className="font-mono text-[#162A47]">2. userTags</code>, <code className="font-mono text-[#162A47]">2. userTagsJson</code>, <code className="font-mono text-[#162A47]">2. collaborators</code>, <code className="font-mono text-[#162A47]">2. collaboratorsJson</code>, dan <code className="font-mono text-[#162A47]">2. hasCollaborators</code>.
+              <span className="block mt-1 text-[#475569]">
+                • <strong>Tag Foto saja:</strong> Di modul <em>Create a photo post</em> aktifkan <strong>Show advanced settings</strong> lalu petakan <strong>User Tags</strong> dari <code className="font-mono">2. userTags</code>.<br />
+                • <strong>Undang Kolaborator (maks. 3 akun publik):</strong> Gunakan modul <strong>Instagram for Business → Make an API Call</strong> (koneksi login Facebook yang sama): buat container <code className="font-mono">POST /v21.0/{'{ig_user_id}'}/media</code> dengan parameter <code className="font-mono">image_url</code>, <code className="font-mono">caption</code>, <code className="font-mono">collaborators</code> (<code className="font-mono">2. collaboratorsJson</code>), &amp; <code className="font-mono">user_tags</code> (<code className="font-mono">2. userTagsJson</code>), lalu terbitkan dengan <code className="font-mono">POST /v21.0/{'{ig_user_id}'}/media_publish</code>.
+              </span>
+            </li>
+            <li>
               Jika suatu klien memakai akun Make.com sendiri, cukup pilih kliennya di atas → aktifkan mode <strong>URL Webhook Khusus Klien Ini</strong> → tempel URL Webhook milik klien tersebut.
             </li>
           </ol>

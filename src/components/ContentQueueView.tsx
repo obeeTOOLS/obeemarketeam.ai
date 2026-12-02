@@ -47,6 +47,7 @@ import type {
   WebhookProfilesStore,
 } from '../shared/marketingTypes';
 import { ContentCalendarPanel } from './ContentCalendarPanel';
+import { InstagramTagCollabPanel } from './InstagramTagCollabPanel';
 import { ProductionBriefModal } from './ProductionBriefModal';
 import { extractScheduledYmd, QueueCalendarGrid } from './QueueCalendarGrid';
 import { QueueVisualStudio } from './QueueVisualStudio';
@@ -1281,6 +1282,37 @@ export function ContentQueueView({
               />
             </div>
 
+            {/* Instagram Photo Tags, Caption Mentions & Collaborators */}
+            <InstagramTagCollabPanel
+              item={selectedItem}
+              onChangeTags={(nextTags) =>
+                onUpdateItem({
+                  ...selectedItem,
+                  instagramUserTags: nextTags.length > 0 ? nextTags : undefined,
+                  updatedAt: new Date().toISOString(),
+                })
+              }
+              onChangeCollaborators={(nextCollabs) =>
+                onUpdateItem({
+                  ...selectedItem,
+                  instagramCollaborators: nextCollabs.length > 0 ? nextCollabs : undefined,
+                  updatedAt: new Date().toISOString(),
+                })
+              }
+              onInsertMentionsToCaption={(handles) => {
+                if (handles.length === 0) return;
+                const mentionLine = handles.map((h) => `@${h}`).join(' ');
+                const trimmed = selectedItem.body.trimEnd();
+                const nextBody = trimmed ? `${trimmed}\n\nKolaborasi & tag: ${mentionLine}` : mentionLine;
+                onUpdateItem({
+                  ...selectedItem,
+                  body: nextBody,
+                  updatedAt: new Date().toISOString(),
+                });
+                onNotify(`Menyisipkan ${handles.length} @mention ke caption.`);
+              }}
+            />
+
             {/* Visual Studio & Public imageUrl Attachment */}
             <QueueVisualStudio
               activeBrand={selectedItemBrand}
@@ -1407,6 +1439,25 @@ export function ContentQueueView({
                                     {item.carouselImageUrls && item.carouselImageUrls.length > 1
                                       ? `Carousel (${item.carouselImageUrls.length} slide · ${item.imageAspectRatio || '4:5'})`
                                       : `Visual (${item.imageAspectRatio || '1:1'})`}
+                                  </span>
+                                </>
+                              )}
+                              {((item.instagramUserTags && item.instagramUserTags.length > 0) ||
+                                (item.instagramCollaborators && item.instagramCollaborators.length > 0)) && (
+                                <>
+                                  {' '}
+                                  ·{' '}
+                                  <span className="text-[#D26D14] font-semibold">
+                                    {[
+                                      item.instagramUserTags && item.instagramUserTags.length > 0
+                                        ? `${item.instagramUserTags.length} Tag`
+                                        : '',
+                                      item.instagramCollaborators && item.instagramCollaborators.length > 0
+                                        ? `${item.instagramCollaborators.length} Collab`
+                                        : '',
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · ')}
                                   </span>
                                 </>
                               )}

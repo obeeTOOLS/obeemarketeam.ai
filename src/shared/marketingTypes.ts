@@ -556,6 +556,22 @@ export interface CarouselSlideDraft {
   photoFocusY?: number;
 }
 
+export interface InstagramUserTag {
+  username: string;
+  x: number;
+  y: number;
+}
+
+export function normalizeInstagramHandle(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^@+/, '')
+    .replace(/^https?:\/\/(www\.)?instagram\.com\//i, '')
+    .split(/[/?#\s]/)[0]
+    .replace(/[^a-zA-Z0-9._]/g, '')
+    .slice(0, 30);
+}
+
 export interface ContentQueueItem {
   id: string;
   campaignId?: string;
@@ -575,6 +591,8 @@ export interface ContentQueueItem {
   imageUrl?: string;
   imageAspectRatio?: ImageAspectRatio;
   carouselImageUrls?: string[];
+  instagramUserTags?: InstagramUserTag[];
+  instagramCollaborators?: string[];
 }
 
 export interface BlueprintPayload {

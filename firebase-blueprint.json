@@ -214,6 +214,14 @@
           "type": "string",
           "enum": ["1:1", "4:5", "9:16", "16:9"]
         },
+        "instagramUserTags": {
+          "type": "array",
+          "description": "Bounded list (max 20) of Instagram photo user tags ({ username, x, y })."
+        },
+        "instagramCollaborators": {
+          "type": "array",
+          "description": "Bounded list (max 3) of public Instagram collaborator usernames (without @)."
+        },
         "revisionCount": {
           "type": "number"
         },

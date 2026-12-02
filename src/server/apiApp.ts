@@ -1159,6 +1159,62 @@ export function createApiApp(): Express {
               typeof item.imageAspectRatio === 'string' && VALID_ASPECT_RATIOS.has(item.imageAspectRatio)
                 ? item.imageAspectRatio
                 : '',
+            ...(() => {
+              const rawTags = Array.isArray(item.instagramUserTags)
+                ? item.instagramUserTags
+                : Array.isArray(item.userTags)
+                  ? item.userTags
+                  : [];
+              const seenTags = new Set<string>();
+              const userTags: Array<{ username: string; x: number; y: number }> = [];
+              for (const entry of rawTags) {
+                if (!entry || typeof entry !== 'object') continue;
+                const rec = entry as Record<string, unknown>;
+                const username = String(rec.username ?? '')
+                  .trim()
+                  .replace(/^@+/, '')
+                  .replace(/[^a-zA-Z0-9._]/g, '')
+                  .slice(0, 30);
+                if (!username) continue;
+                const key = username.toLowerCase();
+                if (seenTags.has(key)) continue;
+                seenTags.add(key);
+                const x = Math.round(Math.max(0.05, Math.min(0.95, Number(rec.x) || 0.5)) * 100) / 100;
+                const y = Math.round(Math.max(0.05, Math.min(0.95, Number(rec.y) || 0.5)) * 100) / 100;
+                userTags.push({ username, x, y });
+                if (userTags.length >= 20) break;
+              }
+
+              const rawCollabs = Array.isArray(item.instagramCollaborators)
+                ? item.instagramCollaborators
+                : Array.isArray(item.collaborators)
+                  ? item.collaborators
+                  : [];
+              const seenCollabs = new Set<string>();
+              const collaborators: string[] = [];
+              for (const rawHandle of rawCollabs) {
+                const handle = String(rawHandle ?? '')
+                  .trim()
+                  .replace(/^@+/, '')
+                  .replace(/[^a-zA-Z0-9._]/g, '')
+                  .slice(0, 30);
+                if (!handle) continue;
+                const key = handle.toLowerCase();
+                if (seenCollabs.has(key)) continue;
+                seenCollabs.add(key);
+                collaborators.push(handle);
+                if (collaborators.length >= 3) break;
+              }
+
+              return {
+                userTags,
+                userTagsJson: userTags.length > 0 ? JSON.stringify(userTags) : '',
+                userTagUsernames: userTags.map((t) => t.username).join(','),
+                collaborators,
+                collaboratorsJson: collaborators.length > 0 ? JSON.stringify(collaborators) : '',
+                hasCollaborators: collaborators.length > 0,
+              };
+            })(),
           };
         }),
       };

@@ -78,7 +78,8 @@ const WORKFLOW_STEPS: Array<{
     description:
       'Kirim konten berstatus Approved/Scheduled secara otomatis ke akun media sosial masing-masing klien tanpa risiko terkirim ganda.',
     howTo: [
-      'Pasang URL Webhook HTTPS Make.com / n8n / Zapier di tab Webhook Auto-Publish (otomatis membawa brandName, imageUrl, serta carouselImageUrls bila item memakai Carousel).',
+      'Pasang URL Webhook HTTPS Make.com / n8n / Zapier di tab Webhook Auto-Publish (otomatis membawa brandName, imageUrl permanen Vercel Blob, carouselImageUrls, serta userTags & collaborators untuk Instagram).',
+      'Di editor konten, isi Tag Akun di Foto (maks. 20 akun publik) dan Undang Kolaborator (maks. 3 akun publik), lalu klik "Sisipkan @mention ke Caption" bila ingin menyebut akun partner langsung di caption.',
       'Saat kirim batch, sistem hanya mengirim konten berstatus Approved atau Scheduled sesuai klien yang dipilih atau auto-route semua klien.',
       'Begitu Webhook berhasil merespons sukses, status konten otomatis berubah menjadi Published beserta tanggal tayangnya.',
     ],
