@@ -702,6 +702,50 @@ export const drivePhotoRecommendSchema: Schema = {
   required: ['strategyTip', 'recommendations'],
 };
 
+export const reelsLeadCopySchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    instagramCaption: {
+      type: Type.STRING,
+      description:
+        'Lead-generating Instagram Reels caption with strong 1-line hook, relatable value breakdown, explicit comment-trigger CTA (using the keyword), and 5-8 relevant hashtags',
+    },
+    tiktokCaption: {
+      type: Type.STRING,
+      description:
+        'Punchy, conversational TikTok caption (shorter and faster than IG, 2-4 crisp lines max) with curiosity hook, comment-trigger CTA, and 4-6 high-intent TikTok search hashtags',
+    },
+    hook3Sec: {
+      type: Type.STRING,
+      description:
+        'Spoken or on-screen text hook for the first 3 seconds of the vertical video to stop scrolling immediately',
+    },
+    coverHeadline: {
+      type: Type.STRING,
+      description:
+        'Short 3-6 word bold headline ideal for the 9:16 Reels/TikTok cover thumbnail',
+    },
+    recommendedKeyword: {
+      type: Type.STRING,
+      description:
+        'Single uppercase comment-trigger keyword (e.g. INFO, MAU, KATALOG, HARGA, DAFTAR) to drive ManyChat/DM leads',
+    },
+    leadTip: {
+      type: Type.STRING,
+      description:
+        '1 concise actionable tip on how to pin a comment or reply to DMs to maximize lead conversion from this video',
+    },
+  },
+  required: [
+    'instagramCaption',
+    'tiktokCaption',
+    'hook3Sec',
+    'coverHeadline',
+    'recommendedKeyword',
+    'leadTip',
+  ],
+};
+
 export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   orchestrator: orchestratorBriefSchema,
   researcher: marketResearchSchema,
@@ -710,4 +754,5 @@ export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   seo: seoContentSchema,
   analyst: campaignAnalysisSchema,
 };
+
 

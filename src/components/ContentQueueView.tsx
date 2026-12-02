@@ -42,6 +42,7 @@ import {
   formatScheduledCountdown,
   formatVideoDuration,
   normalizeScheduledTime,
+  resolveVideoPublishTargets,
   type BrandBrain,
   type BrandWebhookOverride,
   type CampaignKit,
@@ -49,6 +50,8 @@ import {
   type ContentQueueItem,
   type GuardrailCheckOutput,
   type QueueStatus,
+  type ReelsLeadCopyOutput,
+  type VideoPublishTarget,
   type WebhookConfig,
   type WebhookDispatchLog,
   type WebhookProfilesStore,
@@ -276,7 +279,9 @@ export function ContentQueueView({
 
       onNotify(
         isTest
-          ? `Tes Ping (${resolved.brandName}) ke ${res.data.urlHost} berhasil (HTTP ${res.data.statusCode}).`
+          ? targetItems.length > 0
+            ? `Tes Struktur Reels & TikTok (${resolved.brandName}) terkirim ke ${res.data.urlHost} (HTTP ${res.data.statusCode})! Semua field video, Reels, TikTok, Tag & Collab kini siap dipetakan di Make.com.`
+            : `Tes Ping (${resolved.brandName}) ke ${res.data.urlHost} berhasil (HTTP ${res.data.statusCode}).`
           : `${res.data.itemCount} konten [${resolved.brandName}] terkirim ke Webhook (${res.data.urlHost}) & otomatis ditandai Published.`
       );
       return true;
@@ -326,6 +331,47 @@ export function ContentQueueView({
     setIsSendingWebhookBatch(true);
     try {
       await dispatchToWebhook([], {
+        isTest: true,
+        targetBrandId: activeBrand.id,
+        targetBrandName: activeBrand.brandName,
+      });
+    } finally {
+      setIsSendingWebhookBatch(false);
+    }
+  }
+
+  async function handleSendReelsStructureTest() {
+    setIsSendingWebhookBatch(true);
+    try {
+      const nowIso = new Date().toISOString();
+      const sampleDate = getOffsetYmd(1);
+      const sampleVideoItem: ContentQueueItem = {
+        id: `test_reels_${Date.now()}`,
+        brandName: activeBrand.brandName,
+        title: `[TES STRUKTUR] Video Reels & TikTok — ${activeBrand.brandName}`,
+        agentSource: 'copywriter',
+        channel: 'Instagram',
+        contentType: 'Reels / TikTok Video',
+        status: 'Scheduled',
+        scheduledFor: sampleDate,
+        scheduledTime: '19:30',
+        autoPublishEnabled: true,
+        mediaType: 'video',
+        videoUrl: 'https://sample.public.blob.vercel-storage.com/marketeam-video/sample-reels-9x16.mp4',
+        imageUrl: 'https://sample.public.blob.vercel-storage.com/marketeam-media/sample-cover-9x16.jpg',
+        imageAspectRatio: '9:16',
+        videoDurationSec: 32,
+        publishTargets: ['instagram_reels', 'tiktok'],
+        leadCtaKeyword: 'INFO',
+        body: `[CONTOH CAPTION REELS] Hook 3 detik pertama untuk menarik perhatian audiens ${activeBrand.brandName}.\n\nMau info lengkapnya? Komen "INFO" di bawah ya!`,
+        tiktokCaption: `[CONTOH CAPTION TIKTOK] Versi singkat & padat untuk TikTok ${activeBrand.brandName}. Komen "INFO" nanti langsung masuk DM! #reels #tiktok`,
+        instagramUserTags: [{ username: 'contoh_tag_akun', x: 0.5, y: 0.5 }],
+        instagramCollaborators: ['contoh_kolaborator'],
+        metadataSummary: 'Sample Struktur Webhook Reels & TikTok (isTest: true)',
+        revisionCount: 0,
+        updatedAt: nowIso,
+      };
+      await dispatchToWebhook([sampleVideoItem], {
         isTest: true,
         targetBrandId: activeBrand.id,
         targetBrandName: activeBrand.brandName,
@@ -821,6 +867,7 @@ export function ContentQueueView({
             logs={webhookLogs}
             isSending={isSendingWebhookBatch}
             onSendTestPing={handleSendTestPing}
+            onSendReelsStructureTest={handleSendReelsStructureTest}
             onSendActiveBrandReady={handleSendActiveBrandReady}
             onSendAllClientsAutoRoute={handleSendAllClientsAutoRoute}
           />
@@ -1408,6 +1455,7 @@ export function ContentQueueView({
 
             {/* Video Reels & TikTok Direct Upload Studio + Lead CTA Helper */}
             <VideoReelsStudioPanel
+              activeBrand={selectedItemBrand}
               item={selectedItem}
               onAttachVideo={({ videoUrl, videoDurationSec }) =>
                 onUpdateItem({
@@ -1415,6 +1463,7 @@ export function ContentQueueView({
                   mediaType: 'video',
                   videoUrl,
                   videoDurationSec: videoDurationSec ?? selectedItem.videoDurationSec,
+                  publishTargets: resolveVideoPublishTargets(selectedItem),
                   autoPublishError: undefined,
                   updatedAt: new Date().toISOString(),
                 })
@@ -1428,6 +1477,20 @@ export function ContentQueueView({
                       : 'image',
                   videoUrl: undefined,
                   videoDurationSec: undefined,
+                  updatedAt: new Date().toISOString(),
+                })
+              }
+              onChangePublishTargets={(targets: VideoPublishTarget[]) =>
+                onUpdateItem({
+                  ...selectedItem,
+                  publishTargets: targets,
+                  updatedAt: new Date().toISOString(),
+                })
+              }
+              onChangeTikTokCaption={(caption: string) =>
+                onUpdateItem({
+                  ...selectedItem,
+                  tiktokCaption: caption.trim() ? caption : undefined,
                   updatedAt: new Date().toISOString(),
                 })
               }
@@ -1448,6 +1511,20 @@ export function ContentQueueView({
                   updatedAt: new Date().toISOString(),
                 });
                 onNotify(`CTA komentar "${keyword}" disisipkan ke caption!`);
+              }}
+              onApplyReelsLeadCopy={(result: ReelsLeadCopyOutput) => {
+                onUpdateItem({
+                  ...selectedItem,
+                  body: result.instagramCaption,
+                  tiktokCaption: result.tiktokCaption,
+                  leadCtaKeyword: result.recommendedKeyword,
+                  publishTargets: ['instagram_reels', 'tiktok'],
+                  revisionCount: selectedItem.revisionCount + 1,
+                  updatedAt: new Date().toISOString(),
+                });
+                onNotify(
+                  `Caption Instagram Reels & TikTok diterapkan sekaligus (keyword "${result.recommendedKeyword}")!`
+                );
               }}
               onNotify={onNotify}
             />
@@ -1573,15 +1650,26 @@ export function ContentQueueView({
                                   </span>
                                 </>
                               )}
-                              {item.videoUrl && (
-                                <>
-                                  {' '}
-                                  ·{' '}
-                                  <span className="text-[#D26D14] font-bold">
-                                    Video{formatVideoDuration(item.videoDurationSec) ? ` (${formatVideoDuration(item.videoDurationSec)})` : ' Reels'}
-                                  </span>
-                                </>
-                              )}
+                              {item.videoUrl && (() => {
+                                const targets = resolveVideoPublishTargets(item);
+                                const targetLabel =
+                                  targets.includes('instagram_reels') && targets.includes('tiktok')
+                                    ? 'Reels + TikTok'
+                                    : targets.includes('tiktok')
+                                      ? 'TikTok'
+                                      : 'Reels';
+                                const dur = formatVideoDuration(item.videoDurationSec);
+                                return (
+                                  <>
+                                    {' '}
+                                    ·{' '}
+                                    <span className="text-[#D26D14] font-bold">
+                                      Video {targetLabel}
+                                      {dur ? ` (${dur})` : ''}
+                                    </span>
+                                  </>
+                                );
+                              })()}
                               {item.imageUrl && (
                                 <>
                                   {' '}

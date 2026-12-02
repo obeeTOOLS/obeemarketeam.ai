@@ -648,6 +648,36 @@ export function formatScheduledCountdown(targetMs: number, nowMs = Date.now()): 
 
 export type MediaType = 'image' | 'video' | 'carousel';
 
+export type VideoPublishTarget = 'instagram_reels' | 'tiktok';
+
+export interface ReelsLeadCopyOutput {
+  instagramCaption: string;
+  tiktokCaption: string;
+  hook3Sec: string;
+  coverHeadline: string;
+  recommendedKeyword: string;
+  leadTip: string;
+}
+
+export function resolveVideoPublishTargets(
+  item: Pick<ContentQueueItem, 'publishTargets' | 'channel'>
+): VideoPublishTarget[] {
+  if (Array.isArray(item.publishTargets) && item.publishTargets.length > 0) {
+    const valid = item.publishTargets.filter(
+      (t): t is VideoPublishTarget => t === 'instagram_reels' || t === 'tiktok'
+    );
+    if (valid.length > 0) return Array.from(new Set(valid));
+  }
+  const ch = (item.channel || '').toLowerCase();
+  if (ch.includes('tiktok') && !ch.includes('instagram') && !ch.includes('reel')) {
+    return ['tiktok'];
+  }
+  if (ch.includes('tiktok') && (ch.includes('instagram') || ch.includes('reel'))) {
+    return ['instagram_reels', 'tiktok'];
+  }
+  return ['instagram_reels'];
+}
+
 export const LEAD_CTA_PRESETS = [
   {
     keyword: 'INFO',
@@ -715,6 +745,8 @@ export interface ContentQueueItem {
   videoUrl?: string;
   videoDurationSec?: number;
   leadCtaKeyword?: string;
+  publishTargets?: VideoPublishTarget[];
+  tiktokCaption?: string;
   imageUrl?: string;
   imageAspectRatio?: ImageAspectRatio;
   carouselImageUrls?: string[];

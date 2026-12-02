@@ -294,6 +294,8 @@ service cloud.firestore {
           'videoUrl',
           'videoDurationSec',
           'leadCtaKeyword',
+          'publishTargets',
+          'tiktokCaption',
           'imageUrl',
           'carouselImageUrls',
           'imageAspectRatio',
@@ -326,6 +328,9 @@ service cloud.firestore {
         && isOptionalBoundedString(data, 'videoUrl', 1000)
         && (!('videoDurationSec' in data) || (data.videoDurationSec is number && data.videoDurationSec >= 0 && data.videoDurationSec <= 3600))
         && isOptionalBoundedString(data, 'leadCtaKeyword', 80)
+        && isOptionalBoundedList(data, 'publishTargets', 4)
+        && (!('publishTargets' in data) || data.publishTargets.size() == 0 || data.publishTargets[0] is string)
+        && isOptionalBoundedString(data, 'tiktokCaption', 4000)
         && isOptionalBoundedString(data, 'imageUrl', 1000)
         && isOptionalBoundedList(data, 'carouselImageUrls', 12)
         && (!('carouselImageUrls' in data) || data.carouselImageUrls.size() == 0 || data.carouselImageUrls[0] is string)
@@ -706,6 +711,8 @@ service cloud.firestore {
               'videoUrl',
               'videoDurationSec',
               'leadCtaKeyword',
+              'publishTargets',
+              'tiktokCaption',
               'imageUrl',
               'carouselImageUrls',
               'imageAspectRatio',
@@ -734,6 +741,8 @@ service cloud.firestore {
               'videoUrl',
               'videoDurationSec',
               'leadCtaKeyword',
+              'publishTargets',
+              'tiktokCaption',
               'imageUrl',
               'carouselImageUrls',
               'imageAspectRatio',

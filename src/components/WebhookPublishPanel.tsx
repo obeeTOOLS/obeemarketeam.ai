@@ -1,4 +1,4 @@
-import { CheckCircle2, Loader2, Send, Users, Webhook, XCircle } from 'lucide-react';
+import { CheckCircle2, Clapperboard, Loader2, Send, Users, Webhook, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import type {
   BrandBrain,
@@ -26,6 +26,7 @@ interface WebhookPublishPanelProps {
   logs: WebhookDispatchLog[];
   isSending: boolean;
   onSendTestPing: () => Promise<void>;
+  onSendReelsStructureTest: () => Promise<void>;
   onSendActiveBrandReady: () => Promise<void>;
   onSendAllClientsAutoRoute: () => Promise<void>;
 }
@@ -86,6 +87,7 @@ export function WebhookPublishPanel({
   logs,
   isSending,
   onSendTestPing,
+  onSendReelsStructureTest,
   onSendActiveBrandReady,
   onSendAllClientsAutoRoute,
 }: WebhookPublishPanelProps) {
@@ -161,11 +163,15 @@ export function WebhookPublishPanel({
         scheduledAtIso: '2026-12-01T19:30:00+07:00',
         mediaType: 'video',
         isVideo: true,
+        publishTargets: ['instagram_reels', 'tiktok'],
+        publishToInstagramReels: true,
+        publishToTikTok: true,
         videoUrl: 'https://your-blob.public.blob.vercel-storage.com/marketeam-video/reels.mp4',
         coverImageUrl: 'https://your-blob.public.blob.vercel-storage.com/marketeam-media/cover-9x16.jpg',
         videoDurationSec: 35,
         leadCtaKeyword: 'INFO',
-        body: '[HOOK] ... naskah konten siap tayang ...\n\nMau info lengkap? Komen "INFO" di bawah!',
+        body: '[HOOK] ... caption Instagram Reels siap tayang ...\n\nMau info lengkap? Komen "INFO" di bawah!',
+        tiktokCaption: 'Caption singkat khusus TikTok — komen "INFO" biar langsung aku DM detailnya! #reels #tiktok',
         metadataSummary: 'Campaign Kit / Kalender 30 Hari',
         imageUrl: 'https://your-blob.public.blob.vercel-storage.com/marketeam-media/cover-9x16.jpg',
         imageAspectRatio: '9:16',
@@ -436,6 +442,21 @@ export function WebhookPublishPanel({
 
             <button
               type="button"
+              disabled={isSending || !effectiveConfig.url.trim()}
+              onClick={onSendReelsStructureTest}
+              title="Kirim 1 contoh payload lengkap (Video Reels + TikTok + Cover + Tag + Collab + Jadwal) agar Make.com langsung membaca semua field saat klik Redetermine data structure"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#C65F0E] bg-[#FFF5EA] hover:bg-[#FEEAD5] border border-[#E87D1E]/45 rounded-lg disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              {isSending ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Clapperboard className="w-3.5 h-3.5" />
+              )}
+              <span>Tes Struktur Reels &amp; TikTok</span>
+            </button>
+
+            <button
+              type="button"
               disabled={isSending || !effectiveConfig.url.trim() || activeBrandReadyItems.length === 0}
               onClick={onSendActiveBrandReady}
               className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-50 whitespace-nowrap shrink-0"
@@ -544,11 +565,19 @@ export function WebhookPublishPanel({
               </span>
             </li>
             <li>
-              <strong>Video Instagram Reels &amp; TikTok (Direct Upload hingga 100 MB):</strong> Setiap konten yang melampirkan video MP4/MOV otomatis mengirim <code className="font-mono text-[#162A47]">2. mediaType = video</code>, <code className="font-mono text-[#162A47]">2. isVideo = true</code>, <code className="font-mono text-[#162A47]">2. videoUrl</code>, <code className="font-mono text-[#162A47]">2. coverImageUrl</code> (dari Cover 9:16), <code className="font-mono text-[#162A47]">2. videoDurationSec</code>, dan <code className="font-mono text-[#162A47]">2. leadCtaKeyword</code>.
-              <span className="block mt-1 text-[#475569]">
-                • <strong>Cabang Reels IG:</strong> Tambahkan cabang Router baru dengan Filter <code className="font-mono">2. brandName</code> = klien <strong>AND</strong> <code className="font-mono">2. mediaType</code> = <code className="font-mono">video</code> <strong>AND</strong> <code className="font-mono">2. videoUrl</code> Exists → pakai modul <strong>Instagram for Business → Create a reel post</strong> (<code className="font-mono">Video URL: 2. videoUrl</code>, <code className="font-mono">Cover URL: 2. coverImageUrl</code>, <code className="font-mono">Caption: 2. body</code>).<br />
-                • <strong>Cabang Foto Lama Tetap Aman:</strong> Tambahkan 1 syarat <code className="font-mono">2. mediaType</code> Not equal to <code className="font-mono">video</code> pada cabang <em>Create a photo post</em> agar video tidak ikut terkirim sebagai foto.<br />
-                • <strong>TikTok:</strong> Anda juga bisa menambah cabang modul <strong>TikTok</strong> / <strong>Blotato</strong> / <strong>Buffer</strong> memakai field <code className="font-mono">2. videoUrl</code> dan <code className="font-mono">2. body</code> yang sama!
+              <strong>Checklist 3 Langkah Setup Video Reels &amp; TikTok di Make.com (Direct Upload hingga 100 MB):</strong>
+              <span className="block mt-1 text-[#475569] space-y-1">
+                <span className="block">
+                  <strong>Langkah 1 — Deteksi Semua Field Baru (1 Klik):</strong> Buka modul <em>Webhook #1</em> di Make.com → klik <strong>Redetermine data structure</strong> → klik tombol <strong>Tes Struktur Reels &amp; TikTok</strong> di atas. Semua field (<code className="font-mono text-[#162A47]">2. isVideo</code>, <code className="font-mono text-[#162A47]">2. publishToInstagramReels</code>, <code className="font-mono text-[#162A47]">2. publishToTikTok</code>, <code className="font-mono text-[#162A47]">2. videoUrl</code>, <code className="font-mono text-[#162A47]">2. coverImageUrl</code>, <code className="font-mono text-[#162A47]">2. tiktokCaption</code>, <code className="font-mono text-[#162A47]">2. leadCtaKeyword</code>) otomatis muncul tanpa perlu unggah video dulu.
+                </span>
+                <span className="block">
+                  <strong>Langkah 2 — Lindungi Cabang Foto Lama:</strong> Di filter cabang <em>Create a photo post</em> yang sudah aktif, tambahkan 1 syarat AND: <code className="font-mono">2. isVideo</code> Equal to <code className="font-mono">false</code> agar kiriman video tidak ikut masuk ke jalur foto.
+                </span>
+                <span className="block">
+                  <strong>Langkah 3 — Tambah Cabang Reels &amp; TikTok:</strong><br />
+                  • <strong>Cabang IG Reels:</strong> Filter <code className="font-mono">1. brandName</code> = klien <strong>AND</strong> <code className="font-mono">2. publishToInstagramReels</code> = <code className="font-mono">true</code> → modul <strong>Instagram for Business → Create a reel post</strong> (<code className="font-mono">Video URL: 2. videoUrl</code>, <code className="font-mono">Cover URL: 2. coverImageUrl</code>, <code className="font-mono">Caption: 2. body</code>).<br />
+                  • <strong>Cabang TikTok:</strong> Filter <code className="font-mono">1. brandName</code> = klien <strong>AND</strong> <code className="font-mono">2. publishToTikTok</code> = <code className="font-mono">true</code> → modul <strong>TikTok</strong> / <strong>Buffer</strong> / <strong>Blotato</strong> (<code className="font-mono">Video URL: 2. videoUrl</code>, <code className="font-mono">Caption: 2. tiktokCaption</code>).
+                </span>
               </span>
             </li>
             <li>
@@ -622,7 +651,11 @@ export function WebhookPublishPanel({
                       [{log.provider}] {log.urlHost}
                     </td>
                     <td className="py-2.5 px-4 font-mono tabular-nums text-[#162A47] whitespace-nowrap">
-                      {log.isTest ? 'Tes Ping' : `${log.itemCount} item`}
+                      {log.isTest
+                        ? log.itemCount > 0
+                          ? 'Tes Struktur (Video)'
+                          : 'Tes Ping'
+                        : `${log.itemCount} item`}
                     </td>
                     <td className="py-2.5 px-4 whitespace-nowrap">
                       {log.ok ? (

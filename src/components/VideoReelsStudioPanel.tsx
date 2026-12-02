@@ -3,6 +3,7 @@ import {
   Check,
   Clapperboard,
   Copy,
+  Download,
   ExternalLink,
   Film,
   Image as ImageIcon,
@@ -13,24 +14,37 @@ import {
   Trash2,
   Upload,
   Video,
+  Wand2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { fetchVideoUploadMode, type VideoUploadModeInfo } from '../lib/apiClient';
+import {
+  fetchVideoUploadMode,
+  requestReelsLeadCopy,
+  type VideoUploadModeInfo,
+} from '../lib/apiClient';
 import {
   formatVideoDuration,
   LEAD_CTA_PRESETS,
+  resolveVideoPublishTargets,
+  type BrandBrain,
   type ContentQueueItem,
+  type ReelsLeadCopyOutput,
+  type VideoPublishTarget,
 } from '../shared/marketingTypes';
 
 interface VideoReelsStudioPanelProps {
+  activeBrand: BrandBrain;
   item: ContentQueueItem;
   onAttachVideo: (params: {
     videoUrl: string;
     videoDurationSec?: number;
   }) => void;
   onRemoveVideo: () => void;
+  onChangePublishTargets: (targets: VideoPublishTarget[]) => void;
+  onChangeTikTokCaption: (caption: string) => void;
   onChangeLeadCtaKeyword: (keyword: string) => void;
   onInsertLeadCtaToCaption: (ctaText: string, keyword: string) => void;
+  onApplyReelsLeadCopy: (result: ReelsLeadCopyOutput) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -89,11 +103,15 @@ function probeLocalVideoMetadata(
 }
 
 export function VideoReelsStudioPanel({
+  activeBrand,
   item,
   onAttachVideo,
   onRemoveVideo,
+  onChangePublishTargets,
+  onChangeTikTokCaption,
   onChangeLeadCtaKeyword,
   onInsertLeadCtaToCaption,
+  onApplyReelsLeadCopy,
   onNotify,
 }: VideoReelsStudioPanelProps) {
   const [sourceTab, setSourceTab] = useState<'upload' | 'url'>('upload');
@@ -105,13 +123,19 @@ export function VideoReelsStudioPanel({
   const [orientationHint, setOrientationHint] = useState<string | null>(null);
   const [manualVideoUrl, setManualVideoUrl] = useState(item.videoUrl || '');
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [copiedTikTok, setCopiedTikTok] = useState(false);
   const [showWebhookMap, setShowWebhookMap] = useState(false);
+  const [isOptimizingCopy, setIsOptimizingCopy] = useState(false);
+  const [copyOptimizeError, setCopyOptimizeError] = useState<string | null>(null);
+  const [aiCopyDraft, setAiCopyDraft] = useState<ReelsLeadCopyOutput | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setManualVideoUrl(item.videoUrl || '');
     setUploadError(null);
     setOrientationHint(null);
+    setCopyOptimizeError(null);
+    setAiCopyDraft(null);
   }, [item.id, item.videoUrl]);
 
   useEffect(() => {
@@ -128,6 +152,61 @@ export function VideoReelsStudioPanel({
   const durationLabel = formatVideoDuration(item.videoDurationSec);
   const maxSizeMb = uploadMode?.maxSizeMb ?? 100;
   const canDirectUpload = uploadMode?.mode === 'presigned' || uploadMode?.mode === 'client-token';
+
+  const activeTargets = resolveVideoPublishTargets(item);
+  const targetIgReels = activeTargets.includes('instagram_reels');
+  const targetTikTok = activeTargets.includes('tiktok');
+
+  function handleTogglePublishTarget(target: VideoPublishTarget) {
+    const exists = activeTargets.includes(target);
+    if (exists && activeTargets.length === 1) {
+      onNotify('Minimal 1 target publikasi video (Instagram Reels atau TikTok) harus aktif.');
+      return;
+    }
+    const nextTargets: VideoPublishTarget[] = exists
+      ? activeTargets.filter((t) => t !== target)
+      : [...activeTargets, target];
+    onChangePublishTargets(nextTargets);
+  }
+
+  async function handleOptimizeReelsLeadCopy() {
+    setIsOptimizingCopy(true);
+    setCopyOptimizeError(null);
+    try {
+      const res = await requestReelsLeadCopy({
+        brand: activeBrand,
+        title: item.title,
+        currentBody: item.body,
+        leadCtaKeyword: item.leadCtaKeyword,
+        videoDurationSec: item.videoDurationSec,
+        language: activeBrand.defaultLanguage,
+      });
+      setAiCopyDraft(res.data);
+      onNotify(
+        `AI selesai menyiapkan 2 versi caption Lead-Gen (IG Reels & TikTok) dengan keyword "${res.data.recommendedKeyword}".`
+      );
+    } catch (err) {
+      setCopyOptimizeError(
+        err instanceof Error ? err.message : 'Gagal mengoptimalkan caption Reels & TikTok.'
+      );
+    } finally {
+      setIsOptimizingCopy(false);
+    }
+  }
+
+  function handleApplyAiDraft() {
+    if (!aiCopyDraft) return;
+    onApplyReelsLeadCopy(aiCopyDraft);
+    setAiCopyDraft(null);
+  }
+
+  function handleCopyTikTokCaption() {
+    const text = (item.tiktokCaption || item.body || '').trim();
+    if (!text) return;
+    navigator.clipboard?.writeText(text);
+    setCopiedTikTok(true);
+    window.setTimeout(() => setCopiedTikTok(false), 1600);
+  }
 
   async function handleSelectVideoFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -291,7 +370,7 @@ export function VideoReelsStudioPanel({
               )}
             </div>
             <p className="text-xs text-[#64748B] mt-0.5">
-              Unggah video MP4/MOV langsung ke Vercel Blob CDN (tanpa batas 4.5 MB) atau tempel URL video publik. Otomatis mengirim <code className="font-mono text-[#162A47]">mediaType: &quot;video&quot;</code> &amp; <code className="font-mono text-[#162A47]">videoUrl</code> ke Make.com.
+              Unggah 1 video MP4/MOV vertikal 9:16 untuk tayang ke <strong>Instagram Reels</strong> &amp; <strong>TikTok</strong> sekaligus, lengkap dengan AI Lead-Gen Copy &amp; Cover 9:16.
             </p>
           </div>
         </div>
@@ -324,6 +403,89 @@ export function VideoReelsStudioPanel({
         </div>
       </div>
 
+      {/* Dual-Platform Target Selector (Instagram Reels + TikTok) */}
+      <div className="p-3.5 bg-white border border-[#E6DFD5] rounded-xl space-y-2.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <div className="text-xs font-bold text-[#162A47]">
+              Target Publikasi Video (1 Video → Dual Platform)
+            </div>
+            <p className="text-[11px] text-[#64748B]">
+              Centang platform tujuan agar Router Make.com otomatis memisahkan jalur Instagram Reels &amp; TikTok.
+            </p>
+          </div>
+          <div className="font-mono text-[11px] text-[#475569] bg-[#FAF6F0] border border-[#E6DFD5] px-2.5 py-1 rounded-md self-start sm:self-auto">
+            IG Reels: <strong className={targetIgReels ? 'text-[#1A7A62]' : 'text-[#94A3B8]'}>{String(targetIgReels)}</strong>
+            {' · '}
+            TikTok: <strong className={targetTikTok ? 'text-[#E87D1E]' : 'text-[#94A3B8]'}>{String(targetTikTok)}</strong>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => handleTogglePublishTarget('instagram_reels')}
+            className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-lg border text-left transition-colors ${
+              targetIgReels
+                ? 'bg-[#E6F4F0]/70 border-[#1A7A62] text-[#162A47]'
+                : 'bg-[#FAF6F0]/60 border-[#DDD4C7] text-[#64748B] hover:bg-[#F2EAE0]'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
+                  targetIgReels
+                    ? 'bg-[#1A7A62] border-[#1A7A62] text-white'
+                    : 'bg-white border-[#CBD5E1]'
+                }`}
+              >
+                {targetIgReels && <Check className="w-3 h-3" />}
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-bold truncate">Instagram Reels</div>
+                <div className="text-[11px] text-[#64748B] truncate">
+                  Pakai Caption Utama + Cover 9:16
+                </div>
+              </div>
+            </div>
+            <span className="font-mono text-[10px] font-semibold text-[#1A7A62] shrink-0">
+              publishToInstagramReels
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleTogglePublishTarget('tiktok')}
+            className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-lg border text-left transition-colors ${
+              targetTikTok
+                ? 'bg-[#FFF5EA] border-[#E87D1E] text-[#162A47]'
+                : 'bg-[#FAF6F0]/60 border-[#DDD4C7] text-[#64748B] hover:bg-[#F2EAE0]'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
+                  targetTikTok
+                    ? 'bg-[#E87D1E] border-[#E87D1E] text-white'
+                    : 'bg-white border-[#CBD5E1]'
+                }`}
+              >
+                {targetTikTok && <Check className="w-3 h-3" />}
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-bold truncate">TikTok</div>
+                <div className="text-[11px] text-[#64748B] truncate">
+                  Pakai Caption Khusus TikTok (singkat &amp; padat)
+                </div>
+              </div>
+            </div>
+            <span className="font-mono text-[10px] font-semibold text-[#C65F0E] shrink-0">
+              publishToTikTok
+            </span>
+          </button>
+        </div>
+      </div>
+
       {/* Attached Video Preview + Cover Reels Pairing */}
       {hasVideo && item.videoUrl && (
         <div className="p-4 bg-white border border-[#1A7A62]/35 rounded-xl grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
@@ -348,10 +510,15 @@ export function VideoReelsStudioPanel({
               <div className="text-xs font-bold text-[#1A7A62] flex items-center gap-1.5">
                 <Video className="w-3.5 h-3.5 shrink-0" />
                 <span>
-                  Video Terlampir{durationLabel ? ` (${durationLabel})` : ''} · Otomatis ke Make.com Reels / TikTok
+                  Video Terlampir{durationLabel ? ` (${durationLabel})` : ''} ·{' '}
+                  {targetIgReels && targetTikTok
+                    ? 'Siap ke IG Reels + TikTok'
+                    : targetTikTok
+                      ? 'Siap ke TikTok'
+                      : 'Siap ke IG Reels'}
                 </span>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={handleCopyVideoUrl}
@@ -364,6 +531,16 @@ export function VideoReelsStudioPanel({
                   )}
                   <span>{copiedUrl ? 'Tersalin' : 'Salin URL'}</span>
                 </button>
+                <a
+                  href={item.videoUrl}
+                  download
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-md"
+                >
+                  <Download className="w-3 h-3" />
+                  <span>Unduh</span>
+                </a>
                 <a
                   href={item.videoUrl}
                   target="_blank"
@@ -529,21 +706,146 @@ export function VideoReelsStudioPanel({
         </p>
       )}
 
-      {/* Lead Generation Comment-Trigger CTA Helper */}
-      <div className="p-3.5 bg-white border border-[#E6DFD5] rounded-xl space-y-2.5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-[#162A47]">
-            <Sparkles className="w-3.5 h-3.5 text-[#E87D1E]" />
-            <span>Pemicu Lead Komentar (Comment-Trigger CTA untuk Reels &amp; TikTok)</span>
+      {/* TikTok Dedicated Caption Box (shown when TikTok target is active or caption exists) */}
+      {(targetTikTok || Boolean(item.tiktokCaption?.trim())) && (
+        <div className="p-3.5 bg-white border border-[#E6DFD5] rounded-xl space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="q-tiktok-caption" className="text-xs font-bold text-[#162A47]">
+              Caption Khusus TikTok (Opsional · Dikirim sebagai <code className="font-mono text-[#C65F0E]">2. tiktokCaption</code>)
+            </label>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[11px] text-[#64748B] tabular-nums">
+                {(item.tiktokCaption || '').length} / 2200
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyTikTokCaption}
+                className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-md"
+              >
+                {copiedTikTok ? (
+                  <Check className="w-3 h-3 text-[#1A7A62]" />
+                ) : (
+                  <Copy className="w-3 h-3" />
+                )}
+                <span>{copiedTikTok ? 'Tersalin' : 'Salin Caption TikTok'}</span>
+              </button>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowWebhookMap((prev) => !prev)}
-            className="text-[11px] font-semibold text-[#1A7A62] hover:underline self-start sm:self-auto"
-          >
-            {showWebhookMap ? 'Sembunyikan Mapping Make.com' : 'Lihat Mapping Reels di Make.com'}
-          </button>
+          <textarea
+            id="q-tiktok-caption"
+            rows={3}
+            value={item.tiktokCaption || ''}
+            onChange={(e) => onChangeTikTokCaption(e.target.value.slice(0, 2200))}
+            placeholder='Kosongkan jika ingin memakai Caption Utama yang sama, atau klik "Optimasi Caption AI" di bawah agar otomatis dibuatkan versi TikTok yang lebih singkat & cepat menarik komentar.'
+            className="w-full px-3 py-2 text-xs text-[#162A47] bg-[#FAF6F0]/50 border border-[#DDD4C7] rounded-lg focus:bg-white focus:border-[#E87D1E] focus:outline-none leading-relaxed"
+          />
         </div>
+      )}
+
+      {/* 1-Click AI Lead-Gen Copy Booster + Comment-Trigger CTA Helper */}
+      <div className="p-3.5 bg-white border border-[#E6DFD5] rounded-xl space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-[#162A47]">
+            <Sparkles className="w-3.5 h-3.5 text-[#E87D1E] shrink-0" />
+            <span>AI Lead-Gen Booster &amp; Pemicu Komentar (Reels + TikTok)</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={isOptimizingCopy}
+              onClick={handleOptimizeReelsLeadCopy}
+              className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg disabled:opacity-60 whitespace-nowrap"
+            >
+              {isOptimizingCopy ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Meracik Caption IG + TikTok...</span>
+                </>
+              ) : (
+                <>
+                  <Wand2 className="w-3.5 h-3.5" />
+                  <span>1-Klik Optimasi Caption Reels &amp; TikTok</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowWebhookMap((prev) => !prev)}
+              className="text-[11px] font-semibold text-[#1A7A62] hover:underline whitespace-nowrap"
+            >
+              {showWebhookMap ? 'Sembunyikan Mapping' : 'Mapping Make.com'}
+            </button>
+          </div>
+        </div>
+
+        {copyOptimizeError && (
+          <p className="text-xs font-medium text-[#DF5B42]" role="alert">
+            {copyOptimizeError}
+          </p>
+        )}
+
+        {/* AI Reels + TikTok Lead Copy Result Preview */}
+        {aiCopyDraft && (
+          <div className="p-3.5 bg-[#FAF6F0] border border-[#E87D1E]/45 rounded-xl space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-bold text-[#162A47]">
+                Hasil Optimasi Lead-Gen AI · Keyword:{' '}
+                <span className="font-mono text-[#C65F0E]">&quot;{aiCopyDraft.recommendedKeyword}&quot;</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAiCopyDraft(null)}
+                  className="h-7 px-2.5 text-[11px] font-semibold text-[#475569] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-md"
+                >
+                  Tutup
+                </button>
+                <button
+                  type="button"
+                  onClick={handleApplyAiDraft}
+                  className="inline-flex items-center gap-1 h-7 px-3 text-[11px] font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md"
+                >
+                  <Check className="w-3 h-3" />
+                  <span>Terapkan Keduanya (IG + TikTok)</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+              <div className="p-2.5 bg-white border border-[#E6DFD5] rounded-lg space-y-1">
+                <div className="text-[11px] font-bold text-[#E87D1E]">Hook 3 Detik Pertama</div>
+                <p className="text-[#162A47] leading-snug">{aiCopyDraft.hook3Sec}</p>
+              </div>
+              <div className="p-2.5 bg-white border border-[#E6DFD5] rounded-lg space-y-1">
+                <div className="text-[11px] font-bold text-[#162A47]">Headline Cover Reels 9:16</div>
+                <p className="text-[#162A47] font-semibold leading-snug">{aiCopyDraft.coverHeadline}</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+              <div className="p-3 bg-white border border-[#E6DFD5] rounded-lg space-y-1.5">
+                <div className="text-[11px] font-bold text-[#1A7A62]">
+                  Caption Instagram Reels (Masuk ke Caption Utama)
+                </div>
+                <p className="text-[#334155] whitespace-pre-line leading-relaxed">
+                  {aiCopyDraft.instagramCaption}
+                </p>
+              </div>
+              <div className="p-3 bg-white border border-[#E6DFD5] rounded-lg space-y-1.5">
+                <div className="text-[11px] font-bold text-[#C65F0E]">
+                  Caption TikTok (Lebih Ringkas · Masuk ke tiktokCaption)
+                </div>
+                <p className="text-[#334155] whitespace-pre-line leading-relaxed">
+                  {aiCopyDraft.tiktokCaption}
+                </p>
+              </div>
+            </div>
+
+            <div className="text-[11px] text-[#162A47] bg-[#E6F4F0]/70 border border-[#1A7A62]/25 rounded-lg px-3 py-2">
+              <strong>Tips Konversi Lead:</strong> {aiCopyDraft.leadTip}
+            </div>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-1.5">
           {LEAD_CTA_PRESETS.map((preset) => {
@@ -592,13 +894,16 @@ export function VideoReelsStudioPanel({
               Field Webhook JSON yang otomatis dikirim ke Make.com:
             </div>
             <div>
-              • Filter cabang <strong>Photo</strong>: <code className="font-mono text-[#162A47]">2. mediaType</code> = <code className="font-mono">image</code> (atau <code className="font-mono">2. isVideo</code> = <code className="font-mono">false</code>) → <em>Create a photo post</em>.
+              • Filter cabang <strong>Photo</strong>: <code className="font-mono text-[#162A47]">2. isVideo</code> = <code className="font-mono">false</code> (atau <code className="font-mono">2. mediaType</code> Not equal to <code className="font-mono">video</code>) → <em>Create a photo post</em>.
             </div>
             <div>
-              • Filter cabang <strong>Instagram Reels</strong>: <code className="font-mono text-[#162A47]">2. mediaType</code> = <code className="font-mono">video</code> <strong>AND</strong> <code className="font-mono">2. videoUrl</code> Exists → modul <strong>Instagram for Business → Create a reel post</strong> (<code className="font-mono">Video URL: 2. videoUrl</code>, <code className="font-mono">Cover URL: 2. coverImageUrl</code>, <code className="font-mono">Caption: 2. body</code>).
+              • Filter cabang <strong>Instagram Reels</strong>: <code className="font-mono text-[#162A47]">2. publishToInstagramReels</code> = <code className="font-mono">true</code> → modul <strong>Instagram for Business → Create a reel post</strong> (<code className="font-mono">Video URL: 2. videoUrl</code>, <code className="font-mono">Cover URL: 2. coverImageUrl</code>, <code className="font-mono">Caption: 2. body</code>).
             </div>
             <div>
-              • Bonus untuk ManyChat / Auto-DM Lead: <code className="font-mono text-[#162A47]">2. leadCtaKeyword</code> &amp; <code className="font-mono text-[#162A47]">2. videoDurationSec</code> ikut terkirim di setiap payload.
+              • Filter cabang <strong>TikTok</strong>: <code className="font-mono text-[#162A47]">2. publishToTikTok</code> = <code className="font-mono">true</code> → modul <strong>TikTok / Buffer / Blotato</strong> (<code className="font-mono">Video URL: 2. videoUrl</code>, <code className="font-mono">Caption: 2. tiktokCaption</code>).
+            </div>
+            <div>
+              • Bonus Lead Automation: <code className="font-mono text-[#162A47]">2. leadCtaKeyword</code> &amp; <code className="font-mono text-[#162A47]">2. videoDurationSec</code> ikut terkirim di setiap payload.
             </div>
           </div>
         )}
@@ -606,3 +911,4 @@ export function VideoReelsStudioPanel({
     </div>
   );
 }
+

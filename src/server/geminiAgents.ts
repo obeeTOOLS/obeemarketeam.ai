@@ -26,6 +26,7 @@ import {
   type OrganicRehookOutput,
   type OutputLanguage,
   type PerformanceAdsOutput,
+  type ReelsLeadCopyOutput,
   type RepurposeTargetChannel,
   type RepurposedAssetItem,
   type SeoContentOutput,
@@ -53,6 +54,7 @@ import {
   drivePhotoRecommendSchema,
   guardrailCheckSchema,
   organicRehookSchema,
+  reelsLeadCopySchema,
   visualIdentityExtractSchema,
   visualIdentityRecommendationsSchema,
 } from './agentSchemas.ts';
@@ -1783,3 +1785,84 @@ export async function runDrivePhotoRecommender(params: {
     recommendations,
   };
 }
+
+export async function runReelsLeadCopyOptimizer(params: {
+  brand: BrandBrain;
+  title: string;
+  currentBody: string;
+  leadCtaKeyword?: string;
+  videoDurationSec?: number;
+  language: OutputLanguage;
+}): Promise<ReelsLeadCopyOutput> {
+  const personalMode = isPersonalBrand(params.brand);
+  const preferredKeyword = (params.leadCtaKeyword || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, 24);
+
+  const systemInstruction = [
+    buildSystemInstruction('copywriter', params.brand, params.language),
+    '',
+    'DUAL-PLATFORM REELS & TIKTOK LEAD-GEN COPYWRITING RULES:',
+    '- You are optimizing ONE short vertical 9:16 video for MAXIMUM organic reach + warm lead generation across BOTH Instagram Reels AND TikTok simultaneously.',
+    '- NEVER return identical copy for Instagram and TikTok:',
+    '  * instagramCaption: Richer editorial micro-story or 3 crisp value bullets, natural line breaks, clear comment-to-DM trigger (e.g. "Komen [KEYWORD] di bawah nanti aku kirim detailnya ke DM"), plus 5-8 clean niche hashtags at the end.',
+    '  * tiktokCaption: Faster, punchier, conversational (2-4 short lines MAX, under 450 characters), curiosity-driven search keywords, explicit comment-trigger CTA, and 4-6 TikTok SEO hashtags.',
+    '- hook3Sec: Crisp opening 3-second verbal/on-screen hook that creates an immediate curiosity gap.',
+    '- coverHeadline: 3-6 punchy words ready to place on the 9:16 Cover Reels thumbnail.',
+    preferredKeyword
+      ? `- MUST use the exact comment-trigger keyword "${preferredKeyword}" naturally in both instagramCaption and tiktokCaption, and return "${preferredKeyword}" as recommendedKeyword.`
+      : '- Choose ONE memorable single-word uppercase Indonesian/English comment keyword (e.g. INFO, MAU, KATALOG, DAFTAR, HARGA) and weave it naturally into both captions.',
+    personalMode
+      ? '- CRITICAL: Preserve warm first-person founder/creator voice from Brand Brain — helpful, authentic, zero pushy hard-selling.'
+      : '- Strictly follow Brand Brain tone of voice and NEVER use any Forbidden/Taboo words.',
+    `- Write ALL output fields strictly in ${languageLabel(params.language)}.`,
+  ].join('\n');
+
+  const userPrompt = [
+    `VIDEO TITLE / TOPIC: ${params.title}`,
+    params.videoDurationSec && params.videoDurationSec > 0
+      ? `VIDEO DURATION: ~${Math.round(params.videoDurationSec)} seconds (9:16 Vertical)`
+      : 'VIDEO FORMAT: 9:16 Vertical Reels & TikTok',
+    preferredKeyword ? `PREFERRED LEAD COMMENT KEYWORD: ${preferredKeyword}` : '',
+    params.currentBody.trim()
+      ? `CURRENT DRAFT / SCRIPT / CAPTION:\n${params.currentBody.trim().slice(0, 3500)}`
+      : 'CURRENT DRAFT: (Empty — craft fresh lead-gen captions from the title and Brand Brain)',
+    'Generate both Instagram Reels & TikTok optimized lead-gen captions, 3-second hook, cover headline, recommended keyword, and 1 practical lead conversion tip.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const raw = await generateStructuredJson<ReelsLeadCopyOutput>({
+    agent: 'copywriter',
+    model: AGENT_MODELS.copywriter,
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    systemInstruction,
+    userPrompt,
+    schema: reelsLeadCopySchema,
+  });
+
+  const cleanKeyword = (
+    preferredKeyword ||
+    raw.recommendedKeyword ||
+    'INFO'
+  )
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, 24) || 'INFO';
+
+  return {
+    instagramCaption: (raw.instagramCaption || params.currentBody || params.title).trim(),
+    tiktokCaption: (raw.tiktokCaption || raw.instagramCaption || params.title).trim().slice(0, 2200),
+    hook3Sec: (raw.hook3Sec || '').trim().slice(0, 240),
+    coverHeadline: (raw.coverHeadline || params.title).trim().slice(0, 90),
+    recommendedKeyword: cleanKeyword,
+    leadTip: (
+      raw.leadTip ||
+      `Pin komentar pertama bertuliskan "Ketik ${cleanKeyword} di sini ya biar langsung masuk DM" dalam 5 menit pertama setelah tayang.`
+    ).trim(),
+  };
+}
+

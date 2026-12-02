@@ -263,6 +263,19 @@ function buildQueueItemPayload(
   if (item.leadCtaKeyword && item.leadCtaKeyword.trim()) {
     payload.leadCtaKeyword = clampString(item.leadCtaKeyword.trim(), 80);
   }
+  if (Array.isArray(item.publishTargets) && item.publishTargets.length > 0) {
+    const cleanTargets = Array.from(
+      new Set(
+        item.publishTargets.filter((t) => t === 'instagram_reels' || t === 'tiktok')
+      )
+    ).slice(0, 4);
+    if (cleanTargets.length > 0) {
+      payload.publishTargets = cleanTargets;
+    }
+  }
+  if (item.tiktokCaption && item.tiktokCaption.trim()) {
+    payload.tiktokCaption = clampString(item.tiktokCaption, 4000);
+  }
   const safeImageUrl = sanitizeSyncImageUrl(item.imageUrl);
   if (safeImageUrl) {
     payload.imageUrl = safeImageUrl;
@@ -1114,6 +1127,15 @@ export function subscribeCloudWorkspace(
                 ? d.videoDurationSec
                 : undefined,
             leadCtaKeyword: typeof d.leadCtaKeyword === 'string' ? d.leadCtaKeyword : undefined,
+            publishTargets: Array.isArray(d.publishTargets)
+              ? d.publishTargets
+                  .filter(
+                    (t: unknown): t is 'instagram_reels' | 'tiktok' =>
+                      t === 'instagram_reels' || t === 'tiktok'
+                  )
+                  .slice(0, 4)
+              : undefined,
+            tiktokCaption: typeof d.tiktokCaption === 'string' ? d.tiktokCaption : undefined,
             imageUrl: typeof d.imageUrl === 'string' ? d.imageUrl : undefined,
             carouselImageUrls: Array.isArray(d.carouselImageUrls)
               ? d.carouselImageUrls

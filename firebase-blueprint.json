@@ -236,6 +236,15 @@
           "maxLength": 80,
           "description": "Comment-trigger lead generation keyword (e.g. INFO, MAU, HARGA)."
         },
+        "publishTargets": {
+          "type": "array",
+          "description": "Bounded list (max 4) of video publish targets such as instagram_reels and tiktok."
+        },
+        "tiktokCaption": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "Optional TikTok-specific short caption with search keywords and CTA."
+        },
         "imageUrl": {
           "type": "string",
           "maxLength": 1000

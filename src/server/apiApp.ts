@@ -33,12 +33,14 @@ import {
   runOrganicContentAnalysis,
   runOrganicRehooksFromAnalysis,
   runPerformanceAds,
+  runReelsLeadCopyOptimizer,
   runSeoWriter,
   runVisualIdentityExtractFromImages,
   runVisualIdentityRecommendations,
 } from './geminiAgents.ts';
 import {
   BRAND_BRAIN_PRESETS,
+  resolveVideoPublishTargets,
   type AbTestRecommendation,
   type AdObjective,
   type AgentKey,
@@ -49,6 +51,7 @@ import {
   type OrganicMetricsInput,
   type OutputLanguage,
   type RepurposeTargetChannel,
+  type VideoPublishTarget,
 } from '../shared/marketingTypes.ts';
 
 const VALID_AGENTS: AgentKey[] = [
@@ -1081,6 +1084,45 @@ export function createApiApp(): Express {
     }
   });
 
+  app.post('/api/agents/reels-lead-copy', async (req: Request, res: Response) => {
+    try {
+      const { brand, title, currentBody, leadCtaKeyword, videoDurationSec, language } =
+        req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Konfigurasi Brand Brain diperlukan.' });
+        return;
+      }
+      const cleanTitle = typeof title === 'string' ? title.trim().slice(0, 240) : '';
+      const cleanBody = typeof currentBody === 'string' ? currentBody.trim().slice(0, 4000) : '';
+      if (!cleanTitle && !cleanBody) {
+        res.status(400).json({
+          error: 'Judul atau draft caption video diperlukan untuk optimasi AI Reels & TikTok.',
+        });
+        return;
+      }
+      const data = await runReelsLeadCopyOptimizer({
+        brand,
+        title: cleanTitle || 'Konten Video Reels & TikTok',
+        currentBody: cleanBody,
+        leadCtaKeyword:
+          typeof leadCtaKeyword === 'string' ? leadCtaKeyword.trim().slice(0, 40) : undefined,
+        videoDurationSec:
+          Number.isFinite(Number(videoDurationSec)) && Number(videoDurationSec) > 0
+            ? Math.min(3600, Math.round(Number(videoDurationSec)))
+            : undefined,
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: AGENT_MODELS.copywriter });
+    } catch (err) {
+      res.status(500).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Gagal mengoptimalkan caption Reels & TikTok dengan AI.',
+      });
+    }
+  });
+
   app.post('/api/agents/recommend-drive-photos', async (req: Request, res: Response) => {
     try {
       const { brandName, contentContext, candidates, targetCount, language } = req.body ?? {};
@@ -1434,13 +1476,34 @@ export function createApiApp(): Express {
                 typeof item.leadCtaKeyword === 'string'
                   ? item.leadCtaKeyword.trim().slice(0, 80)
                   : '';
+              const isVideoItem = inferredMediaType === 'video' && Boolean(sanitizedVideoUrl);
+              const rawTargets = Array.isArray(item.publishTargets)
+                ? (item.publishTargets.filter(
+                    (t): t is VideoPublishTarget => t === 'instagram_reels' || t === 'tiktok'
+                  ) as VideoPublishTarget[])
+                : undefined;
+              const publishTargets: VideoPublishTarget[] = isVideoItem
+                ? resolveVideoPublishTargets({
+                    publishTargets: rawTargets,
+                    channel: typeof item.channel === 'string' ? item.channel : '',
+                  })
+                : [];
+              const bodyText = typeof item.body === 'string' ? item.body.trim() : '';
+              const customTikTokCaption =
+                typeof item.tiktokCaption === 'string' ? item.tiktokCaption.trim().slice(0, 2200) : '';
+              const tiktokCaption = customTikTokCaption || bodyText.slice(0, 2200);
+
               return {
                 mediaType: inferredMediaType,
-                isVideo: inferredMediaType === 'video' && Boolean(sanitizedVideoUrl),
+                isVideo: isVideoItem,
                 videoUrl: sanitizedVideoUrl,
                 coverImageUrl: sanitizedImageUrl,
                 videoDurationSec,
                 leadCtaKeyword,
+                publishTargets,
+                publishToInstagramReels: isVideoItem && publishTargets.includes('instagram_reels'),
+                publishToTikTok: isVideoItem && publishTargets.includes('tiktok'),
+                tiktokCaption,
                 imageUrl: sanitizedImageUrl,
                 carouselImageUrls: sanitizedCarouselUrls,
               };

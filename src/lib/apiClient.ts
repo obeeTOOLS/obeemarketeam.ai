@@ -23,6 +23,7 @@ import type {
   OrganicRehookOutput,
   OutputLanguage,
   PerformanceAdsOutput,
+  ReelsLeadCopyOutput,
   RepurposeTargetChannel,
   SeoContentOutput,
   SeoOutputFormat,
@@ -298,4 +299,16 @@ export function requestDrivePhotoRecommendations(params: {
 }) {
   return postJson<DrivePhotoRecommendOutput>('/api/agents/recommend-drive-photos', params);
 }
+
+export function requestReelsLeadCopy(params: {
+  brand: BrandBrain;
+  title: string;
+  currentBody: string;
+  leadCtaKeyword?: string;
+  videoDurationSec?: number;
+  language: OutputLanguage;
+}) {
+  return postJson<ReelsLeadCopyOutput>('/api/agents/reels-lead-copy', params);
+}
+
 
