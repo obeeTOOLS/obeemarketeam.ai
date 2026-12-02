@@ -13,7 +13,14 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 3;
+    }
+
+    function authEmailLower() {
+      return request.auth.token.email.lower();
     }
 
     function isValidId(id) {
@@ -22,6 +29,25 @@ service cloud.firestore {
 
     function isVerifiedOwner(userId) {
       return isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    function isWorkspaceMember(userId) {
+      return isVerifiedUser()
+        && isValidId(userId)
+        && exists(/databases/$(database)/documents/workspaces/$(userId)/members/$(request.auth.uid));
+    }
+
+    function isWorkspaceEditor(userId) {
+      return isWorkspaceMember(userId)
+        && get(/databases/$(database)/documents/workspaces/$(userId)/members/$(request.auth.uid)).data.role == 'editor';
+    }
+
+    function canReadWorkspace(userId) {
+      return isVerifiedOwner(userId) || isWorkspaceMember(userId);
+    }
+
+    function canEditWorkspace(userId) {
+      return isVerifiedOwner(userId) || isWorkspaceEditor(userId);
     }
 
     function incoming() {
@@ -59,6 +85,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId',
           'activeBrandId',
+          'workspaceName',
           'driveFolderId',
           'webhookProfiles',
           'webhookLogs',
@@ -68,9 +95,92 @@ service cloud.firestore {
         && isValidId(data.ownerId)
         && data.ownerId == userId
         && isValidId(data.activeBrandId)
+        && isOptionalBoundedString(data, 'workspaceName', 120)
         && isOptionalBoundedString(data, 'driveFolderId', 128)
         && isOptionalMap(data, 'webhookProfiles')
         && isOptionalBoundedList(data, 'webhookLogs', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceMembership(data, membershipId) {
+      return data.keys().hasAll([
+          'id',
+          'workspaceId',
+          'ownerId',
+          'workspaceName',
+          'ownerName',
+          'memberEmail',
+          'memberUid',
+          'memberName',
+          'role',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'workspaceId',
+          'ownerId',
+          'workspaceName',
+          'ownerName',
+          'memberEmail',
+          'memberUid',
+          'memberName',
+          'role',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == membershipId
+        && isValidId(data.workspaceId)
+        && isValidId(data.ownerId)
+        && data.ownerId == data.workspaceId
+        && data.workspaceName is string && data.workspaceName.size() >= 1 && data.workspaceName.size() <= 120
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120
+        && data.memberEmail is string && data.memberEmail.size() >= 3 && data.memberEmail.size() <= 200
+        && data.memberUid is string && data.memberUid.size() <= 128
+        && data.memberName is string && data.memberName.size() <= 120
+        && data.role in ['editor', 'viewer']
+        && data.status in ['pending', 'active', 'revoked']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceMember(data, userId, memberUid) {
+      return data.keys().hasAll([
+          'uid',
+          'workspaceId',
+          'ownerId',
+          'membershipId',
+          'email',
+          'displayName',
+          'role',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'workspaceId',
+          'ownerId',
+          'membershipId',
+          'email',
+          'displayName',
+          'role',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == memberUid
+        && isValidId(data.workspaceId)
+        && data.workspaceId == userId
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && isValidId(data.membershipId)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.role in ['editor', 'viewer']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -273,9 +383,74 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // --- Top-Level PII-Isolated Workspace Memberships & Invites ---
+    match /workspaceMemberships/{membershipId} {
+      allow get: if isVerifiedUser()
+        && isValidId(membershipId)
+        && (existing().ownerId == request.auth.uid || existing().memberEmail == authEmailLower());
+      allow list: if isVerifiedUser()
+        && (resource.data.ownerId == request.auth.uid || resource.data.memberEmail == authEmailLower());
+      allow create: if isVerifiedUser()
+        && isValidId(membershipId)
+        && isValidWorkspaceMembership(incoming(), membershipId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().workspaceId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().memberUid == ''
+        && incoming().memberEmail != authEmailLower()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && workspaceExists(request.auth.uid);
+      allow update: if isVerifiedUser()
+        && isValidId(membershipId)
+        && existing().status != 'revoked'
+        && isValidWorkspaceMembership(incoming(), membershipId)
+        && incoming().id == existing().id
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().ownerId == existing().ownerId
+        && incoming().memberEmail == existing().memberEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Owner updates role, label, or revokes access
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().memberUid == existing().memberUid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'role',
+              'memberName',
+              'workspaceName',
+              'status',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 2: Invited assistant accepts pending invitation atomically with /members/{uid} creation
+          (
+            existing().memberEmail == authEmailLower()
+            && existing().status == 'pending'
+            && incoming().status == 'active'
+            && incoming().memberUid == request.auth.uid
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'memberUid',
+              'memberName',
+              'status',
+              'updatedAt'
+            ])
+            && existsAfter(/databases/$(database)/documents/workspaces/$(existing().workspaceId)/members/$(request.auth.uid))
+          )
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(membershipId)
+        && (
+          existing().ownerId == request.auth.uid
+          || existing().memberEmail == authEmailLower()
+        );
+    }
+
     // --- Workspace Root Collection ---
     match /workspaces/{userId} {
-      allow get: if isVerifiedOwner(userId);
+      allow get: if canReadWorkspace(userId);
       allow list: if false;
       allow create: if isVerifiedOwner(userId)
         && isValidWorkspaceMeta(incoming(), userId)
@@ -288,24 +463,62 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           incoming().diff(existing()).affectedKeys().hasOnly(['activeBrandId', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['workspaceName', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['driveFolderId', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['webhookProfiles', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['webhookLogs', 'updatedAt']) ||
-          incoming().diff(existing()).affectedKeys().hasOnly(['activeBrandId', 'driveFolderId', 'webhookProfiles', 'webhookLogs', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['activeBrandId', 'workspaceName', 'driveFolderId', 'webhookProfiles', 'webhookLogs', 'updatedAt'])
         );
       allow delete: if isVerifiedOwner(userId) && existing().ownerId == request.auth.uid;
 
+      // --- Subcollection: Active Team Member Gate ---
+      match /members/{memberUid} {
+        allow get: if isVerifiedUser()
+          && isValidId(memberUid)
+          && (isVerifiedOwner(userId) || request.auth.uid == memberUid);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isValidId(memberUid)
+          && request.auth.uid == memberUid
+          && memberUid != userId
+          && isValidWorkspaceMember(incoming(), userId, memberUid)
+          && incoming().email == authEmailLower()
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && workspaceExists(userId)
+          && exists(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId))
+          && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.ownerId == userId
+          && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.memberEmail == authEmailLower()
+          && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.status == 'pending'
+          && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.role == incoming().role
+          && getAfter(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.status == 'active';
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(memberUid)
+          && isValidWorkspaceMember(incoming(), userId, memberUid)
+          && incoming().uid == existing().uid
+          && incoming().workspaceId == existing().workspaceId
+          && incoming().ownerId == existing().ownerId
+          && incoming().membershipId == existing().membershipId
+          && incoming().email == existing().email
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'updatedAt']);
+        allow delete: if isVerifiedUser()
+          && isValidId(memberUid)
+          && (isVerifiedOwner(userId) || request.auth.uid == memberUid);
+      }
+
       // --- Subcollection: Brand Brains ---
       match /brands/{brandId} {
-        allow get: if isVerifiedOwner(userId) && isValidId(brandId) && existing().ownerId == request.auth.uid;
-        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow get: if canReadWorkspace(userId) && isValidId(brandId) && existing().ownerId == userId;
+        allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
         allow create: if isVerifiedOwner(userId)
           && isValidId(brandId)
           && isValidBrandBrain(incoming(), userId, brandId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && workspaceExistsOrCreated(userId);
-        allow update: if isVerifiedOwner(userId)
+        allow update: if canEditWorkspace(userId)
           && isValidId(brandId)
           && isValidBrandBrain(incoming(), userId, brandId)
           && incoming().ownerId == existing().ownerId
@@ -313,21 +526,36 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && workspaceExists(userId)
-          && incoming().diff(existing()).affectedKeys().hasOnly([
-            'brandName',
-            'brandMode',
-            'personalProfile',
-            'showcaseProjects',
-            'industryNiche',
-            'productDetails',
-            'usp',
-            'targetAudience',
-            'toneOfVoice',
-            'competitors',
-            'defaultLanguage',
-            'visualIdentity',
-            'updatedAt'
-          ]);
+          && (
+            // Tier 1: Owner full Brand Brain edit
+            (
+              isVerifiedOwner(userId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'brandName',
+                'brandMode',
+                'personalProfile',
+                'showcaseProjects',
+                'industryNiche',
+                'productDetails',
+                'usp',
+                'targetAudience',
+                'toneOfVoice',
+                'competitors',
+                'defaultLanguage',
+                'visualIdentity',
+                'updatedAt'
+              ])
+            ) ||
+            // Tier 2: Editor can update Showcase Vault & Visual Identity notes
+            (
+              isWorkspaceEditor(userId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'showcaseProjects',
+                'visualIdentity',
+                'updatedAt'
+              ])
+            )
+          );
         allow delete: if isVerifiedOwner(userId)
           && isValidId(brandId)
           && existing().ownerId == request.auth.uid
@@ -336,15 +564,15 @@ service cloud.firestore {
 
       // --- Subcollection: 24/7 Content Queue ---
       match /queue/{itemId} {
-        allow get: if isVerifiedOwner(userId) && isValidId(itemId) && existing().ownerId == request.auth.uid;
-        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
-        allow create: if isVerifiedOwner(userId)
+        allow get: if canReadWorkspace(userId) && isValidId(itemId) && existing().ownerId == userId;
+        allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
+        allow create: if canEditWorkspace(userId)
           && isValidId(itemId)
           && isValidQueueItem(incoming(), userId, itemId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && workspaceExistsOrCreated(userId);
-        allow update: if isVerifiedOwner(userId)
+        allow update: if canEditWorkspace(userId)
           && isValidId(itemId)
           && isValidQueueItem(incoming(), userId, itemId)
           && incoming().ownerId == existing().ownerId
@@ -353,7 +581,7 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && workspaceExists(userId)
           && (
-            // Action: Status, Schedule & Publish Tracking Update
+            // Action 1: Status, Schedule & Publish Tracking Update
             incoming().diff(existing()).affectedKeys().hasOnly([
               'status',
               'scheduledFor',
@@ -361,14 +589,14 @@ service cloud.firestore {
               'publishedUrl',
               'updatedAt'
             ]) ||
-            // Action: Visual Poster / Carousel Attachment Update
+            // Action 2: Visual Poster / Carousel Attachment Update
             incoming().diff(existing()).affectedKeys().hasOnly([
               'imageUrl',
               'carouselImageUrls',
               'imageAspectRatio',
               'updatedAt'
             ]) ||
-            // Action: Full Content / Script / Guardrail Editor Update
+            // Action 3: Full Content / Script / Guardrail Editor Update
             incoming().diff(existing()).affectedKeys().hasOnly([
               'campaignId',
               'brandName',
@@ -389,23 +617,23 @@ service cloud.firestore {
               'updatedAt'
             ])
           );
-        allow delete: if isVerifiedOwner(userId)
+        allow delete: if canEditWorkspace(userId)
           && isValidId(itemId)
-          && existing().ownerId == request.auth.uid
+          && existing().ownerId == userId
           && workspaceExists(userId);
       }
 
       // --- Subcollection: Multi-Agent Campaign Kits ---
       match /campaigns/{campaignId} {
-        allow get: if isVerifiedOwner(userId) && isValidId(campaignId) && existing().ownerId == request.auth.uid;
-        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
-        allow create: if isVerifiedOwner(userId)
+        allow get: if canReadWorkspace(userId) && isValidId(campaignId) && existing().ownerId == userId;
+        allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
+        allow create: if canEditWorkspace(userId)
           && isValidId(campaignId)
           && isValidCampaignKit(incoming(), userId, campaignId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && workspaceExistsOrCreated(userId);
-        allow update: if isVerifiedOwner(userId)
+        allow update: if canEditWorkspace(userId)
           && isValidId(campaignId)
           && isValidCampaignKit(incoming(), userId, campaignId)
           && incoming().ownerId == existing().ownerId
@@ -434,15 +662,15 @@ service cloud.firestore {
 
       // --- Subcollection: 30-Day AI Content Calendars ---
       match /calendars/{brandId} {
-        allow get: if isVerifiedOwner(userId) && isValidId(brandId) && existing().ownerId == request.auth.uid;
-        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
-        allow create: if isVerifiedOwner(userId)
+        allow get: if canReadWorkspace(userId) && isValidId(brandId) && existing().ownerId == userId;
+        allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
+        allow create: if canEditWorkspace(userId)
           && isValidId(brandId)
           && isValidCalendar(incoming(), userId, brandId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && workspaceExistsOrCreated(userId);
-        allow update: if isVerifiedOwner(userId)
+        allow update: if canEditWorkspace(userId)
           && isValidId(brandId)
           && isValidCalendar(incoming(), userId, brandId)
           && incoming().ownerId == existing().ownerId

@@ -9,6 +9,7 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
+  updateDoc,
   where,
   writeBatch,
   type Unsubscribe,
@@ -308,6 +309,7 @@ function buildCalendarPayload(
 
 export interface WorkspaceMetaCloudData {
   activeBrandId: string;
+  workspaceName?: string;
   driveFolderId?: string;
   webhookProfiles?: WebhookProfilesStore;
   webhookLogs?: WebhookDispatchLog[];
@@ -612,6 +614,9 @@ export async function saveCloudWorkspaceMeta(
     createdAt: createdTs ?? serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
+  if (typeof meta.workspaceName === 'string' && meta.workspaceName.trim()) {
+    payload.workspaceName = clampString(meta.workspaceName.trim(), 120);
+  }
   if (meta.webhookProfiles) {
     payload.webhookProfiles = stripUndefinedDeep(meta.webhookProfiles);
   }
@@ -623,6 +628,35 @@ export async function saveCloudWorkspaceMeta(
     await setDoc(rootRef, payload);
   } catch (err) {
     handleFirestoreError(err, createdTs ? OperationType.UPDATE : OperationType.CREATE, rootPath);
+  }
+}
+
+export async function updateCloudBrandAsEditor(
+  workspaceId: string,
+  brand: BrandBrain
+): Promise<void> {
+  const safeId = sanitizeFirestoreId(brand.id, 'brand');
+  const path = `workspaces/${workspaceId}/brands/${safeId}`;
+  const ref = doc(db, 'workspaces', workspaceId, 'brands', safeId);
+
+  const patch: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (Array.isArray(brand.showcaseProjects)) {
+    patch.showcaseProjects = stripUndefinedDeep(brand.showcaseProjects.slice(0, 25));
+  }
+  if (brand.visualIdentity) {
+    const cleanVisual = { ...brand.visualIdentity };
+    if (cleanVisual.logoDataUrl && cleanVisual.logoDataUrl.length > 350_000) {
+      delete cleanVisual.logoDataUrl;
+    }
+    patch.visualIdentity = stripUndefinedDeep(cleanVisual);
+  }
+
+  try {
+    await updateDoc(ref, patch);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
   }
 }
 
@@ -832,6 +866,8 @@ export function subscribeCloudWorkspace(
         }
         callbacks.onMeta({
           activeBrandId: String(data?.activeBrandId || ''),
+          workspaceName:
+            typeof data?.workspaceName === 'string' ? data.workspaceName : undefined,
           driveFolderId: typeof data?.driveFolderId === 'string' ? data.driveFolderId : undefined,
           webhookProfiles: data?.webhookProfiles as WebhookProfilesStore | undefined,
           webhookLogs: Array.isArray(data?.webhookLogs)

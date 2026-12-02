@@ -1,22 +1,26 @@
-# Security Specification & Payload-First TDD — Marketeam AI Firestore
+# Security Specification & Payload-First TDD — Marketeam AI Firestore (Shared Workspace RBAC)
 
 ## 1. Data Invariants
-1. **Single-Owner Workspace Isolation:** Every workspace root (`/workspaces/{userId}`) and all child collections (`/brands/{brandId}`, `/queue/{itemId}`, `/campaigns/{campaignId}`, `/calendars/{brandId}`) are strictly private to the verified owner (`request.auth.uid == userId && request.auth.token.email_verified == true`).
-2. **Master Gate Existence:** No child document (`brands`, `queue`, `campaigns`, `calendars`) can be created, updated, or deleted unless the parent workspace `/workspaces/{userId}` exists (`exists(...) || existsAfter(...)`).
-3. **Identity & Temporal Immutability:** `ownerId` and `createdAt` are immutable after document creation. `createdAt == request.time` on create; `updatedAt == request.time` on both create and update.
-4. **Strict Key Allowlists & Size Bounds:** Every collection rejects unknown ("shadow") fields via `keys().hasOnly(...)` on create and `affectedKeys().hasOnly(...)` on update. Every string and array field is bounded by explicit `.size()` checks matching `firebase-blueprint.json`.
-5. **Zero Client-Delegated List Queries:** Every `allow list` rule evaluates `resource.data.ownerId == request.auth.uid` directly without calling `get()` or `exists()`.
+1. **Verified Identity Gate:** Every read and write operation requires a Firebase-authenticated user with `request.auth.token.email_verified == true`.
+2. **Tiered Shared Workspace RBAC (Owner / Editor / Viewer):**
+   - **Owner (`request.auth.uid == userId`):** Full control over `/workspaces/{userId}` (including `webhookProfiles`, `webhookLogs`, `driveFolderId`, `workspaceName`), all child collections (`brands`, `queue`, `campaigns`, `calendars`), and team access management (`/workspaceMemberships` & `/workspaces/{userId}/members`).
+   - **Active Editor (`exists(/workspaces/{userId}/members/{uid})` with `role == 'editor'`):** Can read the entire shared workspace and create/update `queue`, `campaigns`, `calendars`, and update `brands` (non-destructive). CANNOT delete `brands` or `campaigns`, CANNOT edit `webhookProfiles` / `driveFolderId`, and CANNOT invite or remove members.
+   - **Active Viewer (`exists(/workspaces/{userId}/members/{uid})` with `role == 'viewer'`):** Strict read-only access across the shared workspace. Zero writes allowed.
+3. **Instant Synchronous Revocation (Master Gate):** Membership is enforced directly against `/workspaces/{userId}/members/{request.auth.uid}`. Deleting that member document immediately revokes all access to the root workspace and every subcollection.
+4. **Anti-Self-Assignment & Atomicity (`existsAfter` / `getAfter`):** An invited user can ONLY create `/workspaces/{userId}/members/{request.auth.uid}` if a trusted `/workspaceMemberships/{membershipId}` invite exists created by `userId`, matching `request.auth.token.email.lower()`, with `status == 'pending'`, and atomically updated to `status == 'active'` with matching `role` and `memberUid == request.auth.uid`.
+5. **PII Isolation:** `/workspaceMemberships` and `/workspaces/{userId}/members` contain emails and are strictly readable ONLY by the Workspace Owner or the specific invited/active member themselves (never blanket `isSignedIn()` reads).
+6. **Strict Schema Validation & Immutability:** Every write validates all required & allowed keys (`keys().hasAll` + `keys().hasOnly`), explicit `.size()` bounds on every string and array, regex ID checks (`^[a-zA-Z0-9_\-]+$`), immutable `ownerId`/`createdAt`, and server timestamps (`request.time`).
 
 ## 2. "Dirty Dozen" Adversarial Payloads (Must All Return PERMISSION_DENIED)
-1. **Cross-Tenant Read:** User B attempts `get` on `/workspaces/userA/queue/q_1`.
-2. **Cross-Tenant List Scraping:** User B attempts `list` on `/workspaces/userA/brands`.
-3. **Unverified Email Write:** Authenticated user with `email_verified: false` attempts `create` on `/workspaces/{uid}`.
-4. **Identity Spoofing on Create:** User A creates `/workspaces/userA/queue/q_1` with `ownerId: "userB"`.
-5. **Shadow / Ghost Field Injection:** User A creates a Brand Brain with extra field `isAdmin: true`.
-6. **Shadow Field on Update:** User A updates a Queue item adding undeclared field `secretRole: "owner"`.
-7. **Immutable Owner Tampering:** User A updates `/workspaces/userA/brands/b_1` attempting to change `ownerId`.
-8. **Immutable Timestamp Backdating:** User A creates a Queue item with client-supplied `createdAt: Timestamp.fromMillis(0)` instead of `serverTimestamp()`.
-9. **Path ID Poisoning:** User A creates `/workspaces/userA/queue/invalid..id!with$chars` or a 200-char ID.
-10. **Denial-of-Wallet Oversized String:** User A writes a Queue item with `body` length `> 40000` characters or `title` length `> 300`.
-11. **Invalid Enum / Value Poisoning:** User A updates a Queue item with `status: "HackedStatus"` or `revisionCount: "not-a-number"`.
-12. **Orphaned Subcollection Write:** User A attempts to create `/workspaces/userA/brands/b_1` when `/workspaces/userA` does not exist.
+1. **Cross-Tenant Read:** Uninvited User C attempts `get` or `list` on `/workspaces/userA/queue`.
+2. **Self-Assigned Role Escalation:** Uninvited User C attempts `create` on `/workspaces/userA/members/userC` with `role: "editor"`.
+3. **Viewer-to-Editor Role Forgery on Accept:** User B invited as `role: "viewer"` attempts to create `/workspaces/userA/members/userB` with `role: "editor"`.
+4. **Viewer Write Attempt:** Active Viewer attempts `update` on `/workspaces/userA/queue/q_1` to change `status`.
+5. **Editor Destructive Brand Delete:** Active Editor attempts `delete` on `/workspaces/userA/brands/b_1`.
+6. **Editor Webhook Tampering:** Active Editor attempts `update` on `/workspaces/userA` to modify `webhookProfiles`.
+7. **Editor Unauthorized Team Invite:** Active Editor attempts `create` on `/workspaceMemberships/inv_1` for `workspaceId: "userA"`.
+8. **Email Spoofing / Unverified Token:** Authenticated user with `email_verified: false` attempts to accept an invite or read workspace data.
+9. **PII Scraping on Memberships:** User C attempts `list` on `/workspaceMemberships` or `get` on User B's membership invite.
+10. **Shadow / Ghost Field Injection:** Owner or Editor updates a Queue item adding undeclared field `isAdmin: true`.
+11. **Path ID Poisoning & Oversized Payload:** User writes a Queue item with `id: "../hack"` or `body` length `> 40000`.
+12. **Revoked Member Access:** Former Editor whose `/workspaces/userA/members/userB` doc was deleted attempts to read or update `/workspaces/userA/queue/q_1`.

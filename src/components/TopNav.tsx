@@ -10,6 +10,7 @@ import {
   Menu,
   RefreshCw,
   User,
+  Users,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -46,6 +47,11 @@ export interface CloudSyncNavProps {
   onExportBackup?: () => void;
   onSignOut: () => void;
   onForceSync: () => void;
+  onOpenTeamModal?: () => void;
+  teamPendingInvites?: number;
+  teamMembersCount?: number;
+  sharedWorkspaceLabel?: string | null;
+  sharedWorkspaceRole?: 'owner' | 'editor' | 'viewer';
 }
 
 interface TopNavProps {
@@ -439,6 +445,37 @@ export function TopNav({
                 </>
               )}
             </div>
+
+            {cloudSync.status !== 'signed-out' && cloudSync.onOpenTeamModal && (
+              <button
+                type="button"
+                onClick={cloudSync.onOpenTeamModal}
+                title="Mode Tim: Undang Asisten atau pindah ke Workspace Bersama"
+                className={`relative inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                  cloudSync.sharedWorkspaceLabel
+                    ? 'bg-[#EEF2FF] text-[#1E3A8A] border-[#C7D2FE] hover:bg-[#E0E7FF]'
+                    : (cloudSync.teamPendingInvites ?? 0) > 0
+                    ? 'bg-[#FFF7ED] text-[#C65F0E] border-[#F59E3F] hover:bg-[#FFEDD5]'
+                    : 'bg-white text-[#162A47] border-[#DDD4C7] hover:bg-[#FAF6F0]'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5 shrink-0" />
+                <span className="max-w-[140px] truncate">
+                  {cloudSync.sharedWorkspaceLabel
+                    ? `${cloudSync.sharedWorkspaceLabel} (${
+                        cloudSync.sharedWorkspaceRole === 'viewer' ? 'Viewer' : 'Editor'
+                      })`
+                    : (cloudSync.teamMembersCount ?? 0) > 0
+                    ? `Tim (${cloudSync.teamMembersCount})`
+                    : 'Mode Tim'}
+                </span>
+                {(cloudSync.teamPendingInvites ?? 0) > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-[#E87D1E] text-white text-[10px] font-mono font-bold">
+                    {cloudSync.teamPendingInvites}
+                  </span>
+                )}
+              </button>
+            )}
 
             <button
               type="button"

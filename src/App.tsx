@@ -8,6 +8,7 @@ import { ContentQueueView } from './components/ContentQueueView';
 import { GuideView } from './components/GuideView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SeoStudioView } from './components/SeoStudioView';
+import { TeamWorkspaceModal } from './components/TeamWorkspaceModal';
 import { TopNav, type CloudSyncStatus, type WorkspaceTab } from './components/TopNav';
 import { useAutoRotateSupport } from './hooks/useAutoRotateSupport';
 import {
@@ -17,6 +18,7 @@ import {
   ensureCloudWorkspaceInitialized,
   saveCloudWorkspaceMeta,
   subscribeCloudWorkspace,
+  updateCloudBrandAsEditor,
   uploadBundleItemsToCloud,
   upsertCloudBrand,
   upsertCloudCalendar,
@@ -27,6 +29,19 @@ import {
 } from './lib/cloudSync';
 import { exportJsonFile } from './lib/exporters';
 import { auth } from './lib/firebase';
+import {
+  acceptWorkspaceInvite,
+  inviteTeamMember,
+  leaveSharedWorkspace,
+  revokeTeamMemberAccess,
+  saveWorkspaceDisplayName,
+  subscribeIncomingTeamMemberships,
+  subscribeOwnedTeamMemberships,
+  updateTeamMemberRole,
+  type TeamRole,
+  type WorkspaceMembership,
+  type WorkspaceRole,
+} from './lib/teamSync';
 import {
   consumeGoogleRedirectResult,
   parseGoogleAuthError,
@@ -105,13 +120,39 @@ export default function App() {
   const [pendingSeoQueueItemId, setPendingSeoQueueItemId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Real-time Cross-Device Cloud Sync State (Firebase Auth + Firestore)
+  // Real-time Cross-Device Cloud Sync & Shared Team Workspace State
   const [cloudUser, setCloudUser] = useState<User | null>(null);
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>('signed-out');
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [cloudDomainIssue, setCloudDomainIssue] = useState<GoogleAuthErrorDetail | null>(null);
   const [popupHelpNeeded, setPopupHelpNeeded] = useState(false);
   const [isCloudBusy, setIsCloudBusy] = useState(false);
+
+  // Team & Shared Workspace RBAC State
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
+  const [ownWorkspaceName, setOwnWorkspaceName] = useState<string>('Workspace Studio Saya');
+  const [ownedMembers, setOwnedMembers] = useState<WorkspaceMembership[]>([]);
+  const [incomingMemberships, setIncomingMemberships] = useState<WorkspaceMembership[]>([]);
+  const [incomingLoaded, setIncomingLoaded] = useState(false);
+  const [teamModalOpen, setTeamModalOpen] = useState(false);
+
+  const effectiveWorkspaceId =
+    cloudUser && activeWorkspaceId && activeWorkspaceId !== cloudUser.uid
+      ? activeWorkspaceId
+      : cloudUser?.uid ?? null;
+
+  const activeSharedMembership =
+    cloudUser && effectiveWorkspaceId && effectiveWorkspaceId !== cloudUser.uid
+      ? incomingMemberships.find(
+          (m) => m.workspaceId === effectiveWorkspaceId && m.status === 'active'
+        ) ?? null
+      : null;
+
+  const isOwnWorkspace = !activeSharedMembership;
+  const activeWorkspaceRole: WorkspaceRole = activeSharedMembership
+    ? activeSharedMembership.role
+    : 'owner';
+  const pendingInvites = incomingMemberships.filter((m) => m.status === 'pending');
 
   const debouncedTimersRef = useRef<Map<string, number>>(new Map());
   const pendingCloudActiveBrandRef = useRef<string | null>(null);
@@ -137,34 +178,34 @@ export default function App() {
 
   const activeBrand = brands.find((b) => b.id === activeBrandId) ?? brands[0];
 
-  // Mirror all workspace collections to localStorage as fast offline cache
+  // Mirror workspace collections to localStorage ONLY when viewing the user's own workspace
   useEffect(() => {
-    saveBrands(brands);
-  }, [brands]);
+    if (isOwnWorkspace) saveBrands(brands);
+  }, [brands, isOwnWorkspace]);
 
   useEffect(() => {
-    saveActiveBrandId(activeBrandId);
-  }, [activeBrandId]);
+    if (isOwnWorkspace) saveActiveBrandId(activeBrandId);
+  }, [activeBrandId, isOwnWorkspace]);
 
   useEffect(() => {
-    saveCampaigns(campaigns);
-  }, [campaigns]);
+    if (isOwnWorkspace) saveCampaigns(campaigns);
+  }, [campaigns, isOwnWorkspace]);
 
   useEffect(() => {
-    saveQueue(queueItems);
-  }, [queueItems]);
+    if (isOwnWorkspace) saveQueue(queueItems);
+  }, [queueItems, isOwnWorkspace]);
 
   useEffect(() => {
-    saveCalendarsByBrand(calendarsByBrand);
-  }, [calendarsByBrand]);
+    if (isOwnWorkspace) saveCalendarsByBrand(calendarsByBrand);
+  }, [calendarsByBrand, isOwnWorkspace]);
 
   useEffect(() => {
-    saveWebhookProfiles(webhookProfiles);
-  }, [webhookProfiles]);
+    if (isOwnWorkspace) saveWebhookProfiles(webhookProfiles);
+  }, [webhookProfiles, isOwnWorkspace]);
 
   useEffect(() => {
-    saveWebhookLogs(webhookLogs);
-  }, [webhookLogs]);
+    if (isOwnWorkspace) saveWebhookLogs(webhookLogs);
+  }, [webhookLogs, isOwnWorkspace]);
 
   function clearDebouncedTimers() {
     for (const timerId of debouncedTimersRef.current.values()) {
@@ -189,14 +230,29 @@ export default function App() {
     debouncedTimersRef.current.set(key, timerId);
   }
 
-  function runImmediateCloudWrite(fn: (uid: string) => Promise<void>) {
-    if (!cloudUser || !cloudUser.emailVerified) return;
-    const uid = cloudUser.uid;
-    void fn(uid).catch((err) => {
+  function runImmediateCloudWrite(fn: (workspaceId: string) => Promise<void>) {
+    if (!cloudUser || !cloudUser.emailVerified || !effectiveWorkspaceId) return;
+    const targetWsId = effectiveWorkspaceId;
+    void fn(targetWsId).catch((err) => {
       console.error('Cloud sync write error:', err);
       setCloudStatus('error');
       setCloudError(formatCloudErrorMessage(err));
     });
+  }
+
+  function guardCanEdit(requireOwner = false): boolean {
+    if (!cloudUser || isOwnWorkspace) return true;
+    if (activeWorkspaceRole === 'viewer') {
+      notify('Mode Viewer (Baca Saja) — Anda tidak memiliki izin mengubah data di workspace ini.');
+      return false;
+    }
+    if (requireOwner && activeWorkspaceRole !== 'owner') {
+      notify(
+        'Khusus Pemilik Workspace — Asisten/Editor hanya dapat mengelola Content Queue, Kalender, Visual, & Kampanye.'
+      );
+      return false;
+    }
+    return true;
   }
 
   function notify(message: string) {
@@ -207,10 +263,11 @@ export default function App() {
     }, 4000);
   }
 
-  // Subscribe to Firebase Auth & real-time Firestore workspace listeners
+  // 1. Subscribe to Firebase Auth & Team Memberships (Owned + Incoming)
   useEffect(() => {
     let cancelled = false;
-    let unsubCloud: (() => void) | null = null;
+    let unsubOwned: (() => void) | null = null;
+    let unsubIncoming: (() => void) | null = null;
 
     // Pick up any completed signInWithRedirect result (also hydrates Drive token in memory)
     void consumeGoogleRedirectResult().then((res) => {
@@ -224,52 +281,135 @@ export default function App() {
       }
     });
 
-    const unsubAuth = onAuthStateChanged(auth, async (user) => {
-      if (unsubCloud) {
-        unsubCloud();
-        unsubCloud = null;
+    const unsubAuth = onAuthStateChanged(auth, (user) => {
+      if (unsubOwned) {
+        unsubOwned();
+        unsubOwned = null;
+      }
+      if (unsubIncoming) {
+        unsubIncoming();
+        unsubIncoming = null;
       }
       clearDebouncedTimers();
 
       if (!user) {
         clearKnownCloudTimestamps();
         setCloudUser(null);
+        setActiveWorkspaceId(null);
+        setOwnedMembers([]);
+        setIncomingMemberships([]);
+        setIncomingLoaded(false);
         setCloudStatus('signed-out');
         setCloudError(null);
         return;
       }
 
       setCloudUser(user);
+      setActiveWorkspaceId((prev) => prev || user.uid);
+      setOwnWorkspaceName((prev) =>
+        prev === 'Workspace Studio Saya' && user.displayName
+          ? `Studio ${user.displayName}`
+          : prev
+      );
 
       if (!user.emailVerified) {
         setCloudStatus('error');
-        setCloudError('Email akun Google belum terverifikasi. Verifikasi email untuk mengaktifkan Cloud Sync.');
+        setCloudError(
+          'Email akun Google belum terverifikasi. Verifikasi email untuk mengaktifkan Cloud Sync.'
+        );
         return;
       }
 
-      setCloudStatus('syncing');
-      setCloudError(null);
+      unsubOwned = subscribeOwnedTeamMemberships(
+        user.uid,
+        (members) => {
+          if (!cancelled) setOwnedMembers(members);
+        },
+        (err) => {
+          console.error('Owned team memberships listener error:', err);
+        }
+      );
 
-      try {
-        const initResult = await ensureCloudWorkspaceInitialized(
-          user.uid,
-          latestBundleRef.current
+      if (user.email) {
+        unsubIncoming = subscribeIncomingTeamMemberships(
+          user.email,
+          (memberships) => {
+            if (!cancelled) {
+              setIncomingMemberships(memberships);
+              setIncomingLoaded(true);
+            }
+          },
+          (err) => {
+            console.error('Incoming team memberships listener error:', err);
+            if (!cancelled) setIncomingLoaded(true);
+          }
         );
-        if (cancelled) return;
+      } else {
+        setIncomingLoaded(true);
+      }
+    });
 
-        if (initResult.migratedFromLocal) {
-          notify(
-            `Cloud Sync aktif! ${initResult.itemCount} data lokal dari perangkat ini berhasil diunggah ke Cloud.`
+    return () => {
+      cancelled = true;
+      clearDebouncedTimers();
+      if (unsubOwned) unsubOwned();
+      if (unsubIncoming) unsubIncoming();
+      unsubAuth();
+    };
+  }, []);
+
+  // Auto-fallback to own workspace if shared access is revoked while inside a shared workspace
+  useEffect(() => {
+    if (!cloudUser || !incomingLoaded || !activeWorkspaceId) return;
+    if (activeWorkspaceId === cloudUser.uid) return;
+    const stillActive = incomingMemberships.some(
+      (m) => m.workspaceId === activeWorkspaceId && m.status === 'active'
+    );
+    if (!stillActive) {
+      setActiveWorkspaceId(cloudUser.uid);
+      notify('Akses ke workspace bersama telah berakhir — kembali ke Workspace Utama Anda.');
+    }
+  }, [cloudUser, incomingLoaded, activeWorkspaceId, incomingMemberships]);
+
+  // 2. Subscribe to Active Firestore Workspace (Own Workspace or Shared Team Workspace)
+  useEffect(() => {
+    if (!cloudUser || !cloudUser.emailVerified || !effectiveWorkspaceId) return;
+    let cancelled = false;
+    let unsubCloud: (() => void) | null = null;
+    const targetWsId = effectiveWorkspaceId;
+    const viewingOwn = targetWsId === cloudUser.uid;
+
+    clearDebouncedTimers();
+    clearKnownCloudTimestamps();
+    setCloudStatus('syncing');
+    setCloudError(null);
+
+    void (async () => {
+      try {
+        if (viewingOwn) {
+          const initResult = await ensureCloudWorkspaceInitialized(
+            targetWsId,
+            latestBundleRef.current
           );
-        } else if (initResult.mergedFromLocal) {
-          notify(
-            `Cloud Sync aktif! ${initResult.itemCount} data lokal dari perangkat ini berhasil digabungkan ke Cloud.`
-          );
+          if (cancelled) return;
+
+          if (initResult.migratedFromLocal) {
+            notify(
+              `Cloud Sync aktif! ${initResult.itemCount} data lokal dari perangkat ini berhasil diunggah ke Cloud.`
+            );
+          } else if (initResult.mergedFromLocal) {
+            notify(
+              `Cloud Sync aktif! ${initResult.itemCount} data lokal dari perangkat ini berhasil digabungkan ke Cloud.`
+            );
+          }
         }
 
-        unsubCloud = subscribeCloudWorkspace(user.uid, {
+        unsubCloud = subscribeCloudWorkspace(targetWsId, {
           onMeta: (meta) => {
             if (cancelled) return;
+            if (viewingOwn && meta.workspaceName) {
+              setOwnWorkspaceName(meta.workspaceName);
+            }
             if (meta.webhookProfiles) {
               setWebhookProfiles(meta.webhookProfiles);
             }
@@ -341,15 +481,14 @@ export default function App() {
         setCloudStatus('error');
         setCloudError(formatCloudErrorMessage(err));
       }
-    });
+    })();
 
     return () => {
       cancelled = true;
       clearDebouncedTimers();
       if (unsubCloud) unsubCloud();
-      unsubAuth();
     };
-  }, []);
+  }, [cloudUser?.uid, cloudUser?.emailVerified, effectiveWorkspaceId]);
 
   async function handleCloudSignIn() {
     setIsCloudBusy(true);
@@ -429,6 +568,10 @@ export default function App() {
 
   async function handleForceSyncLocalToCloud() {
     if (!cloudUser || !cloudUser.emailVerified) return;
+    if (!isOwnWorkspace) {
+      notify('Sinkronisasi paksa lokal → Cloud hanya tersedia di Workspace Utama Anda.');
+      return;
+    }
     setIsCloudBusy(true);
     setCloudStatus('syncing');
     setCloudError(null);
@@ -437,6 +580,7 @@ export default function App() {
       const count = await uploadBundleItemsToCloud(cloudUser.uid, bundle);
       await saveCloudWorkspaceMeta(cloudUser.uid, {
         activeBrandId: bundle.activeBrandId,
+        workspaceName: ownWorkspaceName,
         webhookProfiles: bundle.webhookProfiles,
         webhookLogs: bundle.webhookLogs,
       });
@@ -456,13 +600,16 @@ export default function App() {
   function handleSelectBrand(id: string, showToast = false) {
     setActiveBrandId(id);
     pendingCloudActiveBrandRef.current = id;
-    runImmediateCloudWrite((uid) =>
-      saveCloudWorkspaceMeta(uid, {
-        activeBrandId: id,
-        webhookProfiles: latestBundleRef.current.webhookProfiles,
-        webhookLogs: latestBundleRef.current.webhookLogs,
-      })
-    );
+    if (isOwnWorkspace) {
+      runImmediateCloudWrite((uid) =>
+        saveCloudWorkspaceMeta(uid, {
+          activeBrandId: id,
+          workspaceName: ownWorkspaceName,
+          webhookProfiles: latestBundleRef.current.webhookProfiles,
+          webhookLogs: latestBundleRef.current.webhookLogs,
+        })
+      );
+    }
     if (showToast) {
       const selected = brands.find((b) => b.id === id);
       if (selected) {
@@ -472,14 +619,24 @@ export default function App() {
   }
 
   function handleSaveBrand(updated: BrandBrain) {
+    if (!guardCanEdit(false)) return;
     setBrands((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-    if (cloudUser && cloudUser.emailVerified) {
-      const uid = cloudUser.uid;
-      scheduleDebouncedCloudWrite(`brand:${updated.id}`, () => upsertCloudBrand(uid, updated), 450);
+    if (cloudUser && cloudUser.emailVerified && effectiveWorkspaceId) {
+      const targetWs = effectiveWorkspaceId;
+      const asEditor = !isOwnWorkspace && activeWorkspaceRole === 'editor';
+      scheduleDebouncedCloudWrite(
+        `brand:${updated.id}`,
+        () =>
+          asEditor
+            ? updateCloudBrandAsEditor(targetWs, updated)
+            : upsertCloudBrand(targetWs, updated),
+        450
+      );
     }
   }
 
   function handleCreateBrand(brand: BrandBrain) {
+    if (!guardCanEdit(true)) return;
     setBrands((prev) => [brand, ...prev]);
     setActiveBrandId(brand.id);
     pendingCloudActiveBrandRef.current = brand.id;
@@ -487,6 +644,7 @@ export default function App() {
       await upsertCloudBrand(uid, brand);
       await saveCloudWorkspaceMeta(uid, {
         activeBrandId: brand.id,
+        workspaceName: ownWorkspaceName,
         webhookProfiles: latestBundleRef.current.webhookProfiles,
         webhookLogs: latestBundleRef.current.webhookLogs,
       });
@@ -494,6 +652,7 @@ export default function App() {
   }
 
   function handleDeleteBrand(id: string) {
+    if (!guardCanEdit(true)) return;
     let nextActiveId = activeBrandId;
     setBrands((prev) => {
       const next = prev.filter((b) => b.id !== id);
@@ -509,6 +668,7 @@ export default function App() {
       if (nextActiveId !== id) {
         await saveCloudWorkspaceMeta(uid, {
           activeBrandId: nextActiveId,
+          workspaceName: ownWorkspaceName,
           webhookProfiles: latestBundleRef.current.webhookProfiles,
           webhookLogs: latestBundleRef.current.webhookLogs,
         });
@@ -517,6 +677,7 @@ export default function App() {
   }
 
   function handleUpsertCampaign(kit: CampaignKit) {
+    if (!guardCanEdit(false)) return;
     setCampaigns((prev) => {
       const exists = prev.some((c) => c.id === kit.id);
       if (exists) {
@@ -524,49 +685,59 @@ export default function App() {
       }
       return [kit, ...prev];
     });
-    runImmediateCloudWrite((uid) => upsertCloudCampaign(uid, kit));
+    runImmediateCloudWrite((wsId) => upsertCloudCampaign(wsId, kit));
   }
 
   function handleAddQueueItems(items: ContentQueueItem[]) {
+    if (!guardCanEdit(false)) return;
     setQueueItems((prev) => [...items, ...prev]);
-    runImmediateCloudWrite((uid) => upsertCloudQueueItems(uid, items));
+    runImmediateCloudWrite((wsId) => upsertCloudQueueItems(wsId, items));
   }
 
   function handleUpdateQueueItem(updated: ContentQueueItem) {
+    if (!guardCanEdit(false)) return;
     setQueueItems((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
-    if (cloudUser && cloudUser.emailVerified) {
-      const uid = cloudUser.uid;
-      scheduleDebouncedCloudWrite(`queue:${updated.id}`, () => upsertCloudQueueItem(uid, updated), 450);
+    if (cloudUser && cloudUser.emailVerified && effectiveWorkspaceId) {
+      const targetWs = effectiveWorkspaceId;
+      scheduleDebouncedCloudWrite(
+        `queue:${updated.id}`,
+        () => upsertCloudQueueItem(targetWs, updated),
+        450
+      );
     }
   }
 
   function handleDeleteQueueItem(id: string) {
+    if (!guardCanEdit(false)) return;
     const timer = debouncedTimersRef.current.get(`queue:${id}`);
     if (timer) {
       window.clearTimeout(timer);
       debouncedTimersRef.current.delete(`queue:${id}`);
     }
     setQueueItems((prev) => prev.filter((item) => item.id !== id));
-    runImmediateCloudWrite((uid) => deleteCloudQueueItem(uid, id));
+    runImmediateCloudWrite((wsId) => deleteCloudQueueItem(wsId, id));
   }
 
   function handleSaveCalendar(brandId: string, calendar: ContentCalendarOutput) {
+    if (!guardCanEdit(false)) return;
     setCalendarsByBrand((prev) => ({ ...prev, [brandId]: calendar }));
-    runImmediateCloudWrite((uid) => upsertCloudCalendar(uid, brandId, calendar));
+    runImmediateCloudWrite((wsId) => upsertCloudCalendar(wsId, brandId, calendar));
   }
 
   function handleChangeWebhookProfiles(
     updater: (prev: WebhookProfilesStore) => WebhookProfilesStore
   ) {
+    if (!guardCanEdit(true)) return;
     setWebhookProfiles((prev) => {
       const next = updater(prev);
-      if (cloudUser && cloudUser.emailVerified) {
+      if (cloudUser && cloudUser.emailVerified && isOwnWorkspace) {
         const uid = cloudUser.uid;
         scheduleDebouncedCloudWrite(
           'meta:webhooks',
           () =>
             saveCloudWorkspaceMeta(uid, {
               activeBrandId: latestBundleRef.current.activeBrandId,
+              workspaceName: ownWorkspaceName,
               webhookProfiles: next,
               webhookLogs: latestBundleRef.current.webhookLogs,
             }),
@@ -578,17 +749,85 @@ export default function App() {
   }
 
   function handleAppendWebhookLog(entry: WebhookDispatchLog) {
+    if (!guardCanEdit(true)) return;
     setWebhookLogs((prev) => {
       const next = [entry, ...prev].slice(0, 20);
-      runImmediateCloudWrite((uid) =>
-        saveCloudWorkspaceMeta(uid, {
-          activeBrandId: latestBundleRef.current.activeBrandId,
-          webhookProfiles: latestBundleRef.current.webhookProfiles,
-          webhookLogs: next,
-        })
-      );
+      if (isOwnWorkspace) {
+        runImmediateCloudWrite((uid) =>
+          saveCloudWorkspaceMeta(uid, {
+            activeBrandId: latestBundleRef.current.activeBrandId,
+            workspaceName: ownWorkspaceName,
+            webhookProfiles: latestBundleRef.current.webhookProfiles,
+            webhookLogs: next,
+          })
+        );
+      }
       return next;
     });
+  }
+
+  async function handleSaveStudioWorkspaceName(nextName: string) {
+    if (!cloudUser || !cloudUser.emailVerified) return;
+    await saveWorkspaceDisplayName(cloudUser.uid, nextName);
+    setOwnWorkspaceName(nextName);
+    notify(`Nama Workspace diperbarui menjadi "${nextName}".`);
+  }
+
+  async function handleInviteTeamMember(params: {
+    memberEmail: string;
+    memberName: string;
+    role: TeamRole;
+  }) {
+    if (!cloudUser || !cloudUser.emailVerified || !cloudUser.email) return;
+    await inviteTeamMember({
+      ownerUid: cloudUser.uid,
+      ownerEmail: cloudUser.email,
+      ownerName: cloudUser.displayName || cloudUser.email,
+      workspaceName: ownWorkspaceName,
+      memberEmail: params.memberEmail,
+      memberName: params.memberName,
+      role: params.role,
+    });
+    notify(
+      `Undangan terkirim ke ${params.memberEmail.toLowerCase()}! Minta mereka masuk dengan Google untuk mulai kolaborasi.`
+    );
+  }
+
+  async function handleUpdateTeamMemberRole(membership: WorkspaceMembership, newRole: TeamRole) {
+    if (!cloudUser || !cloudUser.emailVerified) return;
+    await updateTeamMemberRole(cloudUser.uid, membership, newRole);
+    notify(
+      `Peran ${membership.memberName || membership.memberEmail} diperbarui menjadi ${
+        newRole === 'editor' ? 'Asisten / Editor' : 'Viewer (Baca Saja)'
+      }.`
+    );
+  }
+
+  async function handleRevokeTeamMember(membership: WorkspaceMembership) {
+    if (!cloudUser || !cloudUser.emailVerified) return;
+    await revokeTeamMemberAccess(cloudUser.uid, membership);
+    notify(`Akses ${membership.memberEmail} langsung dicabut dari workspace Anda.`);
+  }
+
+  async function handleAcceptWorkspaceInvite(membership: WorkspaceMembership) {
+    if (!cloudUser || !cloudUser.emailVerified || !cloudUser.email) return;
+    await acceptWorkspaceInvite(membership, {
+      uid: cloudUser.uid,
+      email: cloudUser.email,
+      displayName: cloudUser.displayName,
+    });
+    setActiveWorkspaceId(membership.workspaceId);
+    setTeamModalOpen(false);
+    notify(`Berhasil bergabung! Anda kini berada di Workspace "${membership.workspaceName}".`);
+  }
+
+  async function handleLeaveSharedWorkspace(membership: WorkspaceMembership) {
+    if (!cloudUser || !cloudUser.emailVerified) return;
+    await leaveSharedWorkspace(membership, cloudUser.uid);
+    if (activeWorkspaceId === membership.workspaceId) {
+      setActiveWorkspaceId(cloudUser.uid);
+    }
+    notify(`Anda keluar dari Workspace "${membership.workspaceName}".`);
   }
 
   function handleOpenQueueItemInSeo(item: ContentQueueItem) {
@@ -618,6 +857,7 @@ export default function App() {
   }
 
   function handleRestoreWorkspaceBackup(snapshot: WorkspaceBackupSnapshot) {
+    if (!guardCanEdit(true)) return;
     restoreWorkspaceBackupSnapshot(snapshot);
     setBrands(snapshot.brands);
     setActiveBrandId(snapshot.activeBrandId);
@@ -697,8 +937,69 @@ export default function App() {
           onExportBackup: handleExportWorkspaceBackup,
           onSignOut: () => void handleCloudSignOut(),
           onForceSync: () => void handleForceSyncLocalToCloud(),
+          onOpenTeamModal: () => setTeamModalOpen(true),
+          teamPendingInvites: pendingInvites.length,
+          teamMembersCount: ownedMembers.length,
+          sharedWorkspaceLabel: activeSharedMembership?.workspaceName ?? null,
+          sharedWorkspaceRole: activeWorkspaceRole,
         }}
       />
+
+      {/* Live Shared Workspace Context & Pending Invite Banners */}
+      {cloudUser && (activeSharedMembership || pendingInvites.length > 0) && (
+        <div className="pwa-safe-x max-w-7xl mx-auto pt-3 space-y-2">
+          {pendingInvites.length > 0 && (
+            <div className="px-4 py-2.5 bg-[#FFF7ED] border border-[#E87D1E]/45 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs text-[#9A3412]">
+              <span>
+                <strong>Undangan Workspace Masuk:</strong> Anda diundang ke{' '}
+                <strong>{pendingInvites[0].workspaceName}</strong> oleh{' '}
+                {pendingInvites[0].ownerName} sebagai{' '}
+                <strong>
+                  {pendingInvites[0].role === 'editor' ? 'Asisten / Editor' : 'Viewer'}
+                </strong>
+                .
+              </span>
+              <button
+                type="button"
+                onClick={() => setTeamModalOpen(true)}
+                className="h-7 px-3 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg whitespace-nowrap"
+              >
+                Lihat &amp; Terima Undangan
+              </button>
+            </div>
+          )}
+
+          {activeSharedMembership && (
+            <div className="px-4 py-2.5 bg-[#EEF2FF] border border-[#C7D2FE] rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs text-[#1E3A8A]">
+              <span>
+                Anda sedang bekerja di <strong>{activeSharedMembership.workspaceName}</strong>{' '}
+                (milik {activeSharedMembership.ownerName}) · Peran:{' '}
+                <strong>
+                  {activeWorkspaceRole === 'editor'
+                    ? 'Asisten / Editor (dapat kelola Queue, Kalender, Visual & Kampanye)'
+                    : 'Viewer (Mode Baca Saja)'}
+                </strong>
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTeamModalOpen(true)}
+                  className="h-7 px-2.5 text-xs font-semibold text-[#1E3A8A] bg-white hover:bg-[#E0E7FF] border border-[#C7D2FE] rounded-lg"
+                >
+                  Pindah Workspace
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveWorkspaceId(cloudUser.uid)}
+                  className="h-7 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg"
+                >
+                  Kembali ke Workspace Saya
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       <main className="flex-1 w-full max-w-7xl mx-auto pwa-safe-x py-5 sm:py-6 pwa-safe-bottom">
         {activeTab === 'campaign' && (
@@ -780,6 +1081,38 @@ export default function App() {
       </main>
 
       <OfflineIndicator />
+
+      {teamModalOpen && cloudUser && cloudUser.email && (
+        <TeamWorkspaceModal
+          currentUser={{
+            uid: cloudUser.uid,
+            email: cloudUser.email,
+            displayName: cloudUser.displayName || cloudUser.email,
+          }}
+          ownWorkspaceName={ownWorkspaceName}
+          activeWorkspaceId={effectiveWorkspaceId || cloudUser.uid}
+          activeWorkspaceRole={activeWorkspaceRole}
+          ownedMembers={ownedMembers}
+          incomingMemberships={incomingMemberships}
+          onSaveWorkspaceName={handleSaveStudioWorkspaceName}
+          onInviteMember={handleInviteTeamMember}
+          onUpdateMemberRole={handleUpdateTeamMemberRole}
+          onRevokeMember={handleRevokeTeamMember}
+          onAcceptInvite={handleAcceptWorkspaceInvite}
+          onSwitchWorkspace={(targetId) => {
+            setActiveWorkspaceId(targetId);
+            const targetName =
+              targetId === cloudUser.uid
+                ? ownWorkspaceName
+                : incomingMemberships.find((m) => m.workspaceId === targetId)?.workspaceName ||
+                  'Workspace Bersama';
+            notify(`Beralih ke "${targetName}"...`);
+          }}
+          onLeaveWorkspace={handleLeaveSharedWorkspace}
+          onNotify={notify}
+          onClose={() => setTeamModalOpen(false)}
+        />
+      )}
 
       {toastMessage && (
         <div

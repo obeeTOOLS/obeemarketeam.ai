@@ -16,14 +16,14 @@ const WORKFLOW_STEPS: Array<{
 }> = [
   {
     step: 'Langkah 01',
-    title: 'Cloud Sync Lintas Perangkat, Brand Brain & Showcase Vault',
+    title: 'Cloud Sync, Mode Tim (Undang Asisten) & Brand Brain',
     accent: 'teal',
     description:
-      'Masuk sekali dengan akun Google agar seluruh Brand Brain, Content Queue, Kampanye, Kalender 30 Hari, dan Webhook otomatis tersinkronisasi real-time di Laptop, HP, dan Tablet.',
+      'Masuk dengan Google agar data sinkron di Laptop, HP, & Tablet — lalu undang asisten atau klien memakai akun Google mereka sendiri lewat Mode Tim.',
     howTo: [
-      'Klik tombol "Sign in with Google" di bar atas pada perangkat utama (Laptop) untuk otomatis mengunggah seluruh data lokal ke Cloud Sync, lalu masuk dengan akun Google yang sama di HP & Tablet.',
-      'Pilih Mode Bisnis (untuk klien/brand) atau Mode Personal Brand (sudut pandang orang pertama founder/kreator), gunakan Auto-Ingest URL, atur Identitas Visual, dan isi Showcase Vault.',
-      'Tetap tersedia tombol "Backup & Restore (.json)" di Brand Brain untuk arsip manual — memulihkan backup saat Cloud Sync aktif juga langsung memperbarui semua perangkat.',
+      'Klik "Sign in with Google" di bar atas untuk menyinkronkan Brand Brain, Content Queue, Kampanye, Kalender 30 Hari, dan Webhook secara real-time lintas perangkat.',
+      'Klik tombol "Mode Tim" untuk mengundang email Google Asisten (Editor — bisa edit Queue, Kalender, Visual & Kampanye tanpa akses Webhook/hapus Brand) atau Klien (Viewer — baca saja), lengkap dengan cabut akses instan.',
+      'Pilih Mode Bisnis atau Mode Personal Brand di Brand Brain, gunakan Auto-Ingest URL, atur Identitas Visual, isi Showcase Vault, atau ekspor Backup .json kapan saja.',
     ],
     actionLabel: 'Buka Brand Brain',
     targetTab: 'brand',

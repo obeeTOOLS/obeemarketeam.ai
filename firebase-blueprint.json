@@ -19,6 +19,11 @@
           "pattern": "^[a-zA-Z0-9_\\-]+$",
           "description": "Currently selected Brand Brain ID."
         },
+        "workspaceName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Friendly display name for the shared studio/team workspace."
+        },
         "driveFolderId": {
           "type": "string",
           "maxLength": 128,
@@ -367,28 +372,178 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "WorkspaceMembershipDoc": {
+      "title": "WorkspaceMembershipDoc",
+      "description": "PII-isolated invitation and membership directory entry connecting a workspace owner and an invited assistant/viewer email.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workspaceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "memberEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "memberUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "memberName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["editor", "viewer"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "active", "revoked"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "workspaceId",
+        "ownerId",
+        "workspaceName",
+        "ownerName",
+        "memberEmail",
+        "memberUid",
+        "memberName",
+        "role",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkspaceMemberDoc": {
+      "title": "WorkspaceMemberDoc",
+      "description": "Active team member RBAC gate document keyed by Firebase Auth UID under a shared workspace.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "membershipId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["editor", "viewer"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "workspaceId",
+        "ownerId",
+        "membershipId",
+        "email",
+        "displayName",
+        "role",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/workspaces/{userId}": {
       "schema": { "$ref": "#/entities/WorkspaceMeta" },
-      "description": "Root workspace metadata document for a single authenticated user."
+      "description": "Root workspace metadata document owned by userId and readable by active team members."
+    },
+    "/workspaces/{userId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/WorkspaceMemberDoc" },
+      "description": "Master RBAC membership gate for active team collaborators (editor/viewer) of workspace userId."
     },
     "/workspaces/{userId}/brands/{brandId}": {
       "schema": { "$ref": "#/entities/BrandBrainDoc" },
-      "description": "Brand Brain profiles owned by userId."
+      "description": "Brand Brain profiles owned by userId and shared with active workspace members."
     },
     "/workspaces/{userId}/queue/{itemId}": {
       "schema": { "$ref": "#/entities/ContentQueueItemDoc" },
-      "description": "24/7 Content Queue items owned by userId."
+      "description": "24/7 Content Queue items owned by userId and collaborated on by active editors."
     },
     "/workspaces/{userId}/campaigns/{campaignId}": {
       "schema": { "$ref": "#/entities/CampaignKitDoc" },
-      "description": "Generated multi-agent Campaign Kits owned by userId."
+      "description": "Generated multi-agent Campaign Kits owned by userId and collaborated on by active editors."
     },
     "/workspaces/{userId}/calendars/{brandId}": {
       "schema": { "$ref": "#/entities/ContentCalendarDoc" },
-      "description": "30-Day AI Content Calendars keyed by brandId, owned by userId."
+      "description": "30-Day AI Content Calendars keyed by brandId, owned by userId and collaborated on by active editors."
+    },
+    "/workspaceMemberships/{membershipId}": {
+      "schema": { "$ref": "#/entities/WorkspaceMembershipDoc" },
+      "description": "PII-isolated invitation and membership directory for discovering shared workspaces by verified email."
     }
   }
 }
+
