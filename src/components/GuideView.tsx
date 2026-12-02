@@ -168,6 +168,105 @@ const AGENT_ROLES = [
   },
 ];
 
+const PAID_METRICS_GLOSSARY = [
+  {
+    term: 'Ad Spend',
+    meaning: 'Total biaya iklan yang dikeluarkan pada kampanye tersebut.',
+    benchmark: 'Bandingkan dengan ROAS untuk menilai untung/rugi.',
+  },
+  {
+    term: 'CTR (%)',
+    meaning: 'Click-Through Rate — persentase orang yang mengklik iklan setelah melihatnya (Klik ÷ Tayangan).',
+    benchmark: '<1% hook/visual lemah · 1,5%–3%+ sehat.',
+  },
+  {
+    term: 'CPC',
+    meaning: 'Cost Per Click — biaya rata-rata untuk 1 kali klik iklan.',
+    benchmark: 'Makin kecil makin hemat; CPC mahal + CTR rendah → perbaiki visual/hook.',
+  },
+  {
+    term: 'Engagement (%)',
+    meaning: 'Persentase interaksi (like, komentar, share, save, klik) dibanding total tayangan.',
+    benchmark: 'Mengukur apakah pesan iklan relevan dengan target audiens.',
+  },
+  {
+    term: 'Conv. Rate (%)',
+    meaning: 'Conversion Rate (CVR) — persentase klik yang benar-benar jadi aksi utama (beli, form, WA).',
+    benchmark: 'CTR tinggi tapi CVR <1,5% → masalah di landing page, harga, atau alur checkout.',
+  },
+  {
+    term: 'ROAS (x)',
+    meaning: 'Return on Ad Spend — kelipatan omzet dibanding biaya iklan (Omzet ÷ Ad Spend).',
+    benchmark: '<1x rugi iklan · 2x–3x+ umumnya mulai sehat (tergantung margin).',
+  },
+  {
+    term: 'Frekuensi',
+    meaning: 'Rata-rata berapa kali 1 orang yang sama melihat iklan tersebut.',
+    benchmark: '>3,0–3,5 disertai penurunan CTR menandakan audiens jenuh (ganti materi iklan).',
+  },
+];
+
+const ORGANIC_METRICS_GLOSSARY = [
+  {
+    term: 'Total Views',
+    meaning: 'Total jumlah penayangan konten organik (Reels, TikTok, Shorts, Carousel).',
+    benchmark: 'Pantau bersama Non-Follower Reach untuk melihat daya jangkau baru.',
+  },
+  {
+    term: '3s Hold Rate (%)',
+    meaning: 'Persentase penonton yang bertahan melewati 3 detik pertama tanpa swipe.',
+    benchmark: '<55% ditandai merah (Perlu Re-Hook) · ≥60% hook pembuka kuat.',
+  },
+  {
+    term: 'Avg Watch (%)',
+    meaning: 'Rata-rata persentase durasi video yang ditonton audiens hingga selesai.',
+    benchmark: 'Hold Rate tinggi tapi Avg Watch <35% → isi tengah terlalu panjang/lambat.',
+  },
+  {
+    term: 'Non-Follower Reach (%)',
+    meaning: 'Persentase penonton yang berasal dari audiens baru (bukan pengikut akun).',
+    benchmark: '>40%–50% menandakan algoritma aktif mendorong konten ke audiens baru.',
+  },
+  {
+    term: 'DM Shares / 1K Views',
+    meaning: 'Rata-rata berapa kali konten dibagikan lewat DM per 1.000 penayangan.',
+    benchmark: 'Sinyal viralitas terkuat; 5–10+ per 1K views berpeluang naik jangkauan.',
+  },
+  {
+    term: 'Saves & Save Rate (%)',
+    meaning: 'Jumlah & persentase penonton yang menyimpan konten (Saves ÷ Views).',
+    benchmark: 'Save Rate >1%–2% menunjukkan konten edukatif dan bernilai tinggi.',
+  },
+  {
+    term: 'Profile → Follow Conv.',
+    meaning: 'Persentase pengunjung profil yang akhirnya menekan tombol Follow.',
+    benchmark: 'Profile Visits tinggi tapi konversi <8%–10% → rapikan Bio, Highlight, & Grid.',
+  },
+];
+
+const AUDIT_READING_STEPS = [
+  {
+    code: '01',
+    title: 'Overall Health & Ringkasan',
+    desc: 'Status cepat apakah performa sehat, perlu optimasi ringan, atau butuh perbaikan segera.',
+  },
+  {
+    code: '02',
+    title: 'Severity High (Bottleneck)',
+    desc: 'Prioritaskan baris berwarna merah (High) di tabel diagnosis karena itulah titik kebocoran terbesar.',
+  },
+  {
+    code: '03',
+    title: 'Variant A vs Variant B',
+    desc: 'Bandingkan materi lama (Kontrol A) dengan usulan uji tanding (Challenger B) berdasarkan KPI utamanya.',
+  },
+  {
+    code: '04',
+    title: 'Closed-Loop 1 Klik & PDF',
+    desc: 'Ubah hasil audit jadi Iklan Challenger / 3 Script Re-Hook, lalu cetak ke Laporan PDF Klien A4.',
+  },
+];
+
 export function GuideView({ onNavigate }: GuideViewProps) {
   return (
     <div className="max-w-6xl mx-auto space-y-6">
@@ -285,6 +384,113 @@ export function GuideView({ onNavigate }: GuideViewProps) {
                     </span>
                   </div>
                   <p className="text-xs text-[#475569] leading-relaxed">{stage.meaning}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Metrics Glossary & Data Reading Guide (Paid Ads + Organic Post-Publish Lab) */}
+          <div className="pt-6 border-t border-[#E6DFD5] space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-[#162A47]">
+                  Kamus Istilah &amp; Cara Membaca Data (Dashboard &amp; Campaign Analyst)
+                </h2>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  Panduan cepat membaca angka iklan berbayar (Paid Ads), konten organik (Post-Publish Lab), dan hasil audit AI bersama tim maupun klien.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('analyst')}
+                className="text-xs font-semibold text-[#1A7A62] hover:underline self-start sm:self-auto whitespace-nowrap"
+              >
+                Buka Dashboard &amp; Analyst →
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {/* Paid Ads Glossary Table */}
+              <div className="border border-[#E6DFD5] rounded-xl overflow-hidden">
+                <div className="px-4 py-2.5 bg-[#162A47] text-white text-xs font-bold flex items-center justify-between gap-2">
+                  <span>Mode Iklan &amp; Funnel (Paid Ads)</span>
+                  <span className="font-mono text-[11px] text-[#5EEAD4]">Meta &amp; Google Ads</span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-[#FAF6F0] border-b border-[#E6DFD5] text-[#475569]">
+                        <th className="py-2 px-3.5 font-semibold whitespace-nowrap">Istilah</th>
+                        <th className="py-2 px-3.5 font-semibold">Arti &amp; Cara Membaca</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E6DFD5]">
+                      {PAID_METRICS_GLOSSARY.map((item) => (
+                        <tr key={item.term} className="hover:bg-[#FAF6F0]/60">
+                          <td className="py-2.5 px-3.5 font-mono font-bold text-[#162A47] whitespace-nowrap align-top">
+                            {item.term}
+                          </td>
+                          <td className="py-2.5 px-3.5 space-y-0.5 align-top">
+                            <div className="text-[#162A47] leading-snug">{item.meaning}</div>
+                            <div className="text-[11px] text-[#1A7A62] font-medium leading-snug">
+                              Patokan: {item.benchmark}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Organic Creator Post-Publish Lab Glossary Table */}
+              <div className="border border-[#E6DFD5] rounded-xl overflow-hidden">
+                <div className="px-4 py-2.5 bg-[#1A7A62] text-white text-xs font-bold flex items-center justify-between gap-2">
+                  <span>Mode Organik Kreator (Post-Publish Lab)</span>
+                  <span className="font-mono text-[11px] text-[#CCFBF1]">Reels, TikTok &amp; Shorts</span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-[#FAF6F0] border-b border-[#E6DFD5] text-[#475569]">
+                        <th className="py-2 px-3.5 font-semibold whitespace-nowrap">Istilah</th>
+                        <th className="py-2 px-3.5 font-semibold">Arti &amp; Cara Membaca</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E6DFD5]">
+                      {ORGANIC_METRICS_GLOSSARY.map((item) => (
+                        <tr key={item.term} className="hover:bg-[#FAF6F0]/60">
+                          <td className="py-2.5 px-3.5 font-mono font-bold text-[#162A47] whitespace-nowrap align-top">
+                            {item.term}
+                          </td>
+                          <td className="py-2.5 px-3.5 space-y-0.5 align-top">
+                            <div className="text-[#162A47] leading-snug">{item.meaning}</div>
+                            <div className="text-[11px] text-[#D26D14] font-medium leading-snug">
+                              Patokan: {item.benchmark}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            {/* 4-Step Audit Reading Strip */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {AUDIT_READING_STEPS.map((item) => (
+                <div
+                  key={item.code}
+                  className="p-3.5 bg-[#FAF6F0]/80 border border-[#E6DFD5] rounded-xl space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#162A47]">{item.title}</span>
+                    <span className="font-mono text-[11px] font-semibold text-[#D26D14] tabular-nums">
+                      {item.code}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#475569] leading-relaxed">{item.desc}</p>
                 </div>
               ))}
             </div>
