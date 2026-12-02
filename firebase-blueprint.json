@@ -513,6 +513,88 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PerformanceReportDoc": {
+      "title": "PerformanceReportDoc",
+      "description": "Cloud-synced Post-Publish Lab or Paid Ads performance audit report attached to a brand/client inside the workspace.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "brandId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "brandName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["paid", "organic"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "channel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "periodLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "metricsSummary": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "paidMetrics": {
+          "type": "object"
+        },
+        "organicMetrics": {
+          "type": "object"
+        },
+        "analysis": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "brandId",
+        "brandName",
+        "mode",
+        "title",
+        "channel",
+        "periodLabel",
+        "metricsSummary",
+        "analysis",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -539,6 +621,10 @@
     "/workspaces/{userId}/calendars/{brandId}": {
       "schema": { "$ref": "#/entities/ContentCalendarDoc" },
       "description": "30-Day AI Content Calendars keyed by brandId, owned by userId and collaborated on by active editors."
+    },
+    "/workspaces/{userId}/performanceReports/{reportId}": {
+      "schema": { "$ref": "#/entities/PerformanceReportDoc" },
+      "description": "Cloud-synced Post-Publish Lab and Paid Ads audit reports owned by userId and collaborated on by active editors."
     },
     "/workspaceMemberships/{membershipId}": {
       "schema": { "$ref": "#/entities/WorkspaceMembershipDoc" },

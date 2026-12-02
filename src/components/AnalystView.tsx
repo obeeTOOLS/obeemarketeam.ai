@@ -5,11 +5,14 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  FileText,
+  LayoutDashboard,
   Loader2,
   Megaphone,
   MonitorPlay,
   Play,
   PlusCircle,
+  Printer,
   RotateCcw,
   Sparkles,
   Upload,
@@ -29,6 +32,7 @@ import {
   buildQueueItemFromOrganicRehook,
   exportJsonFile,
 } from '../lib/exporters';
+import type { ReportTimeframe } from '../lib/progressAnalytics';
 import {
   SAMPLE_METRICS_PRESETS,
   SAMPLE_ORGANIC_METRICS_PRESET,
@@ -42,13 +46,22 @@ import {
   type OutputLanguage,
   type ParsedCsvCampaignRow,
   type PerformanceAdsOutput,
+  type PerformanceReportRecord,
 } from '../shared/marketingTypes';
+import { ClientReportPrintModal } from './ClientReportPrintModal';
+import { ProgressDashboardPanel } from './ProgressDashboardPanel';
 import { RefineBar } from './RefineBar';
 import { TeleprompterModal } from './TeleprompterModal';
 
 interface AnalystViewProps {
+  brands?: BrandBrain[];
   activeBrand: BrandBrain;
   queueItems?: ContentQueueItem[];
+  performanceReports?: PerformanceReportRecord[];
+  workspaceName?: string;
+  canEdit?: boolean;
+  onSavePerformanceReport?: (report: PerformanceReportRecord) => void;
+  onDeletePerformanceReport?: (reportId: string) => void;
   onAddQueueItems: (items: ContentQueueItem[]) => void;
   onNotify: (message: string) => void;
 }
@@ -63,11 +76,23 @@ const ORGANIC_PLATFORMS = [
 ];
 
 export function AnalystView({
+  brands = [],
   activeBrand,
   queueItems = [],
+  performanceReports = [],
+  workspaceName = 'Marketeam AI Studio',
+  canEdit = true,
+  onSavePerformanceReport,
+  onDeletePerformanceReport,
   onAddQueueItems,
   onNotify,
 }: AnalystViewProps) {
+  const [sectionTab, setSectionTab] = useState<'dashboard' | 'lab'>('dashboard');
+  const [dashboardBrandFilter, setDashboardBrandFilter] = useState<string>('ALL');
+  const [reportTimeframe, setReportTimeframe] = useState<ReportTimeframe>('30d');
+  const [printModalBrandFilter, setPrintModalBrandFilter] = useState<string | null>(null);
+  const [activeReportId, setActiveReportId] = useState<string | null>(null);
+
   const [analystMode, setAnalystMode] = useState<'paid' | 'organic'>('paid');
   const [metrics, setMetrics] = useState<CampaignMetricsInput>(SAMPLE_METRICS_PRESETS[0]);
   const [organicMetrics, setOrganicMetrics] = useState<OrganicMetricsInput>(
@@ -100,6 +125,71 @@ export function AnalystView({
   const [rehookResult, setRehookResult] = useState<OrganicRehookOutput | null>(null);
   const [rehookError, setRehookError] = useState<string | null>(null);
   const [teleprompterRehookIdx, setTeleprompterRehookIdx] = useState<number | null>(null);
+
+  const effectiveBrands = useMemo(
+    () => (brands.length > 0 ? brands : [activeBrand]),
+    [brands, activeBrand]
+  );
+
+  function buildAuditMetricsSummary(
+    mode: 'paid' | 'organic',
+    paid: CampaignMetricsInput,
+    org: OrganicMetricsInput
+  ): string {
+    if (mode === 'organic') {
+      return `Views ${org.views.toLocaleString('id-ID')} · 3s Hold ${org.holdRate3s}% · Avg Watch ${org.avgWatchPct}% · Non-Follower ${org.nonFollowerPct}% · Shares ${org.dmShares} · Saves ${org.saves}`;
+    }
+    return `CTR ${paid.ctr}% · CPC ${paid.currency} ${paid.cpc.toLocaleString('id-ID')} · ROAS ${paid.roas}x · CVR ${paid.conversionRate}% · Spend ${paid.currency} ${paid.adSpend.toLocaleString('id-ID')}`;
+  }
+
+  function persistAnalysisToCloud(
+    mode: 'paid' | 'organic',
+    result: CampaignAnalysisOutput,
+    existingId?: string | null
+  ): string {
+    const nowIso = new Date().toISOString();
+    const id = existingId || `rep_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const periodLabel = new Date().toLocaleDateString('id-ID', {
+      month: 'long',
+      year: 'numeric',
+    });
+    const record: PerformanceReportRecord = {
+      id,
+      brandId: activeBrand.id,
+      brandName: activeBrand.brandName,
+      mode,
+      title: mode === 'organic' ? organicMetrics.contentTitle : metrics.campaignTitle,
+      channel: mode === 'organic' ? organicMetrics.platform : metrics.channel,
+      periodLabel,
+      metricsSummary: buildAuditMetricsSummary(mode, metrics, organicMetrics),
+      paidMetrics: mode === 'paid' ? { ...metrics } : undefined,
+      organicMetrics: mode === 'organic' ? { ...organicMetrics } : undefined,
+      analysis: result,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    if (canEdit && onSavePerformanceReport) {
+      onSavePerformanceReport(record);
+    }
+    return id;
+  }
+
+  function handleInspectSavedReport(report: PerformanceReportRecord) {
+    setSectionTab('lab');
+    setAnalystMode(report.mode);
+    setActiveReportId(report.id);
+    if (report.mode === 'organic' && report.organicMetrics) {
+      setOrganicMetrics(report.organicMetrics);
+    } else if (report.mode === 'paid' && report.paidMetrics) {
+      setMetrics(report.paidMetrics);
+    }
+    setAnalysis(report.analysis);
+    setChallengerAds(null);
+    setRehookResult(null);
+    setRevisionCount(0);
+    setError(null);
+    onNotify(`Audit "${report.title}" dimuat dari riwayat Cloud.`);
+  }
 
   function updateField<K extends keyof CampaignMetricsInput>(
     key: K,
@@ -176,7 +266,13 @@ export function AnalystView({
       });
       setAnalysis(res.data);
       setRevisionCount(0);
-      onNotify('Analisis performa konten organik & rencana eksperimen hook selesai dibuat.');
+      const savedId = persistAnalysisToCloud('organic', res.data, null);
+      setActiveReportId(savedId);
+      onNotify(
+        canEdit
+          ? 'Analisis performa konten organik selesai & otomatis tersimpan ke riwayat Cloud.'
+          : 'Analisis performa konten organik & rencana eksperimen hook selesai dibuat.'
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menganalisis performa konten organik.');
     } finally {
@@ -272,7 +368,13 @@ export function AnalystView({
       });
       setAnalysis(res.data);
       setRevisionCount(0);
-      onNotify('Audit performa kampanye dan rencana A/B testing selesai dibuat.');
+      const savedId = persistAnalysisToCloud('paid', res.data, null);
+      setActiveReportId(savedId);
+      onNotify(
+        canEdit
+          ? 'Audit performa kampanye selesai & otomatis tersimpan ke riwayat Cloud.'
+          : 'Audit performa kampanye dan rencana A/B testing selesai dibuat.'
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menganalisis performa kampanye.');
     } finally {
@@ -333,7 +435,10 @@ export function AnalystView({
       });
       setAnalysis(res.data);
       setRevisionCount((c) => c + 1);
-      onNotify('Revisi laporan analisis selesai diterapkan.');
+      if (activeReportId) {
+        persistAnalysisToCloud(analystMode, res.data, activeReportId);
+      }
+      onNotify('Revisi laporan analisis selesai diterapkan & diperbarui di Cloud.');
     } catch (err) {
       setRevisionError(err instanceof Error ? err.message : 'Gagal merevisi analisis.');
     } finally {
@@ -354,92 +459,149 @@ export function AnalystView({
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
+      {/* Top Executive Header & Workspace Switcher (Progress Dashboard vs Post-Publish Lab) */}
       <section className="bg-white border border-[#E6DFD5] rounded-2xl overflow-hidden shadow-[0_2px_12px_rgba(22,42,71,0.05)]">
         <div className="bg-[#162A47] px-6 py-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
-              Campaign Analyst & Closed-Loop Optimizer
+              Dashboard Progres Klien &amp; Campaign Analyst
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 mt-1">
-              Agent 5 (<span className="font-mono text-xs text-[#5EEAD4]">gemini-4-hydrogen · Deep</span>) — unggah CSV Meta/Google Ads atau isi metrik mentah, diagnosis bottleneck, lalu lahirkan iklan Challenger dalam 1 klik.
+              Pantau progres produksi lintas klien, cetak Laporan PDF A4 siap kirim, dan jalankan audit performa AI (<span className="font-mono text-xs text-[#5EEAD4]">Post-Publish Lab &amp; Paid Ads</span>).
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {analystMode === 'paid' ? (
-              SAMPLE_METRICS_PRESETS.map((preset, idx) => (
+            <button
+              type="button"
+              onClick={() =>
+                setPrintModalBrandFilter(
+                  sectionTab === 'dashboard' ? dashboardBrandFilter : activeBrand.brandName
+                )
+              }
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg whitespace-nowrap"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Laporan PDF Klien</span>
+            </button>
+            {sectionTab === 'lab' &&
+              (analystMode === 'paid' ? (
+                SAMPLE_METRICS_PRESETS.map((preset, idx) => (
+                  <button
+                    key={preset.campaignTitle}
+                    type="button"
+                    onClick={() => {
+                      setMetrics(preset);
+                      setCsvRows([]);
+                    }}
+                    className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-white bg-[#233D63] hover:bg-[#2C4B78] border border-[#355582] rounded-lg whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Skenario {idx + 1}</span>
+                  </button>
+                ))
+              ) : (
                 <button
-                  key={preset.campaignTitle}
                   type="button"
                   onClick={() => {
-                    setMetrics(preset);
-                    setCsvRows([]);
+                    setOrganicMetrics(SAMPLE_ORGANIC_METRICS_PRESET);
+                    setSelectedOrganicQueueId('');
                   }}
-                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium text-white bg-[#233D63] hover:bg-[#2C4B78] border border-[#355582] rounded-lg whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-white bg-[#233D63] hover:bg-[#2C4B78] border border-[#355582] rounded-lg whitespace-nowrap"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Skenario {idx + 1}</span>
+                  <span>Muat Contoh Reels</span>
                 </button>
-              ))
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setOrganicMetrics(SAMPLE_ORGANIC_METRICS_PRESET);
-                  setSelectedOrganicQueueId('');
-                }}
-                className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium text-white bg-[#233D63] hover:bg-[#2C4B78] border border-[#355582] rounded-lg whitespace-nowrap"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Muat Contoh Reels</span>
-              </button>
-            )}
+              ))}
           </div>
         </div>
 
-        {/* Mode Switcher: Paid Ads Funnel vs Organic Creator Post-Publish Lab */}
-        <div className="px-6 py-3 bg-white border-b border-[#E6DFD5] flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex p-1 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg">
+        {/* Primary Section Switcher */}
+        <div className="px-6 py-3 bg-[#FAF6F0] border-b border-[#E6DFD5] flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex p-1 bg-white border border-[#DDD4C7] rounded-lg">
             <button
               type="button"
-              onClick={() => {
-                setAnalystMode('paid');
-                setError(null);
-              }}
+              onClick={() => setSectionTab('dashboard')}
               className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                analystMode === 'paid'
+                sectionTab === 'dashboard'
                   ? 'bg-[#162A47] text-white'
                   : 'text-[#475569] hover:text-[#162A47]'
               }`}
             >
-              <Megaphone className="w-3.5 h-3.5" />
-              <span>Iklan &amp; Funnel (Paid Ads)</span>
+              <LayoutDashboard className="w-3.5 h-3.5" />
+              <span>Dashboard Progres &amp; Klien</span>
             </button>
             <button
               type="button"
-              onClick={() => {
-                setAnalystMode('organic');
-                setError(null);
-                setChallengerAds(null);
-              }}
+              onClick={() => setSectionTab('lab')}
               className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                analystMode === 'organic'
+                sectionTab === 'lab'
                   ? 'bg-[#1A7A62] text-white'
                   : 'text-[#475569] hover:text-[#162A47]'
               }`}
             >
               <BarChart3 className="w-3.5 h-3.5" />
-              <span>Organik Kreator (Post-Publish Lab)</span>
+              <span>Post-Publish Lab &amp; Audit AI</span>
+              {performanceReports.length > 0 && (
+                <span className="font-mono text-[11px] opacity-85 tabular-nums">
+                  ({performanceReports.length})
+                </span>
+              )}
             </button>
           </div>
+
           <span className="text-xs text-[#64748B]">
-            {analystMode === 'paid'
-              ? 'Audit CTR, CPC, ROAS, CSV Meta/Google Ads & buat iklan Challenger'
-              : 'Audit 3s Hold Rate, Avg Watch %, Non-Follower Reach, DM Shares & Saves'}
+            {sectionTab === 'dashboard'
+              ? 'Ringkasan capaian semua brand, ritme mingguan, & cetak laporan PDF A4'
+              : `Audit AI untuk Brand aktif: ${activeBrand.brandName} (otomatis tersimpan ke Cloud)`}
           </span>
         </div>
 
-        {analystMode === 'organic' && (
+        {/* Mode Switcher: Paid Ads Funnel vs Organic Creator Post-Publish Lab (Lab Tab Only) */}
+        {sectionTab === 'lab' && (
+          <div className="px-6 py-3 bg-white border-b border-[#E6DFD5] flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex p-1 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg">
+              <button
+                type="button"
+                onClick={() => {
+                  setAnalystMode('paid');
+                  setError(null);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  analystMode === 'paid'
+                    ? 'bg-[#162A47] text-white'
+                    : 'text-[#475569] hover:text-[#162A47]'
+                }`}
+              >
+                <Megaphone className="w-3.5 h-3.5" />
+                <span>Iklan &amp; Funnel (Paid Ads)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAnalystMode('organic');
+                  setError(null);
+                  setChallengerAds(null);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  analystMode === 'organic'
+                    ? 'bg-[#1A7A62] text-white'
+                    : 'text-[#475569] hover:text-[#162A47]'
+                }`}
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                <span>Organik Kreator (Post-Publish Lab)</span>
+              </button>
+            </div>
+            <span className="text-xs text-[#64748B]">
+              {analystMode === 'paid'
+                ? 'Audit CTR, CPC, ROAS, CSV Meta/Google Ads & buat iklan Challenger'
+                : 'Audit 3s Hold Rate, Avg Watch %, Non-Follower Reach, DM Shares & Saves'}
+            </span>
+          </div>
+        )}
+
+        {sectionTab === 'lab' && analystMode === 'organic' && (
           <form onSubmit={handleAnalyzeOrganic} className="p-6 space-y-5">
             {publishedBrandQueueItems.length > 0 && (
               <div className="p-3.5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl space-y-2">
@@ -722,7 +884,7 @@ export function AnalystView({
           </form>
         )}
 
-        {analystMode === 'paid' && (
+        {sectionTab === 'lab' && analystMode === 'paid' && (
           <>
         {/* CSV Upload & Row Picker Strip */}
         <div className="px-6 py-4 bg-[#FAF6F0] border-b border-[#E6DFD5] space-y-3">
@@ -1022,7 +1184,30 @@ export function AnalystView({
         )}
       </section>
 
-      {analysis && (
+      {sectionTab === 'dashboard' && (
+        <ProgressDashboardPanel
+          brands={effectiveBrands}
+          queueItems={queueItems}
+          performanceReports={performanceReports}
+          selectedBrandFilter={dashboardBrandFilter}
+          onChangeBrandFilter={setDashboardBrandFilter}
+          timeframe={reportTimeframe}
+          onChangeTimeframe={setReportTimeframe}
+          canEdit={canEdit}
+          onOpenPrintReport={(brandFilter) => setPrintModalBrandFilter(brandFilter)}
+          onInspectAuditReport={handleInspectSavedReport}
+          onDeleteAuditReport={(id) => {
+            onDeletePerformanceReport?.(id);
+            if (activeReportId === id) {
+              setActiveReportId(null);
+            }
+            onNotify('Riwayat audit performa dihapus dari Cloud.');
+          }}
+          onGoToAuditLab={() => setSectionTab('lab')}
+        />
+      )}
+
+      {sectionTab === 'lab' && analysis && (
         <div className="bg-white border border-[#E6DFD5] rounded-2xl p-6 space-y-6 shadow-[0_2px_12px_rgba(22,42,71,0.05)]">
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-[#E6DFD5]">
             <div>
@@ -1086,6 +1271,14 @@ export function AnalystView({
                   )}
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => setPrintModalBrandFilter(activeBrand.brandName)}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#EFE6DA] border border-[#DDD4C7] rounded-lg whitespace-nowrap"
+              >
+                <FileText className="w-3.5 h-3.5 text-[#1A7A62]" />
+                <span>Cetak PDF Klien</span>
+              </button>
               <button
                 type="button"
                 onClick={() =>
@@ -1505,6 +1698,18 @@ export function AnalystView({
             onClose={() => setTeleprompterRehookIdx(null)}
           />
         )}
+      {printModalBrandFilter !== null && (
+        <ClientReportPrintModal
+          workspaceName={workspaceName}
+          brands={effectiveBrands}
+          queueItems={queueItems}
+          performanceReports={performanceReports}
+          initialBrandFilter={printModalBrandFilter}
+          initialTimeframe={reportTimeframe}
+          onClose={() => setPrintModalBrandFilter(null)}
+          onNotify={onNotify}
+        />
+      )}
     </div>
   );
 }

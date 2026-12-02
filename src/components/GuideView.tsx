@@ -87,16 +87,16 @@ const WORKFLOW_STEPS: Array<{
   },
   {
     step: 'Langkah 06',
-    title: 'Closed-Loop Audit: Paid Ads & Organik 3 Variasi Re-Hook',
+    title: 'Dashboard Progres Lintas Klien, Laporan PDF A4 & Audit AI',
     accent: 'orange',
     description:
-      'Tutup siklus konten dengan data nyata pasca-tayang agar eksperimen iklan Challenger dan script Re-Hook berikutnya langsung siap eksekusi.',
+      'Pantau progres konten semua klien dalam 1 dashboard, cetak Laporan Performa PDF A4 siap kirim, dan simpan riwayat audit Post-Publish Lab otomatis di Cloud.',
     howTo: [
-      'Mode Iklan & Funnel (Paid Ads): unggah CSV Meta/Google Ads atau isi CTR/CPC/ROAS, lalu klik "Generate Paket Iklan Optimasi" (Challenger Ads).',
-      'Mode Organik Kreator (Post-Publish Lab): pilih konten Published dari Queue, isi 3s Hold Rate, Avg Watch %, Non-Follower Reach, DM Shares, Saves, & Follows.',
-      'Klik "Generate 3 Script Re-Hook" (atau per A/B Test) untuk langsung melahirkan 3 variasi naskah pembuka baru yang bisa langsung dibaca di Teleprompter atau dikirim 1-klik ke Content Queue.',
+      'Di tab Campaign Analyst → Dashboard Progres & Klien: filter per klien & periode (7/30 hari, bulan ini, semua), pantau grafik ritme mingguan, distribusi kanal, dan matriks penyelesaian lintas klien.',
+      'Klik "Laporan PDF Klien" (atau tombol Laporan PDF di baris klien mana saja) untuk mengedit Catatan Eksekutif, mencetak/simpan PDF A4 rapi, atau menyalin Ringkasan WA siap kirim ke klien.',
+      'Di tab Post-Publish Lab & Audit AI: jalankan audit Paid Ads (CSV/Challenger Ads) atau Organik Kreator (3s Hold Rate → 3 Script Re-Hook) — seluruh hasil audit otomatis tersimpan di Cloud & ikut masuk ke Laporan PDF klien.',
     ],
-    actionLabel: 'Buka Campaign Analyst',
+    actionLabel: 'Buka Dashboard & Analyst',
     targetTab: 'analyst',
   },
 ];

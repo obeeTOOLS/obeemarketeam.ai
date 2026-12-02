@@ -399,6 +399,55 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPerformanceReport(data, userId, reportId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'brandId',
+          'brandName',
+          'mode',
+          'title',
+          'channel',
+          'periodLabel',
+          'metricsSummary',
+          'analysis',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'brandId',
+          'brandName',
+          'mode',
+          'title',
+          'channel',
+          'periodLabel',
+          'metricsSummary',
+          'paidMetrics',
+          'organicMetrics',
+          'analysis',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == reportId
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.brandId is string && data.brandId.size() >= 1 && data.brandId.size() <= 128
+        && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 120
+        && data.mode in ['paid', 'organic']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 300
+        && data.channel is string && data.channel.size() >= 1 && data.channel.size() <= 120
+        && data.periodLabel is string && data.periodLabel.size() <= 80
+        && data.metricsSummary is string && data.metricsSummary.size() <= 500
+        && isOptionalMap(data, 'paidMetrics')
+        && isOptionalMap(data, 'organicMetrics')
+        && data.analysis is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Top-Level PII-Isolated Workspace Memberships & Invites ---
     match /workspaceMemberships/{membershipId} {
       allow get: if isVerifiedUser()
@@ -727,6 +776,43 @@ service cloud.firestore {
         allow delete: if isVerifiedOwner(userId)
           && isValidId(brandId)
           && existing().ownerId == request.auth.uid
+          && workspaceExists(userId);
+      }
+
+      // --- Subcollection: Post-Publish Lab & Paid Ads Performance Audit Reports ---
+      match /performanceReports/{reportId} {
+        allow get: if canReadWorkspace(userId) && isValidId(reportId) && existing().ownerId == userId;
+        allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
+        allow create: if canEditWorkspace(userId)
+          && isValidId(reportId)
+          && isValidPerformanceReport(incoming(), userId, reportId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && workspaceExistsOrCreated(userId);
+        allow update: if canEditWorkspace(userId)
+          && isValidId(reportId)
+          && isValidPerformanceReport(incoming(), userId, reportId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && workspaceExists(userId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'brandId',
+            'brandName',
+            'mode',
+            'title',
+            'channel',
+            'periodLabel',
+            'metricsSummary',
+            'paidMetrics',
+            'organicMetrics',
+            'analysis',
+            'updatedAt'
+          ]);
+        allow delete: if canEditWorkspace(userId)
+          && isValidId(reportId)
+          && existing().ownerId == userId
           && workspaceExists(userId);
       }
     }

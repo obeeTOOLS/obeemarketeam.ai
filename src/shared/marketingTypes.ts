@@ -475,6 +475,24 @@ export interface CampaignAnalysisOutput {
   priorityActionPlan: string[];
 }
 
+export type PerformanceAuditMode = 'paid' | 'organic';
+
+export interface PerformanceReportRecord {
+  id: string;
+  brandId: string;
+  brandName: string;
+  mode: PerformanceAuditMode;
+  title: string;
+  channel: string;
+  periodLabel: string;
+  metricsSummary: string;
+  paidMetrics?: CampaignMetricsInput;
+  organicMetrics?: OrganicMetricsInput;
+  analysis: CampaignAnalysisOutput;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface CampaignKit {
   id: string;
   brandId: string;

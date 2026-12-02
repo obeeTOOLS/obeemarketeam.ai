@@ -5,6 +5,7 @@ import {
   type CampaignKit,
   type ContentCalendarOutput,
   type ContentQueueItem,
+  type PerformanceReportRecord,
   type WebhookConfig,
   type WebhookDispatchLog,
   type WebhookProfilesStore,
@@ -16,6 +17,7 @@ const STORAGE_KEYS = {
   campaigns: 'marketeam_ai_campaigns_v1',
   queue: 'marketeam_ai_queue_v1',
   calendars: 'marketeam_ai_calendars_v1',
+  performanceReports: 'marketeam_ai_performance_reports_v1',
   webhookConfig: 'marketeam_ai_webhook_config_v1',
   webhookProfiles: 'marketeam_ai_webhook_profiles_v2',
   webhookLogs: 'marketeam_ai_webhook_logs_v1',
@@ -85,6 +87,15 @@ export function loadCalendarsByBrand(): Record<string, ContentCalendarOutput> {
 
 export function saveCalendarsByBrand(map: Record<string, ContentCalendarOutput>): void {
   safeWrite(STORAGE_KEYS.calendars, map);
+}
+
+export function loadPerformanceReports(): PerformanceReportRecord[] {
+  const stored = safeRead<PerformanceReportRecord[]>(STORAGE_KEYS.performanceReports, []);
+  return Array.isArray(stored) ? stored : [];
+}
+
+export function savePerformanceReports(reports: PerformanceReportRecord[]): void {
+  safeWrite(STORAGE_KEYS.performanceReports, reports.slice(0, 60));
 }
 
 function sanitizeStoredWebhookConfig(raw: Partial<WebhookConfig> | undefined): WebhookConfig {
@@ -190,6 +201,7 @@ export interface WorkspaceBackupSnapshot {
   campaigns: CampaignKit[];
   queue: ContentQueueItem[];
   calendarsByBrand: Record<string, ContentCalendarOutput>;
+  performanceReports?: PerformanceReportRecord[];
   webhookProfiles: WebhookProfilesStore;
 }
 
@@ -198,6 +210,7 @@ export function buildWorkspaceBackupSnapshot(current?: {
   activeBrandId?: string;
   campaigns?: CampaignKit[];
   queue?: ContentQueueItem[];
+  performanceReports?: PerformanceReportRecord[];
 }): WorkspaceBackupSnapshot {
   const brands = current?.brands && current.brands.length > 0 ? current.brands : loadBrands();
   const activeBrandId =
@@ -207,6 +220,7 @@ export function buildWorkspaceBackupSnapshot(current?: {
   const campaigns = current?.campaigns ?? loadCampaigns();
   const queue = current?.queue ?? loadQueue();
   const calendarsByBrand = loadCalendarsByBrand();
+  const performanceReports = current?.performanceReports ?? loadPerformanceReports();
   const webhookProfiles = loadWebhookProfiles();
 
   return {
@@ -218,6 +232,7 @@ export function buildWorkspaceBackupSnapshot(current?: {
     campaigns,
     queue,
     calendarsByBrand,
+    performanceReports,
     webhookProfiles,
   };
 }
@@ -276,6 +291,10 @@ export function parseWorkspaceBackupFile(rawText: string): WorkspaceBackupSnapsh
     byBrand: cleanByBrand,
   };
 
+  const performanceReports = Array.isArray(obj.performanceReports)
+    ? (obj.performanceReports as PerformanceReportRecord[]).slice(0, 60)
+    : [];
+
   return {
     schemaVersion: 1,
     appName: 'Marketeam AI',
@@ -285,6 +304,7 @@ export function parseWorkspaceBackupFile(rawText: string): WorkspaceBackupSnapsh
     campaigns,
     queue,
     calendarsByBrand,
+    performanceReports,
     webhookProfiles,
   };
 }
@@ -295,5 +315,8 @@ export function restoreWorkspaceBackupSnapshot(snapshot: WorkspaceBackupSnapshot
   saveCampaigns(snapshot.campaigns);
   saveQueue(snapshot.queue);
   saveCalendarsByBrand(snapshot.calendarsByBrand);
+  if (Array.isArray(snapshot.performanceReports)) {
+    savePerformanceReports(snapshot.performanceReports);
+  }
   saveWebhookProfiles(snapshot.webhookProfiles);
 }

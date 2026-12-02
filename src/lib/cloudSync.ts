@@ -20,6 +20,7 @@ import {
   type CampaignKit,
   type ContentCalendarOutput,
   type ContentQueueItem,
+  type PerformanceReportRecord,
   type WebhookDispatchLog,
   type WebhookProfilesStore,
 } from '../shared/marketingTypes';
@@ -307,6 +308,37 @@ function buildCalendarPayload(
   };
 }
 
+function buildPerformanceReportPayload(
+  report: PerformanceReportRecord,
+  uid: string,
+  existingCreated?: Timestamp
+): Record<string, unknown> {
+  const safeId = sanitizeFirestoreId(report.id, 'rep');
+  const payload: Record<string, unknown> = {
+    id: safeId,
+    ownerId: uid,
+    brandId: clampNonEmpty(report.brandId, 128, 'brand'),
+    brandName: clampNonEmpty(report.brandName, 120, 'Brand'),
+    mode: report.mode === 'organic' ? 'organic' : 'paid',
+    title: clampNonEmpty(report.title, 300, 'Laporan Audit Performa'),
+    channel: clampNonEmpty(report.channel, 120, 'Instagram'),
+    periodLabel: clampString(report.periodLabel, 80),
+    metricsSummary: clampString(report.metricsSummary, 500),
+    analysis: stripUndefinedDeep(report.analysis),
+    createdAt: existingCreated ?? serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (report.paidMetrics) {
+    payload.paidMetrics = stripUndefinedDeep(report.paidMetrics);
+  }
+  if (report.organicMetrics) {
+    payload.organicMetrics = stripUndefinedDeep(report.organicMetrics);
+  }
+
+  return payload;
+}
+
 export interface WorkspaceMetaCloudData {
   activeBrandId: string;
   workspaceName?: string;
@@ -321,6 +353,7 @@ export interface LocalWorkspaceBundle {
   campaigns: CampaignKit[];
   queue: ContentQueueItem[];
   calendarsByBrand: Record<string, ContentCalendarOutput>;
+  performanceReports?: PerformanceReportRecord[];
   webhookProfiles: WebhookProfilesStore;
   webhookLogs: WebhookDispatchLog[];
 }
@@ -330,10 +363,13 @@ interface CloudCollectionIds {
   queueIds: Set<string>;
   campaignIds: Set<string>;
   calendarBrandIds: Set<string>;
+  reportIds: Set<string>;
 }
 
 async function fetchExistingCloudIdsAndTimestamps(uid: string): Promise<CloudCollectionIds> {
-  const loadIds = async (sub: 'brands' | 'queue' | 'campaigns' | 'calendars') => {
+  const loadIds = async (
+    sub: 'brands' | 'queue' | 'campaigns' | 'calendars' | 'performanceReports'
+  ) => {
     const path = `workspaces/${uid}/${sub}`;
     try {
       const snap = await getDocs(
@@ -353,14 +389,15 @@ async function fetchExistingCloudIdsAndTimestamps(uid: string): Promise<CloudCol
     }
   };
 
-  const [brandIds, queueIds, campaignIds, calendarBrandIds] = await Promise.all([
+  const [brandIds, queueIds, campaignIds, calendarBrandIds, reportIds] = await Promise.all([
     loadIds('brands'),
     loadIds('queue'),
     loadIds('campaigns'),
     loadIds('calendars'),
+    loadIds('performanceReports'),
   ]);
 
-  return { brandIds, queueIds, campaignIds, calendarBrandIds };
+  return { brandIds, queueIds, campaignIds, calendarBrandIds, reportIds };
 }
 
 function hasConfiguredWebhooks(profiles?: WebhookProfilesStore): boolean {
@@ -429,6 +466,10 @@ export async function ensureCloudWorkspaceInitialized(
       }
     }
 
+    const reportsToMerge = (localData.performanceReports ?? []).filter(
+      (rep) => !existingCloud.reportIds.has(sanitizeFirestoreId(rep.id, 'rep'))
+    );
+
     const uploaded = await uploadBundleItemsToCloud(
       uid,
       {
@@ -437,6 +478,7 @@ export async function ensureCloudWorkspaceInitialized(
         campaigns: campaignsToMerge,
         queue: queueToMerge,
         calendarsByBrand: calendarsToMerge,
+        performanceReports: reportsToMerge,
         webhookProfiles: localData.webhookProfiles,
         webhookLogs: localData.webhookLogs,
       },
@@ -563,6 +605,16 @@ export async function uploadBundleItemsToCloud(
       path,
       ref: doc(db, 'workspaces', uid, 'calendars', safeBrandId),
       data: buildCalendarPayload(safeBrandId, cal, uid, knownCreatedAt.get(path)),
+    });
+  }
+
+  for (const report of (localData.performanceReports ?? []).slice(0, 60)) {
+    const safeId = sanitizeFirestoreId(report.id, 'rep');
+    const path = `workspaces/${uid}/performanceReports/${safeId}`;
+    ops.push({
+      path,
+      ref: doc(db, 'workspaces', uid, 'performanceReports', safeId),
+      data: buildPerformanceReportPayload(report, uid, knownCreatedAt.get(path)),
     });
   }
 
@@ -827,12 +879,53 @@ export async function upsertCloudCalendar(
   }
 }
 
+export async function upsertCloudPerformanceReport(
+  uid: string,
+  report: PerformanceReportRecord
+): Promise<void> {
+  const safeId = sanitizeFirestoreId(report.id, 'rep');
+  const path = `workspaces/${uid}/performanceReports/${safeId}`;
+  const ref = doc(db, 'workspaces', uid, 'performanceReports', safeId);
+  let createdTs = knownCreatedAt.get(path);
+  if (!createdTs) {
+    try {
+      const snap = await getDoc(ref);
+      if (snap.exists() && snap.data()?.createdAt instanceof Timestamp) {
+        createdTs = snap.data()?.createdAt as Timestamp;
+        knownCreatedAt.set(path, createdTs);
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, path);
+    }
+  }
+  try {
+    await setDoc(ref, buildPerformanceReportPayload(report, uid, createdTs));
+  } catch (err) {
+    handleFirestoreError(err, createdTs ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteCloudPerformanceReport(
+  uid: string,
+  reportId: string
+): Promise<void> {
+  const safeId = sanitizeFirestoreId(reportId, 'rep');
+  const path = `workspaces/${uid}/performanceReports/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'workspaces', uid, 'performanceReports', safeId));
+    knownCreatedAt.delete(path);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
 export interface CloudWorkspaceListeners {
   onMeta: (meta: WorkspaceMetaCloudData) => void;
   onBrands: (brands: BrandBrain[]) => void;
   onQueue: (items: ContentQueueItem[]) => void;
   onCampaigns: (campaigns: CampaignKit[]) => void;
   onCalendars: (calendarsByBrand: Record<string, ContentCalendarOutput>) => void;
+  onPerformanceReports?: (reports: PerformanceReportRecord[]) => void;
   onError: (err: Error) => void;
 }
 
@@ -1035,6 +1128,43 @@ export function subscribeCloudWorkspace(
         callbacks.onCalendars(map);
       },
       (err) => handleErr(err, OperationType.LIST, calendarsPath)
+    )
+  );
+
+  // 6. Performance Audit Reports subcollection
+  const reportsPath = `workspaces/${uid}/performanceReports`;
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'workspaces', uid, 'performanceReports'), where('ownerId', '==', uid)),
+      (snap) => {
+        const list: PerformanceReportRecord[] = [];
+        snap.forEach((docSnap) => {
+          const d = docSnap.data();
+          if (d?.createdAt instanceof Timestamp) {
+            knownCreatedAt.set(`${reportsPath}/${docSnap.id}`, d.createdAt);
+          }
+          if (d?.analysis && typeof d.analysis === 'object') {
+            list.push({
+              id: String(d.id || docSnap.id),
+              brandId: String(d.brandId || ''),
+              brandName: String(d.brandName || 'Brand'),
+              mode: d.mode === 'organic' ? 'organic' : 'paid',
+              title: String(d.title || 'Laporan Audit Performa'),
+              channel: String(d.channel || 'Instagram'),
+              periodLabel: String(d.periodLabel || ''),
+              metricsSummary: String(d.metricsSummary || ''),
+              paidMetrics: d.paidMetrics,
+              organicMetrics: d.organicMetrics,
+              analysis: d.analysis,
+              createdAt: timestampToIso(d.createdAt),
+              updatedAt: timestampToIso(d.updatedAt),
+            });
+          }
+        });
+        list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        callbacks.onPerformanceReports?.(list);
+      },
+      (err) => handleErr(err, OperationType.LIST, reportsPath)
     )
   );
 

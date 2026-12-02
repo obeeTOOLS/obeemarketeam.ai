@@ -14,6 +14,7 @@ import { useAutoRotateSupport } from './hooks/useAutoRotateSupport';
 import {
   clearKnownCloudTimestamps,
   deleteCloudBrand,
+  deleteCloudPerformanceReport,
   deleteCloudQueueItem,
   ensureCloudWorkspaceInitialized,
   saveCloudWorkspaceMeta,
@@ -23,6 +24,7 @@ import {
   upsertCloudBrand,
   upsertCloudCalendar,
   upsertCloudCampaign,
+  upsertCloudPerformanceReport,
   upsertCloudQueueItem,
   upsertCloudQueueItems,
   type LocalWorkspaceBundle,
@@ -59,6 +61,7 @@ import {
   loadBrands,
   loadCalendarsByBrand,
   loadCampaigns,
+  loadPerformanceReports,
   loadQueue,
   loadWebhookLogs,
   loadWebhookProfiles,
@@ -67,6 +70,7 @@ import {
   saveBrands,
   saveCalendarsByBrand,
   saveCampaigns,
+  savePerformanceReports,
   saveQueue,
   saveWebhookLogs,
   saveWebhookProfiles,
@@ -77,6 +81,7 @@ import type {
   CampaignKit,
   ContentCalendarOutput,
   ContentQueueItem,
+  PerformanceReportRecord,
   WebhookDispatchLog,
   WebhookProfilesStore,
 } from './shared/marketingTypes';
@@ -115,6 +120,9 @@ export default function App() {
   const [queueItems, setQueueItems] = useState<ContentQueueItem[]>(() => loadQueue());
   const [calendarsByBrand, setCalendarsByBrand] = useState<Record<string, ContentCalendarOutput>>(
     () => loadCalendarsByBrand()
+  );
+  const [performanceReports, setPerformanceReports] = useState<PerformanceReportRecord[]>(() =>
+    loadPerformanceReports()
   );
   const [webhookProfiles, setWebhookProfiles] = useState<WebhookProfilesStore>(() =>
     loadWebhookProfiles()
@@ -187,6 +195,7 @@ export default function App() {
     campaigns,
     queue: queueItems,
     calendarsByBrand,
+    performanceReports,
     webhookProfiles,
     webhookLogs,
   });
@@ -197,6 +206,7 @@ export default function App() {
     campaigns,
     queue: queueItems,
     calendarsByBrand,
+    performanceReports,
     webhookProfiles,
     webhookLogs,
   };
@@ -223,6 +233,10 @@ export default function App() {
   useEffect(() => {
     if (isOwnWorkspace) saveCalendarsByBrand(calendarsByBrand);
   }, [calendarsByBrand, isOwnWorkspace]);
+
+  useEffect(() => {
+    if (isOwnWorkspace) savePerformanceReports(performanceReports);
+  }, [performanceReports, isOwnWorkspace]);
 
   useEffect(() => {
     if (isOwnWorkspace) saveWebhookProfiles(webhookProfiles);
@@ -531,6 +545,12 @@ export default function App() {
             setCloudStatus('synced');
             setCloudError(null);
           },
+          onPerformanceReports: (cloudReports) => {
+            if (cancelled) return;
+            setPerformanceReports(cloudReports);
+            setCloudStatus('synced');
+            setCloudError(null);
+          },
           onError: (err) => {
             if (cancelled) return;
             console.error('Cloud workspace listener error:', err);
@@ -802,6 +822,24 @@ export default function App() {
     runImmediateCloudWrite((wsId) => upsertCloudCalendar(wsId, brandId, calendar));
   }
 
+  function handleSavePerformanceReport(report: PerformanceReportRecord) {
+    if (!guardCanEdit(false)) return;
+    setPerformanceReports((prev) => {
+      const exists = prev.some((r) => r.id === report.id);
+      if (exists) {
+        return prev.map((r) => (r.id === report.id ? report : r));
+      }
+      return [report, ...prev].slice(0, 60);
+    });
+    runImmediateCloudWrite((wsId) => upsertCloudPerformanceReport(wsId, report));
+  }
+
+  function handleDeletePerformanceReport(reportId: string) {
+    if (!guardCanEdit(false)) return;
+    setPerformanceReports((prev) => prev.filter((r) => r.id !== reportId));
+    runImmediateCloudWrite((wsId) => deleteCloudPerformanceReport(wsId, reportId));
+  }
+
   function handleChangeWebhookProfiles(
     updater: (prev: WebhookProfilesStore) => WebhookProfilesStore
   ) {
@@ -991,6 +1029,7 @@ export default function App() {
       activeBrandId,
       campaigns,
       queue: queueItems,
+      performanceReports,
     });
     const stamp = new Date().toISOString().slice(0, 10);
     exportJsonFile(snapshot, `marketeam-ai-backup-${stamp}.json`);
@@ -1009,6 +1048,9 @@ export default function App() {
     setActiveCampaignId(snapshot.campaigns[0]?.id ?? null);
     setQueueItems(snapshot.queue);
     setCalendarsByBrand(snapshot.calendarsByBrand);
+    if (Array.isArray(snapshot.performanceReports)) {
+      setPerformanceReports(snapshot.performanceReports);
+    }
     setWebhookProfiles(snapshot.webhookProfiles);
 
     if (cloudUser && cloudIdentity.isVerified) {
@@ -1022,6 +1064,7 @@ export default function App() {
             campaigns: snapshot.campaigns,
             queue: snapshot.queue,
             calendarsByBrand: snapshot.calendarsByBrand,
+            performanceReports: snapshot.performanceReports ?? [],
             webhookProfiles: snapshot.webhookProfiles,
             webhookLogs: latestBundleRef.current.webhookLogs,
           });
@@ -1199,8 +1242,14 @@ export default function App() {
 
         {activeTab === 'analyst' && (
           <AnalystView
+            brands={brands}
             activeBrand={activeBrand}
             queueItems={queueItems}
+            performanceReports={performanceReports}
+            workspaceName={activeSharedMembership?.workspaceName || ownWorkspaceName}
+            canEdit={activeWorkspaceRole !== 'viewer'}
+            onSavePerformanceReport={handleSavePerformanceReport}
+            onDeletePerformanceReport={handleDeletePerformanceReport}
             onAddQueueItems={handleAddQueueItems}
             onNotify={notify}
           />
