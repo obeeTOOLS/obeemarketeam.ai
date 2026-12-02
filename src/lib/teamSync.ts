@@ -28,9 +28,13 @@ export interface WorkspaceMembership {
   memberName: string;
   role: TeamRole;
   status: 'pending' | 'active' | 'revoked';
+  strictEmailMatch?: boolean;
+  expiresAt?: string;
   createdAt: string;
   updatedAt: string;
 }
+
+const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days default invite validity
 
 const membershipCreatedAtCache = new Map<string, Timestamp>();
 
@@ -101,9 +105,18 @@ function mapMembershipDoc(id: string, d: Record<string, unknown>): WorkspaceMemb
     role: d.role === 'viewer' ? 'viewer' : 'editor',
     status:
       d.status === 'active' || d.status === 'revoked' ? d.status : 'pending',
+    strictEmailMatch:
+      typeof d.strictEmailMatch === 'boolean' ? d.strictEmailMatch : false,
+    expiresAt: d.expiresAt ? tsToIso(d.expiresAt) : undefined,
     createdAt: tsToIso(d.createdAt),
     updatedAt: tsToIso(d.updatedAt),
   };
+}
+
+export function isInviteExpired(invite: Pick<WorkspaceMembership, 'expiresAt'>): boolean {
+  if (!invite.expiresAt) return false;
+  const ms = Date.parse(invite.expiresAt);
+  return Number.isFinite(ms) && ms <= Date.now();
 }
 
 export function subscribeOwnedTeamMemberships(
@@ -233,7 +246,8 @@ export async function fetchPendingInviteById(
     const snap = await getDoc(doc(db, 'workspaceMemberships', cleanId));
     if (!snap.exists()) return null;
     const mapped = mapMembershipDoc(snap.id, snap.data());
-    return mapped.status === 'pending' ? mapped : null;
+    if (mapped.status !== 'pending' || isInviteExpired(mapped)) return null;
+    return mapped;
   } catch (err) {
     console.warn(`Could not read invite ${path}:`, err);
     return null;
@@ -248,6 +262,7 @@ export async function inviteTeamMember(params: {
   memberEmail: string;
   memberName?: string;
   role: TeamRole;
+  strictEmailMatch?: boolean;
   existingMembers?: WorkspaceMembership[];
 }): Promise<WorkspaceMembership> {
   const normalizedTarget = normalizeEmail(params.memberEmail);
@@ -259,14 +274,17 @@ export async function inviteTeamMember(params: {
   }
 
   const duplicate = (params.existingMembers ?? []).find(
-    (m) => normalizeEmail(m.memberEmail) === normalizedTarget && m.status !== 'revoked'
+    (m) =>
+      normalizeEmail(m.memberEmail) === normalizedTarget &&
+      m.status !== 'revoked' &&
+      !(m.status === 'pending' && isInviteExpired(m))
   );
   if (duplicate) {
     if (duplicate.status === 'active') {
       throw new Error(`Akun ${normalizedTarget} sudah aktif tergabung di workspace ini.`);
     }
     throw new Error(
-      `Undangan untuk ${normalizedTarget} sudah ada di daftar. Klik tombol "Kirim WA" di baris mereka untuk menyalin link gabung.`
+      `Undangan untuk ${normalizedTarget} sudah ada di daftar. Klik tombol "Salin Link WA" di baris mereka untuk menyalin link gabung.`
     );
   }
 
@@ -277,6 +295,8 @@ export async function inviteTeamMember(params: {
   const safeWorkspaceName = clampStr(params.workspaceName, 120, 'Workspace Studio') || 'Workspace Studio';
   const safeOwnerName = clampStr(params.ownerName, 120, 'Pemilik Workspace') || 'Pemilik Workspace';
   const safeMemberName = clampStr(params.memberName || '', 120, '');
+  const strictEmailMatch = params.strictEmailMatch !== false;
+  const expiresAtDate = new Date(Date.now() + INVITE_TTL_MS);
 
   const payload = {
     id: membershipId,
@@ -289,6 +309,8 @@ export async function inviteTeamMember(params: {
     memberName: safeMemberName,
     role: (params.role === 'viewer' ? 'viewer' : 'editor') as TeamRole,
     status: 'pending' as const,
+    strictEmailMatch,
+    expiresAt: Timestamp.fromDate(expiresAtDate),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
@@ -302,6 +324,7 @@ export async function inviteTeamMember(params: {
   const nowIso = new Date().toISOString();
   return {
     ...payload,
+    expiresAt: expiresAtDate.toISOString(),
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -330,6 +353,21 @@ export async function acceptWorkspaceInvite(
 
   if (!createdTs) {
     throw new Error('Undangan tidak ditemukan atau sudah dicabut oleh pemilik workspace.');
+  }
+
+  if (isInviteExpired(membership)) {
+    throw new Error(
+      'Link undangan ini sudah kedaluwarsa (melebihi 7 hari). Minta pemilik workspace membuat undangan baru.'
+    );
+  }
+
+  if (
+    membership.strictEmailMatch &&
+    normalizeEmail(user.email) !== normalizeEmail(membership.memberEmail)
+  ) {
+    throw new Error(
+      `Undangan ini dikunci khusus untuk akun Google ${membership.memberEmail}. Silakan login memakai email tersebut.`
+    );
   }
 
   const cleanEmail = normalizeEmail(membership.memberEmail || user.email);

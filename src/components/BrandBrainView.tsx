@@ -54,6 +54,7 @@ import {
 interface BrandBrainViewProps {
   brands: BrandBrain[];
   activeBrand: BrandBrain;
+  workspaceRole?: 'owner' | 'editor' | 'viewer';
   workspaceCounts?: {
     campaigns: number;
     queue: number;
@@ -222,6 +223,7 @@ function labelLayoutStyle(style: VisualLayoutStyle): string {
 export function BrandBrainView({
   brands,
   activeBrand,
+  workspaceRole = 'owner',
   workspaceCounts,
   onSelectBrand,
   onSaveBrand,
@@ -231,6 +233,9 @@ export function BrandBrainView({
   onRestoreWorkspaceBackup,
   onNotify,
 }: BrandBrainViewProps) {
+  const isOwner = workspaceRole === 'owner';
+  const isViewer = workspaceRole === 'viewer';
+  const isCoreLocked = !isOwner;
   const initialPersonal = getPersonalBrandProfile(activeBrand);
   const [brandName, setBrandName] = useState(activeBrand.brandName);
   const [brandMode, setBrandMode] = useState<BrandMode>(
@@ -433,11 +438,25 @@ export function BrandBrainView({
 
   function handleSave(e: FormEvent) {
     e.preventDefault();
-    const updated = buildDraftBrand();
+    if (isViewer) {
+      onNotify('Mode Viewer (Baca Saja) — Anda tidak memiliki izin menyimpan perubahan Brand Brain.');
+      return;
+    }
+    const draft = buildDraftBrand();
+    const updated: BrandBrain = isOwner
+      ? draft
+      : {
+          ...activeBrand,
+          showcaseProjects: draft.showcaseProjects,
+          visualIdentity: draft.visualIdentity,
+          updatedAt: draft.updatedAt,
+        };
     onSaveBrand(updated);
     setJustSaved(true);
     onNotify(
-      `Brand Brain${updated.brandMode === 'personal' ? ' (Mode Personal Brand)' : ''} "${updated.brandName}" disimpan dan aktif untuk semua agen & poster.`
+      isOwner
+        ? `Brand Brain${updated.brandMode === 'personal' ? ' (Mode Personal Brand)' : ''} "${updated.brandName}" disimpan dan aktif untuk semua agen & poster.`
+        : `Showcase Vault & Visual Identity untuk "${updated.brandName}" berhasil disimpan.`
     );
     setTimeout(() => setJustSaved(false), 2500);
   }
@@ -840,16 +859,33 @@ export function BrandBrainView({
               <Code2 className="w-3.5 h-3.5" />
               <span>{showJsonPreview ? 'Tutup JSON' : 'Lihat JSON'}</span>
             </button>
-            <button
-              type="button"
-              onClick={handleCreateNewBrand}
-              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Tambah Brand</span>
-            </button>
+            {isOwner && (
+              <button
+                type="button"
+                onClick={handleCreateNewBrand}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Tambah Brand</span>
+              </button>
+            )}
           </div>
         </div>
+
+        {!isOwner && (
+          <div className="px-6 py-3 bg-[#FFFBEB] border-b border-[#FDE68A] text-xs text-[#92400E] leading-relaxed">
+            {isViewer ? (
+              <span>
+                <strong>Mode Viewer (Baca Saja):</strong> Seluruh kolom Brand Brain terkunci. Anda hanya dapat meninjau panduan merek ini.
+              </span>
+            ) : (
+              <span>
+                <strong>Mode Asisten / Editor:</strong> Kolom profil inti (Bagian 01–03, hapus brand, &amp; auto-fill URL) dikunci khusus Pemilik Workspace agar panduan merek tidak berubah tanpa izin. Anda tetap dapat memperbarui{' '}
+                <strong>Showcase Vault</strong> dan <strong>04. Visual Identity</strong> lalu klik Simpan.
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Full Workspace Backup & Restore Drawer */}
         {showBackupPanel && onExportWorkspaceBackup && onRestoreWorkspaceBackup && (
@@ -882,14 +918,16 @@ export function BrandBrainView({
                   <Download className="w-3.5 h-3.5" />
                   <span>Unduh Backup (.json)</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => backupFileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg whitespace-nowrap"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>Impor File Backup</span>
-                </button>
+                {isOwner && (
+                  <button
+                    type="button"
+                    onClick={() => backupFileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg whitespace-nowrap"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Impor File Backup</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -966,23 +1004,26 @@ export function BrandBrainView({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 text-xs text-[#475569]">
-            <span>Muat contoh cepat:</span>
-            {BRAND_BRAIN_PRESETS.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => handleLoadPreset(preset)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#1A7A62] hover:text-[#14634F] hover:underline whitespace-nowrap shrink-0"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>{preset.brandName}</span>
-              </button>
-            ))}
-          </div>
+          {isOwner && (
+            <div className="flex flex-wrap items-center gap-3 text-xs text-[#475569]">
+              <span>Muat contoh cepat:</span>
+              {BRAND_BRAIN_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => handleLoadPreset(preset)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#1A7A62] hover:text-[#14634F] hover:underline whitespace-nowrap shrink-0"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{preset.brandName}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* Auto-Ingest Brand Brain from Website / Social Media Panel */}
+        {/* Auto-Ingest Brand Brain from Website / Social Media Panel (Owner only) */}
+        {isOwner && (
         <div className="p-6 bg-white border-b border-[#E6DFD5] space-y-3.5">
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
             <div className="flex items-start gap-2.5">
@@ -1276,6 +1317,7 @@ export function BrandBrainView({
             </p>
           )}
         </div>
+        )}
 
         {showJsonPreview && (
           <div className="p-6 bg-[#F7F3EC] border-b border-[#E6DFD5]">
@@ -1310,6 +1352,7 @@ export function BrandBrainView({
         <form ref={formSectionRef} onSubmit={handleSave} className="divide-y divide-[#E6DFD5]">
           {/* Section 1 */}
           <div className="p-6 space-y-5">
+            <fieldset disabled={isCoreLocked} className={isCoreLocked ? 'space-y-5 opacity-75' : 'space-y-5'}>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <span aria-hidden="true" className="w-7 h-1.5 rounded-full bg-[#1A7A62]" />
@@ -1554,8 +1597,10 @@ export function BrandBrainView({
                 className="w-full px-3.5 py-2.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none leading-relaxed"
               />
             </div>
+            </fieldset>
 
             {/* Showcase Vault: Real Portfolio & Case Studies Bank (Optional) */}
+            <fieldset disabled={isViewer} className={isViewer ? 'opacity-75' : ''}>
             <div className="p-4 sm:p-5 bg-[#FAF6F0]/80 border border-[#E6DFD5] rounded-xl space-y-3.5">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="flex items-start gap-2.5">
@@ -1660,9 +1705,11 @@ export function BrandBrainView({
                 </div>
               )}
             </div>
+            </fieldset>
           </div>
 
           {/* Section 2 */}
+          <fieldset disabled={isCoreLocked} className={`divide-y divide-[#E6DFD5] ${isCoreLocked ? 'opacity-75' : ''}`}>
           <div className="p-6 space-y-5">
             <div className="flex items-center gap-3">
               <span aria-hidden="true" className="w-7 h-1.5 rounded-full bg-[#E87D1E]" />
@@ -1827,8 +1874,10 @@ export function BrandBrainView({
               </div>
             </div>
           </div>
+          </fieldset>
 
           {/* Section 4: Visual Identity & Brand Guideline per Client */}
+          <fieldset disabled={isViewer} className={isViewer ? 'opacity-75' : ''}>
           <div className="p-6 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="flex items-center gap-3">
@@ -2519,11 +2568,12 @@ export function BrandBrainView({
               </div>
             </div>
           </div>
+          </fieldset>
 
           {/* Footer Actions */}
           <div className="px-6 py-4 bg-[#FAF6F0] flex flex-wrap items-center justify-between gap-3">
             <div>
-              {brands.length > 1 && (
+              {isOwner && brands.length > 1 && (
                 <button
                   type="button"
                   onClick={() => {
@@ -2542,22 +2592,24 @@ export function BrandBrainView({
               <span className="font-mono text-xs text-[#64748B] tabular-nums hidden sm:inline">
                 Diperbarui: {new Date(activeBrand.updatedAt).toLocaleString('id-ID')}
               </span>
-              <button
-                type="submit"
-                className="inline-flex items-center gap-2 h-10 px-5 text-sm font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg transition-colors whitespace-nowrap shrink-0"
-              >
-                {justSaved ? (
-                  <>
-                    <Check className="w-4 h-4" />
-                    <span>Tersimpan</span>
-                  </>
-                ) : (
-                  <>
-                    <Save className="w-4 h-4" />
-                    <span>Simpan Brand Brain</span>
-                  </>
-                )}
-              </button>
+              {!isViewer && (
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-2 h-10 px-5 text-sm font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                >
+                  {justSaved ? (
+                    <>
+                      <Check className="w-4 h-4" />
+                      <span>Tersimpan</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-4 h-4" />
+                      <span>{isOwner ? 'Simpan Brand Brain' : 'Simpan Showcase & Visual'}</span>
+                    </>
+                  )}
+                </button>
+              )}
             </div>
           </div>
         </form>

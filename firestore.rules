@@ -119,6 +119,14 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isInviteNotExpired(data) {
+      return !('expiresAt' in data) || (data.expiresAt is timestamp && request.time < data.expiresAt);
+    }
+
+    function isStrictEmailInvite(data) {
+      return 'strictEmailMatch' in data && data.strictEmailMatch == true;
+    }
+
     function isValidWorkspaceMembership(data, membershipId) {
       return data.keys().hasAll([
           'id',
@@ -145,6 +153,8 @@ service cloud.firestore {
           'memberName',
           'role',
           'status',
+          'strictEmailMatch',
+          'expiresAt',
           'createdAt',
           'updatedAt'
         ])
@@ -160,6 +170,8 @@ service cloud.firestore {
         && data.memberName is string && data.memberName.size() <= 120
         && data.role in ['editor', 'viewer']
         && data.status in ['pending', 'active', 'revoked']
+        && (!('strictEmailMatch' in data) || data.strictEmailMatch is bool)
+        && (!('expiresAt' in data) || data.expiresAt is timestamp)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -288,6 +300,8 @@ service cloud.firestore {
           'scheduledTime',
           'autoPublishEnabled',
           'autoPublishError',
+          'autoPublishLockId',
+          'autoPublishLockedUntil',
           'publishedAt',
           'publishedUrl',
           'mediaType',
@@ -322,6 +336,8 @@ service cloud.firestore {
         && isOptionalBoundedString(data, 'scheduledTime', 10)
         && (!('autoPublishEnabled' in data) || data.autoPublishEnabled is bool)
         && isOptionalBoundedString(data, 'autoPublishError', 300)
+        && isOptionalBoundedString(data, 'autoPublishLockId', 128)
+        && (!('autoPublishLockedUntil' in data) || (data.autoPublishLockedUntil is number && data.autoPublishLockedUntil >= 0 && data.autoPublishLockedUntil <= 9999999999999))
         && isOptionalBoundedString(data, 'publishedAt', 64)
         && isOptionalBoundedString(data, 'publishedUrl', 500)
         && (!('mediaType' in data) || data.mediaType in ['image', 'video', 'carousel'])
@@ -369,6 +385,7 @@ service cloud.firestore {
           'contentStrategy',
           'performanceAds',
           'seoContent',
+          'revisionCounts',
           'createdAt',
           'updatedAt'
         ])
@@ -386,6 +403,7 @@ service cloud.firestore {
         && isOptionalMap(data, 'contentStrategy')
         && isOptionalMap(data, 'performanceAds')
         && isOptionalMap(data, 'seoContent')
+        && isOptionalMap(data, 'revisionCounts')
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -481,7 +499,12 @@ service cloud.firestore {
           existing().ownerId == request.auth.uid
           || existing().memberUid == request.auth.uid
           || (hasTokenEmail() && existing().memberEmail == authEmailLower())
-          || (existing().status == 'pending' && isInviteTokenId(membershipId))
+          || (
+            existing().status == 'pending'
+            && isInviteTokenId(membershipId)
+            && !isStrictEmailInvite(existing())
+            && isInviteNotExpired(existing())
+          )
         );
       allow list: if isVerifiedUser()
         && (
@@ -497,6 +520,14 @@ service cloud.firestore {
         && incoming().status == 'pending'
         && incoming().memberUid == ''
         && (!hasTokenEmail() || incoming().memberEmail != authEmailLower())
+        && (
+          !('expiresAt' in incoming())
+          || (
+            incoming().expiresAt is timestamp
+            && incoming().expiresAt > request.time
+            && incoming().expiresAt <= request.time + duration.value(30, 'd')
+          )
+        )
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && workspaceExists(request.auth.uid);
@@ -526,13 +557,14 @@ service cloud.firestore {
           // Action 2: Invited assistant accepts pending invitation atomically with /members/{uid} creation
           (
             existing().status == 'pending'
+            && isInviteNotExpired(existing())
             && existing().ownerId != request.auth.uid
             && incoming().status == 'active'
             && incoming().memberUid == request.auth.uid
             && incoming().role == existing().role
             && (
               (hasTokenEmail() && existing().memberEmail == authEmailLower())
-              || isInviteTokenId(membershipId)
+              || (!isStrictEmailInvite(existing()) && isInviteTokenId(membershipId))
             )
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'memberUid',
@@ -592,6 +624,7 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId))
           && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.ownerId == userId
           && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.status == 'pending'
+          && isInviteNotExpired(get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data)
           && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.role == incoming().role
           && (
             (
@@ -599,7 +632,8 @@ service cloud.firestore {
               && incoming().email == authEmailLower()
               && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.memberEmail == authEmailLower()
             ) || (
-              isInviteTokenId(incoming().membershipId)
+              !isStrictEmailInvite(get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data)
+              && isInviteTokenId(incoming().membershipId)
               && incoming().email == get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.memberEmail
             )
           )
@@ -701,6 +735,8 @@ service cloud.firestore {
               'scheduledTime',
               'autoPublishEnabled',
               'autoPublishError',
+              'autoPublishLockId',
+              'autoPublishLockedUntil',
               'publishedAt',
               'publishedUrl',
               'updatedAt'
@@ -735,6 +771,8 @@ service cloud.firestore {
               'scheduledTime',
               'autoPublishEnabled',
               'autoPublishError',
+              'autoPublishLockId',
+              'autoPublishLockedUntil',
               'publishedAt',
               'publishedUrl',
               'mediaType',
@@ -787,6 +825,7 @@ service cloud.firestore {
             'contentStrategy',
             'performanceAds',
             'seoContent',
+            'revisionCounts',
             'updatedAt'
           ]);
         allow delete: if isVerifiedOwner(userId)

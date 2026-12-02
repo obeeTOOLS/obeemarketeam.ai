@@ -6,6 +6,7 @@ import {
   getDocs,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -240,6 +241,19 @@ function buildQueueItemPayload(
   if (item.autoPublishError) {
     payload.autoPublishError = clampString(item.autoPublishError, 300);
   }
+  if (item.autoPublishLockId) {
+    payload.autoPublishLockId = clampString(item.autoPublishLockId, 128);
+  }
+  if (
+    typeof item.autoPublishLockedUntil === 'number' &&
+    Number.isFinite(item.autoPublishLockedUntil) &&
+    item.autoPublishLockedUntil >= 0
+  ) {
+    payload.autoPublishLockedUntil = Math.min(
+      9_999_999_999_999,
+      Math.round(item.autoPublishLockedUntil)
+    );
+  }
   if (item.publishedAt) {
     payload.publishedAt = clampString(item.publishedAt, 64);
   }
@@ -357,6 +371,17 @@ function buildCampaignPayload(
   if (kit.contentStrategy) payload.contentStrategy = stripUndefinedDeep(kit.contentStrategy);
   if (kit.performanceAds) payload.performanceAds = stripUndefinedDeep(kit.performanceAds);
   if (kit.seoContent) payload.seoContent = stripUndefinedDeep(kit.seoContent);
+  if (kit.revisionCounts && typeof kit.revisionCounts === 'object') {
+    const cleanCounts: Record<string, number> = {};
+    for (const [key, val] of Object.entries(kit.revisionCounts)) {
+      if (VALID_AGENTS.has(key) && typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+        cleanCounts[key] = Math.min(1000, Math.round(val));
+      }
+    }
+    if (Object.keys(cleanCounts).length > 0) {
+      payload.revisionCounts = cleanCounts;
+    }
+  }
 
   return payload;
 }
@@ -903,6 +928,52 @@ export async function deleteCloudQueueItem(uid: string, itemId: string): Promise
   }
 }
 
+/**
+ * Atomically claims a short-lived Firestore transaction lease on a scheduled queue item
+ * so multiple open browser tabs or devices (Laptop + HP + Editor) can never double-publish
+ * the same post to Make.com simultaneously.
+ */
+export async function claimScheduledQueueItemForPublish(
+  workspaceId: string,
+  itemId: string,
+  lockId: string,
+  leaseMs = 90_000
+): Promise<boolean> {
+  const safeId = sanitizeFirestoreId(itemId, 'q');
+  const safeLockId = clampNonEmpty(lockId, 128, `tab_${Date.now()}`);
+  const ref = doc(db, 'workspaces', workspaceId, 'queue', safeId);
+
+  try {
+    return await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists()) return false;
+      const d = snap.data();
+      if (d?.autoPublishEnabled !== true) return false;
+      if (d?.status !== 'Approved' && d?.status !== 'Scheduled') return false;
+
+      const now = Date.now();
+      const existingUntil =
+        typeof d?.autoPublishLockedUntil === 'number' ? d.autoPublishLockedUntil : 0;
+      const existingLockId =
+        typeof d?.autoPublishLockId === 'string' ? d.autoPublishLockId : '';
+
+      if (existingUntil > now && existingLockId && existingLockId !== safeLockId) {
+        return false;
+      }
+
+      tx.update(ref, {
+        autoPublishLockId: safeLockId,
+        autoPublishLockedUntil: now + leaseMs,
+        updatedAt: serverTimestamp(),
+      });
+      return true;
+    });
+  } catch (err) {
+    console.warn('Auto-publish transaction claim skipped:', err);
+    return false;
+  }
+}
+
 export async function upsertCloudCampaign(uid: string, kit: CampaignKit): Promise<void> {
   const safeId = sanitizeFirestoreId(kit.id, 'cmp');
   const path = `workspaces/${uid}/campaigns/${safeId}`;
@@ -1115,6 +1186,13 @@ export function subscribeCloudWorkspace(
               typeof d.autoPublishEnabled === 'boolean' ? d.autoPublishEnabled : undefined,
             autoPublishError:
               typeof d.autoPublishError === 'string' ? d.autoPublishError : undefined,
+            autoPublishLockId:
+              typeof d.autoPublishLockId === 'string' ? d.autoPublishLockId : undefined,
+            autoPublishLockedUntil:
+              typeof d.autoPublishLockedUntil === 'number' &&
+              Number.isFinite(d.autoPublishLockedUntil)
+                ? d.autoPublishLockedUntil
+                : undefined,
             publishedAt: typeof d.publishedAt === 'string' ? d.publishedAt : undefined,
             publishedUrl: typeof d.publishedUrl === 'string' ? d.publishedUrl : undefined,
             mediaType:
@@ -1197,7 +1275,10 @@ export function subscribeCloudWorkspace(
             contentStrategy: d.contentStrategy,
             performanceAds: d.performanceAds,
             seoContent: d.seoContent,
-            revisionCounts: {},
+            revisionCounts:
+              d.revisionCounts && typeof d.revisionCounts === 'object'
+                ? (d.revisionCounts as CampaignKit['revisionCounts'])
+                : {},
           });
         });
         list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));

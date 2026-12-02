@@ -34,6 +34,7 @@ interface TeamWorkspaceModalProps {
     memberEmail: string;
     memberName: string;
     role: TeamRole;
+    strictEmailMatch?: boolean;
   }) => Promise<void>;
   onUpdateMemberRole: (membership: WorkspaceMembership, newRole: TeamRole) => Promise<void>;
   onRevokeMember: (membership: WorkspaceMembership) => Promise<void>;
@@ -71,6 +72,7 @@ export function TeamWorkspaceModal({
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteName, setInviteName] = useState('');
   const [inviteRole, setInviteRole] = useState<TeamRole>('editor');
+  const [inviteStrictEmail, setInviteStrictEmail] = useState(true);
   const [isInviting, setIsInviting] = useState(false);
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [isJoiningByCode, setIsJoiningByCode] = useState(false);
@@ -122,6 +124,7 @@ export function TeamWorkspaceModal({
         memberEmail: trimmedEmail,
         memberName: inviteName.trim(),
         role: inviteRole,
+        strictEmailMatch: inviteStrictEmail,
       });
       setInviteEmail('');
       setInviteName('');
@@ -579,11 +582,23 @@ export function TeamWorkspaceModal({
                 </div>
               </div>
 
+              <label className="flex items-center gap-2 text-xs text-[#162A47] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={inviteStrictEmail}
+                  onChange={(e) => setInviteStrictEmail(e.target.checked)}
+                  className="w-3.5 h-3.5 accent-[#1A7A62] rounded"
+                />
+                <span>
+                  <strong>Kunci ketat ke email Google tujuan</strong> (direkomendasikan · link otomatis kedaluwarsa dalam 7 hari)
+                </span>
+              </label>
+
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="inline-flex items-center gap-1.5 text-[11px] text-[#64748B]">
                   <ShieldCheck className="w-3.5 h-3.5 text-[#1A7A62] shrink-0" />
                   <span>
-                    <strong>Editor</strong> dapat edit Queue, Kalender &amp; Visual; Webhook &amp; hapus Brand Brain tetap terkunci khusus Pemilik.
+                    <strong>Editor</strong> dapat edit Queue, Kalender &amp; Visual; profil inti Brand Brain &amp; Webhook terkunci khusus Pemilik.
                   </span>
                 </div>
                 <button
@@ -653,6 +668,14 @@ export function TeamWorkspaceModal({
                           </div>
                           <div className="text-[11px] font-mono text-[#64748B] truncate mt-0.5">
                             {member.memberEmail}
+                            {member.status === 'pending' && member.strictEmailMatch && (
+                              <span className="ml-2 text-[#1A7A62]">· Email Terkunci</span>
+                            )}
+                            {member.status === 'pending' && member.expiresAt && (
+                              <span className="ml-2 text-[#9A3412]">
+                                · Berlaku s/d {new Date(member.expiresAt).toLocaleDateString('id-ID')}
+                              </span>
+                            )}
                           </div>
                         </div>
 

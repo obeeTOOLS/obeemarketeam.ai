@@ -18,6 +18,11 @@ import {
 } from './agentPrompts.ts';
 import { AGENT_RESPONSE_SCHEMAS } from './agentSchemas.ts';
 import {
+  createSlidingWindowRateLimiter,
+  requireFirebaseAuth,
+  type AuthenticatedApiRequest,
+} from './firebaseAuthGuard.ts';
+import {
   GeminiApiError,
   runAdsFromAnalysis,
   runAgentRevision,
@@ -341,7 +346,7 @@ function extractVercelBlobEnv(req: Request): {
 
 function isSameOriginBrowserRequest(req: Request): boolean {
   const origin = req.get('origin');
-  if (!origin) return true;
+  if (!origin) return false;
   try {
     const originHost = new URL(origin).host.toLowerCase();
     const forwardedHost = req.get('x-forwarded-host')?.split(',')[0]?.trim().toLowerCase();
@@ -382,11 +387,46 @@ export function createApiApp(): Express {
   app.set('trust proxy', true);
   app.use(express.json({ limit: '8mb' }));
 
-  app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true, timestamp: new Date().toISOString() });
+  const aiRateLimiter = createSlidingWindowRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 35,
+    keyPrefix: 'ai',
+    message: 'Batas permintaan AI per menit tercapai.',
+  });
+  const mediaRateLimiter = createSlidingWindowRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 30,
+    keyPrefix: 'media',
+    message: 'Batas unggahan media per menit tercapai.',
+  });
+  const webhookRateLimiter = createSlidingWindowRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 25,
+    keyPrefix: 'webhook',
+    message: 'Batas pengiriman webhook per menit tercapai.',
   });
 
-  app.post('/api/media/upload', async (req: Request, res: Response) => {
+  // Protect all AI orchestration, agent generation, and outbound webhook routes with verified Firebase Auth + rate limits
+  app.use('/api/orchestrator', requireFirebaseAuth, aiRateLimiter);
+  app.use('/api/agents', requireFirebaseAuth, aiRateLimiter);
+  app.use('/api/webhook/publish', requireFirebaseAuth, webhookRateLimiter);
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    const hasBlob = Boolean(
+      process.env.BLOB_STORE_ID?.trim() || process.env.BLOB_READ_WRITE_TOKEN?.trim()
+    );
+    res.json({
+      ok: true,
+      timestamp: new Date().toISOString(),
+      imageStorage: hasBlob ? 'vercel-blob' : 'ephemeral-tmp',
+    });
+  });
+
+  app.post(
+    '/api/media/upload',
+    requireFirebaseAuth,
+    mediaRateLimiter,
+    async (req: AuthenticatedApiRequest, res: Response) => {
     try {
       const { dataUrl, aspectRatio } = req.body ?? {};
       if (typeof dataUrl !== 'string') {
@@ -453,6 +493,7 @@ export function createApiApp(): Express {
             mimeType: detected.mimeType,
             aspectRatio: safeRatio,
             sizeBytes: buffer.length,
+            storageType: 'vercel-blob',
           },
           model: 'vercel-blob',
         });
@@ -471,6 +512,7 @@ export function createApiApp(): Express {
 
       const baseUrl = getPublicBaseUrl(req);
       const relativeUrl = `/api/media/${filename}`;
+      const isVercelProd = Boolean(process.env.VERCEL);
 
       res.json({
         data: {
@@ -479,6 +521,10 @@ export function createApiApp(): Express {
           mimeType: detected.mimeType,
           aspectRatio: safeRatio,
           sizeBytes: buffer.length,
+          storageType: 'ephemeral-tmp',
+          storageWarning: isVercelProd
+            ? 'Penyimpanan permanen Vercel Blob belum aktif di proyek ini. URL gambar sementara bisa hilang saat server restart — hubungkan Vercel Blob di Dashboard Vercel agar link Make.com selalu stabil.'
+            : undefined,
         },
         model: 'media-host',
       });
@@ -528,9 +574,13 @@ export function createApiApp(): Express {
         : blobReadWriteToken
           ? 'client-token'
           : 'url-only';
+    const imageStorage: 'vercel-blob' | 'ephemeral-tmp' =
+      blobStoreId || blobReadWriteToken ? 'vercel-blob' : 'ephemeral-tmp';
     res.json({
       data: {
         mode,
+        imageStorage,
+        isVercelProduction: Boolean(process.env.VERCEL),
         maxSizeMb: Math.round(MAX_VIDEO_UPLOAD_BYTES / (1024 * 1024)),
         allowedContentTypes: ALLOWED_VIDEO_CONTENT_TYPES,
       },
@@ -538,13 +588,27 @@ export function createApiApp(): Express {
     });
   });
 
-  app.post('/api/media/video-upload-token', async (req: Request, res: Response) => {
+  app.post(
+    '/api/media/video-upload-token',
+    async (req: AuthenticatedApiRequest, res: Response, next) => {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const eventType = typeof body.type === 'string' ? body.type : '';
+      // Vercel Blob's server-to-server upload-completed callback is verified cryptographically by handleUpload/handleUploadPresigned
+      if (eventType === 'blob.upload-completed') {
+        next();
+        return;
+      }
+      await requireFirebaseAuth(req, res, () => {
+        mediaRateLimiter(req, res, next);
+      });
+    },
+    async (req: AuthenticatedApiRequest, res: Response) => {
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const eventType = typeof body.type === 'string' ? body.type : '';
 
       if (eventType !== 'blob.upload-completed' && !isSameOriginBrowserRequest(req)) {
-        res.status(403).json({ error: 'Cross-origin video upload token request ditolak.' });
+        res.status(403).json({ error: 'Cross-origin atau non-browser video upload token request ditolak.' });
         return;
       }
 

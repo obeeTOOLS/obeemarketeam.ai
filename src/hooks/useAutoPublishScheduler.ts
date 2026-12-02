@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { requestWebhookPublish } from '../lib/apiClient';
+import { claimScheduledQueueItemForPublish } from '../lib/cloudSync';
 import {
   BrandBrain,
   buildScheduledWibInfo,
@@ -16,6 +17,7 @@ export interface ResolvedWebhookTarget {
   accountTag: string;
   isDedicated: boolean;
   brandName: string;
+  scopeKey: string;
 }
 
 export function resolveWebhookTargetForBrandName(
@@ -29,6 +31,7 @@ export function resolveWebhookTargetForBrandName(
   const override = matchedBrand ? webhookProfiles.byBrand[matchedBrand.id] : undefined;
   const isDedicated = override?.mode === 'dedicated';
   const effective = isDedicated ? override : webhookProfiles.shared;
+  const scopeKey = isDedicated && matchedBrand ? matchedBrand.id : '__shared__';
   return {
     url: effective.url.trim(),
     provider: effective.provider,
@@ -36,6 +39,7 @@ export function resolveWebhookTargetForBrandName(
     accountTag: override?.accountTag?.trim() || '',
     isDedicated,
     brandName: matchedBrand?.brandName || brandName,
+    scopeKey,
   };
 }
 
@@ -43,8 +47,11 @@ interface UseAutoPublishSchedulerOptions {
   items: ContentQueueItem[];
   brands: BrandBrain[];
   webhookProfiles: WebhookProfilesStore;
+  authTokensByScope?: Record<string, string>;
+  cloudWorkspaceId?: string | null;
   enabled: boolean;
   onUpdateItem: (item: ContentQueueItem) => void;
+  onUpdateItemImmediate?: (item: ContentQueueItem) => void;
   onAppendWebhookLog: (entry: WebhookDispatchLog) => void;
   onNotify: (msg: string) => void;
 }
@@ -71,13 +78,20 @@ export function useAutoPublishScheduler({
   items,
   brands,
   webhookProfiles,
+  authTokensByScope = {},
+  cloudWorkspaceId = null,
   enabled,
   onUpdateItem,
+  onUpdateItemImmediate,
   onAppendWebhookLog,
   onNotify,
 }: UseAutoPublishSchedulerOptions): AutoPublishSchedulerState {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [isRunning, setIsRunning] = useState(false);
+
+  const tabLockIdRef = useRef(
+    `tab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
+  );
 
   const itemsRef = useRef(items);
   itemsRef.current = items;
@@ -85,11 +99,15 @@ export function useAutoPublishScheduler({
   brandsRef.current = brands;
   const profilesRef = useRef(webhookProfiles);
   profilesRef.current = webhookProfiles;
+  const authTokensRef = useRef(authTokensByScope);
+  authTokensRef.current = authTokensByScope;
+  const cloudWorkspaceIdRef = useRef(cloudWorkspaceId);
+  cloudWorkspaceIdRef.current = cloudWorkspaceId;
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
 
-  const onUpdateRef = useRef(onUpdateItem);
-  onUpdateRef.current = onUpdateItem;
+  const onUpdateRef = useRef(onUpdateItemImmediate ?? onUpdateItem);
+  onUpdateRef.current = onUpdateItemImmediate ?? onUpdateItem;
   const onLogRef = useRef(onAppendWebhookLog);
   onLogRef.current = onAppendWebhookLog;
   const onNotifyRef = useRef(onNotify);
@@ -119,6 +137,19 @@ export function useAutoPublishScheduler({
       return false;
     }
 
+    const activeAuthToken = authTokensRef.current[resolved.scopeKey]?.trim() || '';
+    if (resolved.authHeader !== 'none' && !activeAuthToken) {
+      const msg = `Webhook "${resolved.brandName}" memakai header ${resolved.authHeader} namun token sesi belum diisi di panel Webhook Auto-Publish.`;
+      failedAtRef.current.set(item.id, Date.now());
+      onUpdateRef.current({
+        ...item,
+        autoPublishError: msg.slice(0, 300),
+        updatedAt: new Date().toISOString(),
+      });
+      onNotifyRef.current(`Auto-Publish "${item.title}" menunggu token: ${msg}`);
+      return false;
+    }
+
     const isInstagram = item.channel.toLowerCase().includes('instagram');
     if (isInstagram && !item.imageUrl?.trim() && !item.videoUrl?.trim()) {
       const msg =
@@ -135,10 +166,25 @@ export function useAutoPublishScheduler({
 
     inFlightIdsRef.current.add(item.id);
     try {
+      // Atomic Firestore distributed lease prevents double-posting across open devices/tabs
+      const wsId = cloudWorkspaceIdRef.current;
+      if (wsId) {
+        const claimed = await claimScheduledQueueItemForPublish(
+          wsId,
+          item.id,
+          tabLockIdRef.current,
+          90_000
+        );
+        if (!claimed) {
+          return false;
+        }
+      }
+
       const res = await requestWebhookPublish({
         webhookUrl: resolved.url,
         provider: resolved.provider,
         authHeader: resolved.authHeader,
+        authToken: activeAuthToken || undefined,
         brandName: resolved.brandName,
         accountTag: resolved.accountTag || undefined,
         items: [item],
@@ -153,6 +199,8 @@ export function useAutoPublishScheduler({
         status: 'Published',
         autoPublishEnabled: false,
         autoPublishError: undefined,
+        autoPublishLockId: undefined,
+        autoPublishLockedUntil: 0,
         publishedAt: item.publishedAt || publishedTimestamp,
         updatedAt: publishedTimestamp,
       });
@@ -180,6 +228,8 @@ export function useAutoPublishScheduler({
       onUpdateRef.current({
         ...item,
         autoPublishError: errMsg.slice(0, 300),
+        autoPublishLockId: undefined,
+        autoPublishLockedUntil: 0,
         updatedAt: new Date().toISOString(),
       });
       onLogRef.current({
@@ -219,6 +269,14 @@ export function useAutoPublishScheduler({
           if (!item.autoPublishEnabled) return false;
           if (item.status !== 'Approved' && item.status !== 'Scheduled') return false;
           if (inFlightIdsRef.current.has(item.id)) return false;
+          if (
+            typeof item.autoPublishLockedUntil === 'number' &&
+            item.autoPublishLockedUntil > currentMs &&
+            item.autoPublishLockId &&
+            item.autoPublishLockId !== tabLockIdRef.current
+          ) {
+            return false;
+          }
           if (!ignoreCooldown) {
             const lastFail = failedAtRef.current.get(item.id);
             if (lastFail && currentMs - lastFail < ERROR_RETRY_COOLDOWN_MS) return false;
@@ -262,11 +320,20 @@ export function useAutoPublishScheduler({
         void checkAndDispatchDue(false);
       }
     };
+    const handleVisibilityOrOnline = () => {
+      if (document.visibilityState === 'visible' && enabledRef.current) {
+        tick();
+      }
+    };
     const initialTimer = window.setTimeout(tick, 4000);
     const interval = window.setInterval(tick, POLL_INTERVAL_MS);
+    document.addEventListener('visibilitychange', handleVisibilityOrOnline);
+    window.addEventListener('online', handleVisibilityOrOnline);
     return () => {
       window.clearTimeout(initialTimer);
       window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityOrOnline);
+      window.removeEventListener('online', handleVisibilityOrOnline);
     };
   }, [checkAndDispatchDue]);
 

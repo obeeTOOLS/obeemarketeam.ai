@@ -329,12 +329,16 @@ export function QueueVisualStudio({
     setError(null);
     setCarouselUploadProgress({ done: 0, total: carouselSlides.length });
     const uploadedUrls: string[] = [];
+    let storageWarning: string | undefined;
 
     try {
       for (let i = 0; i < carouselSlides.length; i++) {
         const dataUrl = await renderCarouselSlideHighResAsync(i);
         const res = await uploadQueueVisualMedia({ dataUrl, aspectRatio: carouselRatio });
         uploadedUrls.push(res.data.imageUrl);
+        if (res.data.storageWarning && !storageWarning) {
+          storageWarning = res.data.storageWarning;
+        }
         setCarouselUploadProgress({ done: i + 1, total: carouselSlides.length });
       }
       const coverUrl = uploadedUrls[0];
@@ -346,7 +350,9 @@ export function QueueVisualStudio({
         }
         setManualUrl(coverUrl);
         onNotify(
-          `Carousel ${uploadedUrls.length} slide [${activeBrand.brandName}] berhasil disimpan ke Content Queue (Cover + URL semua slide siap untuk Webhook).`
+          storageWarning
+            ? `Carousel ${uploadedUrls.length} slide [${activeBrand.brandName}] tersimpan, namun: ${storageWarning}`
+            : `Carousel ${uploadedUrls.length} slide [${activeBrand.brandName}] berhasil disimpan ke Content Queue (Cover + URL semua slide siap untuk Webhook).`
         );
       }
     } catch (err) {
@@ -537,9 +543,13 @@ export function QueueVisualStudio({
       const res = await uploadQueueVisualMedia({ dataUrl, aspectRatio });
       onAttachVisual(res.data.imageUrl, aspectRatio);
       setManualUrl(res.data.imageUrl);
-      onNotify(
-        `Visual poster ${outputFormat.toUpperCase()} [${activeBrand.brandName}] berhasil dibuat & mendapatkan URL publik untuk Webhook.`
-      );
+      if (res.data.storageWarning) {
+        onNotify(res.data.storageWarning);
+      } else {
+        onNotify(
+          `Visual poster ${outputFormat.toUpperCase()} [${activeBrand.brandName}] berhasil dibuat & mendapatkan URL publik untuk Webhook.`
+        );
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menyimpan visual ke server.');
     } finally {
@@ -634,7 +644,9 @@ export function QueueVisualStudio({
         onAttachVisual(res.data.imageUrl, aspectRatio);
         setManualUrl(res.data.imageUrl);
         onNotify(
-          `Gambar (${res.data.mimeType.replace('image/', '').toUpperCase()}) diunggah & URL publik siap dikirim via Webhook.`
+          res.data.storageWarning
+            ? `Gambar diunggah, namun: ${res.data.storageWarning}`
+            : `Gambar (${res.data.mimeType.replace('image/', '').toUpperCase()}) diunggah & URL publik siap dikirim via Webhook.`
         );
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Gagal mengunggah gambar.');

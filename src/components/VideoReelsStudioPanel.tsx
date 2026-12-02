@@ -19,6 +19,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import {
   fetchVideoUploadMode,
+  getFirebaseBearerToken,
   requestReelsLeadCopy,
   type VideoUploadModeInfo,
 } from '../lib/apiClient';
@@ -263,10 +264,20 @@ export function VideoReelsStudioPanel({
     setUploadProgressText(`Menyiapkan unggahan ${(file.size / (1024 * 1024)).toFixed(1)} MB...`);
 
     try {
+      const idToken = await getFirebaseBearerToken();
+      if (!idToken) {
+        setUploadError(
+          'Silakan klik tombol "Masuk Google" di pojok kanan atas terlebih dahulu sebelum mengunggah video.'
+        );
+        return;
+      }
       const uploader = modeInfo.mode === 'presigned' ? uploadPresigned : upload;
       const result = await uploader(pathname, file, {
         access: 'public',
         handleUploadUrl: '/api/media/video-upload-token',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
         contentType: resolvedType,
         multipart: modeInfo.mode === 'client-token' && file.size > 8 * 1024 * 1024,
         onUploadProgress: (progress) => {

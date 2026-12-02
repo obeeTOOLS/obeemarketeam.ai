@@ -84,6 +84,8 @@ interface ContentQueueViewProps {
   onChangeWebhookProfiles: (
     updater: (prev: WebhookProfilesStore) => WebhookProfilesStore
   ) => void;
+  authTokensByScope: Record<string, string>;
+  onChangeAuthToken: (scopeKey: string, token: string) => void;
   webhookLogs: WebhookDispatchLog[];
   onAppendWebhookLog: (entry: WebhookDispatchLog) => void;
   autoPublishScheduler: AutoPublishSchedulerState;
@@ -146,6 +148,8 @@ export function ContentQueueView({
   onSaveCalendar,
   webhookProfiles,
   onChangeWebhookProfiles,
+  authTokensByScope,
+  onChangeAuthToken,
   webhookLogs,
   onAppendWebhookLog,
   autoPublishScheduler,
@@ -171,8 +175,6 @@ export function ContentQueueView({
   );
   const [guardrailError, setGuardrailError] = useState<string | null>(null);
 
-  // Auth tokens per scope ('__shared__' or brandId) kept strictly in React session memory
-  const [authTokensByScope, setAuthTokensByScope] = useState<Record<string, string>>({});
   const [sendingWebhookId, setSendingWebhookId] = useState<string | null>(null);
   const [isSendingWebhookBatch, setIsSendingWebhookBatch] = useState(false);
   const [bulkPosterProgress, setBulkPosterProgress] = useState<{
@@ -859,9 +861,7 @@ export function ContentQueueView({
                 byBrand: { ...prev.byBrand, [brandId]: nextOverride },
               }))
             }
-            onChangeAuthToken={(scopeKey, token) =>
-              setAuthTokensByScope((prev) => ({ ...prev, [scopeKey]: token }))
-            }
+            onChangeAuthToken={onChangeAuthToken}
             activeBrandReadyItems={activeBrandReadyItems}
             allReadyItems={allReadyForWebhookItems}
             logs={webhookLogs}

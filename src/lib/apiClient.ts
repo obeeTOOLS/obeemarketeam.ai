@@ -1,3 +1,4 @@
+import { auth } from './firebase';
 import type {
   AbTestRecommendation,
   AdObjective,
@@ -36,6 +37,16 @@ import type {
   WebhookProvider,
   WebhookPublishResult,
 } from '../shared/marketingTypes';
+
+export async function getFirebaseBearerToken(forceRefresh = false): Promise<string | null> {
+  const user = auth.currentUser;
+  if (!user) return null;
+  try {
+    return await user.getIdToken(forceRefresh);
+  } catch {
+    return null;
+  }
+}
 
 export interface ApiRetryStatus {
   url: string;
@@ -116,14 +127,21 @@ async function postJson<T>(url: string, body: unknown): Promise<{ data: T; model
   const maxRetries = canRetry ? 3 : 0;
   const retryDelaysMs = [2_600, 5_500, 9_500];
   const token = ++retryTokenCounter;
+  let refreshedAuthOnce = false;
 
   try {
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      const idToken = await getFirebaseBearerToken(refreshedAuthOnce);
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (idToken) {
+        headers.Authorization = `Bearer ${idToken}`;
+      }
+
       let response: Response;
       try {
         response = await fetch(url, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify(body),
         });
       } catch (networkErr) {
@@ -160,6 +178,41 @@ async function postJson<T>(url: string, body: unknown): Promise<{ data: T; model
         return payload as { data: T; model: string };
       }
 
+      // If Firebase ID token just expired, refresh once and retry immediately
+      if (response.status === 401 && !refreshedAuthOnce && auth.currentUser) {
+        refreshedAuthOnce = true;
+        const freshToken = await getFirebaseBearerToken(true);
+        if (freshToken) {
+          const retryResp = await fetch(url, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${freshToken}`,
+            },
+            body: JSON.stringify(body),
+          });
+          let retryPayload: Record<string, unknown> = {};
+          try {
+            retryPayload = (await retryResp.json()) as Record<string, unknown>;
+          } catch {
+            // ignore
+          }
+          if (retryResp.ok) {
+            return retryPayload as { data: T; model: string };
+          }
+          response = retryResp;
+          payload = retryPayload;
+        }
+      }
+
+      if (response.status === 401) {
+        const message =
+          typeof payload.error === 'string'
+            ? payload.error
+            : 'Sesi login Google dibutuhkan. Klik tombol "Masuk Google" di pojok kanan atas untuk melanjutkan.';
+        throw new Error(message);
+      }
+
       const retryableFailure =
         isRetryableHttpStatus(response.status) || payload.retryable === true;
 
@@ -188,7 +241,7 @@ async function postJson<T>(url: string, body: unknown): Promise<{ data: T; model
           'Server Gemini sedang padat sementara (503) meski sudah dicoba ulang otomatis. Tunggu 10 detik lalu klik lanjutkan tahap ini.';
       } else if (response.status === 429) {
         fallbackMessage =
-          'Batas kecepatan Gemini API sementara penuh (429). Tunggu 15–30 detik lalu klik lanjutkan tahap ini.';
+          'Batas kecepatan permintaan sementara penuh (429). Tunggu 15–30 detik lalu klik lanjutkan tahap ini.';
       }
       const message = typeof payload.error === 'string' ? payload.error : fallbackMessage;
       throw new Error(message);
@@ -362,6 +415,8 @@ export function uploadQueueVisualMedia(params: {
 
 export interface VideoUploadModeInfo {
   mode: 'presigned' | 'client-token' | 'url-only';
+  imageStorage?: 'vercel-blob' | 'ephemeral-tmp';
+  isVercelProduction?: boolean;
   maxSizeMb: number;
   allowedContentTypes: string[];
 }
@@ -371,6 +426,8 @@ export async function fetchVideoUploadMode(): Promise<VideoUploadModeInfo> {
   if (!response.ok) {
     return {
       mode: 'url-only',
+      imageStorage: 'ephemeral-tmp',
+      isVercelProduction: false,
       maxSizeMb: 100,
       allowedContentTypes: ['video/mp4', 'video/quicktime', 'video/webm'],
     };
@@ -379,6 +436,8 @@ export async function fetchVideoUploadMode(): Promise<VideoUploadModeInfo> {
   return (
     payload.data ?? {
       mode: 'url-only',
+      imageStorage: 'ephemeral-tmp',
+      isVercelProduction: false,
       maxSizeMb: 100,
       allowedContentTypes: ['video/mp4', 'video/quicktime', 'video/webm'],
     }

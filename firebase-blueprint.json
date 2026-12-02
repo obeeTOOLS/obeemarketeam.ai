@@ -209,6 +209,15 @@
           "maxLength": 300,
           "description": "Last error message if scheduled auto-publish failed."
         },
+        "autoPublishLockId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Device/tab lease ID holding an atomic Firestore transaction lock during scheduled webhook dispatch."
+        },
+        "autoPublishLockedUntil": {
+          "type": "number",
+          "description": "Epoch milliseconds timestamp until which the distributed auto-publish lease is active."
+        },
         "publishedAt": {
           "type": "string",
           "maxLength": 64
@@ -348,6 +357,10 @@
         "seoContent": {
           "type": "object"
         },
+        "revisionCounts": {
+          "type": "object",
+          "description": "Per-agent revision counter map persisted across devices."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -476,6 +489,15 @@
         "status": {
           "type": "string",
           "enum": ["pending", "active", "revoked"]
+        },
+        "strictEmailMatch": {
+          "type": "boolean",
+          "description": "When true, only the verified Google account matching memberEmail can inspect and accept this invitation."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional Firestore timestamp after which a pending invitation can no longer be accepted."
         },
         "createdAt": {
           "type": "string",

@@ -526,6 +526,8 @@ export interface UploadedMediaResult {
   mimeType: string;
   aspectRatio: ImageAspectRatio;
   sizeBytes: number;
+  storageType?: 'vercel-blob' | 'ephemeral-tmp';
+  storageWarning?: string;
 }
 
 export interface OrganicRehookVariation {
@@ -737,6 +739,8 @@ export interface ContentQueueItem {
   scheduledTime?: string; // "HH:mm" WIB (UTC+7)
   autoPublishEnabled?: boolean;
   autoPublishError?: string;
+  autoPublishLockId?: string;
+  autoPublishLockedUntil?: number;
   revisionCount: number;
   updatedAt: string;
   publishedAt?: string;

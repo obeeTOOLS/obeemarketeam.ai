@@ -129,6 +129,8 @@ export default function App() {
     loadWebhookProfiles()
   );
   const [webhookLogs, setWebhookLogs] = useState<WebhookDispatchLog[]>(() => loadWebhookLogs());
+  // Auth tokens per scope ('__shared__' or brandId) kept strictly in React session memory
+  const [authTokensByScope, setAuthTokensByScope] = useState<Record<string, string>>({});
   const [pendingSeoQueueItemId, setPendingSeoQueueItemId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -188,7 +190,9 @@ export default function App() {
     : 'owner';
   const pendingInvites = mergedIncomingMemberships.filter((m) => m.status === 'pending');
 
-  const debouncedTimersRef = useRef<Map<string, number>>(new Map());
+  const debouncedTimersRef = useRef<
+    Map<string, { timerId: number; run: () => Promise<void> }>
+  >(new Map());
   const pendingCloudActiveBrandRef = useRef<string | null>(null);
   const latestBundleRef = useRef<LocalWorkspaceBundle>({
     brands,
@@ -248,16 +252,47 @@ export default function App() {
   }, [webhookLogs, isOwnWorkspace]);
 
   function clearDebouncedTimers() {
-    for (const timerId of debouncedTimersRef.current.values()) {
-      window.clearTimeout(timerId);
+    for (const entry of debouncedTimersRef.current.values()) {
+      window.clearTimeout(entry.timerId);
     }
     debouncedTimersRef.current.clear();
   }
 
+  function flushDebouncedCloudWrites() {
+    if (debouncedTimersRef.current.size === 0) return;
+    const pendingEntries = Array.from(debouncedTimersRef.current.entries());
+    debouncedTimersRef.current.clear();
+    for (const [, entry] of pendingEntries) {
+      window.clearTimeout(entry.timerId);
+      void entry.run().catch((err) => {
+        console.error('Cloud sync flush write error:', err);
+      });
+    }
+  }
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushDebouncedCloudWrites();
+      }
+    };
+    const handlePageHide = () => {
+      flushDebouncedCloudWrites();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('beforeunload', handlePageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('beforeunload', handlePageHide);
+    };
+  }, []);
+
   function scheduleDebouncedCloudWrite(key: string, fn: () => Promise<void>, delayMs = 450) {
     const existing = debouncedTimersRef.current.get(key);
     if (existing) {
-      window.clearTimeout(existing);
+      window.clearTimeout(existing.timerId);
     }
     const timerId = window.setTimeout(() => {
       debouncedTimersRef.current.delete(key);
@@ -267,7 +302,7 @@ export default function App() {
         setCloudError(formatCloudErrorMessage(err));
       });
     }, delayMs);
-    debouncedTimersRef.current.set(key, timerId);
+    debouncedTimersRef.current.set(key, { timerId, run: fn });
   }
 
   function runImmediateCloudWrite(fn: (workspaceId: string) => Promise<void>) {
@@ -806,11 +841,22 @@ export default function App() {
     }
   }
 
+  function handleUpdateQueueItemImmediate(updated: ContentQueueItem) {
+    if (!guardCanEdit(false)) return;
+    const pending = debouncedTimersRef.current.get(`queue:${updated.id}`);
+    if (pending) {
+      window.clearTimeout(pending.timerId);
+      debouncedTimersRef.current.delete(`queue:${updated.id}`);
+    }
+    setQueueItems((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+    runImmediateCloudWrite((wsId) => upsertCloudQueueItem(wsId, updated));
+  }
+
   function handleDeleteQueueItem(id: string) {
     if (!guardCanEdit(false)) return;
-    const timer = debouncedTimersRef.current.get(`queue:${id}`);
-    if (timer) {
-      window.clearTimeout(timer);
+    const entry = debouncedTimersRef.current.get(`queue:${id}`);
+    if (entry) {
+      window.clearTimeout(entry.timerId);
       debouncedTimersRef.current.delete(`queue:${id}`);
     }
     setQueueItems((prev) => prev.filter((item) => item.id !== id));
@@ -887,8 +933,11 @@ export default function App() {
     items: queueItems,
     brands,
     webhookProfiles,
+    authTokensByScope,
+    cloudWorkspaceId: cloudUser && cloudIdentity.isVerified && isOwnWorkspace ? cloudUser.uid : null,
     enabled: !cloudUser || isOwnWorkspace,
     onUpdateItem: handleUpdateQueueItem,
+    onUpdateItemImmediate: handleUpdateQueueItemImmediate,
     onAppendWebhookLog: handleAppendWebhookLog,
     onNotify: notify,
   });
@@ -904,6 +953,7 @@ export default function App() {
     memberEmail: string;
     memberName: string;
     role: TeamRole;
+    strictEmailMatch?: boolean;
   }) {
     if (!cloudUser || !cloudIdentity.isVerified || !cloudIdentity.email) return;
     await inviteTeamMember({
@@ -914,10 +964,11 @@ export default function App() {
       memberEmail: params.memberEmail,
       memberName: params.memberName,
       role: params.role,
+      strictEmailMatch: params.strictEmailMatch !== false,
       existingMembers: ownedMembers,
     });
     notify(
-      `Undangan dibuat untuk ${params.memberEmail.toLowerCase()}! Klik "Kirim WA" di daftar anggota untuk mengirim link gabung 1-klik.`
+      `Undangan dibuat untuk ${params.memberEmail.toLowerCase()} (berlaku 7 hari)! Klik "Salin Link WA" di daftar anggota untuk mengirim link gabung.`
     );
   }
 
@@ -1225,6 +1276,7 @@ export default function App() {
           <BrandBrainView
             brands={brands}
             activeBrand={activeBrand}
+            workspaceRole={activeWorkspaceRole}
             workspaceCounts={{
               campaigns: campaigns.length,
               queue: queueItems.length,
@@ -1282,6 +1334,10 @@ export default function App() {
             onSaveCalendar={handleSaveCalendar}
             webhookProfiles={webhookProfiles}
             onChangeWebhookProfiles={handleChangeWebhookProfiles}
+            authTokensByScope={authTokensByScope}
+            onChangeAuthToken={(scopeKey, token) =>
+              setAuthTokensByScope((prev) => ({ ...prev, [scopeKey]: token }))
+            }
             webhookLogs={webhookLogs}
             onAppendWebhookLog={handleAppendWebhookLog}
             autoPublishScheduler={autoPublishScheduler}
