@@ -332,7 +332,16 @@ export default function App() {
 
       const identity = resolveUserIdentity(user);
       setCloudUser(user);
-      setActiveWorkspaceId((prev) => prev || user.uid);
+      setActiveWorkspaceId((prev) => {
+        if (prev) return prev;
+        try {
+          const saved = window.localStorage.getItem(`marketeam_active_workspace_v1_${user.uid}`);
+          if (saved && saved.trim()) return saved.trim();
+        } catch {
+          // ignore
+        }
+        return user.uid;
+      });
       setOwnWorkspaceName((prev) =>
         prev === 'Workspace Studio Saya' && identity.displayName
           ? `Studio ${identity.displayName}`
@@ -418,6 +427,11 @@ export default function App() {
     );
     if (!stillActive) {
       setActiveWorkspaceId(cloudUser.uid);
+      try {
+        window.localStorage.setItem(`marketeam_active_workspace_v1_${cloudUser.uid}`, cloudUser.uid);
+      } catch {
+        // ignore
+      }
       notify('Akses ke workspace bersama telah berakhir — kembali ke Workspace Utama Anda.');
     }
   }, [cloudUser, incomingLoaded, activeWorkspaceId, incomingMemberships]);
@@ -906,8 +920,43 @@ export default function App() {
         : [activated, ...prev];
     });
     setActiveWorkspaceId(membership.workspaceId);
+    try {
+      window.localStorage.setItem(
+        `marketeam_active_workspace_v1_${cloudUser.uid}`,
+        membership.workspaceId
+      );
+    } catch {
+      // ignore
+    }
     setTeamModalOpen(false);
     notify(`Berhasil bergabung! Anda kini berada di Workspace "${membership.workspaceName}".`);
+  }
+
+  async function handleJoinByInviteInput(rawInput: string) {
+    if (!cloudUser || !cloudIdentity.isVerified || !cloudIdentity.email) {
+      throw new Error('Silakan masuk dengan akun Google terlebih dahulu.');
+    }
+    const trimmed = rawInput.trim();
+    let extractedId = trimmed;
+    const match = trimmed.match(/inv_[a-zA-Z0-9]{20,64}/);
+    if (match) {
+      extractedId = match[0];
+    }
+    if (!isValidInviteTokenId(extractedId)) {
+      throw new Error(
+        'Format link/kode undangan tidak valid. Minta pemilik klik "Salin Link WA" di Mode Tim lalu tempel link atau kode inv_... di sini.'
+      );
+    }
+    const invite = await fetchPendingInviteById(extractedId);
+    if (!invite) {
+      throw new Error(
+        'Undangan tidak ditemukan, sudah pernah dipakai, atau sudah dicabut oleh pemilik workspace.'
+      );
+    }
+    if (invite.ownerId === cloudUser.uid) {
+      throw new Error('Link undangan ini milik Workspace Anda sendiri.');
+    }
+    await handleAcceptWorkspaceInvite(invite);
   }
 
   async function handleLeaveSharedWorkspace(membership: WorkspaceMembership) {
@@ -915,6 +964,11 @@ export default function App() {
     await leaveSharedWorkspace(membership, cloudUser.uid);
     if (activeWorkspaceId === membership.workspaceId) {
       setActiveWorkspaceId(cloudUser.uid);
+      try {
+        window.localStorage.setItem(`marketeam_active_workspace_v1_${cloudUser.uid}`, cloudUser.uid);
+      } catch {
+        // ignore
+      }
     }
     notify(`Anda keluar dari Workspace "${membership.workspaceName}".`);
   }
@@ -1079,7 +1133,17 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setActiveWorkspaceId(cloudUser.uid)}
+                  onClick={() => {
+                    setActiveWorkspaceId(cloudUser.uid);
+                    try {
+                      window.localStorage.setItem(
+                        `marketeam_active_workspace_v1_${cloudUser.uid}`,
+                        cloudUser.uid
+                      );
+                    } catch {
+                      // ignore
+                    }
+                  }}
                   className="h-7 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg"
                 >
                   Kembali ke Workspace Saya
@@ -1189,8 +1253,17 @@ export default function App() {
           onUpdateMemberRole={handleUpdateTeamMemberRole}
           onRevokeMember={handleRevokeTeamMember}
           onAcceptInvite={handleAcceptWorkspaceInvite}
+          onJoinByInviteCode={handleJoinByInviteInput}
           onSwitchWorkspace={(targetId) => {
             setActiveWorkspaceId(targetId);
+            try {
+              window.localStorage.setItem(
+                `marketeam_active_workspace_v1_${cloudUser.uid}`,
+                targetId
+              );
+            } catch {
+              // ignore
+            }
             const targetName =
               targetId === cloudUser.uid
                 ? ownWorkspaceName

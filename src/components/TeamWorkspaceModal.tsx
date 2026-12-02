@@ -38,6 +38,7 @@ interface TeamWorkspaceModalProps {
   onUpdateMemberRole: (membership: WorkspaceMembership, newRole: TeamRole) => Promise<void>;
   onRevokeMember: (membership: WorkspaceMembership) => Promise<void>;
   onAcceptInvite: (membership: WorkspaceMembership) => Promise<void>;
+  onJoinByInviteCode?: (rawInput: string) => Promise<void>;
   onSwitchWorkspace: (workspaceId: string) => void;
   onLeaveWorkspace: (membership: WorkspaceMembership) => Promise<void>;
   onRefreshAuth?: () => void;
@@ -57,6 +58,7 @@ export function TeamWorkspaceModal({
   onUpdateMemberRole,
   onRevokeMember,
   onAcceptInvite,
+  onJoinByInviteCode,
   onSwitchWorkspace,
   onLeaveWorkspace,
   onRefreshAuth,
@@ -70,6 +72,8 @@ export function TeamWorkspaceModal({
   const [inviteName, setInviteName] = useState('');
   const [inviteRole, setInviteRole] = useState<TeamRole>('editor');
   const [isInviting, setIsInviting] = useState(false);
+  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [isJoiningByCode, setIsJoiningByCode] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copiedInviteMsg, setCopiedInviteMsg] = useState(false);
@@ -411,6 +415,48 @@ export function TeamWorkspaceModal({
                 );
               })}
             </div>
+
+            {onJoinByInviteCode && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!joinCodeInput.trim()) return;
+                  setIsJoiningByCode(true);
+                  setError(null);
+                  try {
+                    await onJoinByInviteCode(joinCodeInput);
+                    setJoinCodeInput('');
+                  } catch (err) {
+                    setError(
+                      err instanceof Error ? err.message : 'Gagal bergabung menggunakan link/kode undangan.'
+                    );
+                  } finally {
+                    setIsJoiningByCode(false);
+                  }
+                }}
+                className="pt-3 border-t border-[#F0EAE1] flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
+              >
+                <input
+                  type="text"
+                  value={joinCodeInput}
+                  onChange={(e) => setJoinCodeInput(e.target.value)}
+                  placeholder="Punya link atau kode undangan (inv_...)? Tempel di sini..."
+                  className="flex-1 h-9 px-3 text-xs text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={isJoiningByCode || !joinCodeInput.trim()}
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-50 whitespace-nowrap"
+                >
+                  {isJoiningByCode ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Check className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isJoiningByCode ? 'Memproses...' : 'Gabung Workspace'}</span>
+                </button>
+              </form>
+            )}
           </section>
 
           {/* 3. Team Management for Owner */}
@@ -635,18 +681,45 @@ export function TeamWorkspaceModal({
                             <option value="viewer">Viewer (Baca Saja)</option>
                           </select>
 
-                          {member.status === 'pending' && (
-                            <button
-                              type="button"
-                              onClick={() => void handleCopyWhatsAppInvite(member)}
-                              className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg"
-                            >
-                              <Copy className="w-3.5 h-3.5" />
-                              <span>
-                                {member.id.startsWith('inv_') ? 'Salin Link WA' : 'Kirim WA'}
-                              </span>
-                            </button>
-                          )}
+                          {member.status === 'pending' &&
+                            (member.id.startsWith('inv_') ? (
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyWhatsAppInvite(member)}
+                                className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>Salin Link WA</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={Boolean(busyId)}
+                                onClick={async () => {
+                                  setBusyId(member.id);
+                                  setError(null);
+                                  try {
+                                    await onRevokeMember(member);
+                                    await onInviteMember({
+                                      memberEmail: member.memberEmail,
+                                      memberName: member.memberName,
+                                      role: member.role,
+                                    });
+                                  } catch (err) {
+                                    setError(
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Gagal memperbarui link undangan.'
+                                    );
+                                  } finally {
+                                    setBusyId(null);
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg disabled:opacity-60"
+                              >
+                                <span>Buat Link 1-Klik</span>
+                              </button>
+                            ))}
 
                           <button
                             type="button"
