@@ -891,16 +891,16 @@ export function VideoReelsStudioPanel({
         {showWebhookMap && (
           <div className="p-3 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg text-[11px] text-[#334155] space-y-1 leading-relaxed">
             <div className="font-bold text-[#162A47]">
-              Field Webhook JSON yang otomatis dikirim ke Make.com:
+              Mapping Filter &amp; Modul Make.com (Terverifikasi):
             </div>
             <div>
-              • Filter cabang <strong>Photo</strong>: <code className="font-mono text-[#162A47]">2. isVideo</code> = <code className="font-mono">false</code> (atau <code className="font-mono">2. mediaType</code> Not equal to <code className="font-mono">video</code>) → <em>Create a photo post</em>.
+              • Cabang <strong>Foto</strong>: Filter <code className="font-mono text-[#162A47]">2. isVideo</code> → <strong>Boolean: Is false</strong> (plus <code className="font-mono">1. brandName</code>, <code className="font-mono">2. channel = Instagram</code>, <code className="font-mono">2. imageUrl</code> Exists) → <em>Create a photo post</em>.
             </div>
             <div>
-              • Filter cabang <strong>Instagram Reels</strong>: <code className="font-mono text-[#162A47]">2. publishToInstagramReels</code> = <code className="font-mono">true</code> → modul <strong>Instagram for Business → Create a reel post</strong> (<code className="font-mono">Video URL: 2. videoUrl</code>, <code className="font-mono">Cover URL: 2. coverImageUrl</code>, <code className="font-mono">Caption: 2. body</code>).
+              • Cabang <strong>Instagram Reels</strong>: Filter <code className="font-mono text-[#162A47]">2. publishToInstagramReels</code> → <strong>Boolean: Is true</strong> <strong>AND</strong> <code className="font-mono">2. videoUrl</code> → <strong>Basic: Exists</strong> → <em>Create a reel post</em> (<code className="font-mono">Video URL: 2. videoUrl</code>, <code className="font-mono">Caption: 2. body</code>, <strong>kosongkan Cover Frame</strong>, <code className="font-mono">Share to Feed: Yes</code>).
             </div>
             <div>
-              • Filter cabang <strong>TikTok</strong>: <code className="font-mono text-[#162A47]">2. publishToTikTok</code> = <code className="font-mono">true</code> → modul <strong>TikTok / Buffer / Blotato</strong> (<code className="font-mono">Video URL: 2. videoUrl</code>, <code className="font-mono">Caption: 2. tiktokCaption</code>).
+              • Cabang <strong>TikTok</strong>: Filter <code className="font-mono text-[#162A47]">2. publishToTikTok</code> → <strong>Boolean: Is true</strong> <strong>AND</strong> <code className="font-mono">2. videoUrl</code> → <strong>Basic: Exists</strong> → modul <strong>TikTok / Buffer / Blotato</strong> (<code className="font-mono">Video URL: 2. videoUrl</code>, <code className="font-mono">Caption: 2. tiktokCaption</code>).
             </div>
             <div>
               • Bonus Lead Automation: <code className="font-mono text-[#162A47]">2. leadCtaKeyword</code> &amp; <code className="font-mono text-[#162A47]">2. videoDurationSec</code> ikut terkirim di setiap payload.

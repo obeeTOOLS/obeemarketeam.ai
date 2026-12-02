@@ -539,51 +539,81 @@ export function WebhookPublishPanel({
         </div>
 
         {guideTab === 'make' && (
-          <ol className="text-xs text-[#334155] space-y-2 list-decimal pl-5 leading-relaxed">
-            <li>
-              Klik <strong>Detect new values</strong> di modul Webhook Make.com lalu kirim 1 item dari Marketeam AI agar field baru <code className="font-mono text-[#162A47]">brandName</code> &amp; <code className="font-mono text-[#162A47]">accountTag</code> ikut terbaca di Iterator.
-            </li>
-            <li>
-              Pada modul <strong>Router</strong>, buat 1 cabang untuk setiap klien dengan <strong>Filter</strong>:
-              <span className="block mt-1 text-[#475569]">
-                • <strong>Klien A (mis. {activeBrand.brandName}):</strong> Filter <code className="font-mono">2. brandName</code> Contains <code className="font-mono">{activeBrand.brandName}</code> (atau <code className="font-mono">2. accountTag</code> = <code className="font-mono">{sampleTag}</code>) <strong>AND</strong> <code className="font-mono">2. channel</code> Contains <code className="font-mono">Instagram</code> <strong>AND</strong> <code className="font-mono">2. imageUrl</code> Exists.<br />
-                • <strong>Klien B, C, dst.:</strong> Cukup duplikasi cabang &amp; ganti Filter + pilih <strong>Page</strong> IG Business klien tersebut.
-              </span>
-            </li>
-            <li>
-              <strong>Tag Foto &amp; Undang Kolaborator (Instagram):</strong> Setiap item kini otomatis membawa <code className="font-mono text-[#162A47]">2. userTags</code>, <code className="font-mono text-[#162A47]">2. userTagsJson</code>, <code className="font-mono text-[#162A47]">2. collaborators</code>, <code className="font-mono text-[#162A47]">2. collaboratorsJson</code>, dan <code className="font-mono text-[#162A47]">2. hasCollaborators</code>.
-              <span className="block mt-1 text-[#475569]">
-                • <strong>Tag Foto saja:</strong> Di modul <em>Create a photo post</em> aktifkan <strong>Show advanced settings</strong> lalu petakan <strong>User Tags</strong> dari <code className="font-mono">2. userTags</code>.<br />
-                • <strong>Undang Kolaborator (maks. 3 akun publik):</strong> Gunakan modul <strong>Instagram for Business → Make an API Call</strong> (koneksi login Facebook yang sama): buat container <code className="font-mono">POST /v21.0/{'{ig_user_id}'}/media</code> dengan parameter <code className="font-mono">image_url</code>, <code className="font-mono">caption</code>, <code className="font-mono">collaborators</code> (<code className="font-mono">2. collaboratorsJson</code>), &amp; <code className="font-mono">user_tags</code> (<code className="font-mono">2. userTagsJson</code>), lalu terbitkan dengan <code className="font-mono">POST /v21.0/{'{ig_user_id}'}/media_publish</code>.
-              </span>
-            </li>
-            <li>
-              <strong>Posting Terjadwal Otomatis (Tanggal + Jam WIB):</strong> Aktifkan saklar <em>Jadwalkan Auto-Publish</em> di editor konten dan pilih tanggal + jam WIB (tersedia preset Prime Time <code className="font-mono">09:00</code>, <code className="font-mono">12:00</code>, <code className="font-mono">17:00</code>, <code className="font-mono">19:30</code>).
-              <span className="block mt-1 text-[#475569]">
-                • <strong>Mode Langsung (Nol Setup):</strong> Selama Marketeam AI terbuka di laptop/HP, penjadwal bawaan otomatis menembak Webhook Make.com tepat saat jam WIB tiba dan menandai konten <em>Published</em>.<br />
-                • <strong>Mode 24/7 (Tetap Tayang Saat Laptop Mati — Opsional):</strong> Setiap payload Webhook juga membawa <code className="font-mono">2. scheduledAtIso</code> (format ISO WIB) &amp; <code className="font-mono">2. scheduledAtUnix</code>. Anda bisa menyimpan kiriman ke Google Sheets / Make Data Store lalu memakai slot skenario aktif ke-2 gratis di Make.com (berjalan 4x sehari: 09.00, 12.00, 17.00, 19.30 WIB) untuk menerbitkan baris yang sudah jatuh tempo.
-              </span>
-            </li>
-            <li>
-              <strong>Checklist 3 Langkah Setup Video Reels &amp; TikTok di Make.com (Direct Upload hingga 100 MB):</strong>
-              <span className="block mt-1 text-[#475569] space-y-1">
-                <span className="block">
-                  <strong>Langkah 1 — Deteksi Semua Field Baru (1 Klik):</strong> Buka modul <em>Webhook #1</em> di Make.com → klik <strong>Redetermine data structure</strong> → klik tombol <strong>Tes Struktur Reels &amp; TikTok</strong> di atas. Semua field (<code className="font-mono text-[#162A47]">2. isVideo</code>, <code className="font-mono text-[#162A47]">2. publishToInstagramReels</code>, <code className="font-mono text-[#162A47]">2. publishToTikTok</code>, <code className="font-mono text-[#162A47]">2. videoUrl</code>, <code className="font-mono text-[#162A47]">2. coverImageUrl</code>, <code className="font-mono text-[#162A47]">2. tiktokCaption</code>, <code className="font-mono text-[#162A47]">2. leadCtaKeyword</code>) otomatis muncul tanpa perlu unggah video dulu.
-                </span>
-                <span className="block">
-                  <strong>Langkah 2 — Lindungi Cabang Foto Lama:</strong> Di filter cabang <em>Create a photo post</em> yang sudah aktif, tambahkan 1 syarat AND: <code className="font-mono">2. isVideo</code> Equal to <code className="font-mono">false</code> agar kiriman video tidak ikut masuk ke jalur foto.
-                </span>
-                <span className="block">
-                  <strong>Langkah 3 — Tambah Cabang Reels &amp; TikTok:</strong><br />
-                  • <strong>Cabang IG Reels:</strong> Filter <code className="font-mono">1. brandName</code> = klien <strong>AND</strong> <code className="font-mono">2. publishToInstagramReels</code> = <code className="font-mono">true</code> → modul <strong>Instagram for Business → Create a reel post</strong> (<code className="font-mono">Video URL: 2. videoUrl</code>, <code className="font-mono">Cover URL: 2. coverImageUrl</code>, <code className="font-mono">Caption: 2. body</code>).<br />
-                  • <strong>Cabang TikTok:</strong> Filter <code className="font-mono">1. brandName</code> = klien <strong>AND</strong> <code className="font-mono">2. publishToTikTok</code> = <code className="font-mono">true</code> → modul <strong>TikTok</strong> / <strong>Buffer</strong> / <strong>Blotato</strong> (<code className="font-mono">Video URL: 2. videoUrl</code>, <code className="font-mono">Caption: 2. tiktokCaption</code>).
-                </span>
-              </span>
-            </li>
-            <li>
-              Jika suatu klien memakai akun Make.com sendiri, cukup pilih kliennya di atas → aktifkan mode <strong>URL Webhook Khusus Klien Ini</strong> → tempel URL Webhook milik klien tersebut.
-            </li>
-          </ol>
+          <div className="space-y-3 text-xs text-[#334155] leading-relaxed">
+            {/* Step 1: Structure */}
+            <div className="p-3.5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg space-y-1">
+              <div className="font-bold text-[#162A47]">
+                1. Pondasi Skenario (Cukup 1 Skenario untuk Semua Brand)
+              </div>
+              <p className="text-[#475569]">
+                Susunan modul: <strong>Webhook #1 (Custom webhook)</strong> → <strong>Iterator #2</strong> (Array: <code className="font-mono text-[#162A47]">1. items[]</code>) → <strong>Router</strong> → cabang-cabang per akun.
+              </p>
+              <p className="text-[#475569]">
+                Agar seluruh field foto, Reels, TikTok, Tag &amp; Collab muncul di Make.com: klik <strong>Webhook #1</strong> → tekan <strong>↻ Detect new values</strong> (hingga muncul kotak biru <em>Listening for data</em>) → klik tombol <strong>Tes Struktur Reels &amp; TikTok</strong> di atas → setelah hijau, klik <strong>Save</strong>.
+              </p>
+            </div>
+
+            {/* Step 2 & 3 Side-by-Side: Photo vs Reels */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              <div className="p-3.5 bg-white border border-[#E6DFD5] rounded-lg space-y-2">
+                <div className="font-bold text-[#162A47]">
+                  2. Pengaturan Cabang FOTO (Per Brand)
+                </div>
+                <div className="space-y-1 text-[#475569]">
+                  <div className="font-semibold text-[#162A47]">Filter (4 syarat AND):</div>
+                  <div>• <code className="font-mono">1. brandName</code> → <em>Text: Equal to (case insensitive)</em> → <code className="font-mono">{activeBrand.brandName}</code></div>
+                  <div>• <code className="font-mono">2. channel</code> → <em>Text: Equal to (case insensitive)</em> → <code className="font-mono">Instagram</code></div>
+                  <div>• <code className="font-mono">2. imageUrl</code> → <em>Basic operators: Exists</em></div>
+                  <div>• <code className="font-mono">2. isVideo</code> → <strong><em>Boolean operators: Is false</em></strong></div>
+                </div>
+                <div className="space-y-1 text-[#475569] pt-1 border-t border-[#E6DFD5]">
+                  <div className="font-semibold text-[#162A47]">Modul: Instagram for Business → Create a photo post</div>
+                  <div>• <strong>Page:</strong> pilih akun IG klien</div>
+                  <div>• <strong>Photo URL:</strong> <code className="font-mono">2. imageUrl</code></div>
+                  <div>• <strong>Caption:</strong> <code className="font-mono">2. body</code></div>
+                  <div>• <em>Opsional Tag Foto (Advanced settings):</em> User Tags = <code className="font-mono">2. userTags</code></div>
+                </div>
+              </div>
+
+              <div className="p-3.5 bg-white border border-[#1A7A62]/35 rounded-lg space-y-2">
+                <div className="font-bold text-[#1A7A62]">
+                  3. Pengaturan Cabang INSTAGRAM REELS (Per Brand)
+                </div>
+                <div className="space-y-1 text-[#475569]">
+                  <div className="font-semibold text-[#162A47]">Filter (3 syarat AND):</div>
+                  <div>• <code className="font-mono">1. brandName</code> → <em>Text: Equal to (case insensitive)</em> → <code className="font-mono">{activeBrand.brandName}</code></div>
+                  <div>• <code className="font-mono">2. publishToInstagramReels</code> → <strong><em>Boolean operators: Is true</em></strong></div>
+                  <div>• <code className="font-mono">2. videoUrl</code> → <em>Basic operators: Exists</em></div>
+                </div>
+                <div className="space-y-1 text-[#475569] pt-1 border-t border-[#E6DFD5]">
+                  <div className="font-semibold text-[#162A47]">Modul: Instagram for Business → Create a reel post</div>
+                  <div>• <strong>Page:</strong> pilih akun IG klien</div>
+                  <div>• <strong>Video URL:</strong> <code className="font-mono">2. videoUrl</code></div>
+                  <div>• <strong>Caption:</strong> <code className="font-mono">2. body</code></div>
+                  <div>• <strong>Cover Frame:</strong> <strong className="text-[#DF5B42]">KOSONGKAN</strong> <em>(kolom angka milidetik, JANGAN diisi URL gambar!)</em></div>
+                  <div>• <strong>Share to Feed:</strong> pilih <strong>Yes</strong></div>
+                </div>
+              </div>
+            </div>
+
+            {/* Step 4: TikTok + Extra Features */}
+            <div className="p-3.5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg space-y-2">
+              <div className="font-bold text-[#162A47]">
+                4. Cabang TIKTOK (Opsional — 1 Video Tayang Dual Platform)
+              </div>
+              <div className="text-[#475569] space-y-1">
+                <div>
+                  • <strong>Filter (3 syarat AND):</strong> <code className="font-mono">1. brandName</code> = nama brand <strong>AND</strong> <code className="font-mono">2. publishToTikTok</code> → <strong><em>Boolean operators: Is true</em></strong> <strong>AND</strong> <code className="font-mono">2. videoUrl</code> → <em>Basic operators: Exists</em>.
+                </div>
+                <div>
+                  • <strong>Modul:</strong> <strong>TikTok</strong> / <strong>Buffer</strong> / <strong>Blotato</strong> → isi <strong>Video URL:</strong> <code className="font-mono">2. videoUrl</code> &amp; <strong>Caption:</strong> <code className="font-mono">2. tiktokCaption</code> (otomatis memakai versi TikTok singkat bila diisi, atau fallback ke caption utama).
+                </div>
+                <div className="pt-1 border-t border-[#E6DFD5]">
+                  • <strong>Jadwal WIB &amp; Kolaborator:</strong> Saklar <em>Auto-Publish Terjadwal</em> menembak Webhook tepat di jam WIB selama Marketeam AI terbuka (payload juga membawa <code className="font-mono">2. scheduledAtIso</code>, <code className="font-mono">2. collaboratorsJson</code>, &amp; <code className="font-mono">2. leadCtaKeyword</code> untuk skenario lanjutan). Untuk klien dengan akun Make.com sendiri, pilih mode <strong>URL Webhook Khusus Klien Ini</strong> di atas.
+                </div>
+              </div>
+            </div>
+          </div>
         )}
 
         {guideTab === 'n8n' && (
