@@ -326,12 +326,25 @@ export function createApiApp(): Express {
           ? aspectRatio
           : '1:1';
 
-      // Prefer permanent public Vercel Blob CDN when configured (prevents /tmp 404s on Vercel Serverless)
-      if (process.env.BLOB_READ_WRITE_TOKEN) {
+      // Prefer permanent public Vercel Blob CDN when configured (supports both OIDC + BLOB_STORE_ID and legacy BLOB_READ_WRITE_TOKEN)
+      const blobStoreId = process.env.BLOB_STORE_ID?.trim();
+      const blobReadWriteToken = process.env.BLOB_READ_WRITE_TOKEN?.trim();
+      const rawOidcHeader = req.headers['x-vercel-oidc-token'];
+      const vercelOidcToken =
+        (typeof rawOidcHeader === 'string'
+          ? rawOidcHeader
+          : Array.isArray(rawOidcHeader)
+            ? rawOidcHeader[0]
+            : ''
+        )?.trim() || process.env.VERCEL_OIDC_TOKEN?.trim();
+
+      if (blobStoreId || blobReadWriteToken) {
         const blob = await put(`marketeam-media/${filename}`, buffer, {
           access: 'public',
           contentType: detected.mimeType,
           addRandomSuffix: false,
+          ...(blobStoreId ? { storeId: blobStoreId } : {}),
+          ...(vercelOidcToken ? { oidcToken: vercelOidcToken } : {}),
         });
         res.json({
           data: {
