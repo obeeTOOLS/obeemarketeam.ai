@@ -41,7 +41,7 @@ export const AutoPublishScheduleCard: React.FC<AutoPublishScheduleCardProps> = (
   const isArmed = Boolean(item.autoPublishEnabled && item.status !== 'Published');
   const scheduleInfo = buildScheduledWibInfo(item.scheduledFor, timeWib);
   const isInstagram = item.channel.toLowerCase().includes('instagram');
-  const missingVisual = isInstagram && !item.imageUrl?.trim();
+  const missingVisual = isInstagram && !item.imageUrl?.trim() && !item.videoUrl?.trim();
 
   const handleToggleAutoPublish = () => {
     const nowIso = new Date().toISOString();
@@ -218,7 +218,7 @@ export const AutoPublishScheduleCard: React.FC<AutoPublishScheduleCardProps> = (
             <div className="flex items-start gap-2 p-2.5 bg-[#FFF7ED] border border-[#F59E3F]/50 rounded-lg text-xs text-[#9A3412]">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#E87D1E]" />
               <span>
-                <strong>Poster belum terlampir:</strong> Unggah poster atau buat Kartu Visual di bawah agar Instagram tidak menolak postingan otomatis ini.
+                <strong>Media belum terlampir:</strong> Unggah poster/Kartu Visual atau video Reels MP4 di bawah agar Instagram tidak menolak postingan otomatis ini.
               </span>
             </div>
           )}

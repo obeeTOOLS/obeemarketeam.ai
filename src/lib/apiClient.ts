@@ -226,6 +226,31 @@ export function uploadQueueVisualMedia(params: {
   return postJson<UploadedMediaResult>('/api/media/upload', params);
 }
 
+export interface VideoUploadModeInfo {
+  mode: 'presigned' | 'client-token' | 'url-only';
+  maxSizeMb: number;
+  allowedContentTypes: string[];
+}
+
+export async function fetchVideoUploadMode(): Promise<VideoUploadModeInfo> {
+  const response = await fetch('/api/media/video-upload-mode');
+  if (!response.ok) {
+    return {
+      mode: 'url-only',
+      maxSizeMb: 100,
+      allowedContentTypes: ['video/mp4', 'video/quicktime', 'video/webm'],
+    };
+  }
+  const payload = (await response.json()) as { data?: VideoUploadModeInfo };
+  return (
+    payload.data ?? {
+      mode: 'url-only',
+      maxSizeMb: 100,
+      allowedContentTypes: ['video/mp4', 'video/quicktime', 'video/webm'],
+    }
+  );
+}
+
 export function requestVisualIdentityExtract(params: {
   images: string[];
   brandName?: string;

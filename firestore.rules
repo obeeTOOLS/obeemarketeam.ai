@@ -290,6 +290,10 @@ service cloud.firestore {
           'autoPublishError',
           'publishedAt',
           'publishedUrl',
+          'mediaType',
+          'videoUrl',
+          'videoDurationSec',
+          'leadCtaKeyword',
           'imageUrl',
           'carouselImageUrls',
           'imageAspectRatio',
@@ -318,6 +322,10 @@ service cloud.firestore {
         && isOptionalBoundedString(data, 'autoPublishError', 300)
         && isOptionalBoundedString(data, 'publishedAt', 64)
         && isOptionalBoundedString(data, 'publishedUrl', 500)
+        && (!('mediaType' in data) || data.mediaType in ['image', 'video', 'carousel'])
+        && isOptionalBoundedString(data, 'videoUrl', 1000)
+        && (!('videoDurationSec' in data) || (data.videoDurationSec is number && data.videoDurationSec >= 0 && data.videoDurationSec <= 3600))
+        && isOptionalBoundedString(data, 'leadCtaKeyword', 80)
         && isOptionalBoundedString(data, 'imageUrl', 1000)
         && isOptionalBoundedList(data, 'carouselImageUrls', 12)
         && (!('carouselImageUrls' in data) || data.carouselImageUrls.size() == 0 || data.carouselImageUrls[0] is string)
@@ -692,8 +700,12 @@ service cloud.firestore {
               'publishedUrl',
               'updatedAt'
             ]) ||
-            // Action 2: Visual Poster / Carousel / Instagram Tag & Collab Attachment Update
+            // Action 2: Visual Poster / Video Reels / Carousel / Instagram Tag & Collab Attachment Update
             incoming().diff(existing()).affectedKeys().hasOnly([
+              'mediaType',
+              'videoUrl',
+              'videoDurationSec',
+              'leadCtaKeyword',
               'imageUrl',
               'carouselImageUrls',
               'imageAspectRatio',
@@ -718,6 +730,10 @@ service cloud.firestore {
               'autoPublishError',
               'publishedAt',
               'publishedUrl',
+              'mediaType',
+              'videoUrl',
+              'videoDurationSec',
+              'leadCtaKeyword',
               'imageUrl',
               'carouselImageUrls',
               'imageAspectRatio',

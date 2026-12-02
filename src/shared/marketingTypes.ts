@@ -646,6 +646,52 @@ export function formatScheduledCountdown(targetMs: number, nowMs = Date.now()): 
   return remHrs > 0 ? `Tayang dalam ${days}h ${remHrs}j` : `Tayang dalam ${days} hari`;
 }
 
+export type MediaType = 'image' | 'video' | 'carousel';
+
+export const LEAD_CTA_PRESETS = [
+  {
+    keyword: 'INFO',
+    label: 'Komen "INFO"',
+    template: 'Mau info lengkap & jadwal terdekat? Komen "INFO" di bawah, nanti aku kirim detailnya ke DM kamu!',
+  },
+  {
+    keyword: 'MAU',
+    label: 'Komen "MAU"',
+    template: 'Tertarik ikut atau coba langsung? Komen "MAU" sekarang biar tim kami langsung kirim link pendaftarannya!',
+  },
+  {
+    keyword: 'HARGA',
+    label: 'Komen "HARGA"',
+    template: 'Mau lihat pricelist & paket lengkapnya? Komen "HARGA" di kolom komentar ya!',
+  },
+  {
+    keyword: 'LINK',
+    label: 'Komen "LINK"',
+    template: 'Mau link akses / portofolio lengkapnya? Komen "LINK" di bawah, nanti langsung terkirim!',
+  },
+] as const;
+
+export function formatVideoDuration(seconds?: number): string {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return '';
+  const totalSec = Math.round(seconds);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+export function inferQueueMediaType(
+  item: Pick<ContentQueueItem, 'mediaType' | 'videoUrl' | 'carouselImageUrls'>
+): MediaType {
+  if (item.videoUrl?.trim()) return 'video';
+  if (item.mediaType === 'video' || item.mediaType === 'carousel' || item.mediaType === 'image') {
+    return item.mediaType;
+  }
+  if (Array.isArray(item.carouselImageUrls) && item.carouselImageUrls.length > 1) {
+    return 'carousel';
+  }
+  return 'image';
+}
+
 export interface ContentQueueItem {
   id: string;
   campaignId?: string;
@@ -665,6 +711,10 @@ export interface ContentQueueItem {
   updatedAt: string;
   publishedAt?: string;
   publishedUrl?: string;
+  mediaType?: MediaType;
+  videoUrl?: string;
+  videoDurationSec?: number;
+  leadCtaKeyword?: string;
   imageUrl?: string;
   imageAspectRatio?: ImageAspectRatio;
   carouselImageUrls?: string[];

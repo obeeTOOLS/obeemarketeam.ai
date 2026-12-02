@@ -58,14 +58,14 @@ const WORKFLOW_STEPS: Array<{
   },
   {
     step: 'Langkah 04',
-    title: 'Visual Studio (Cover Reels 9:16 Safe-Zone, AI Pilih Foto Drive & Carousel)',
+    title: 'Studio Video Reels & TikTok + Visual Studio (Cover 9:16 & Carousel)',
     accent: 'orange',
     description:
-      'Buat Cover Reels/TikTok 9:16 anti-terpotong, biarkan AI memilihkan foto terbaik dari folder Google Drive Anda, desain Carousel 5–7 slide, dan gandakan ke 4 kanal.',
+      'Unggah video Reels/TikTok MP4 hingga 100 MB langsung ke Vercel Blob CDN, pasang Cover 9:16 anti-terpotong, sisipkan CTA komentar pemancing lead, atau desain Carousel 5–7 slide.',
     howTo: [
-      'Gunakan tombol "Preset Cover Reels 9:16" di Kartu Visual untuk mengaktifkan Auto-Safe Layout + garis panduan transparan agar judul & CTA tidak tertutup caption/ikon IG & TikTok dan tetap rapi di Grid Profil 3:4 / 1:1.',
-      'Buka "Pustaka Foto" → tab "Google Drive", lalu klik "AI Pilih Foto Cocok" agar AI memindai folder & subfolder Drive dan merekomendasikan foto paling pas untuk Cover maupun seluruh Slide 1–N Carousel.',
-      'Gunakan "Optimasi Teks Slide AI" di Carousel 5–7 Slide, lalu klik "Repurpose 4 Kanal" untuk menggandakan 1 konten ke IG Carousel, Script Reels/TikTok, LinkedIn/Threads, dan WhatsApp/Email otomatis masuk Queue.',
+      'Di editor Content Queue, buka "Studio Video Reels & TikTok" untuk unggah video MP4/MOV/WebM langsung hingga 100 MB (atau tempel URL HTTPS), pratinjau di player 9:16, lalu klik preset Pemicu Lead Komentar ("INFO", "MAU", "HARGA", "LINK") agar otomatis masuk caption.',
+      'Gunakan "Preset Cover Reels 9:16" di Visual Studio untuk memasang sampul Reels anti-terpotong — otomatis ikut terkirim sebagai coverImageUrl ke Make.com agar grid profil Instagram rapi.',
+      'Buka "Pustaka Foto" → "Google Drive" → "AI Pilih Foto Cocok" untuk rekomendasi foto terbaik ke Cover maupun Slide 1–N Carousel, lalu gandakan ke 4 kanal lewat "Repurpose 4 Kanal".',
       'Filter "Menunggu Produksi" lalu klik "Brief Produksi" untuk menyalin brief siap kirim WhatsApp, mencetak lembar syuting PDF, atau menandai semua Draft menjadi In Production.',
     ],
     actionLabel: 'Buka Content Queue',
@@ -73,14 +73,14 @@ const WORKFLOW_STEPS: Array<{
   },
   {
     step: 'Langkah 05',
-    title: 'Auto-Publish Multi-Klien via Webhook Make.com',
+    title: 'Auto-Publish Multi-Klien (Foto, Reels & TikTok) via Make.com',
     accent: 'teal',
     description:
-      'Kirim konten berstatus Approved/Scheduled secara otomatis ke akun media sosial masing-masing klien tanpa risiko terkirim ganda.',
+      'Kirim postingan Foto maupun Video Reels/TikTok berstatus Approved/Scheduled secara otomatis ke akun masing-masing klien sesuai jadwal WIB tanpa risiko terkirim ganda.',
     howTo: [
-      'Pasang URL Webhook HTTPS Make.com / n8n / Zapier di tab Webhook Auto-Publish (otomatis membawa brandName, imageUrl permanen Vercel Blob, carouselImageUrls, userTags, collaborators, serta scheduledAtIso WIB).',
-      'Di editor konten, isi Tag Akun di Foto (maks. 20 akun publik) & Undang Kolaborator (maks. 3 akun publik), lalu aktifkan saklar "Jadwalkan Auto-Publish" dengan tanggal + jam WIB (atau pilih preset Prime Time 09:00, 12:00, 17:00, 19:30) agar sistem otomatis mengirim saat jam tayang tiba.',
-      'Saat kirim batch, sistem hanya mengirim konten berstatus Approved atau Scheduled sesuai klien yang dipilih atau auto-route semua klien.',
+      'Pasang URL Webhook HTTPS Make.com / n8n / Zapier di tab Webhook Auto-Publish (otomatis membawa brandName, mediaType, videoUrl, coverImageUrl, imageUrl, leadCtaKeyword, userTags, collaborators, serta scheduledAtIso WIB).',
+      'Pisahkan cabang Foto (Create a photo post) dan cabang Video Reels (Create a reel post) di Router Make.com cukup memakai filter 2. mediaType = video dan 2. videoUrl Exists.',
+      'Isi Tag Akun di Foto (maks. 20), Undang Kolaborator (maks. 3), lalu aktifkan saklar "Jadwalkan Auto-Publish" dengan tanggal + jam WIB (preset Prime Time 09:00, 12:00, 17:00, 19:30).',
       'Begitu Webhook berhasil merespons sukses, status konten otomatis berubah menjadi Published beserta tanggal tayangnya.',
     ],
     actionLabel: 'Buka Webhook Auto-Publish',

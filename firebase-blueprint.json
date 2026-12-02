@@ -217,6 +217,25 @@
           "type": "string",
           "maxLength": 500
         },
+        "mediaType": {
+          "type": "string",
+          "enum": ["image", "video", "carousel"],
+          "description": "Explicit media type for routing between Photo, Carousel, and Reels/TikTok Video."
+        },
+        "videoUrl": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Public HTTPS video URL (MP4/MOV/WebM) for Reels and TikTok publishing."
+        },
+        "videoDurationSec": {
+          "type": "number",
+          "description": "Detected video duration in seconds (0-3600)."
+        },
+        "leadCtaKeyword": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Comment-trigger lead generation keyword (e.g. INFO, MAU, HARGA)."
+        },
         "imageUrl": {
           "type": "string",
           "maxLength": 1000

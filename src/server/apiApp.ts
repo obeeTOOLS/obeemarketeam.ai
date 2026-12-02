@@ -1,4 +1,10 @@
-import { put } from '@vercel/blob';
+import { issueSignedToken, put } from '@vercel/blob';
+import {
+  handleUpload,
+  handleUploadPresigned,
+  type HandleUploadBody,
+  type HandleUploadPresignedBody,
+} from '@vercel/blob/client';
 import { randomUUID } from 'crypto';
 import { lookup as dnsLookup } from 'dns/promises';
 import express, { type Express, type Request, type Response } from 'express';
@@ -66,6 +72,9 @@ const MAX_STORED_MEDIA_FILES = 80;
 const MEDIA_FILENAME_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg|webp)$/i;
 const VALID_ASPECT_RATIOS = new Set(['1:1', '4:5', '9:16', '16:9']);
+const ALLOWED_VIDEO_CONTENT_TYPES = ['video/mp4', 'video/quicktime', 'video/webm'];
+const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB cap for Reels & TikTok videos
+const VIDEO_BLOB_PATHNAME_RE = /^marketeam-video\/[a-zA-Z0-9._-]{4,140}\.(mp4|mov|webm)$/i;
 
 function isValidBrand(brand: unknown): brand is BrandBrain {
   if (!brand || typeof brand !== 'object') return false;
@@ -252,6 +261,68 @@ function sanitizeWebhookImageUrl(raw: unknown, baseUrl: string): string {
   }
 }
 
+function sanitizeWebhookVideoUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 1000) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return '';
+    if (parsed.username || parsed.password) return '';
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      !host.includes('.')
+    ) {
+      return '';
+    }
+    if (isIP(host) && isPrivateOrReservedIp(host)) return '';
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
+function extractVercelBlobEnv(req: Request): {
+  blobStoreId: string;
+  blobReadWriteToken: string;
+  webhookPublicKey: string;
+  vercelOidcToken: string;
+} {
+  const blobStoreId = process.env.BLOB_STORE_ID?.trim() || '';
+  const blobReadWriteToken = process.env.BLOB_READ_WRITE_TOKEN?.trim() || '';
+  const webhookPublicKey = process.env.BLOB_WEBHOOK_PUBLIC_KEY?.trim() || '';
+  const rawOidcHeader = req.headers['x-vercel-oidc-token'];
+  const vercelOidcToken =
+    (typeof rawOidcHeader === 'string'
+      ? rawOidcHeader
+      : Array.isArray(rawOidcHeader)
+        ? rawOidcHeader[0]
+        : ''
+    )?.trim() ||
+    process.env.VERCEL_OIDC_TOKEN?.trim() ||
+    '';
+  return { blobStoreId, blobReadWriteToken, webhookPublicKey, vercelOidcToken };
+}
+
+function isSameOriginBrowserRequest(req: Request): boolean {
+  const origin = req.get('origin');
+  if (!origin) return true;
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const forwardedHost = req.get('x-forwarded-host')?.split(',')[0]?.trim().toLowerCase();
+    const reqHost = (forwardedHost || req.get('host') || '').toLowerCase();
+    return Boolean(reqHost) && originHost === reqHost;
+  } catch {
+    return false;
+  }
+}
+
 async function pruneOldMediaFiles(): Promise<void> {
   try {
     const names = await readdir(MEDIA_DIR);
@@ -417,6 +488,166 @@ export function createApiApp(): Express {
       res.send(fileBytes);
     } catch {
       res.status(500).json({ error: 'Failed to serve media.' });
+    }
+  });
+
+  app.get('/api/media/video-upload-mode', (req: Request, res: Response) => {
+    const { blobStoreId, blobReadWriteToken, webhookPublicKey } = extractVercelBlobEnv(req);
+    const mode: 'presigned' | 'client-token' | 'url-only' =
+      blobStoreId && webhookPublicKey
+        ? 'presigned'
+        : blobReadWriteToken
+          ? 'client-token'
+          : 'url-only';
+    res.json({
+      data: {
+        mode,
+        maxSizeMb: Math.round(MAX_VIDEO_UPLOAD_BYTES / (1024 * 1024)),
+        allowedContentTypes: ALLOWED_VIDEO_CONTENT_TYPES,
+      },
+      model: 'vercel-blob-video',
+    });
+  });
+
+  app.post('/api/media/video-upload-token', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const eventType = typeof body.type === 'string' ? body.type : '';
+
+      if (eventType !== 'blob.upload-completed' && !isSameOriginBrowserRequest(req)) {
+        res.status(403).json({ error: 'Cross-origin video upload token request ditolak.' });
+        return;
+      }
+
+      const payloadObj =
+        body.payload && typeof body.payload === 'object'
+          ? (body.payload as Record<string, unknown>)
+          : null;
+
+      if (
+        eventType === 'blob.generate-presigned-url' ||
+        eventType === 'blob.generate-client-token'
+      ) {
+        const pathname = typeof payloadObj?.pathname === 'string' ? payloadObj.pathname.trim() : '';
+        if (!pathname || pathname.includes('..') || !VIDEO_BLOB_PATHNAME_RE.test(pathname)) {
+          res.status(400).json({
+            error:
+              'Nama file video tidak valid. Gunakan format .mp4, .mov, atau .webm di folder marketeam-video/.',
+          });
+          return;
+        }
+      }
+
+      const { blobStoreId, blobReadWriteToken, webhookPublicKey, vercelOidcToken } =
+        extractVercelBlobEnv(req);
+
+      if (eventType === 'blob.generate-presigned-url') {
+        if (!blobStoreId || !webhookPublicKey) {
+          res.status(400).json({
+            error:
+              'Direct Upload Video Vercel Blob (OIDC) belum aktif di server ini. Deploy ke Vercel dengan Vercel Blob Store terhubung atau tempel URL video HTTPS langsung.',
+          });
+          return;
+        }
+
+        const jsonResponse = await handleUploadPresigned({
+          body: body as unknown as HandleUploadPresignedBody,
+          request: req,
+          webhookPublicKey,
+          getSignedToken: async (pathname) => {
+            if (!VIDEO_BLOB_PATHNAME_RE.test(pathname) || pathname.includes('..')) {
+              throw new Error('Pathname video tidak diizinkan.');
+            }
+            const validUntil = Date.now() + 15 * 60 * 1000;
+            const token = await issueSignedToken({
+              pathname,
+              operations: ['put'],
+              allowedContentTypes: ALLOWED_VIDEO_CONTENT_TYPES,
+              maximumSizeInBytes: MAX_VIDEO_UPLOAD_BYTES,
+              validUntil,
+              storeId: blobStoreId,
+              ...(vercelOidcToken ? { oidcToken: vercelOidcToken } : {}),
+            });
+            return {
+              token,
+              urlOptions: {
+                allowedContentTypes: ALLOWED_VIDEO_CONTENT_TYPES,
+                maximumSizeInBytes: MAX_VIDEO_UPLOAD_BYTES,
+                addRandomSuffix: false,
+                validUntil,
+              },
+            };
+          },
+        });
+        res.json(jsonResponse);
+        return;
+      }
+
+      if (eventType === 'blob.generate-client-token') {
+        if (!blobReadWriteToken) {
+          res.status(400).json({
+            error:
+              'Token upload video Vercel Blob belum dikonfigurasi di lingkungan ini. Gunakan URL video HTTPS langsung atau deploy ke Vercel.',
+          });
+          return;
+        }
+        const jsonResponse = await handleUpload({
+          body: body as unknown as HandleUploadBody,
+          request: req,
+          token: blobReadWriteToken,
+          onBeforeGenerateToken: async (pathname) => {
+            if (!VIDEO_BLOB_PATHNAME_RE.test(pathname) || pathname.includes('..')) {
+              throw new Error('Pathname video tidak diizinkan.');
+            }
+            return {
+              allowedContentTypes: ALLOWED_VIDEO_CONTENT_TYPES,
+              maximumSizeInBytes: MAX_VIDEO_UPLOAD_BYTES,
+              addRandomSuffix: false,
+              validUntil: Date.now() + 15 * 60 * 1000,
+            };
+          },
+        });
+        res.json(jsonResponse);
+        return;
+      }
+
+      if (eventType === 'blob.upload-completed') {
+        if (webhookPublicKey) {
+          const jsonResponse = await handleUploadPresigned({
+            body: body as unknown as HandleUploadPresignedBody,
+            request: req,
+            webhookPublicKey,
+            getSignedToken: async () => {
+              throw new Error('Unexpected token issuance during upload-completed callback.');
+            },
+            onUploadCompleted: async () => undefined,
+          });
+          res.json(jsonResponse);
+          return;
+        }
+        if (blobReadWriteToken) {
+          const jsonResponse = await handleUpload({
+            body: body as unknown as HandleUploadBody,
+            request: req,
+            token: blobReadWriteToken,
+            onBeforeGenerateToken: async () => {
+              throw new Error('Unexpected token issuance during upload-completed callback.');
+            },
+            onUploadCompleted: async () => undefined,
+          });
+          res.json(jsonResponse);
+          return;
+        }
+      }
+
+      res.status(400).json({ error: 'Jenis event upload video tidak dikenali.' });
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Gagal menyiapkan token Direct Upload Video Vercel Blob.',
+      });
     }
   });
 
@@ -1172,13 +1403,48 @@ export function createApiApp(): Express {
             })(),
             body: typeof item.body === 'string' ? item.body : '',
             metadataSummary: typeof item.metadataSummary === 'string' ? item.metadataSummary : '',
-            imageUrl: sanitizeWebhookImageUrl(item.imageUrl, publicBaseUrl),
-            carouselImageUrls: Array.isArray(item.carouselImageUrls)
-              ? item.carouselImageUrls
-                  .map((u) => sanitizeWebhookImageUrl(u, publicBaseUrl))
-                  .filter(Boolean)
-                  .slice(0, 10)
-              : undefined,
+            ...(() => {
+              const sanitizedImageUrl = sanitizeWebhookImageUrl(item.imageUrl, publicBaseUrl);
+              const sanitizedVideoUrl = sanitizeWebhookVideoUrl(item.videoUrl);
+              const sanitizedCarouselUrls = Array.isArray(item.carouselImageUrls)
+                ? item.carouselImageUrls
+                    .map((u) => sanitizeWebhookImageUrl(u, publicBaseUrl))
+                    .filter(Boolean)
+                    .slice(0, 10)
+                : undefined;
+              const explicitMediaType =
+                item.mediaType === 'video' ||
+                item.mediaType === 'carousel' ||
+                item.mediaType === 'image'
+                  ? item.mediaType
+                  : '';
+              const inferredMediaType = sanitizedVideoUrl
+                ? 'video'
+                : explicitMediaType
+                  ? explicitMediaType
+                  : sanitizedCarouselUrls && sanitizedCarouselUrls.length > 1
+                    ? 'carousel'
+                    : 'image';
+              const rawDuration = Number(item.videoDurationSec);
+              const videoDurationSec =
+                Number.isFinite(rawDuration) && rawDuration > 0
+                  ? Math.min(3600, Math.round(rawDuration))
+                  : 0;
+              const leadCtaKeyword =
+                typeof item.leadCtaKeyword === 'string'
+                  ? item.leadCtaKeyword.trim().slice(0, 80)
+                  : '';
+              return {
+                mediaType: inferredMediaType,
+                isVideo: inferredMediaType === 'video' && Boolean(sanitizedVideoUrl),
+                videoUrl: sanitizedVideoUrl,
+                coverImageUrl: sanitizedImageUrl,
+                videoDurationSec,
+                leadCtaKeyword,
+                imageUrl: sanitizedImageUrl,
+                carouselImageUrls: sanitizedCarouselUrls,
+              };
+            })(),
             imageAspectRatio:
               typeof item.imageAspectRatio === 'string' && VALID_ASPECT_RATIOS.has(item.imageAspectRatio)
                 ? item.imageAspectRatio

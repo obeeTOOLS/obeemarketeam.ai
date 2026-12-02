@@ -40,6 +40,7 @@ import type { AutoPublishSchedulerState } from '../hooks/useAutoPublishScheduler
 import {
   extractScheduledTimeFromString,
   formatScheduledCountdown,
+  formatVideoDuration,
   normalizeScheduledTime,
   type BrandBrain,
   type BrandWebhookOverride,
@@ -60,6 +61,7 @@ import { extractScheduledYmd, QueueCalendarGrid } from './QueueCalendarGrid';
 import { QueueVisualStudio } from './QueueVisualStudio';
 import { RepurposeModal } from './RepurposeModal';
 import { TeleprompterModal } from './TeleprompterModal';
+import { VideoReelsStudioPanel } from './VideoReelsStudioPanel';
 import { WebhookPublishPanel } from './WebhookPublishPanel';
 
 interface ContentQueueViewProps {
@@ -1404,7 +1406,53 @@ export function ContentQueueView({
               }}
             />
 
-            {/* Visual Studio & Public imageUrl Attachment */}
+            {/* Video Reels & TikTok Direct Upload Studio + Lead CTA Helper */}
+            <VideoReelsStudioPanel
+              item={selectedItem}
+              onAttachVideo={({ videoUrl, videoDurationSec }) =>
+                onUpdateItem({
+                  ...selectedItem,
+                  mediaType: 'video',
+                  videoUrl,
+                  videoDurationSec: videoDurationSec ?? selectedItem.videoDurationSec,
+                  autoPublishError: undefined,
+                  updatedAt: new Date().toISOString(),
+                })
+              }
+              onRemoveVideo={() =>
+                onUpdateItem({
+                  ...selectedItem,
+                  mediaType:
+                    selectedItem.carouselImageUrls && selectedItem.carouselImageUrls.length > 1
+                      ? 'carousel'
+                      : 'image',
+                  videoUrl: undefined,
+                  videoDurationSec: undefined,
+                  updatedAt: new Date().toISOString(),
+                })
+              }
+              onChangeLeadCtaKeyword={(keyword) =>
+                onUpdateItem({
+                  ...selectedItem,
+                  leadCtaKeyword: keyword.trim() ? keyword : undefined,
+                  updatedAt: new Date().toISOString(),
+                })
+              }
+              onInsertLeadCtaToCaption={(ctaText, keyword) => {
+                const trimmed = selectedItem.body.trimEnd();
+                const nextBody = trimmed ? `${trimmed}\n\n${ctaText}` : ctaText;
+                onUpdateItem({
+                  ...selectedItem,
+                  body: nextBody,
+                  leadCtaKeyword: keyword,
+                  updatedAt: new Date().toISOString(),
+                });
+                onNotify(`CTA komentar "${keyword}" disisipkan ke caption!`);
+              }}
+              onNotify={onNotify}
+            />
+
+            {/* Visual Studio & Public imageUrl Attachment (Also acts as Cover Reels 9:16) */}
             <QueueVisualStudio
               activeBrand={selectedItemBrand}
               item={selectedItem}
@@ -1413,6 +1461,7 @@ export function ContentQueueView({
                   ...selectedItem,
                   imageUrl,
                   imageAspectRatio,
+                  mediaType: selectedItem.videoUrl ? 'video' : 'image',
                   updatedAt: new Date().toISOString(),
                 })
               }
@@ -1422,6 +1471,7 @@ export function ContentQueueView({
                   imageUrl: coverUrl,
                   carouselImageUrls,
                   imageAspectRatio,
+                  mediaType: selectedItem.videoUrl ? 'video' : 'carousel',
                   updatedAt: new Date().toISOString(),
                 })
               }
@@ -1431,6 +1481,7 @@ export function ContentQueueView({
                   imageUrl: undefined,
                   carouselImageUrls: undefined,
                   imageAspectRatio: undefined,
+                  mediaType: selectedItem.videoUrl ? 'video' : 'image',
                   updatedAt: new Date().toISOString(),
                 })
               }
@@ -1522,14 +1573,34 @@ export function ContentQueueView({
                                   </span>
                                 </>
                               )}
+                              {item.videoUrl && (
+                                <>
+                                  {' '}
+                                  ·{' '}
+                                  <span className="text-[#D26D14] font-bold">
+                                    Video{formatVideoDuration(item.videoDurationSec) ? ` (${formatVideoDuration(item.videoDurationSec)})` : ' Reels'}
+                                  </span>
+                                </>
+                              )}
                               {item.imageUrl && (
                                 <>
                                   {' '}
                                   ·{' '}
                                   <span className="text-[#1A7A62] font-semibold">
-                                    {item.carouselImageUrls && item.carouselImageUrls.length > 1
-                                      ? `Carousel (${item.carouselImageUrls.length} slide · ${item.imageAspectRatio || '4:5'})`
-                                      : `Visual (${item.imageAspectRatio || '1:1'})`}
+                                    {item.videoUrl
+                                      ? `Cover (${item.imageAspectRatio || '9:16'})`
+                                      : item.carouselImageUrls && item.carouselImageUrls.length > 1
+                                        ? `Carousel (${item.carouselImageUrls.length} slide · ${item.imageAspectRatio || '4:5'})`
+                                        : `Visual (${item.imageAspectRatio || '1:1'})`}
+                                  </span>
+                                </>
+                              )}
+                              {item.leadCtaKeyword && (
+                                <>
+                                  {' '}
+                                  ·{' '}
+                                  <span className="text-[#162A47] font-semibold">
+                                    Lead: &quot;{item.leadCtaKeyword}&quot;
                                   </span>
                                 </>
                               )}

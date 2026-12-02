@@ -246,6 +246,23 @@ function buildQueueItemPayload(
   if (item.publishedUrl) {
     payload.publishedUrl = clampString(item.publishedUrl, 500);
   }
+  if (item.mediaType === 'image' || item.mediaType === 'video' || item.mediaType === 'carousel') {
+    payload.mediaType = item.mediaType;
+  }
+  const safeVideoUrl = sanitizeSyncImageUrl(item.videoUrl);
+  if (safeVideoUrl) {
+    payload.videoUrl = safeVideoUrl;
+  }
+  if (
+    typeof item.videoDurationSec === 'number' &&
+    Number.isFinite(item.videoDurationSec) &&
+    item.videoDurationSec >= 0
+  ) {
+    payload.videoDurationSec = Math.min(3600, Math.round(item.videoDurationSec));
+  }
+  if (item.leadCtaKeyword && item.leadCtaKeyword.trim()) {
+    payload.leadCtaKeyword = clampString(item.leadCtaKeyword.trim(), 80);
+  }
   const safeImageUrl = sanitizeSyncImageUrl(item.imageUrl);
   if (safeImageUrl) {
     payload.imageUrl = safeImageUrl;
@@ -1087,6 +1104,16 @@ export function subscribeCloudWorkspace(
               typeof d.autoPublishError === 'string' ? d.autoPublishError : undefined,
             publishedAt: typeof d.publishedAt === 'string' ? d.publishedAt : undefined,
             publishedUrl: typeof d.publishedUrl === 'string' ? d.publishedUrl : undefined,
+            mediaType:
+              d.mediaType === 'video' || d.mediaType === 'carousel' || d.mediaType === 'image'
+                ? d.mediaType
+                : undefined,
+            videoUrl: typeof d.videoUrl === 'string' ? d.videoUrl : undefined,
+            videoDurationSec:
+              typeof d.videoDurationSec === 'number' && Number.isFinite(d.videoDurationSec)
+                ? d.videoDurationSec
+                : undefined,
+            leadCtaKeyword: typeof d.leadCtaKeyword === 'string' ? d.leadCtaKeyword : undefined,
             imageUrl: typeof d.imageUrl === 'string' ? d.imageUrl : undefined,
             carouselImageUrls: Array.isArray(d.carouselImageUrls)
               ? d.carouselImageUrls

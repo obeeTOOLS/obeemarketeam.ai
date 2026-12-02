@@ -102,7 +102,7 @@ export function WebhookPublishPanel({
   const activeProvider = PROVIDERS.find((p) => p.id === effectiveConfig.provider) ?? PROVIDERS[0];
 
   const activeReadyWithVisualCount = activeBrandReadyItems.filter((item) =>
-    Boolean(item.imageUrl)
+    Boolean(item.imageUrl || item.videoUrl)
   ).length;
   const otherBrandsReadyCount = Math.max(0, allReadyItems.length - activeBrandReadyItems.length);
 
@@ -156,11 +156,19 @@ export function WebhookPublishPanel({
         channel: 'Instagram',
         contentType: 'Feed / Ads',
         status: 'Scheduled',
-        scheduledFor: '2026-12-01T19:00',
-        body: '[HOOK] ... naskah konten siap tayang ...',
+        scheduledFor: '2026-12-01',
+        scheduledTimeWib: '19:30',
+        scheduledAtIso: '2026-12-01T19:30:00+07:00',
+        mediaType: 'video',
+        isVideo: true,
+        videoUrl: 'https://your-blob.public.blob.vercel-storage.com/marketeam-video/reels.mp4',
+        coverImageUrl: 'https://your-blob.public.blob.vercel-storage.com/marketeam-media/cover-9x16.jpg',
+        videoDurationSec: 35,
+        leadCtaKeyword: 'INFO',
+        body: '[HOOK] ... naskah konten siap tayang ...\n\nMau info lengkap? Komen "INFO" di bawah!',
         metadataSummary: 'Campaign Kit / Kalender 30 Hari',
-        imageUrl: 'https://your-marketeam-domain/api/media/3f9a1c2d-....png',
-        imageAspectRatio: '4:5',
+        imageUrl: 'https://your-blob.public.blob.vercel-storage.com/marketeam-media/cover-9x16.jpg',
+        imageAspectRatio: '9:16',
       },
     ],
   };
@@ -406,7 +414,7 @@ export function WebhookPublishPanel({
             URL disimpan per klien di browser Anda; token auth hanya di memori sesi.{' '}
             {activeBrandReadyItems.length > 0 && (
               <strong className="text-[#162A47]">
-                ({activeReadyWithVisualCount}/{activeBrandReadyItems.length} item {activeBrand.brandName} sudah punya imageUrl)
+                ({activeReadyWithVisualCount}/{activeBrandReadyItems.length} item {activeBrand.brandName} sudah punya poster / video)
               </strong>
             )}
           </span>
@@ -533,6 +541,14 @@ export function WebhookPublishPanel({
               <span className="block mt-1 text-[#475569]">
                 • <strong>Mode Langsung (Nol Setup):</strong> Selama Marketeam AI terbuka di laptop/HP, penjadwal bawaan otomatis menembak Webhook Make.com tepat saat jam WIB tiba dan menandai konten <em>Published</em>.<br />
                 • <strong>Mode 24/7 (Tetap Tayang Saat Laptop Mati — Opsional):</strong> Setiap payload Webhook juga membawa <code className="font-mono">2. scheduledAtIso</code> (format ISO WIB) &amp; <code className="font-mono">2. scheduledAtUnix</code>. Anda bisa menyimpan kiriman ke Google Sheets / Make Data Store lalu memakai slot skenario aktif ke-2 gratis di Make.com (berjalan 4x sehari: 09.00, 12.00, 17.00, 19.30 WIB) untuk menerbitkan baris yang sudah jatuh tempo.
+              </span>
+            </li>
+            <li>
+              <strong>Video Instagram Reels &amp; TikTok (Direct Upload hingga 100 MB):</strong> Setiap konten yang melampirkan video MP4/MOV otomatis mengirim <code className="font-mono text-[#162A47]">2. mediaType = video</code>, <code className="font-mono text-[#162A47]">2. isVideo = true</code>, <code className="font-mono text-[#162A47]">2. videoUrl</code>, <code className="font-mono text-[#162A47]">2. coverImageUrl</code> (dari Cover 9:16), <code className="font-mono text-[#162A47]">2. videoDurationSec</code>, dan <code className="font-mono text-[#162A47]">2. leadCtaKeyword</code>.
+              <span className="block mt-1 text-[#475569]">
+                • <strong>Cabang Reels IG:</strong> Tambahkan cabang Router baru dengan Filter <code className="font-mono">2. brandName</code> = klien <strong>AND</strong> <code className="font-mono">2. mediaType</code> = <code className="font-mono">video</code> <strong>AND</strong> <code className="font-mono">2. videoUrl</code> Exists → pakai modul <strong>Instagram for Business → Create a reel post</strong> (<code className="font-mono">Video URL: 2. videoUrl</code>, <code className="font-mono">Cover URL: 2. coverImageUrl</code>, <code className="font-mono">Caption: 2. body</code>).<br />
+                • <strong>Cabang Foto Lama Tetap Aman:</strong> Tambahkan 1 syarat <code className="font-mono">2. mediaType</code> Not equal to <code className="font-mono">video</code> pada cabang <em>Create a photo post</em> agar video tidak ikut terkirim sebagai foto.<br />
+                • <strong>TikTok:</strong> Anda juga bisa menambah cabang modul <strong>TikTok</strong> / <strong>Blotato</strong> / <strong>Buffer</strong> memakai field <code className="font-mono">2. videoUrl</code> dan <code className="font-mono">2. body</code> yang sama!
               </span>
             </li>
             <li>
