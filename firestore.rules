@@ -315,6 +315,10 @@ service cloud.firestore {
           'imageAspectRatio',
           'instagramUserTags',
           'instagramCollaborators',
+          'approvalState',
+          'reviewNotes',
+          'reviewedBy',
+          'reviewedAt',
           'revisionCount',
           'createdAt',
           'updatedAt'
@@ -355,6 +359,10 @@ service cloud.firestore {
         && (!('instagramUserTags' in data) || data.instagramUserTags.size() == 0 || data.instagramUserTags[0] is map)
         && isOptionalBoundedList(data, 'instagramCollaborators', 3)
         && (!('instagramCollaborators' in data) || data.instagramCollaborators.size() == 0 || data.instagramCollaborators[0] is string)
+        && (!('approvalState' in data) || data.approvalState in ['none', 'pending_review', 'approved', 'changes_requested'])
+        && isOptionalBoundedString(data, 'reviewNotes', 2000)
+        && isOptionalBoundedString(data, 'reviewedBy', 120)
+        && isOptionalBoundedString(data, 'reviewedAt', 64)
         && data.revisionCount is number && data.revisionCount >= 0 && data.revisionCount <= 10000
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -719,8 +727,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && workspaceExistsOrCreated(userId);
-        allow update: if canEditWorkspace(userId)
-          && isValidId(itemId)
+        allow update: if isValidId(itemId)
           && isValidQueueItem(incoming(), userId, itemId)
           && incoming().ownerId == existing().ownerId
           && incoming().id == existing().id
@@ -728,67 +735,85 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && workspaceExists(userId)
           && (
-            // Action 1: Status, Schedule & Auto-Publish Tracking Update
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'status',
-              'scheduledFor',
-              'scheduledTime',
-              'autoPublishEnabled',
-              'autoPublishError',
-              'autoPublishLockId',
-              'autoPublishLockedUntil',
-              'publishedAt',
-              'publishedUrl',
+            (canEditWorkspace(userId) && (
+              // Action 1: Status, Schedule, Review & Auto-Publish Tracking Update
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'scheduledFor',
+                'scheduledTime',
+                'autoPublishEnabled',
+                'autoPublishError',
+                'autoPublishLockId',
+                'autoPublishLockedUntil',
+                'publishedAt',
+                'publishedUrl',
+                'approvalState',
+                'reviewNotes',
+                'reviewedBy',
+                'reviewedAt',
+                'updatedAt'
+              ]) ||
+              // Action 2: Visual Poster / Video Reels / Carousel / Instagram Tag & Collab Attachment Update
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'mediaType',
+                'videoUrl',
+                'videoDurationSec',
+                'leadCtaKeyword',
+                'publishTargets',
+                'tiktokCaption',
+                'imageUrl',
+                'carouselImageUrls',
+                'imageAspectRatio',
+                'instagramUserTags',
+                'instagramCollaborators',
+                'updatedAt'
+              ]) ||
+              // Action 3: Full Content / Script / Guardrail / Review Editor Update
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'campaignId',
+                'brandName',
+                'title',
+                'agentSource',
+                'channel',
+                'contentType',
+                'body',
+                'metadataSummary',
+                'status',
+                'scheduledFor',
+                'scheduledTime',
+                'autoPublishEnabled',
+                'autoPublishError',
+                'autoPublishLockId',
+                'autoPublishLockedUntil',
+                'publishedAt',
+                'publishedUrl',
+                'mediaType',
+                'videoUrl',
+                'videoDurationSec',
+                'leadCtaKeyword',
+                'publishTargets',
+                'tiktokCaption',
+                'imageUrl',
+                'carouselImageUrls',
+                'imageAspectRatio',
+                'instagramUserTags',
+                'instagramCollaborators',
+                'approvalState',
+                'reviewNotes',
+                'reviewedBy',
+                'reviewedAt',
+                'revisionCount',
+                'updatedAt'
+              ])
+            )) ||
+            // Action 4: Least-Privilege Client/Viewer Review & Approval Submission Only
+            (canReadWorkspace(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'approvalState',
+              'reviewNotes',
+              'reviewedBy',
+              'reviewedAt',
               'updatedAt'
-            ]) ||
-            // Action 2: Visual Poster / Video Reels / Carousel / Instagram Tag & Collab Attachment Update
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'mediaType',
-              'videoUrl',
-              'videoDurationSec',
-              'leadCtaKeyword',
-              'publishTargets',
-              'tiktokCaption',
-              'imageUrl',
-              'carouselImageUrls',
-              'imageAspectRatio',
-              'instagramUserTags',
-              'instagramCollaborators',
-              'updatedAt'
-            ]) ||
-            // Action 3: Full Content / Script / Guardrail Editor Update
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'campaignId',
-              'brandName',
-              'title',
-              'agentSource',
-              'channel',
-              'contentType',
-              'body',
-              'metadataSummary',
-              'status',
-              'scheduledFor',
-              'scheduledTime',
-              'autoPublishEnabled',
-              'autoPublishError',
-              'autoPublishLockId',
-              'autoPublishLockedUntil',
-              'publishedAt',
-              'publishedUrl',
-              'mediaType',
-              'videoUrl',
-              'videoDurationSec',
-              'leadCtaKeyword',
-              'publishTargets',
-              'tiktokCaption',
-              'imageUrl',
-              'carouselImageUrls',
-              'imageAspectRatio',
-              'instagramUserTags',
-              'instagramCollaborators',
-              'revisionCount',
-              'updatedAt'
-            ])
+            ]))
           );
         allow delete: if canEditWorkspace(userId)
           && isValidId(itemId)

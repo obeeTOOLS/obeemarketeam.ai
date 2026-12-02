@@ -17,6 +17,7 @@ import {
 } from 'firebase/firestore';
 import {
   BRAND_BRAIN_PRESETS,
+  type ApprovalState,
   type BrandBrain,
   type CampaignKit,
   type ContentCalendarOutput,
@@ -340,6 +341,23 @@ function buildQueueItemPayload(
     if (cleanCollabs.length > 0) {
       payload.instagramCollaborators = cleanCollabs;
     }
+  }
+  if (
+    item.approvalState === 'none' ||
+    item.approvalState === 'pending_review' ||
+    item.approvalState === 'approved' ||
+    item.approvalState === 'changes_requested'
+  ) {
+    payload.approvalState = item.approvalState;
+  }
+  if (typeof item.reviewNotes === 'string' && item.reviewNotes.trim().length > 0) {
+    payload.reviewNotes = clampString(item.reviewNotes.trim(), 2000);
+  }
+  if (typeof item.reviewedBy === 'string' && item.reviewedBy.trim().length > 0) {
+    payload.reviewedBy = clampString(item.reviewedBy.trim(), 120);
+  }
+  if (typeof item.reviewedAt === 'string' && item.reviewedAt.trim().length > 0) {
+    payload.reviewedAt = clampString(item.reviewedAt.trim(), 64);
   }
 
   return payload;
@@ -928,6 +946,64 @@ export async function deleteCloudQueueItem(uid: string, itemId: string): Promise
   }
 }
 
+export async function deleteCloudQueueItems(uid: string, itemIds: string[]): Promise<void> {
+  if (itemIds.length === 0) return;
+  const CHUNK_SIZE = 100;
+  for (let i = 0; i < itemIds.length; i += CHUNK_SIZE) {
+    const chunk = itemIds.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    let firstPath = `workspaces/${uid}/queue`;
+    for (const rawId of chunk) {
+      const safeId = sanitizeFirestoreId(rawId, 'q');
+      const path = `workspaces/${uid}/queue/${safeId}`;
+      firstPath = path;
+      batch.delete(doc(db, 'workspaces', uid, 'queue', safeId));
+      knownCreatedAt.delete(path);
+    }
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, firstPath);
+    }
+  }
+}
+
+/**
+ * Scoped client/team review update touching ONLY the 5 fields permitted by Action 4
+ * in firestore.rules, so Viewers (invited clients) as well as Editors/Owners can
+ * submit approvals and revision notes securely.
+ */
+export async function submitCloudQueueItemReview(
+  workspaceId: string,
+  itemId: string,
+  review: {
+    approvalState: ApprovalState;
+    reviewNotes: string;
+    reviewedBy: string;
+    reviewedAt: string;
+  }
+): Promise<void> {
+  const safeId = sanitizeFirestoreId(itemId, 'q');
+  const path = `workspaces/${workspaceId}/queue/${safeId}`;
+  const validState: ApprovalState =
+    review.approvalState === 'pending_review' ||
+    review.approvalState === 'approved' ||
+    review.approvalState === 'changes_requested'
+      ? review.approvalState
+      : 'none';
+  try {
+    await updateDoc(doc(db, 'workspaces', workspaceId, 'queue', safeId), {
+      approvalState: validState,
+      reviewNotes: clampString(review.reviewNotes.trim(), 2000),
+      reviewedBy: clampString(review.reviewedBy.trim(), 120),
+      reviewedAt: clampString(review.reviewedAt.trim(), 64),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
 /**
  * Atomically claims a short-lived Firestore transaction lease on a scheduled queue item
  * so multiple open browser tabs or devices (Laptop + HP + Editor) can never double-publish
@@ -1237,6 +1313,16 @@ export function subscribeCloudWorkspace(
                   .filter((u: unknown): u is string => typeof u === 'string' && u.trim().length > 0)
                   .slice(0, 3)
               : undefined,
+            approvalState:
+              d.approvalState === 'none' ||
+              d.approvalState === 'pending_review' ||
+              d.approvalState === 'approved' ||
+              d.approvalState === 'changes_requested'
+                ? d.approvalState
+                : undefined,
+            reviewNotes: typeof d.reviewNotes === 'string' ? d.reviewNotes : undefined,
+            reviewedBy: typeof d.reviewedBy === 'string' ? d.reviewedBy : undefined,
+            reviewedAt: typeof d.reviewedAt === 'string' ? d.reviewedAt : undefined,
             revisionCount: Number(d.revisionCount) || 0,
             updatedAt: timestampToIso(d.updatedAt),
           });

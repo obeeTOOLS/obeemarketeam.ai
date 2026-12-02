@@ -17,8 +17,10 @@ import {
   deleteCloudBrand,
   deleteCloudPerformanceReport,
   deleteCloudQueueItem,
+  deleteCloudQueueItems,
   ensureCloudWorkspaceInitialized,
   saveCloudWorkspaceMeta,
+  submitCloudQueueItemReview,
   subscribeCloudWorkspace,
   updateCloudBrandAsEditor,
   uploadBundleItemsToCloud,
@@ -78,6 +80,7 @@ import {
   type WorkspaceBackupSnapshot,
 } from './lib/storage';
 import type {
+  ApprovalState,
   BrandBrain,
   CampaignKit,
   ContentCalendarOutput,
@@ -863,6 +866,91 @@ export default function App() {
     runImmediateCloudWrite((wsId) => deleteCloudQueueItem(wsId, id));
   }
 
+  function handleBulkUpdateQueueItems(updatedItems: ContentQueueItem[]) {
+    if (!guardCanEdit(false) || updatedItems.length === 0) return;
+    const updatedMap = new Map(updatedItems.map((it) => [it.id, it]));
+    for (const id of updatedMap.keys()) {
+      const pending = debouncedTimersRef.current.get(`queue:${id}`);
+      if (pending) {
+        window.clearTimeout(pending.timerId);
+        debouncedTimersRef.current.delete(`queue:${id}`);
+      }
+    }
+    setQueueItems((prev) => prev.map((item) => updatedMap.get(item.id) ?? item));
+    runImmediateCloudWrite((wsId) => upsertCloudQueueItems(wsId, updatedItems));
+  }
+
+  function handleBulkDeleteQueueItems(ids: string[]) {
+    if (!guardCanEdit(false) || ids.length === 0) return;
+    const idSet = new Set(ids);
+    for (const id of idSet) {
+      const pending = debouncedTimersRef.current.get(`queue:${id}`);
+      if (pending) {
+        window.clearTimeout(pending.timerId);
+        debouncedTimersRef.current.delete(`queue:${id}`);
+      }
+    }
+    setQueueItems((prev) => prev.filter((item) => !idSet.has(item.id)));
+    runImmediateCloudWrite((wsId) => deleteCloudQueueItems(wsId, ids));
+  }
+
+  function handleSubmitQueueItemReview(
+    itemId: string,
+    review: {
+      approvalState: ApprovalState;
+      reviewNotes: string;
+      alsoPromoteStatus?: boolean;
+    }
+  ) {
+    const now = new Date().toISOString();
+    const reviewer =
+      cloudIdentity.displayName || cloudIdentity.email || 'Reviewer';
+    const existing = queueItems.find((it) => it.id === itemId);
+    if (!existing) return;
+
+    const canPromote =
+      Boolean(review.alsoPromoteStatus) &&
+      activeWorkspaceRole !== 'viewer' &&
+      review.approvalState === 'approved' &&
+      (existing.status === 'Draft' || existing.status === 'In Production');
+
+    const nextItem: ContentQueueItem = {
+      ...existing,
+      approvalState: review.approvalState,
+      reviewNotes: review.reviewNotes.trim() || undefined,
+      reviewedBy: reviewer,
+      reviewedAt: now,
+      status: canPromote ? 'Approved' : existing.status,
+      updatedAt: now,
+    };
+
+    setQueueItems((prev) => prev.map((it) => (it.id === itemId ? nextItem : it)));
+
+    if (!cloudUser || !cloudIdentity.isVerified || !effectiveWorkspaceId) return;
+    const targetWs = effectiveWorkspaceId;
+    setCloudStatus('syncing');
+    setCloudError(null);
+
+    const writePromise = canPromote
+      ? upsertCloudQueueItem(targetWs, nextItem)
+      : submitCloudQueueItemReview(targetWs, itemId, {
+          approvalState: review.approvalState,
+          reviewNotes: review.reviewNotes,
+          reviewedBy: reviewer,
+          reviewedAt: now,
+        });
+
+    void writePromise
+      .then(() => setCloudStatus('synced'))
+      .catch((err) => {
+        console.error('Review cloud write error:', err);
+        const friendly = formatCloudErrorMessage(err);
+        setCloudStatus('error');
+        setCloudError(friendly);
+        notify(friendly);
+      });
+  }
+
   function handleSaveCalendar(brandId: string, calendar: ContentCalendarOutput) {
     if (!guardCanEdit(false)) return;
     setCalendarsByBrand((prev) => ({ ...prev, [brandId]: calendar }));
@@ -1225,7 +1313,7 @@ export default function App() {
                 <strong>
                   {activeWorkspaceRole === 'editor'
                     ? 'Asisten / Editor (dapat kelola Queue, Kalender, Visual & Kampanye)'
-                    : 'Viewer (Mode Baca Saja)'}
+                    : 'Viewer / Klien (Mode Baca + Review & Persetujuan Konten)'}
                 </strong>
               </span>
               <div className="flex items-center gap-2">
@@ -1325,10 +1413,15 @@ export default function App() {
             onSelectBrand={(id) => handleSelectBrand(id, false)}
             campaigns={campaigns}
             items={queueItems}
+            workspaceRole={activeWorkspaceRole}
+            reviewerLabel={cloudIdentity.displayName || cloudIdentity.email || 'Tim / Klien'}
             onUpdateItem={handleUpdateQueueItem}
+            onBulkUpdateItems={handleBulkUpdateQueueItems}
             onAddItem={(item) => handleAddQueueItems([item])}
             onAddItems={handleAddQueueItems}
             onDeleteItem={handleDeleteQueueItem}
+            onBulkDeleteItems={handleBulkDeleteQueueItems}
+            onSubmitItemReview={handleSubmitQueueItemReview}
             onSendToSeoStudio={handleOpenQueueItemInSeo}
             calendarsByBrand={calendarsByBrand}
             onSaveCalendar={handleSaveCalendar}

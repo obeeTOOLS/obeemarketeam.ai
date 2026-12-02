@@ -273,6 +273,26 @@
           "type": "array",
           "description": "Bounded list (max 3) of public Instagram collaborator usernames (without @)."
         },
+        "approvalState": {
+          "type": "string",
+          "enum": ["none", "pending_review", "approved", "changes_requested"],
+          "description": "Client/team approval review state."
+        },
+        "reviewNotes": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Structured client or reviewer revision notes."
+        },
+        "reviewedBy": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Reviewer display name or email."
+        },
+        "reviewedAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO timestamp of last review action."
+        },
         "revisionCount": {
           "type": "number"
         },

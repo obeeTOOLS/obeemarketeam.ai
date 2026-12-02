@@ -724,6 +724,8 @@ export function inferQueueMediaType(
   return 'image';
 }
 
+export type ApprovalState = 'none' | 'pending_review' | 'approved' | 'changes_requested';
+
 export interface ContentQueueItem {
   id: string;
   campaignId?: string;
@@ -741,6 +743,10 @@ export interface ContentQueueItem {
   autoPublishError?: string;
   autoPublishLockId?: string;
   autoPublishLockedUntil?: number;
+  approvalState?: ApprovalState;
+  reviewNotes?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
   revisionCount: number;
   updatedAt: string;
   publishedAt?: string;

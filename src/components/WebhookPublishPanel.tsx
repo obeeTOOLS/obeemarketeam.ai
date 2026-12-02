@@ -1,5 +1,15 @@
-import { CheckCircle2, Clapperboard, Loader2, Send, Users, Webhook, XCircle } from 'lucide-react';
-import { useState } from 'react';
+import {
+  Check,
+  CheckCircle2,
+  Clapperboard,
+  Copy,
+  Loader2,
+  Send,
+  Users,
+  Webhook,
+  XCircle,
+} from 'lucide-react';
+import { useMemo, useState } from 'react';
 import type {
   BrandBrain,
   BrandWebhookOverride,
@@ -93,6 +103,37 @@ export function WebhookPublishPanel({
 }: WebhookPublishPanelProps) {
   const [showSamplePayload, setShowSamplePayload] = useState(false);
   const [guideTab, setGuideTab] = useState<'make' | 'n8n' | 'zapier'>('make');
+  const [logStatusFilter, setLogStatusFilter] = useState<'all' | 'ok' | 'error'>('all');
+  const [logBrandFilter, setLogBrandFilter] = useState<string>('ALL');
+  const [copiedLogId, setCopiedLogId] = useState<string | null>(null);
+
+  const logBrands = useMemo(() => {
+    const unique = Array.from(
+      new Set(logs.map((l) => (l.brandName || 'Umum').trim()).filter(Boolean))
+    );
+    return unique.sort((a, b) => a.localeCompare(b));
+  }, [logs]);
+
+  const logCounts = useMemo(() => {
+    let ok = 0;
+    let error = 0;
+    for (const l of logs) {
+      if (l.ok) ok += 1;
+      else error += 1;
+    }
+    return { all: logs.length, ok, error };
+  }, [logs]);
+
+  const filteredLogs = useMemo(() => {
+    return logs.filter((log) => {
+      if (logStatusFilter === 'ok' && !log.ok) return false;
+      if (logStatusFilter === 'error' && log.ok) return false;
+      if (logBrandFilter !== 'ALL' && (log.brandName || 'Umum') !== logBrandFilter) {
+        return false;
+      }
+      return true;
+    });
+  }, [logs, logStatusFilter, logBrandFilter]);
 
   const brandOverride = getBrandOverride(profiles, activeBrand.id);
   const routingMode: WebhookRoutingMode = brandOverride.mode;
@@ -644,16 +685,70 @@ export function WebhookPublishPanel({
 
       {/* Dispatch Logs */}
       <div className="space-y-2.5">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-[#162A47]">Riwayat Pengiriman Webhook (Multi-Klien)</h3>
-          <span className="font-mono text-xs text-[#64748B] tabular-nums">
-            {logs.length} log terakhir
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5">
+            <h3 className="text-sm font-bold text-[#162A47]">
+              Riwayat Pengiriman Webhook (Multi-Klien)
+            </h3>
+            <span className="font-mono text-xs text-[#64748B] tabular-nums">
+              {filteredLogs.length}/{logs.length} log
+            </span>
+          </div>
+
+          {logs.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center p-0.5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg">
+                {(
+                  [
+                    { id: 'all', label: 'Semua', count: logCounts.all },
+                    { id: 'ok', label: 'Berhasil', count: logCounts.ok },
+                    { id: 'error', label: 'Gagal', count: logCounts.error },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setLogStatusFilter(opt.id)}
+                    className={`h-7 px-2.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                      logStatusFilter === opt.id
+                        ? opt.id === 'error'
+                          ? 'bg-[#DF5B42] text-white'
+                          : 'bg-[#162A47] text-white'
+                        : 'text-[#475569] hover:text-[#162A47]'
+                    }`}
+                  >
+                    {opt.label}{' '}
+                    <span className="font-mono tabular-nums ml-0.5">({opt.count})</span>
+                  </button>
+                ))}
+              </div>
+
+              {logBrands.length > 1 && (
+                <select
+                  aria-label="Filter riwayat webhook per klien"
+                  value={logBrandFilter}
+                  onChange={(e) => setLogBrandFilter(e.target.value)}
+                  className="h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                >
+                  <option value="ALL">Semua Klien</option>
+                  {logBrands.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
         </div>
 
         {logs.length === 0 ? (
           <div className="p-8 text-center border border-dashed border-[#DDD4C7] rounded-xl text-xs text-[#64748B]">
             Belum ada pengiriman webhook. Masukkan URL HTTPS Make.com / n8n / Zapier lalu klik <strong>Tes Ping</strong> untuk menguji koneksi.
+          </div>
+        ) : filteredLogs.length === 0 ? (
+          <div className="p-6 text-center border border-[#E6DFD5] rounded-xl text-xs text-[#64748B] bg-[#FAF6F0]/60">
+            Tidak ada log webhook yang cocok dengan filter aktif.
           </div>
         ) : (
           <div className="overflow-x-auto border border-[#E6DFD5] rounded-xl">
@@ -666,10 +761,11 @@ export function WebhookPublishPanel({
                   <th className="py-2.5 px-4 font-semibold whitespace-nowrap">Jumlah</th>
                   <th className="py-2.5 px-4 font-semibold whitespace-nowrap">Status</th>
                   <th className="py-2.5 px-4 font-semibold">Respons</th>
+                  <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Salin</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E6DFD5]">
-                {logs.map((log) => (
+                {filteredLogs.map((log) => (
                   <tr key={log.id} className="hover:bg-[#FAF6F0]/70">
                     <td className="py-2.5 px-4 font-mono tabular-nums text-[#475569] whitespace-nowrap">
                       {new Date(log.sentAt).toLocaleString('id-ID')}
@@ -700,7 +796,32 @@ export function WebhookPublishPanel({
                         </span>
                       )}
                     </td>
-                    <td className="py-2.5 px-4 text-[#334155] max-w-md truncate">{log.message}</td>
+                    <td
+                      className="py-2.5 px-4 text-[#334155] max-w-md truncate"
+                      title={log.message}
+                    >
+                      {log.message}
+                    </td>
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const detail = `[${new Date(log.sentAt).toLocaleString('id-ID')}] ${log.brandName || 'Umum'} · ${log.provider} (${log.urlHost}) · ${log.ok ? `HTTP ${log.statusCode}` : `ERROR ${log.statusCode || ''}`}\n${log.message}`;
+                          navigator.clipboard?.writeText(detail);
+                          setCopiedLogId(log.id);
+                          setTimeout(() => setCopiedLogId(null), 1500);
+                        }}
+                        title="Salin detail log & respons webhook"
+                        aria-label="Salin detail log webhook"
+                        className="p-1.5 text-[#475569] hover:text-[#162A47] hover:bg-[#F2EAE0] rounded-md"
+                      >
+                        {copiedLogId === log.id ? (
+                          <Check className="w-3.5 h-3.5 text-[#1A7A62]" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
