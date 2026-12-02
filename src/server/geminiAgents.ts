@@ -14,6 +14,10 @@ import {
   type ContentCalendarOutput,
   type ContentRepurposeOutput,
   type ContentStrategyOutput,
+  type DrivePhotoCandidate,
+  type DrivePhotoContentContext,
+  type DrivePhotoRecommendOutput,
+  type DrivePhotoRecommendation,
   type GroundingSource,
   type GuardrailCheckOutput,
   type MarketResearchOutput,
@@ -46,6 +50,7 @@ import {
   carouselSlidesSchema,
   contentCalendarSchema,
   contentRepurposeSchema,
+  drivePhotoRecommendSchema,
   guardrailCheckSchema,
   organicRehookSchema,
   visualIdentityExtractSchema,
@@ -1679,3 +1684,102 @@ export async function runContentRepurposer(params: {
   };
 }
 
+export async function runDrivePhotoRecommender(params: {
+  brandName: string;
+  contentContext: DrivePhotoContentContext;
+  candidates: DrivePhotoCandidate[];
+  targetCount: number;
+  language: OutputLanguage;
+}): Promise<DrivePhotoRecommendOutput> {
+  const safeCandidates = params.candidates.slice(0, 80);
+  const candidateMap = new Map(safeCandidates.map((c) => [c.id, c]));
+  const desiredCount = Math.max(
+    1,
+    Math.min(safeCandidates.length, Math.min(8, Math.round(params.targetCount || 4)))
+  );
+  const slideHeadlines = Array.isArray(params.contentContext.slideHeadlines)
+    ? params.contentContext.slideHeadlines.filter((h) => typeof h === 'string' && h.trim()).slice(0, 8)
+    : [];
+
+  const systemInstruction = [
+    'You are a Senior Creative Director & Visual Asset Curator helping a creator/agency pick the strongest existing real photographs from their Google Drive asset library for a specific social media post or carousel.',
+    'STRICT SELECTION RULES:',
+    `1. Pick up to ${desiredCount} DISTINCT photos strictly from the provided CANDIDATE PHOTOS list. NEVER invent or modify a fileId.`,
+    '2. Match based on semantic alignment between folder category (e.g. Mengajar, Produksi Foto, Produksi Video, BTS, Hasil Karya, Studio, Klien), photo filename clues, recency, and the post topic/channel/format.',
+    slideHeadlines.length > 0
+      ? `3. This is a ${slideHeadlines.length}-slide Carousel. Assign each recommended photo to a distinct slide (suggestedSlideIndex from 0 to ${slideHeadlines.length - 1}) so the visual narrative flows naturally from Cover (0) to Closing CTA.`
+      : '3. Rank photos from #1 (strongest hero/cover visual) downward with realistic matchScore (65–98).',
+    '4. Give a concrete, practical 1-sentence reason for each choice — zero fluff.',
+    `5. Write strategyTip, suggestedUse, and reason in ${languageLabel(params.language)}.`,
+  ].join('\n');
+
+  const candidateLines = safeCandidates
+    .map(
+      (c, idx) =>
+        `${idx + 1}. fileId="${c.id}" | folder="${c.folderName}" | file="${c.name}"${
+          c.modifiedTime ? ` | updated="${c.modifiedTime.slice(0, 10)}"` : ''
+        }`
+    )
+    .join('\n');
+
+  const userPrompt = [
+    `BRAND: ${params.brandName}`,
+    `POST TITLE: ${params.contentContext.title}`,
+    `CHANNEL & FORMAT: ${params.contentContext.channel} · ${params.contentContext.contentType}`,
+    `POST BODY SNIPPET:\n${params.contentContext.body.slice(0, 1600)}`,
+    slideHeadlines.length > 0
+      ? `CAROUSEL SLIDE HEADLINES:\n${slideHeadlines
+          .map((h, i) => `Slide ${i + 1} (index ${i}): ${h}`)
+          .join('\n')}`
+      : '',
+    `NUMBER OF PHOTOS TO RECOMMEND: ${desiredCount}`,
+    `CANDIDATE PHOTOS FROM GOOGLE DRIVE (${safeCandidates.length} files):\n${candidateLines}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const raw = await generateStructuredJson<DrivePhotoRecommendOutput>({
+    agent: 'copywriter',
+    model: AGENT_MODELS.copywriter,
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    systemInstruction,
+    userPrompt,
+    schema: drivePhotoRecommendSchema,
+  });
+
+  const seenIds = new Set<string>();
+  const recommendations: DrivePhotoRecommendation[] = [];
+
+  for (const item of Array.isArray(raw.recommendations) ? raw.recommendations : []) {
+    const id = typeof item.fileId === 'string' ? item.fileId.trim() : '';
+    if (!id || !candidateMap.has(id) || seenIds.has(id)) continue;
+    seenIds.add(id);
+    const score = Math.max(55, Math.min(99, Math.round(Number(item.matchScore) || 84)));
+    recommendations.push({
+      fileId: id,
+      rank: recommendations.length + 1,
+      matchScore: score,
+      suggestedUse: (item.suggestedUse || `Rekomendasi #${recommendations.length + 1}`)
+        .trim()
+        .slice(0, 64),
+      reason: (item.reason || 'Visual cocok dengan topik dan konteks konten ini.')
+        .trim()
+        .slice(0, 220),
+      suggestedSlideIndex:
+        typeof item.suggestedSlideIndex === 'number' &&
+        Number.isFinite(item.suggestedSlideIndex) &&
+        item.suggestedSlideIndex >= 0
+          ? Math.floor(item.suggestedSlideIndex)
+          : undefined,
+    });
+    if (recommendations.length >= desiredCount) break;
+  }
+
+  return {
+    strategyTip: (
+      raw.strategyTip ||
+      'Prioritaskan foto autentik dengan subjek jelas agar cepat menangkap perhatian di 3 detik pertama.'
+    ).trim(),
+    recommendations,
+  };
+}

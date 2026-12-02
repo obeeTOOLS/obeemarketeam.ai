@@ -19,6 +19,7 @@ import {
   runContentCalendarGenerator,
   runContentCopywriter,
   runContentRepurposer,
+  runDrivePhotoRecommender,
   runGuardrailAudit,
   runMarketResearcher,
   runOrchestratorBrief,
@@ -37,6 +38,7 @@ import {
   type BrandBrain,
   type CampaignAnalysisOutput,
   type CampaignMetricsInput,
+  type DrivePhotoCandidate,
   type OrganicMetricsInput,
   type OutputLanguage,
   type RepurposeTargetChannel,
@@ -809,6 +811,85 @@ export function createApiApp(): Express {
           err instanceof Error
             ? err.message
             : 'Gagal mengubah konten ke multi-kanal dengan AI.',
+      });
+    }
+  });
+
+  app.post('/api/agents/recommend-drive-photos', async (req: Request, res: Response) => {
+    try {
+      const { brandName, contentContext, candidates, targetCount, language } = req.body ?? {};
+      if (typeof brandName !== 'string' || !brandName.trim()) {
+        res.status(400).json({ error: 'Nama brand diperlukan untuk rekomendasi foto AI.' });
+        return;
+      }
+      if (!contentContext || typeof contentContext !== 'object') {
+        res.status(400).json({ error: 'Konteks konten diperlukan untuk memilih foto terbaik.' });
+        return;
+      }
+      const rawCandidates = Array.isArray(candidates) ? candidates : [];
+      const cleanCandidates: DrivePhotoCandidate[] = rawCandidates
+        .filter(
+          (c): c is Record<string, unknown> =>
+            Boolean(c) &&
+            typeof c === 'object' &&
+            typeof (c as Record<string, unknown>).id === 'string' &&
+            typeof (c as Record<string, unknown>).name === 'string'
+        )
+        .slice(0, 80)
+        .map((c) => ({
+          id: String(c.id).trim().slice(0, 128),
+          name: String(c.name).trim().slice(0, 160),
+          folderName:
+            typeof c.folderName === 'string' && c.folderName.trim()
+              ? c.folderName.trim().slice(0, 100)
+              : 'Google Drive',
+          modifiedTime: typeof c.modifiedTime === 'string' ? c.modifiedTime.slice(0, 40) : undefined,
+        }))
+        .filter((c) => c.id.length > 0 && c.name.length > 0);
+
+      if (cleanCandidates.length === 0) {
+        res.status(400).json({
+          error: 'Belum ada foto di folder Google Drive yang dapat dianalisis oleh AI.',
+        });
+        return;
+      }
+
+      const ctx = contentContext as Record<string, unknown>;
+      const data = await runDrivePhotoRecommender({
+        brandName: brandName.trim().slice(0, 100),
+        contentContext: {
+          title:
+            typeof ctx.title === 'string' && ctx.title.trim()
+              ? ctx.title.trim().slice(0, 200)
+              : 'Konten Media Sosial',
+          channel:
+            typeof ctx.channel === 'string' && ctx.channel.trim()
+              ? ctx.channel.trim().slice(0, 60)
+              : 'Instagram',
+          contentType:
+            typeof ctx.contentType === 'string' && ctx.contentType.trim()
+              ? ctx.contentType.trim().slice(0, 80)
+              : 'Post',
+          body: typeof ctx.body === 'string' ? ctx.body.trim().slice(0, 2400) : '',
+          slideHeadlines: Array.isArray(ctx.slideHeadlines)
+            ? ctx.slideHeadlines
+                .filter((h): h is string => typeof h === 'string' && h.trim().length > 0)
+                .map((h) => h.trim().slice(0, 120))
+                .slice(0, 8)
+            : undefined,
+        },
+        candidates: cleanCandidates,
+        targetCount: Number(targetCount) || 4,
+        language: normalizeLanguage(language),
+      });
+
+      res.json({ data, model: AGENT_MODELS.copywriter });
+    } catch (err) {
+      res.status(500).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Gagal meminta rekomendasi foto Google Drive dari AI.',
       });
     }
   });

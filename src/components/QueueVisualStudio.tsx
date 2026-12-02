@@ -3,6 +3,8 @@ import {
   Check,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   FolderOpen,
   ImagePlus,
   Layers,
@@ -11,6 +13,8 @@ import {
   Palette,
   Plus,
   RotateCcw,
+  ShieldCheck,
+  Smartphone,
   Sparkles,
   Trash2,
   Upload,
@@ -23,6 +27,7 @@ import {
   extractCreativeCopy,
   loadImageElementCached,
   RATIO_CONFIG,
+  REELS_SAFE_ZONE_METRICS,
   renderCarouselSlideOnCanvas,
   renderPosterOnCanvas,
   suggestRatioForChannel,
@@ -83,6 +88,8 @@ export function QueueVisualStudio({
   const [layoutStyle, setLayoutStyle] = useState<VisualLayoutStyle>(brandVisual.layoutStyle);
   const [fontStyle, setFontStyle] = useState<VisualFontStyle>(brandVisual.fontStyle);
   const [outputFormat, setOutputFormat] = useState<'jpeg' | 'png'>('jpeg');
+  const [reelsSafeZone, setReelsSafeZone] = useState<boolean>(true);
+  const [showSafeZoneGuide, setShowSafeZoneGuide] = useState<boolean>(true);
 
   const initialCopy = extractCreativeCopy(item, activeBrand);
   const [badgeText, setBadgeText] = useState(item.channel.toUpperCase());
@@ -185,6 +192,7 @@ export function QueueVisualStudio({
       channelFallback: item.channel,
       bgImg: bgImgRef.current,
       logoImg: logoImgRef.current,
+      reelsSafeZone: aspectRatio === '9:16' ? reelsSafeZone : false,
     });
   }, [
     aspectRatio,
@@ -200,6 +208,7 @@ export function QueueVisualStudio({
     item.channel,
     photoLoadedTick,
     logoLoadedTick,
+    reelsSafeZone,
   ]);
 
   // Render live previews for all slides when in Carousel mode (including per-slide photos)
@@ -815,10 +824,69 @@ export function QueueVisualStudio({
                 {brandVisual.watermarkHandle ? ` (${brandVisual.watermarkHandle})` : ''}
               </span>
             </div>
-            <span className="text-[11px] text-[#64748B]">
-              Ubah palet &amp; logo klien ini di <strong>Brand Brain → 04. Visual Identity</strong>
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setAspectRatio('9:16');
+                  setReelsSafeZone(true);
+                  setShowSafeZoneGuide(true);
+                  onNotify(
+                    'Mode Cover Reels/TikTok 9:16 Safe-Zone aktif — teks aman dari ikon IG/TikTok & rapi di grid profil.'
+                  );
+                }}
+                className={`inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors ${
+                  aspectRatio === '9:16' && reelsSafeZone
+                    ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
+                    : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:border-[#1A7A62]'
+                }`}
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                <span>Preset Cover Reels 9:16</span>
+              </button>
+              <span className="text-[11px] text-[#64748B]">
+                Ubah palet &amp; logo klien ini di <strong>Brand Brain → 04. Visual Identity</strong>
+              </span>
+            </div>
           </div>
+
+          {aspectRatio === '9:16' && (
+            <div className="px-3.5 py-2.5 bg-[#E6F4F0]/75 border border-[#1A7A62]/30 rounded-lg flex flex-wrap items-center justify-between gap-2.5 text-xs">
+              <div className="flex items-center gap-2 text-[#162A47]">
+                <ShieldCheck className="w-4 h-4 text-[#1A7A62] shrink-0" />
+                <span>
+                  <strong>Cover Reels / TikTok 9:16 Safe-Zone:</strong> Teks &amp; CTA otomatis dijaga di tengah agar tidak tertutup caption bawah, ikon kanan, dan tetap rapi di Grid Profil 3:4 / 1:1.
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-[#1A7A62]/30 rounded-md cursor-pointer font-semibold text-[11px] text-[#162A47]">
+                  <input
+                    type="checkbox"
+                    checked={reelsSafeZone}
+                    onChange={(e) => setReelsSafeZone(e.target.checked)}
+                    className="accent-[#1A7A62]"
+                  />
+                  <span>Auto-Safe Layout</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowSafeZoneGuide((v) => !v)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors ${
+                    showSafeZoneGuide
+                      ? 'bg-[#162A47] text-white border-[#162A47]'
+                      : 'bg-white text-[#475569] border-[#DDD4C7] hover:text-[#162A47]'
+                  }`}
+                >
+                  {showSafeZoneGuide ? (
+                    <Eye className="w-3.5 h-3.5 text-[#5EEAD4]" />
+                  ) : (
+                    <EyeOff className="w-3.5 h-3.5" />
+                  )}
+                  <span>{showSafeZoneGuide ? 'Garis Safe-Zone: ON' : 'Garis Safe-Zone: OFF'}</span>
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* Controls */}
@@ -1051,12 +1119,77 @@ export function QueueVisualStudio({
             {/* Live Canvas Preview */}
             <div className="lg:col-span-5 flex flex-col items-center">
               <div className="w-full max-w-[290px] bg-white p-2 border border-[#E6DFD5] rounded-xl shadow-xs">
-                <canvas
-                  ref={canvasRef}
-                  className="w-full h-auto rounded-lg block"
-                  aria-label="Pratinjau kartu visual iklan"
-                />
+                <div className="relative rounded-lg overflow-hidden">
+                  <canvas
+                    ref={canvasRef}
+                    className="w-full h-auto block"
+                    aria-label="Pratinjau kartu visual iklan"
+                  />
+
+                  {/* Non-destructive IG Reels / TikTok 9:16 Safe-Zone Guide Overlay (preview only — never exported) */}
+                  {aspectRatio === '9:16' && showSafeZoneGuide && (
+                    <div
+                      className="absolute inset-0 pointer-events-none select-none"
+                      aria-hidden="true"
+                    >
+                      {/* Top Header Hazard Zone */}
+                      <div
+                        className="absolute inset-x-0 top-0 bg-[#DF5B42]/28 border-b border-dashed border-[#DF5B42]/80 flex items-center justify-center"
+                        style={{ height: `${REELS_SAFE_ZONE_METRICS.topHazardPct}%` }}
+                      >
+                        <span className="px-1.5 py-0.5 rounded bg-[#0F172A]/75 text-[9px] font-mono font-semibold text-white">
+                          Header &amp; Status Bar
+                        </span>
+                      </div>
+
+                      {/* Right Action Icons Hazard Zone */}
+                      <div
+                        className="absolute right-0 bg-[#DF5B42]/24 border-l border-dashed border-[#DF5B42]/80 flex flex-col items-center justify-center gap-2.5"
+                        style={{
+                          width: `${REELS_SAFE_ZONE_METRICS.rightHazardPct}%`,
+                          top: '42%',
+                          bottom: `${REELS_SAFE_ZONE_METRICS.bottomHazardPct}%`,
+                        }}
+                      >
+                        <span className="w-4 h-4 rounded-full border border-white/75 bg-[#0F172A]/50" />
+                        <span className="w-4 h-4 rounded-full border border-white/75 bg-[#0F172A]/50" />
+                        <span className="w-4 h-4 rounded-full border border-white/75 bg-[#0F172A]/50" />
+                        <span className="w-3.5 h-3.5 rounded-full border border-white/75 bg-[#0F172A]/50" />
+                      </div>
+
+                      {/* Bottom Caption & Audio Hazard Zone */}
+                      <div
+                        className="absolute inset-x-0 bottom-0 bg-[#DF5B42]/30 border-t border-dashed border-[#DF5B42]/80 flex items-center justify-center"
+                        style={{ height: `${REELS_SAFE_ZONE_METRICS.bottomHazardPct}%` }}
+                      >
+                        <span className="px-1.5 py-0.5 rounded bg-[#0F172A]/75 text-[9px] font-mono font-semibold text-white">
+                          Area Caption, Akun &amp; Audio
+                        </span>
+                      </div>
+
+                      {/* Center Profile-Grid Safe-Zone Box */}
+                      <div
+                        className="absolute border-2 border-dashed border-[#2DD4BF] rounded-md"
+                        style={{
+                          top: `${REELS_SAFE_ZONE_METRICS.safeBoxTopPct}%`,
+                          bottom: `${REELS_SAFE_ZONE_METRICS.safeBoxBottomPct}%`,
+                          left: `${REELS_SAFE_ZONE_METRICS.safeBoxLeftPct}%`,
+                          right: `${REELS_SAFE_ZONE_METRICS.safeBoxRightPct}%`,
+                        }}
+                      >
+                        <span className="absolute -top-2.5 left-1.5 px-1.5 py-0.5 rounded bg-[#1A7A62] text-[8px] font-mono font-bold text-white uppercase tracking-wide">
+                          Area Aman Cover &amp; Grid Profil
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
+              {aspectRatio === '9:16' && showSafeZoneGuide && (
+                <span className="text-[11px] font-medium text-[#1A7A62] mt-1.5 text-center">
+                  Garis panduan hanya untuk pratinjau — hasil unduhan &amp; Webhook 100% bersih.
+                </span>
+              )}
               <span className="font-mono text-[11px] text-[#64748B] mt-2 text-center">
                 Output: {RATIO_CONFIG[aspectRatio].hint} {outputFormat === 'png' ? 'PNG' : 'JPEG (Rekomendasi IG)'}
               </span>
@@ -1593,6 +1726,17 @@ export function QueueVisualStudio({
               : `Carousel Slide 0${Math.min(activeSlideIndex, Math.max(0, carouselSlides.length - 1)) + 1}`
           }
           carouselSlideCount={vaultTarget === 'carousel' ? carouselSlides.length : undefined}
+          contentContext={{
+            title: item.title,
+            channel: item.channel,
+            contentType:
+              aspectRatio === '9:16' && vaultTarget === 'single'
+                ? 'Cover Reels / TikTok 9:16'
+                : item.contentType,
+            body: item.body,
+            slideHeadlines:
+              vaultTarget === 'carousel' ? carouselSlides.map((s) => s.headline) : undefined,
+          }}
           onSelectPhoto={(asset) => {
             if (vaultTarget === 'single') {
               setBgPhotoSrc(asset.dataUrl);

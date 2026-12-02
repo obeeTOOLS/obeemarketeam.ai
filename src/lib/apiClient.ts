@@ -12,6 +12,9 @@ import type {
   ContentQueueItem,
   ContentRepurposeOutput,
   ContentStrategyOutput,
+  DrivePhotoCandidate,
+  DrivePhotoContentContext,
+  DrivePhotoRecommendOutput,
   GuardrailCheckOutput,
   ImageAspectRatio,
   MarketResearchOutput,
@@ -260,3 +263,14 @@ export function requestContentRepurpose(params: {
 }) {
   return postJson<ContentRepurposeOutput>('/api/agents/repurpose', params);
 }
+
+export function requestDrivePhotoRecommendations(params: {
+  brandName: string;
+  contentContext: DrivePhotoContentContext;
+  candidates: DrivePhotoCandidate[];
+  targetCount: number;
+  language?: OutputLanguage;
+}) {
+  return postJson<DrivePhotoRecommendOutput>('/api/agents/recommend-drive-photos', params);
+}
+

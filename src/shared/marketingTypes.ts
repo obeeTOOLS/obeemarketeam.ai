@@ -874,3 +874,31 @@ export interface ContentRepurposeOutput {
   assets: RepurposedAssetItem[];
 }
 
+export interface DrivePhotoCandidate {
+  id: string;
+  name: string;
+  folderName: string;
+  modifiedTime?: string;
+}
+
+export interface DrivePhotoContentContext {
+  title: string;
+  channel: string;
+  contentType: string;
+  body: string;
+  slideHeadlines?: string[];
+}
+
+export interface DrivePhotoRecommendation {
+  fileId: string;
+  rank: number;
+  matchScore: number;
+  suggestedUse: string;
+  reason: string;
+  suggestedSlideIndex?: number;
+}
+
+export interface DrivePhotoRecommendOutput {
+  strategyTip: string;
+  recommendations: DrivePhotoRecommendation[];
+}

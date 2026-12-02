@@ -654,6 +654,54 @@ export const contentRepurposeSchema: Schema = {
   required: ['coreMessage', 'assets'],
 };
 
+export const drivePhotoRecommendSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    strategyTip: {
+      type: Type.STRING,
+      description:
+        '1 concise, actionable visual selection tip explaining the overall photo mood/story angle for this post',
+    },
+    recommendations: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          fileId: {
+            type: Type.STRING,
+            description: 'Exact fileId copied verbatim from the provided candidate list',
+          },
+          rank: {
+            type: Type.INTEGER,
+            description: '1-based priority rank (1 = strongest match)',
+          },
+          matchScore: {
+            type: Type.INTEGER,
+            description: 'Relevance score from 60 to 99',
+          },
+          suggestedUse: {
+            type: Type.STRING,
+            description:
+              'Short role label (e.g. Cover Reels 9:16, Slide 01 — Hook Mengajar, Slide 02 — BTS Produksi)',
+          },
+          reason: {
+            type: Type.STRING,
+            description:
+              '1 concise sentence explaining why this specific photo filename/folder fits the content topic',
+          },
+          suggestedSlideIndex: {
+            type: Type.INTEGER,
+            description:
+              'Optional 0-based carousel slide index when slideHeadlines are provided (otherwise omit or 0)',
+          },
+        },
+        required: ['fileId', 'rank', 'matchScore', 'suggestedUse', 'reason'],
+      },
+    },
+  },
+  required: ['strategyTip', 'recommendations'],
+};
+
 export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   orchestrator: orchestratorBriefSchema,
   researcher: marketResearchSchema,
@@ -662,3 +710,4 @@ export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   seo: seoContentSchema,
   analyst: campaignAnalysisSchema,
 };
+

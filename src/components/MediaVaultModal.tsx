@@ -14,11 +14,13 @@ import {
   RefreshCw,
   Search,
   Settings2,
+  Sparkles,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import { requestDrivePhotoRecommendations } from '../lib/apiClient';
 import {
   DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
   DEFAULT_GOOGLE_DRIVE_FOLDER_URL,
@@ -26,11 +28,13 @@ import {
   fetchDriveImageAsMediaAsset,
   fetchDriveThumbnailBlobUrl,
   listDriveFolderContents,
+  listDriveFolderImagesDeep,
   loadSavedDriveFolderId,
   parseDriveFolderId,
   saveDriveFolderId,
   type DriveFolderContents,
   type DriveImageItem,
+  type DriveIndexedImageItem,
 } from '../lib/googleDriveAssets';
 import {
   clearGoogleDriveToken,
@@ -51,11 +55,16 @@ import {
   type MediaVaultAsset,
   type MediaVaultCategory,
 } from '../lib/mediaVault';
+import type {
+  DrivePhotoContentContext,
+  DrivePhotoRecommendOutput,
+} from '../shared/marketingTypes';
 
 interface MediaVaultModalProps {
   brandName: string;
   targetLabel: string;
   carouselSlideCount?: number;
+  contentContext?: DrivePhotoContentContext;
   onSelectPhoto: (asset: MediaVaultAsset) => void;
   onFillCarouselSlides?: (assets: MediaVaultAsset[]) => void;
   onNotify: (message: string) => void;
@@ -123,6 +132,7 @@ export function MediaVaultModal({
   brandName,
   targetLabel,
   carouselSlideCount,
+  contentContext,
   onSelectPhoto,
   onFillCarouselSlides,
   onNotify,
@@ -158,6 +168,13 @@ export function MediaVaultModal({
   const [downloadingFileId, setDownloadingFileId] = useState<string | null>(null);
   const [autoFillProgress, setAutoFillProgress] = useState<{ done: number; total: number } | null>(
     null
+  );
+
+  // AI Smart Photo Picker state
+  const [aiRecommendPhase, setAiRecommendPhase] = useState<null | 'scanning' | 'analyzing'>(null);
+  const [aiRecommendation, setAiRecommendation] = useState<DrivePhotoRecommendOutput | null>(null);
+  const [aiIndexedFilesMap, setAiIndexedFilesMap] = useState<Record<string, DriveIndexedImageItem>>(
+    {}
   );
 
   const [error, setError] = useState<string | null>(null);
@@ -322,7 +339,10 @@ export function MediaVaultModal({
     onNotify('Folder utama Google Drive diperbarui.');
   }
 
-  async function handleSelectDrivePhoto(file: DriveImageItem) {
+  async function handleSelectDrivePhoto(
+    file: DriveImageItem,
+    folderNameOverride?: string
+  ) {
     const token = driveToken ?? getGoogleDriveAccessToken();
     if (!token) {
       setNeedsAuth(true);
@@ -333,7 +353,7 @@ export function MediaVaultModal({
     try {
       const asset = await fetchDriveImageAsMediaAsset(token, file, {
         brandName,
-        folderName: folderContents?.folderName || 'Google Drive',
+        folderName: folderNameOverride || folderContents?.folderName || 'Google Drive',
       });
       onSelectPhoto(asset);
       onClose();
@@ -349,7 +369,9 @@ export function MediaVaultModal({
     }
   }
 
-  async function handleAutoFillFromDrive(filesToLoad: DriveImageItem[]) {
+  async function handleAutoFillFromDrive(
+    filesToLoad: Array<DriveImageItem & { folderName?: string }>
+  ) {
     if (!onFillCarouselSlides || filesToLoad.length === 0) return;
     const token = driveToken ?? getGoogleDriveAccessToken();
     if (!token) {
@@ -365,7 +387,7 @@ export function MediaVaultModal({
       for (let i = 0; i < filesToLoad.length; i += 1) {
         const asset = await fetchDriveImageAsMediaAsset(token, filesToLoad[i], {
           brandName,
-          folderName: folderContents?.folderName || 'Google Drive',
+          folderName: filesToLoad[i].folderName || folderContents?.folderName || 'Google Drive',
         });
         loaded.push(asset);
         setAutoFillProgress({ done: i + 1, total: filesToLoad.length });
@@ -385,6 +407,66 @@ export function MediaVaultModal({
       );
     } finally {
       setAutoFillProgress(null);
+    }
+  }
+
+  async function handleRunAiPhotoPicker() {
+    if (!folderContents || !contentContext) return;
+    const token = driveToken ?? getGoogleDriveAccessToken();
+    if (!token) {
+      setNeedsAuth(true);
+      return;
+    }
+
+    setError(null);
+    setAiRecommendPhase('scanning');
+    try {
+      const deepImages = await listDriveFolderImagesDeep(token, folderContents, 8);
+      if (deepImages.length === 0) {
+        setError(
+          'Belum ada file gambar di folder maupun subfolder ini untuk dianalisis AI. Unggah foto terlebih dahulu lalu klik Segarkan.'
+        );
+        return;
+      }
+
+      const fileMap: Record<string, DriveIndexedImageItem> = {};
+      for (const img of deepImages) {
+        fileMap[img.id] = img;
+      }
+      setAiIndexedFilesMap(fileMap);
+
+      setAiRecommendPhase('analyzing');
+      const targetCount = carouselSlideCount ? Math.min(carouselSlideCount, 7) : 4;
+      const res = await requestDrivePhotoRecommendations({
+        brandName,
+        contentContext,
+        candidates: deepImages.map((img) => ({
+          id: img.id,
+          name: img.name,
+          folderName: img.folderName,
+          modifiedTime: img.modifiedTime,
+        })),
+        targetCount,
+        language: 'id',
+      });
+
+      setAiRecommendation(res.data);
+      if (res.data.recommendations.length > 0) {
+        onNotify(
+          `AI menemukan ${res.data.recommendations.length} foto terbaik dari ${deepImages.length} aset Google Drive.`
+        );
+      }
+    } catch (err) {
+      if (err instanceof DriveAuthExpiredError) {
+        clearGoogleDriveToken();
+        setDriveToken(null);
+        setNeedsAuth(true);
+      }
+      setError(
+        err instanceof Error ? err.message : 'Gagal menganalisis rekomendasi foto Google Drive.'
+      );
+    } finally {
+      setAiRecommendPhase(null);
     }
   }
 
@@ -788,6 +870,36 @@ export function MediaVaultModal({
                       />
                     </div>
 
+                    {contentContext && folderContents && (
+                      <button
+                        type="button"
+                        disabled={
+                          Boolean(aiRecommendPhase) ||
+                          isLoadingDrive ||
+                          Boolean(autoFillProgress) ||
+                          Boolean(downloadingFileId)
+                        }
+                        onClick={handleRunAiPhotoPicker}
+                        className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg disabled:opacity-60 whitespace-nowrap transition-colors"
+                      >
+                        {aiRecommendPhase ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>
+                              {aiRecommendPhase === 'scanning'
+                                ? 'Memindai Drive...'
+                                : 'AI Memilih Foto...'}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>AI Pilih Foto Cocok</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+
                     {onFillCarouselSlides &&
                       carouselSlideCount &&
                       filteredDriveImages.length > 0 && (
@@ -822,7 +934,7 @@ export function MediaVaultModal({
                   </div>
                 </div>
 
-                {/* Drive Contents: Subfolders + Photo Grid */}
+                {/* Drive Contents: AI Recommendations + Subfolders + Photo Grid */}
                 <div className="flex-1 overflow-y-auto p-5 space-y-4">
                   {isLoadingDrive ? (
                     <div className="py-16 flex items-center justify-center gap-2 text-sm text-[#64748B]">
@@ -831,6 +943,113 @@ export function MediaVaultModal({
                     </div>
                   ) : (
                     <>
+                      {/* AI Smart Photo Picker Recommendation Shelf */}
+                      {aiRecommendation && aiRecommendation.recommendations.length > 0 && (
+                        <div className="p-4 bg-[#FFF7ED] border border-[#E87D1E]/40 rounded-xl space-y-3">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="space-y-0.5 min-w-0">
+                              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#9A3412]">
+                                <Sparkles className="w-3.5 h-3.5 text-[#E87D1E]" />
+                                <span>
+                                  Rekomendasi AI untuk &ldquo;{contentContext?.title || targetLabel}&rdquo;
+                                </span>
+                              </div>
+                              <p className="text-xs text-[#7C2D12] leading-relaxed">
+                                {aiRecommendation.strategyTip}
+                              </p>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              {onFillCarouselSlides && carouselSlideCount && (
+                                <button
+                                  type="button"
+                                  disabled={Boolean(autoFillProgress) || Boolean(downloadingFileId)}
+                                  onClick={() => {
+                                    const orderedFiles = aiRecommendation.recommendations
+                                      .map((rec) => aiIndexedFilesMap[rec.fileId])
+                                      .filter((f): f is DriveIndexedImageItem => Boolean(f))
+                                      .slice(0, carouselSlideCount);
+                                    if (orderedFiles.length > 0) {
+                                      void handleAutoFillFromDrive(orderedFiles);
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-60 whitespace-nowrap"
+                                >
+                                  <Layers className="w-3.5 h-3.5" />
+                                  <span>
+                                    Pasang Semua ke Slide 1–
+                                    {Math.min(
+                                      carouselSlideCount,
+                                      aiRecommendation.recommendations.length
+                                    )}
+                                  </span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setAiRecommendation(null)}
+                                className="h-8 px-2.5 text-xs font-semibold text-[#7C2D12] bg-white hover:bg-[#FAF6F0] border border-[#E87D1E]/30 rounded-lg"
+                              >
+                                Tutup
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            {aiRecommendation.recommendations.map((rec) => {
+                              const file = aiIndexedFilesMap[rec.fileId];
+                              if (!file) return null;
+                              const isBusy = downloadingFileId === file.id;
+                              return (
+                                <div
+                                  key={rec.fileId}
+                                  className="bg-white border border-[#E87D1E]/35 rounded-xl overflow-hidden flex flex-col justify-between shadow-xs"
+                                >
+                                  <div>
+                                    <div className="w-full aspect-[4/3] bg-[#E6DFD5] overflow-hidden relative">
+                                      <DriveThumbImg file={file} accessToken={driveToken} />
+                                      <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-[#162A47]/90 text-[10px] font-mono font-bold text-[#5EEAD4]">
+                                        #{rec.rank} · {rec.matchScore}%
+                                      </span>
+                                      {isBusy && (
+                                        <div className="absolute inset-0 bg-[#162A47]/70 flex flex-col items-center justify-center gap-1 text-white">
+                                          <Loader2 className="w-5 h-5 animate-spin text-[#5EEAD4]" />
+                                          <span className="text-[11px] font-semibold">Memasang...</span>
+                                        </div>
+                                      )}
+                                    </div>
+                                    <div className="p-2.5 space-y-1">
+                                      <div className="text-[10px] font-mono font-bold text-[#D26D14] uppercase truncate">
+                                        {rec.suggestedUse}
+                                      </div>
+                                      <div className="text-xs font-bold text-[#162A47] truncate">
+                                        {file.name.replace(/\.[^.]+$/, '')}
+                                      </div>
+                                      <div className="text-[10px] font-semibold text-[#1A7A62] truncate">
+                                        Folder: {file.folderName}
+                                      </div>
+                                      <p className="text-[11px] text-[#475569] leading-snug line-clamp-2">
+                                        {rec.reason}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <div className="px-2.5 pb-2.5">
+                                    <button
+                                      type="button"
+                                      disabled={Boolean(downloadingFileId) || Boolean(autoFillProgress)}
+                                      onClick={() => handleSelectDrivePhoto(file, file.folderName)}
+                                      className="w-full h-8 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg disabled:opacity-60 transition-colors"
+                                    >
+                                      Pasang Foto Ini
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
                       {/* Subfolder strip */}
                       {folderContents && folderContents.subfolders.length > 0 && (
                         <div className="space-y-2">

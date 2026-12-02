@@ -171,6 +171,51 @@ export async function listDriveFolderContents(
   };
 }
 
+export interface DriveIndexedImageItem extends DriveImageItem {
+  folderId: string;
+  folderName: string;
+}
+
+export async function listDriveFolderImagesDeep(
+  accessToken: string,
+  rootContents: DriveFolderContents,
+  maxSubfolders = 8
+): Promise<DriveIndexedImageItem[]> {
+  const seen = new Set<string>();
+  const collected: DriveIndexedImageItem[] = [];
+
+  const pushImages = (images: DriveImageItem[], folderId: string, folderName: string) => {
+    for (const img of images) {
+      if (seen.has(img.id)) continue;
+      seen.add(img.id);
+      collected.push({
+        ...img,
+        folderId,
+        folderName,
+      });
+    }
+  };
+
+  pushImages(rootContents.images, rootContents.folderId, rootContents.folderName);
+
+  const subTargets = rootContents.subfolders.slice(0, maxSubfolders);
+  if (subTargets.length > 0 && collected.length < 80) {
+    const settled = await Promise.allSettled(
+      subTargets.map((sf) => listDriveFolderContents(accessToken, sf.id))
+    );
+    for (const result of settled) {
+      if (result.status === 'fulfilled') {
+        pushImages(result.value.images, result.value.folderId, result.value.folderName);
+      } else if (result.reason instanceof DriveAuthExpiredError) {
+        throw result.reason;
+      }
+      if (collected.length >= 80) break;
+    }
+  }
+
+  return collected.slice(0, 80);
+}
+
 // Session-only in-memory cache so re-selecting a Drive photo is instant
 const downloadedAssetCache = new Map<string, MediaVaultAsset>();
 const thumbnailBlobUrlCache = new Map<string, string>();

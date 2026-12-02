@@ -34,6 +34,17 @@ export const RATIO_CONFIG: Record<
   '16:9': { label: '16:9 Blog / Banner', width: 1280, height: 720, hint: '1280×720' },
 };
 
+// Exact percentages of 1080×1920 IG Reels & TikTok UI hazard zones + Profile Grid center safe window
+export const REELS_SAFE_ZONE_METRICS = {
+  topHazardPct: 13.5, // 0–260px: Status bar, Reels header, camera/search
+  bottomHazardPct: 24.0, // 1460–1920px: Username, caption, audio ticker, nav bar
+  rightHazardPct: 16.5, // 902–1080px: Like, Comment, Share, Save, Audio disc
+  safeBoxTopPct: 22.0, // 422px: Inside IG 1:1 & 3:4 Profile Grid crop + well below header
+  safeBoxBottomPct: 25.5, // 1430px: Above caption & inside IG Profile Grid crop
+  safeBoxLeftPct: 8.0, // 86px
+  safeBoxRightPct: 16.5, // 902px max right edge
+} as const;
+
 export const BUILTIN_THEMES: Record<
   Exclude<VisualCardTheme, 'brand-guideline'>,
   ResolvedCardPalette & { label: string }
@@ -268,6 +279,7 @@ export interface RenderPosterOptions {
   channelFallback: string;
   bgImg?: HTMLImageElement | null;
   logoImg?: HTMLImageElement | null;
+  reelsSafeZone?: boolean;
 }
 
 export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderPosterOptions): void {
@@ -287,6 +299,7 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
     channelFallback,
     bgImg = null,
     logoImg = null,
+    reelsSafeZone = aspectRatio === '9:16',
   } = options;
 
   const brandVisual = getBrandVisualIdentity(activeBrand);
@@ -336,9 +349,17 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
     ctx.drawImage(bgImg, offsetX, offsetY, drawW, drawH);
 
     const scrim = ctx.createLinearGradient(0, 0, 0, height);
-    scrim.addColorStop(0, 'rgba(15, 24, 38, 0.48)');
-    scrim.addColorStop(0.5, 'rgba(15, 24, 38, 0.72)');
-    scrim.addColorStop(1, 'rgba(12, 20, 32, 0.90)');
+    if (isTall && reelsSafeZone) {
+      // Keep top subject breathing, deepen center safe-zone band for ultra-legible Reels cover text
+      scrim.addColorStop(0, 'rgba(12, 20, 34, 0.34)');
+      scrim.addColorStop(0.24, 'rgba(12, 20, 34, 0.68)');
+      scrim.addColorStop(0.74, 'rgba(12, 20, 34, 0.78)');
+      scrim.addColorStop(1, 'rgba(10, 16, 28, 0.88)');
+    } else {
+      scrim.addColorStop(0, 'rgba(15, 24, 38, 0.48)');
+      scrim.addColorStop(0.5, 'rgba(15, 24, 38, 0.72)');
+      scrim.addColorStop(1, 'rgba(12, 20, 32, 0.90)');
+    }
     ctx.fillStyle = scrim;
     ctx.fillRect(0, 0, width, height);
   }
@@ -351,6 +372,231 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
+
+  // Dedicated Cover Reels / TikTok 9:16 Auto-Safe-Zone Layout
+  // Guarantees every element sits cleanly inside both the Reels Feed safe area AND the IG Profile 3:4 / 1:1 Grid crop
+  if (isTall && reelsSafeZone) {
+    const safeLeft = Math.round(width * (REELS_SAFE_ZONE_METRICS.safeBoxLeftPct / 100)); // ~86px
+    const safeRightEdge = Math.round(width * (1 - REELS_SAFE_ZONE_METRICS.safeBoxRightPct / 100)); // ~902px
+    const safeTop = Math.round(height * (REELS_SAFE_ZONE_METRICS.safeBoxTopPct / 100)); // ~422px
+    const safeBottom = Math.round(height * (1 - REELS_SAFE_ZONE_METRICS.safeBoxBottomPct / 100)); // ~1430px
+    const safeW = safeRightEdge - safeLeft; // ~816px
+    const safeH = safeBottom - safeTop; // ~1008px
+    const isMinimal = layoutStyle === 'minimal-frame';
+    const isBoldSplit = layoutStyle === 'bold-split';
+
+    if (!hasPhoto) {
+      ctx.strokeStyle = palette.lineColor;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(width * 0.88, height * 0.14, width * 0.34, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(width * 0.12, height * 0.88, width * 0.28, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Optional decorative frame strictly wrapping the safe-zone cover card
+    if (isMinimal) {
+      ctx.strokeStyle = hasPhoto ? 'rgba(255,255,255,0.44)' : withAlpha(palette.accent, 0.55);
+      ctx.lineWidth = 3;
+      drawRoundedRect(ctx, safeLeft - 24, safeTop - 22, safeW + 48, safeH + 44, 24);
+      ctx.stroke();
+    }
+
+    const innerPad = isMinimal ? 24 : 0;
+    const textLeft = safeLeft + innerPad;
+    const textW = safeW - innerPad * 2;
+    const centerX = textLeft + textW / 2;
+
+    let cursorY = safeTop + (isMinimal ? 24 : 14);
+
+    // 1. Brand header + badge inside safe-zone top
+    if (isBoldSplit) {
+      const bandH = 84;
+      ctx.fillStyle = palette.accent;
+      drawRoundedRect(ctx, textLeft, cursorY, textW, bandH, 14);
+      ctx.fill();
+
+      let brandStartX = textLeft + 24;
+      if (logoImg) {
+        const logoH = 48;
+        const { drawW } = drawContainedLogo(
+          ctx,
+          logoImg,
+          brandStartX,
+          cursorY + Math.round((bandH - logoH) / 2),
+          110,
+          logoH
+        );
+        brandStartX += drawW + 16;
+      }
+      ctx.fillStyle = palette.ctaText;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.font = `800 26px "Plus Jakarta Sans", system-ui, sans-serif`;
+      ctx.fillText(activeBrand.brandName.slice(0, 22), brandStartX, cursorY + bandH / 2);
+
+      if (badgeLabel) {
+        ctx.textAlign = 'right';
+        ctx.font = `700 18px "JetBrains Mono", monospace`;
+        ctx.fillText(badgeLabel.slice(0, 18), textLeft + textW - 24, cursorY + bandH / 2);
+      }
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      cursorY += bandH + 46;
+    } else if (isMinimal) {
+      if (logoImg) {
+        const logoH = 62;
+        drawContainedLogo(ctx, logoImg, centerX, cursorY, 170, logoH, true);
+        cursorY += logoH + 14;
+      }
+      ctx.textAlign = 'center';
+      ctx.font = `700 24px "Plus Jakarta Sans", system-ui, sans-serif`;
+      ctx.fillStyle = titleColor;
+      ctx.fillText(activeBrand.brandName.toUpperCase(), centerX, cursorY);
+      cursorY += 38;
+
+      if (badgeLabel) {
+        ctx.font = `700 19px "JetBrains Mono", monospace`;
+        const bw = Math.min(textW, ctx.measureText(badgeLabel).width + 32);
+        const bh = 38;
+        ctx.fillStyle = hasPhoto ? withAlpha(palette.accent, 0.36) : palette.badgeBg;
+        drawRoundedRect(ctx, centerX - bw / 2, cursorY, bw, bh, 999);
+        ctx.fill();
+        ctx.fillStyle = hasPhoto ? '#FFFFFF' : palette.badgeText;
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badgeLabel, centerX, cursorY + bh / 2);
+        ctx.textBaseline = 'top';
+        cursorY += bh + 44;
+      } else {
+        cursorY += 30;
+      }
+    } else {
+      // Editorial card inside safe zone
+      if (logoImg) {
+        const logoH = 54;
+        const { drawW } = drawContainedLogo(ctx, logoImg, textLeft, cursorY, 128, logoH);
+        ctx.font = `700 25px "Plus Jakarta Sans", system-ui, sans-serif`;
+        ctx.fillStyle = titleColor;
+        ctx.textBaseline = 'middle';
+        ctx.fillText(activeBrand.brandName.slice(0, 24), textLeft + drawW + 16, cursorY + logoH / 2);
+        ctx.textBaseline = 'top';
+        cursorY += logoH + 22;
+      } else {
+        ctx.fillStyle = palette.accent;
+        ctx.fillRect(textLeft, cursorY, 56, 7);
+        ctx.font = `700 26px "Plus Jakarta Sans", system-ui, sans-serif`;
+        ctx.fillStyle = titleColor;
+        ctx.fillText(activeBrand.brandName, textLeft, cursorY + 20);
+        cursorY += 64;
+      }
+
+      if (badgeLabel) {
+        ctx.font = `700 20px "JetBrains Mono", monospace`;
+        const bw = Math.min(textW, ctx.measureText(badgeLabel).width + 32);
+        const bh = 40;
+        ctx.fillStyle = hasPhoto ? withAlpha(palette.accent, 0.36) : palette.badgeBg;
+        drawRoundedRect(ctx, textLeft, cursorY, bw, bh, 10);
+        ctx.fill();
+        ctx.fillStyle = hasPhoto ? '#FFFFFF' : palette.badgeText;
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badgeLabel, textLeft + 16, cursorY + bh / 2);
+        ctx.textBaseline = 'top';
+        cursorY += bh + 38;
+      } else {
+        cursorY += 28;
+      }
+    }
+
+    // 2. Auto-fitted Reels Cover Headline (never clips or overflows safe box)
+    const headlineIndent = isBoldSplit ? 26 : 0;
+    const maxHeadlineW = textW - headlineIndent;
+    let hlSize = 68;
+    let hlLines: string[] = [];
+    while (hlSize >= 42) {
+      ctx.font = `${headingWeight} ${hlSize}px ${headingFont}`;
+      const candidate = wrapTextLines(ctx, renderedHeadline, maxHeadlineW, 6);
+      if (candidate.length <= 4) {
+        hlLines = candidate;
+        break;
+      }
+      hlSize -= 4;
+    }
+    if (hlLines.length === 0) {
+      ctx.font = `${headingWeight} 42px ${headingFont}`;
+      hlLines = wrapTextLines(ctx, renderedHeadline, maxHeadlineW, 4);
+      hlSize = 42;
+    }
+    const hlLineH = Math.round(hlSize * 1.18);
+    const hlBlockH = Math.max(hlLineH, hlLines.length * hlLineH);
+
+    if (isBoldSplit) {
+      ctx.fillStyle = palette.accent;
+      ctx.fillRect(textLeft, cursorY + 6, 10, hlBlockH - 12);
+    }
+
+    ctx.fillStyle = titleColor;
+    ctx.font = `${headingWeight} ${hlSize}px ${headingFont}`;
+    ctx.textAlign = isMinimal ? 'center' : 'left';
+    const hlX = isMinimal ? centerX : textLeft + headlineIndent;
+    hlLines.forEach((line, idx) => {
+      ctx.fillText(line, hlX, cursorY + idx * hlLineH);
+    });
+    cursorY += hlBlockH + 26;
+
+    // Accent divider
+    ctx.fillStyle = palette.accent;
+    if (isMinimal) {
+      drawRoundedRect(ctx, centerX - 44, cursorY, 88, 6, 3);
+    } else {
+      drawRoundedRect(ctx, textLeft, cursorY, 88, 6, 3);
+    }
+    ctx.fill();
+    cursorY += 30;
+
+    // 3. Reserve footer CTA + watermark inside safeBottom
+    const ctaH = 68;
+    const footerWatermarkH = 32;
+    const ctaY = safeBottom - footerWatermarkH - 18 - ctaH;
+    const maxBodyBottom = ctaY - 26;
+
+    // 4. Concise Sub-Copy inside remaining vertical room
+    if (subcopy.trim() && maxBodyBottom > cursorY + 42) {
+      const bodySize = 28;
+      const bodyLH = Math.round(bodySize * 1.42);
+      const maxBodyLines = Math.max(1, Math.min(3, Math.floor((maxBodyBottom - cursorY) / bodyLH)));
+      ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
+      ctx.fillStyle = bodyColor;
+      ctx.textAlign = isMinimal ? 'center' : 'left';
+      const bodyLines = wrapTextLines(ctx, subcopy, isMinimal ? textW * 0.94 : textW, maxBodyLines);
+      bodyLines.forEach((line, idx) => {
+        ctx.fillText(line, isMinimal ? centerX : textLeft, cursorY + idx * bodyLH);
+      });
+    }
+
+    // 5. CTA Pill + Watermark strictly above safeBottom (never covered by Reels caption!)
+    ctx.font = `700 26px "Plus Jakarta Sans", system-ui, sans-serif`;
+    const ctaW = Math.min(textW, ctx.measureText(cleanCta).width + 72);
+    const ctaX = isMinimal ? centerX - ctaW / 2 : textLeft;
+
+    ctx.fillStyle = palette.ctaBg;
+    drawRoundedRect(ctx, ctaX, ctaY, ctaW, ctaH, isMinimal ? 999 : 14);
+    ctx.fill();
+
+    ctx.fillStyle = palette.ctaText;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(cleanCta, ctaX + ctaW / 2, ctaY + ctaH / 2);
+
+    ctx.font = `500 20px "JetBrains Mono", monospace`;
+    ctx.fillStyle = bodyColor;
+    ctx.textAlign = isMinimal ? 'center' : 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(watermarkText, isMinimal ? centerX : textLeft, ctaY + ctaH + 16);
+    ctx.textAlign = 'left';
+    return;
+  }
 
   if (layoutStyle === 'minimal-frame') {
     const frameInset = Math.round(Math.min(width, height) * 0.055);

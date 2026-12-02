@@ -58,14 +58,14 @@ const WORKFLOW_STEPS: Array<{
   },
   {
     step: 'Langkah 04',
-    title: 'Visual Studio (Google Drive & Carousel), Repurpose 4 Kanal & Brief Asisten',
+    title: 'Visual Studio (Cover Reels 9:16 Safe-Zone, AI Pilih Foto Drive & Carousel)',
     accent: 'orange',
     description:
-      'Pasang foto langsung dari folder Google Drive bersama asisten ke Poster & Carousel 5–7 slide, gandakan 1 konten ke 4 kanal, dan bagikan Lembar Brief Produksi.',
+      'Buat Cover Reels/TikTok 9:16 anti-terpotong, biarkan AI memilihkan foto terbaik dari folder Google Drive Anda, desain Carousel 5–7 slide, dan gandakan ke 4 kanal.',
     howTo: [
-      'Di Visual Studio: buka "Pustaka Foto" → tab "Google Drive" → masuk dengan Google untuk menelusuri folder aset bersama (beserta subfoldernya) dan pasang 1 klik ke Poster atau isi otomatis Slide 1–N Carousel.',
-      'Gunakan "Optimasi Teks Slide AI" di Carousel 5–7 Slide agar judul & poin rapi tanpa terpotong, plus tab "Lokal" bila butuh foto cadangan di perangkat.',
-      'Klik "Repurpose 4 Kanal" pada item mana pun untuk menggandakan 1 konten ke IG Carousel, Script Reels/TikTok, LinkedIn/Threads, dan WhatsApp/Email otomatis masuk Queue.',
+      'Gunakan tombol "Preset Cover Reels 9:16" di Kartu Visual untuk mengaktifkan Auto-Safe Layout + garis panduan transparan agar judul & CTA tidak tertutup caption/ikon IG & TikTok dan tetap rapi di Grid Profil 3:4 / 1:1.',
+      'Buka "Pustaka Foto" → tab "Google Drive", lalu klik "AI Pilih Foto Cocok" agar AI memindai folder & subfolder Drive dan merekomendasikan foto paling pas untuk Cover maupun seluruh Slide 1–N Carousel.',
+      'Gunakan "Optimasi Teks Slide AI" di Carousel 5–7 Slide, lalu klik "Repurpose 4 Kanal" untuk menggandakan 1 konten ke IG Carousel, Script Reels/TikTok, LinkedIn/Threads, dan WhatsApp/Email otomatis masuk Queue.',
       'Filter "Menunggu Produksi" lalu klik "Brief Produksi" untuk menyalin brief siap kirim WhatsApp, mencetak lembar syuting PDF, atau menandai semua Draft menjadi In Production.',
     ],
     actionLabel: 'Buka Content Queue',
