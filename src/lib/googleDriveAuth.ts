@@ -77,13 +77,50 @@ export function getGoogleOAuthAudienceUrl(): string {
   return `https://console.cloud.google.com/auth/audience?project=${FIREBASE_PROJECT_ID}`;
 }
 
-// Basic sign-in provider (standard openid/email/profile only — no restricted Drive scope)
-// Used for Cloud Sync & Mode Tim so assistants/clients can sign in without triggering Drive scope checks.
+export interface ResolvedUserIdentity {
+  email: string | null;
+  displayName: string | null;
+  isVerified: boolean;
+}
+
+export function resolveUserIdentity(user: User | null): ResolvedUserIdentity {
+  if (!user) {
+    return { email: null, displayName: null, isVerified: false };
+  }
+  const googleProvider = user.providerData?.find((p) => p?.providerId === 'google.com');
+  const anyEmailProvider = user.providerData?.find((p) => Boolean(p?.email));
+  const resolvedEmail = (
+    user.email ||
+    googleProvider?.email ||
+    anyEmailProvider?.email ||
+    ''
+  ).trim();
+  const email = resolvedEmail.length >= 3 ? resolvedEmail : null;
+  const displayName =
+    user.displayName || googleProvider?.displayName || anyEmailProvider?.displayName || email;
+  const isVerified = Boolean(
+    email && (user.emailVerified || Boolean(googleProvider))
+  );
+  return { email, displayName, isVerified };
+}
+
+// Basic sign-in provider (explicit email + profile scopes — no restricted Drive scope)
+// Used for Cloud Sync & Mode Tim so assistants/clients always receive email & email_verified claims.
 const basicAuthProvider = new GoogleAuthProvider();
+basicAuthProvider.addScope('email');
+basicAuthProvider.addScope('profile');
 basicAuthProvider.setCustomParameters({ prompt: 'select_account' });
+
+// Consent-refresh provider used when an existing session is missing email/verification claims
+const consentRefreshAuthProvider = new GoogleAuthProvider();
+consentRefreshAuthProvider.addScope('email');
+consentRefreshAuthProvider.addScope('profile');
+consentRefreshAuthProvider.setCustomParameters({ prompt: 'consent select_account' });
 
 // Elevated Google Drive provider (requests drive.readonly only when user explicitly opens Media Vault)
 const driveAuthProvider = new GoogleAuthProvider();
+driveAuthProvider.addScope('email');
+driveAuthProvider.addScope('profile');
 for (const scope of GOOGLE_DRIVE_SCOPES) {
   driveAuthProvider.addScope(scope);
 }
@@ -129,20 +166,37 @@ export async function signInGoogleDrive(): Promise<{ user: User; accessToken: st
   }
 }
 
-export async function signInForCloudSync(): Promise<{ user: User; hasDriveAccess: boolean }> {
+export async function signInForCloudSync(options?: {
+  forceConsent?: boolean;
+}): Promise<{ user: User; hasDriveAccess: boolean }> {
   try {
     isSigningIn = true;
-    const result = await signInWithPopup(auth, basicAuthProvider);
+    const activeProvider = options?.forceConsent
+      ? consentRefreshAuthProvider
+      : basicAuthProvider;
+    const result = await signInWithPopup(auth, activeProvider);
+    if (!result.user.email) {
+      try {
+        await result.user.reload();
+      } catch {
+        // Ignore reload error; resolveUserIdentity still inspects providerData
+      }
+    }
     return { user: result.user, hasDriveAccess: Boolean(cachedAccessToken) };
   } finally {
     isSigningIn = false;
   }
 }
 
-export async function signInForCloudSyncRedirect(): Promise<void> {
+export async function signInForCloudSyncRedirect(options?: {
+  forceConsent?: boolean;
+}): Promise<void> {
   isSigningIn = true;
   try {
-    await signInWithRedirect(auth, basicAuthProvider);
+    const activeProvider = options?.forceConsent
+      ? consentRefreshAuthProvider
+      : basicAuthProvider;
+    await signInWithRedirect(auth, activeProvider);
   } catch (err) {
     isSigningIn = false;
     throw err;

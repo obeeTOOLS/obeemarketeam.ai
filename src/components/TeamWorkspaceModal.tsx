@@ -40,6 +40,7 @@ interface TeamWorkspaceModalProps {
   onAcceptInvite: (membership: WorkspaceMembership) => Promise<void>;
   onSwitchWorkspace: (workspaceId: string) => void;
   onLeaveWorkspace: (membership: WorkspaceMembership) => Promise<void>;
+  onRefreshAuth?: () => void;
   onNotify: (message: string) => void;
   onClose: () => void;
 }
@@ -58,6 +59,7 @@ export function TeamWorkspaceModal({
   onAcceptInvite,
   onSwitchWorkspace,
   onLeaveWorkspace,
+  onRefreshAuth,
   onNotify,
   onClose,
 }: TeamWorkspaceModalProps) {
@@ -190,6 +192,24 @@ export function TeamWorkspaceModal({
         )}
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5 bg-[#FAF6F0]/55">
+          {!currentUser.email && (
+            <section className="p-4 bg-[#FEF2F2] border border-[#FECACA] rounded-xl flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-[#991B1B] leading-relaxed">
+                <strong>Email akun Google belum terbaca pada sesi ini.</strong> Undangan workspace
+                membutuhkan alamat email Google Anda agar dapat dicocokkan otomatis.
+              </div>
+              {onRefreshAuth && (
+                <button
+                  type="button"
+                  onClick={onRefreshAuth}
+                  className="h-8 px-3.5 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg whitespace-nowrap"
+                >
+                  Segarkan Login Google
+                </button>
+              )}
+            </section>
+          )}
+
           {/* 1. Pending Incoming Invitations */}
           {pendingInvites.length > 0 && (
             <section className="p-4 bg-[#FFF7ED] border border-[#E87D1E]/45 rounded-xl space-y-3">

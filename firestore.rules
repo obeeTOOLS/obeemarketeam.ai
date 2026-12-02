@@ -12,15 +12,34 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerifiedUser() {
-      return isSignedIn()
+    function hasTokenEmail() {
+      return 'email_verified' in request.auth.token
         && request.auth.token.email_verified == true
+        && 'email' in request.auth.token
         && request.auth.token.email is string
         && request.auth.token.email.size() >= 3;
     }
 
+    function hasGoogleIdentityEmail() {
+      return 'firebase' in request.auth.token
+        && 'sign_in_provider' in request.auth.token.firebase
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && 'identities' in request.auth.token.firebase
+        && 'email' in request.auth.token.firebase.identities
+        && request.auth.token.firebase.identities.email is list
+        && request.auth.token.firebase.identities.email.size() >= 1
+        && request.auth.token.firebase.identities.email[0] is string
+        && request.auth.token.firebase.identities.email[0].size() >= 3;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && (hasTokenEmail() || hasGoogleIdentityEmail());
+    }
+
     function authEmailLower() {
-      return request.auth.token.email.lower();
+      return hasTokenEmail()
+        ? request.auth.token.email.lower()
+        : request.auth.token.firebase.identities.email[0].lower();
     }
 
     function isValidId(id) {

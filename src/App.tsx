@@ -45,6 +45,7 @@ import {
 import {
   consumeGoogleRedirectResult,
   parseGoogleAuthError,
+  resolveUserIdentity,
   signInForCloudSync,
   signInForCloudSyncRedirect,
   signOutGoogleDrive,
@@ -136,6 +137,7 @@ export default function App() {
   const [incomingLoaded, setIncomingLoaded] = useState(false);
   const [teamModalOpen, setTeamModalOpen] = useState(false);
 
+  const cloudIdentity = resolveUserIdentity(cloudUser);
   const effectiveWorkspaceId =
     cloudUser && activeWorkspaceId && activeWorkspaceId !== cloudUser.uid
       ? activeWorkspaceId
@@ -231,7 +233,7 @@ export default function App() {
   }
 
   function runImmediateCloudWrite(fn: (workspaceId: string) => Promise<void>) {
-    if (!cloudUser || !cloudUser.emailVerified || !effectiveWorkspaceId) return;
+    if (!cloudUser || !cloudIdentity.isVerified || !effectiveWorkspaceId) return;
     const targetWsId = effectiveWorkspaceId;
     void fn(targetWsId).catch((err) => {
       console.error('Cloud sync write error:', err);
@@ -272,11 +274,12 @@ export default function App() {
     // Pick up any completed signInWithRedirect result (also hydrates Drive token in memory)
     void consumeGoogleRedirectResult().then((res) => {
       if (!cancelled && res) {
+        const resIdentity = resolveUserIdentity(res.user);
         setPopupHelpNeeded(false);
         notify(
           res.hasDriveAccess
-            ? `Terhubung sebagai ${res.user.email || 'Akun Google'} (Cloud Sync + Google Drive aktif).`
-            : `Terhubung sebagai ${res.user.email || 'Akun Google'} (Cloud Sync aktif).`
+            ? `Terhubung sebagai ${resIdentity.email || 'Akun Google'} (Cloud Sync + Google Drive aktif).`
+            : `Terhubung sebagai ${resIdentity.email || 'Akun Google'} (Cloud Sync aktif).`
         );
       }
     });
@@ -304,19 +307,21 @@ export default function App() {
         return;
       }
 
+      const identity = resolveUserIdentity(user);
       setCloudUser(user);
       setActiveWorkspaceId((prev) => prev || user.uid);
       setOwnWorkspaceName((prev) =>
-        prev === 'Workspace Studio Saya' && user.displayName
-          ? `Studio ${user.displayName}`
+        prev === 'Workspace Studio Saya' && identity.displayName
+          ? `Studio ${identity.displayName}`
           : prev
       );
 
-      if (!user.emailVerified) {
+      if (!identity.isVerified || !identity.email) {
         setCloudStatus('error');
         setCloudError(
-          'Email akun Google belum terverifikasi. Verifikasi email untuk mengaktifkan Cloud Sync.'
+          'Alamat email Google belum terbaca pada sesi ini. Klik "Masuk Ulang dengan Google" untuk menyegarkan izin email akun Anda.'
         );
+        setIncomingLoaded(true);
         return;
       }
 
@@ -330,23 +335,19 @@ export default function App() {
         }
       );
 
-      if (user.email) {
-        unsubIncoming = subscribeIncomingTeamMemberships(
-          user.email,
-          (memberships) => {
-            if (!cancelled) {
-              setIncomingMemberships(memberships);
-              setIncomingLoaded(true);
-            }
-          },
-          (err) => {
-            console.error('Incoming team memberships listener error:', err);
-            if (!cancelled) setIncomingLoaded(true);
+      unsubIncoming = subscribeIncomingTeamMemberships(
+        identity.email,
+        (memberships) => {
+          if (!cancelled) {
+            setIncomingMemberships(memberships);
+            setIncomingLoaded(true);
           }
-        );
-      } else {
-        setIncomingLoaded(true);
-      }
+        },
+        (err) => {
+          console.error('Incoming team memberships listener error:', err);
+          if (!cancelled) setIncomingLoaded(true);
+        }
+      );
     });
 
     return () => {
@@ -373,7 +374,7 @@ export default function App() {
 
   // 2. Subscribe to Active Firestore Workspace (Own Workspace or Shared Team Workspace)
   useEffect(() => {
-    if (!cloudUser || !cloudUser.emailVerified || !effectiveWorkspaceId) return;
+    if (!cloudUser || !cloudIdentity.isVerified || !effectiveWorkspaceId) return;
     let cancelled = false;
     let unsubCloud: (() => void) | null = null;
     const targetWsId = effectiveWorkspaceId;
@@ -488,12 +489,12 @@ export default function App() {
       clearDebouncedTimers();
       if (unsubCloud) unsubCloud();
     };
-  }, [cloudUser?.uid, cloudUser?.emailVerified, effectiveWorkspaceId]);
+  }, [cloudUser?.uid, cloudIdentity.isVerified, effectiveWorkspaceId]);
 
-  async function handleCloudSignIn() {
+  async function handleCloudSignIn(forceConsent = false) {
     setIsCloudBusy(true);
-    setCloudError(null);
     setCloudDomainIssue(null);
+    const shouldForceConsent = forceConsent || Boolean(cloudUser && !cloudIdentity.isVerified);
     const startedAt = Date.now();
 
     // If popup stays open/white for >12s, reveal non-popup Redirect fallback + Backup option
@@ -502,13 +503,25 @@ export default function App() {
     }, 12_000);
 
     try {
-      const { user, hasDriveAccess } = await signInForCloudSync();
+      const { user, hasDriveAccess } = await signInForCloudSync({
+        forceConsent: shouldForceConsent,
+      });
       window.clearTimeout(stuckTimer);
       setPopupHelpNeeded(false);
+      const signedIdentity = resolveUserIdentity(user);
+      if (!signedIdentity.isVerified || !signedIdentity.email) {
+        setCloudStatus('error');
+        setCloudError(
+          'Akun Google terhubung tanpa alamat email. Coba klik "Keluar / Ganti Akun Google" lalu masuk kembali.'
+        );
+        notify('Alamat email Google belum terbaca — coba keluar lalu masuk ulang.');
+        return;
+      }
+      setCloudError(null);
       notify(
         hasDriveAccess
-          ? `Terhubung sebagai ${user.email || 'Akun Google'} (Cloud Sync + Google Drive aktif).`
-          : `Terhubung sebagai ${user.email || 'Akun Google'} (Cloud Sync aktif).`
+          ? `Terhubung sebagai ${signedIdentity.email} (Cloud Sync + Google Drive aktif).`
+          : `Terhubung sebagai ${signedIdentity.email} (Cloud Sync aktif).`
       );
     } catch (err) {
       window.clearTimeout(stuckTimer);
@@ -542,7 +555,9 @@ export default function App() {
     setCloudError(null);
     try {
       notify('Mengalihkan ke halaman login Google tanpa popup...');
-      await signInForCloudSyncRedirect();
+      await signInForCloudSyncRedirect({
+        forceConsent: Boolean(cloudUser && !cloudIdentity.isVerified),
+      });
     } catch (err) {
       const parsed = parseGoogleAuthError(err);
       setCloudError(parsed.message);
@@ -567,7 +582,7 @@ export default function App() {
   }
 
   async function handleForceSyncLocalToCloud() {
-    if (!cloudUser || !cloudUser.emailVerified) return;
+    if (!cloudUser || !cloudIdentity.isVerified) return;
     if (!isOwnWorkspace) {
       notify('Sinkronisasi paksa lokal → Cloud hanya tersedia di Workspace Utama Anda.');
       return;
@@ -621,7 +636,7 @@ export default function App() {
   function handleSaveBrand(updated: BrandBrain) {
     if (!guardCanEdit(false)) return;
     setBrands((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-    if (cloudUser && cloudUser.emailVerified && effectiveWorkspaceId) {
+    if (cloudUser && cloudIdentity.isVerified && effectiveWorkspaceId) {
       const targetWs = effectiveWorkspaceId;
       const asEditor = !isOwnWorkspace && activeWorkspaceRole === 'editor';
       scheduleDebouncedCloudWrite(
@@ -697,7 +712,7 @@ export default function App() {
   function handleUpdateQueueItem(updated: ContentQueueItem) {
     if (!guardCanEdit(false)) return;
     setQueueItems((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
-    if (cloudUser && cloudUser.emailVerified && effectiveWorkspaceId) {
+    if (cloudUser && cloudIdentity.isVerified && effectiveWorkspaceId) {
       const targetWs = effectiveWorkspaceId;
       scheduleDebouncedCloudWrite(
         `queue:${updated.id}`,
@@ -730,7 +745,7 @@ export default function App() {
     if (!guardCanEdit(true)) return;
     setWebhookProfiles((prev) => {
       const next = updater(prev);
-      if (cloudUser && cloudUser.emailVerified && isOwnWorkspace) {
+      if (cloudUser && cloudIdentity.isVerified && isOwnWorkspace) {
         const uid = cloudUser.uid;
         scheduleDebouncedCloudWrite(
           'meta:webhooks',
@@ -767,7 +782,7 @@ export default function App() {
   }
 
   async function handleSaveStudioWorkspaceName(nextName: string) {
-    if (!cloudUser || !cloudUser.emailVerified) return;
+    if (!cloudUser || !cloudIdentity.isVerified) return;
     await saveWorkspaceDisplayName(cloudUser.uid, nextName);
     setOwnWorkspaceName(nextName);
     notify(`Nama Workspace diperbarui menjadi "${nextName}".`);
@@ -778,11 +793,11 @@ export default function App() {
     memberName: string;
     role: TeamRole;
   }) {
-    if (!cloudUser || !cloudUser.emailVerified || !cloudUser.email) return;
+    if (!cloudUser || !cloudIdentity.isVerified || !cloudIdentity.email) return;
     await inviteTeamMember({
       ownerUid: cloudUser.uid,
-      ownerEmail: cloudUser.email,
-      ownerName: cloudUser.displayName || cloudUser.email,
+      ownerEmail: cloudIdentity.email,
+      ownerName: cloudIdentity.displayName || cloudIdentity.email,
       workspaceName: ownWorkspaceName,
       memberEmail: params.memberEmail,
       memberName: params.memberName,
@@ -794,7 +809,7 @@ export default function App() {
   }
 
   async function handleUpdateTeamMemberRole(membership: WorkspaceMembership, newRole: TeamRole) {
-    if (!cloudUser || !cloudUser.emailVerified) return;
+    if (!cloudUser || !cloudIdentity.isVerified) return;
     await updateTeamMemberRole(cloudUser.uid, membership, newRole);
     notify(
       `Peran ${membership.memberName || membership.memberEmail} diperbarui menjadi ${
@@ -804,17 +819,17 @@ export default function App() {
   }
 
   async function handleRevokeTeamMember(membership: WorkspaceMembership) {
-    if (!cloudUser || !cloudUser.emailVerified) return;
+    if (!cloudUser || !cloudIdentity.isVerified) return;
     await revokeTeamMemberAccess(cloudUser.uid, membership);
     notify(`Akses ${membership.memberEmail} langsung dicabut dari workspace Anda.`);
   }
 
   async function handleAcceptWorkspaceInvite(membership: WorkspaceMembership) {
-    if (!cloudUser || !cloudUser.emailVerified || !cloudUser.email) return;
+    if (!cloudUser || !cloudIdentity.isVerified || !cloudIdentity.email) return;
     await acceptWorkspaceInvite(membership, {
       uid: cloudUser.uid,
-      email: cloudUser.email,
-      displayName: cloudUser.displayName,
+      email: cloudIdentity.email,
+      displayName: cloudIdentity.displayName,
     });
     setActiveWorkspaceId(membership.workspaceId);
     setTeamModalOpen(false);
@@ -822,7 +837,7 @@ export default function App() {
   }
 
   async function handleLeaveSharedWorkspace(membership: WorkspaceMembership) {
-    if (!cloudUser || !cloudUser.emailVerified) return;
+    if (!cloudUser || !cloudIdentity.isVerified) return;
     await leaveSharedWorkspace(membership, cloudUser.uid);
     if (activeWorkspaceId === membership.workspaceId) {
       setActiveWorkspaceId(cloudUser.uid);
@@ -868,7 +883,7 @@ export default function App() {
     setCalendarsByBrand(snapshot.calendarsByBrand);
     setWebhookProfiles(snapshot.webhookProfiles);
 
-    if (cloudUser && cloudUser.emailVerified) {
+    if (cloudUser && cloudIdentity.isVerified) {
       const uid = cloudUser.uid;
       void (async () => {
         try {
@@ -920,8 +935,8 @@ export default function App() {
         onNotify={notify}
         cloudSync={{
           status: cloudStatus,
-          userEmail: cloudUser?.email ?? null,
-          userName: cloudUser?.displayName ?? null,
+          userEmail: cloudIdentity.email,
+          userName: cloudIdentity.displayName,
           errorMessage: cloudError,
           unauthorizedDomainHost: cloudDomainIssue?.hostname ?? null,
           unauthorizedDomainUrl: cloudDomainIssue?.consoleUrl ?? null,
@@ -1082,18 +1097,19 @@ export default function App() {
 
       <OfflineIndicator />
 
-      {teamModalOpen && cloudUser && cloudUser.email && (
+      {teamModalOpen && cloudUser && (
         <TeamWorkspaceModal
           currentUser={{
             uid: cloudUser.uid,
-            email: cloudUser.email,
-            displayName: cloudUser.displayName || cloudUser.email,
+            email: cloudIdentity.email || '',
+            displayName: cloudIdentity.displayName || cloudIdentity.email || 'Akun Google',
           }}
           ownWorkspaceName={ownWorkspaceName}
           activeWorkspaceId={effectiveWorkspaceId || cloudUser.uid}
           activeWorkspaceRole={activeWorkspaceRole}
           ownedMembers={ownedMembers}
           incomingMemberships={incomingMemberships}
+          onRefreshAuth={() => void handleCloudSignIn(true)}
           onSaveWorkspaceName={handleSaveStudioWorkspaceName}
           onInviteMember={handleInviteTeamMember}
           onUpdateMemberRole={handleUpdateTeamMemberRole}
