@@ -1144,7 +1144,7 @@ export default function App() {
 
       {/* Live Shared Workspace Context & Pending Invite Banners */}
       {cloudUser && (activeSharedMembership || pendingInvites.length > 0) && (
-        <div className="pwa-safe-x max-w-7xl mx-auto pt-3 space-y-2">
+        <div className="pwa-safe-x w-full max-w-[1600px] mx-auto pt-3 space-y-2">
           {pendingInvites.length > 0 && (
             <div className="px-4 py-2.5 bg-[#FFF7ED] border border-[#E87D1E]/45 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs text-[#9A3412]">
               <span>
@@ -1208,7 +1208,7 @@ export default function App() {
         </div>
       )}
 
-      <main className="flex-1 w-full max-w-7xl mx-auto pwa-safe-x py-5 sm:py-6 pwa-safe-bottom">
+      <main className="flex-1 w-full max-w-[1600px] mx-auto pwa-safe-x py-5 sm:py-6 pwa-safe-bottom">
         {activeTab === 'campaign' && (
           <CampaignStudioView
             activeBrand={activeBrand}

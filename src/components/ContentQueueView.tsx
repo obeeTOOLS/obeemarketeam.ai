@@ -691,7 +691,7 @@ export function ContentQueueView({
   }
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
+    <div className="w-full space-y-6">
       <section className="bg-white border border-[#E6DFD5] rounded-2xl overflow-hidden shadow-[0_2px_12px_rgba(22,42,71,0.05)]">
         <div className="bg-[#162A47] px-6 py-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
@@ -1595,11 +1595,11 @@ export function ContentQueueView({
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-[#F7F3EC] border-b border-[#E6DFD5] text-[#475569]">
-                  <th className="py-3 px-5 font-semibold">Judul, Metadata & Guardrail</th>
-                  <th className="py-3 px-4 font-semibold whitespace-nowrap">Kanal</th>
-                  <th className="py-3 px-4 font-semibold whitespace-nowrap">Status</th>
-                  <th className="py-3 px-4 font-semibold whitespace-nowrap">Jadwal Tayang</th>
-                  <th className="py-3 px-5 font-semibold text-right whitespace-nowrap">Aksi</th>
+                  <th className="py-3 px-4 font-semibold">Judul, Metadata &amp; Guardrail</th>
+                  <th className="py-3 px-2.5 font-semibold whitespace-nowrap">Kanal</th>
+                  <th className="py-3 px-2.5 font-semibold whitespace-nowrap">Status</th>
+                  <th className="py-3 px-2.5 font-semibold whitespace-nowrap">Jadwal Tayang</th>
+                  <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E6DFD5]">
@@ -1619,11 +1619,11 @@ export function ContentQueueView({
                         selectedId === item.id ? 'bg-[#FEF3E7]/70' : ''
                       }`}
                     >
-                      <td className="py-3 px-5 max-w-md">
+                      <td className="py-3 px-4 min-w-[220px] max-w-[360px] xl:max-w-[480px] 2xl:max-w-[600px]">
                         <button
                           type="button"
                           onClick={() => openItemEditor(item.id, false)}
-                          className="text-left group flex items-start gap-2.5"
+                          className="w-full text-left group flex items-start gap-2.5"
                         >
                           {item.imageUrl &&
                             (item.imageUrl.startsWith('https://') ||
@@ -1635,11 +1635,11 @@ export function ContentQueueView({
                                 className="w-9 h-9 rounded-md object-cover border border-[#E6DFD5] shrink-0 mt-0.5 bg-[#FAF6F0]"
                               />
                             )}
-                          <div className="min-w-0">
-                            <div className="text-sm font-bold text-[#162A47] group-hover:text-[#D26D14] truncate max-w-sm">
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-bold text-[#162A47] group-hover:text-[#D26D14] truncate">
                               {item.title}
                             </div>
-                            <div className="text-xs text-[#64748B] mt-0.5 truncate max-w-sm">
+                            <div className="text-xs text-[#64748B] mt-0.5 truncate">
                               {item.brandName} · {item.contentType} · Revisi {item.revisionCount}
                               {item.status === 'Published' && (
                                 <>
@@ -1731,11 +1731,11 @@ export function ContentQueueView({
                         </button>
                       </td>
 
-                      <td className="py-3 px-4 text-[#162A47] font-semibold whitespace-nowrap">
+                      <td className="py-3 px-2.5 text-[#162A47] font-semibold whitespace-nowrap">
                         {item.channel}
                       </td>
 
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3 px-2.5 whitespace-nowrap">
                         <select
                           aria-label={`Status untuk ${item.title}`}
                           value={item.status}
@@ -1764,7 +1764,7 @@ export function ContentQueueView({
                         </select>
                       </td>
 
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3 px-2.5 whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
                           <input
                             type="datetime-local"
@@ -1789,7 +1789,7 @@ export function ContentQueueView({
                                 updatedAt: new Date().toISOString(),
                               });
                             }}
-                            className="h-8 px-2 font-mono text-xs tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none"
+                            className="h-8 w-[166px] px-1.5 font-mono text-[11px] tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none"
                           />
                           {item.status !== 'Published' && (
                             <button
@@ -1835,8 +1835,8 @@ export function ContentQueueView({
                         </div>
                       </td>
 
-                      <td className="py-3 px-5 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-0.5">
                           <button
                             type="button"
                             onClick={() => handleTogglePublished(item)}
@@ -1850,7 +1850,7 @@ export function ContentQueueView({
                                 ? 'Batalkan status tayang'
                                 : 'Tandai sudah tayang'
                             }
-                            className={`p-2 rounded-md transition-colors ${
+                            className={`p-1.5 rounded-md transition-colors ${
                               item.status === 'Published'
                                 ? 'text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6]'
                                 : 'text-[#64748B] hover:text-[#1A7A62] hover:bg-[#E6F4F0]'
@@ -1864,7 +1864,7 @@ export function ContentQueueView({
                             onClick={() => handleRunGuardrail(item)}
                             title="Cek Brand & Ad Policy Guardrail"
                             aria-label="Cek Brand dan Ad Policy Guardrail"
-                            className="p-2 text-[#1A7A62] hover:bg-[#E6F4F0] rounded-md"
+                            className="p-1.5 text-[#1A7A62] hover:bg-[#E6F4F0] rounded-md"
                           >
                             {checkingGuardrailId === item.id ? (
                               <Loader2 className="w-4 h-4 animate-spin" />
@@ -1883,7 +1883,7 @@ export function ContentQueueView({
                                 : `Atur URL Webhook untuk ${item.brandName}`;
                             })()}
                             aria-label="Kirim item ke Webhook Auto-Publish"
-                            className="p-2 text-[#D26D14] hover:bg-[#FEF3E7] rounded-md"
+                            className="p-1.5 text-[#D26D14] hover:bg-[#FEF3E7] rounded-md"
                           >
                             {sendingWebhookId === item.id ? (
                               <Loader2 className="w-4 h-4 animate-spin" />
@@ -1896,7 +1896,7 @@ export function ContentQueueView({
                             onClick={() => setRepurposeItem(item)}
                             title="Repurpose ke 4 Kanal (Carousel, Reels, LinkedIn, WA/Email)"
                             aria-label="Repurpose konten ke multi-kanal AI"
-                            className="p-2 text-[#1A7A62] hover:bg-[#E6F4F0] rounded-md"
+                            className="p-1.5 text-[#1A7A62] hover:bg-[#E6F4F0] rounded-md"
                           >
                             <Repeat className="w-4 h-4" />
                           </button>
@@ -1906,7 +1906,7 @@ export function ContentQueueView({
                               onClick={() => onSendToSeoStudio(item)}
                               title="Kembangkan ke Artikel SEO / Script Video YouTube"
                               aria-label="Kembangkan ke artikel atau script video di SEO Studio"
-                              className="p-2 text-[#162A47] hover:text-[#D26D14] hover:bg-[#FEF3E7] rounded-md"
+                              className="p-1.5 text-[#162A47] hover:text-[#D26D14] hover:bg-[#FEF3E7] rounded-md"
                             >
                               <Clapperboard className="w-4 h-4" />
                             </button>
@@ -1916,7 +1916,7 @@ export function ContentQueueView({
                             onClick={() => openItemEditor(item.id, true)}
                             title={item.imageUrl ? 'Edit Poster / Visual' : 'Buat / Lampirkan Visual Poster'}
                             aria-label="Buat atau edit poster visual konten"
-                            className={`p-2 rounded-md ${
+                            className={`p-1.5 rounded-md ${
                               item.imageUrl
                                 ? 'text-[#1A7A62] hover:bg-[#E6F4F0]'
                                 : 'text-[#475569] hover:text-[#D26D14] hover:bg-[#FEF3E7]'
@@ -1929,7 +1929,7 @@ export function ContentQueueView({
                             onClick={() => openItemEditor(item.id, false)}
                             title="Edit Naskah & Visual"
                             aria-label="Edit naskah dan visual konten"
-                            className="p-2 text-[#475569] hover:text-[#162A47] rounded-md hover:bg-[#F2EAE0]"
+                            className="p-1.5 text-[#475569] hover:text-[#162A47] rounded-md hover:bg-[#F2EAE0]"
                           >
                             <Pencil className="w-4 h-4" />
                           </button>
@@ -1940,8 +1940,9 @@ export function ContentQueueView({
                               setCopiedId(item.id);
                               setTimeout(() => setCopiedId(null), 1500);
                             }}
+                            title="Salin Teks Konten"
                             aria-label="Salin teks konten"
-                            className="p-2 text-[#475569] hover:text-[#162A47] rounded-md hover:bg-[#F2EAE0]"
+                            className="p-1.5 text-[#475569] hover:text-[#162A47] rounded-md hover:bg-[#F2EAE0]"
                           >
                             {copiedId === item.id ? (
                               <Check className="w-4 h-4 text-[#1A7A62]" />
@@ -1956,8 +1957,9 @@ export function ContentQueueView({
                               onDeleteItem(item.id);
                               onNotify('Item dihapus dari Content Queue.');
                             }}
+                            title="Hapus Item"
                             aria-label="Hapus item"
-                            className="p-2 text-[#64748B] hover:text-[#DF5B42] rounded-md hover:bg-[#FEF2F0]"
+                            className="p-1.5 text-[#64748B] hover:text-[#DF5B42] rounded-md hover:bg-[#FEF2F0]"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>

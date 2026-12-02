@@ -137,7 +137,7 @@ export function TopNav({
     <>
       {/* Signature Deep Navy Ecosystem Header */}
       <header className="sticky top-0 z-40 bg-[#162A47] text-white border-b border-[#243E63] pwa-safe-top">
-        <div className="pwa-header-bar pwa-safe-x max-w-7xl mx-auto h-16 flex items-center justify-between gap-3 sm:gap-6">
+        <div className="pwa-header-bar pwa-safe-x w-full max-w-[1600px] mx-auto h-16 flex items-center justify-between gap-3 sm:gap-6">
           {/* Zone 1: Crisp Brand Wordmark */}
           <div className="flex items-center gap-3 shrink-0">
             <button
@@ -219,7 +219,7 @@ export function TopNav({
       </header>
 
       {/* Ecosystem White Floating Brand Context Bar */}
-      <div className="pwa-safe-x max-w-7xl mx-auto pt-4 sm:pt-5">
+      <div className="pwa-safe-x w-full max-w-[1600px] mx-auto pt-4 sm:pt-5">
         <div className="bg-white border border-[#E6DFD5] rounded-xl px-4 py-3 shadow-[0_2px_10px_rgba(22,42,71,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
             <label
