@@ -31,7 +31,9 @@ import { exportJsonFile } from './lib/exporters';
 import { auth } from './lib/firebase';
 import {
   acceptWorkspaceInvite,
+  fetchPendingInviteById,
   inviteTeamMember,
+  isValidInviteTokenId,
   leaveSharedWorkspace,
   revokeTeamMemberAccess,
   saveWorkspaceDisplayName,
@@ -134,10 +136,31 @@ export default function App() {
   const [ownWorkspaceName, setOwnWorkspaceName] = useState<string>('Workspace Studio Saya');
   const [ownedMembers, setOwnedMembers] = useState<WorkspaceMembership[]>([]);
   const [incomingMemberships, setIncomingMemberships] = useState<WorkspaceMembership[]>([]);
+  const [urlPendingInvite, setUrlPendingInvite] = useState<WorkspaceMembership | null>(null);
+  const [pendingInviteTokenId, setPendingInviteTokenId] = useState<string | null>(() => {
+    try {
+      const fromUrl = new URLSearchParams(window.location.search).get('invite')?.trim() || '';
+      if (isValidInviteTokenId(fromUrl)) {
+        window.sessionStorage.setItem('marketeam_pending_invite_id', fromUrl);
+        return fromUrl;
+      }
+      const fromSession = window.sessionStorage.getItem('marketeam_pending_invite_id')?.trim() || '';
+      return isValidInviteTokenId(fromSession) ? fromSession : null;
+    } catch {
+      return null;
+    }
+  });
   const [incomingLoaded, setIncomingLoaded] = useState(false);
   const [teamModalOpen, setTeamModalOpen] = useState(false);
 
   const cloudIdentity = resolveUserIdentity(cloudUser);
+  const mergedIncomingMemberships = (() => {
+    if (!urlPendingInvite) return incomingMemberships;
+    if (cloudUser && urlPendingInvite.ownerId === cloudUser.uid) return incomingMemberships;
+    if (incomingMemberships.some((m) => m.id === urlPendingInvite.id)) return incomingMemberships;
+    return [urlPendingInvite, ...incomingMemberships];
+  })();
+
   const effectiveWorkspaceId =
     cloudUser && activeWorkspaceId && activeWorkspaceId !== cloudUser.uid
       ? activeWorkspaceId
@@ -145,7 +168,7 @@ export default function App() {
 
   const activeSharedMembership =
     cloudUser && effectiveWorkspaceId && effectiveWorkspaceId !== cloudUser.uid
-      ? incomingMemberships.find(
+      ? mergedIncomingMemberships.find(
           (m) => m.workspaceId === effectiveWorkspaceId && m.status === 'active'
         ) ?? null
       : null;
@@ -154,7 +177,7 @@ export default function App() {
   const activeWorkspaceRole: WorkspaceRole = activeSharedMembership
     ? activeSharedMembership.role
     : 'owner';
-  const pendingInvites = incomingMemberships.filter((m) => m.status === 'pending');
+  const pendingInvites = mergedIncomingMemberships.filter((m) => m.status === 'pending');
 
   const debouncedTimersRef = useRef<Map<string, number>>(new Map());
   const pendingCloudActiveBrandRef = useRef<string | null>(null);
@@ -336,7 +359,7 @@ export default function App() {
       );
 
       unsubIncoming = subscribeIncomingTeamMemberships(
-        identity.email,
+        { userUid: user.uid, userEmail: identity.email },
         (memberships) => {
           if (!cancelled) {
             setIncomingMemberships(memberships);
@@ -358,6 +381,33 @@ export default function App() {
       unsubAuth();
     };
   }, []);
+
+  // Resolve 1-click ?invite=inv_... link after Google Sign-In
+  useEffect(() => {
+    if (!cloudUser || !cloudIdentity.isVerified || !pendingInviteTokenId) {
+      setUrlPendingInvite(null);
+      return;
+    }
+    let cancelled = false;
+    void fetchPendingInviteById(pendingInviteTokenId).then((invite) => {
+      if (cancelled) return;
+      if (invite && invite.ownerId !== cloudUser.uid) {
+        setUrlPendingInvite(invite);
+        setTeamModalOpen(true);
+      } else {
+        setUrlPendingInvite(null);
+        setPendingInviteTokenId(null);
+        try {
+          window.sessionStorage.removeItem('marketeam_pending_invite_id');
+        } catch {
+          // ignore
+        }
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [cloudUser?.uid, cloudIdentity.isVerified, pendingInviteTokenId]);
 
   // Auto-fallback to own workspace if shared access is revoked while inside a shared workspace
   useEffect(() => {
@@ -517,7 +567,6 @@ export default function App() {
         notify('Alamat email Google belum terbaca — coba keluar lalu masuk ulang.');
         return;
       }
-      setCloudError(null);
       notify(
         hasDriveAccess
           ? `Terhubung sebagai ${signedIdentity.email} (Cloud Sync + Google Drive aktif).`
@@ -802,9 +851,10 @@ export default function App() {
       memberEmail: params.memberEmail,
       memberName: params.memberName,
       role: params.role,
+      existingMembers: ownedMembers,
     });
     notify(
-      `Undangan terkirim ke ${params.memberEmail.toLowerCase()}! Minta mereka masuk dengan Google untuk mulai kolaborasi.`
+      `Undangan dibuat untuk ${params.memberEmail.toLowerCase()}! Klik "Kirim WA" di daftar anggota untuk mengirim link gabung 1-klik.`
     );
   }
 
@@ -830,6 +880,30 @@ export default function App() {
       uid: cloudUser.uid,
       email: cloudIdentity.email,
       displayName: cloudIdentity.displayName,
+    });
+    setUrlPendingInvite(null);
+    setPendingInviteTokenId(null);
+    try {
+      window.sessionStorage.removeItem('marketeam_pending_invite_id');
+      if (window.location.search.includes('invite=')) {
+        const cleanUrl = `${window.location.pathname}${window.location.hash}`;
+        window.history.replaceState({}, '', cleanUrl);
+      }
+    } catch {
+      // ignore
+    }
+    setIncomingMemberships((prev) => {
+      const activated: WorkspaceMembership = {
+        ...membership,
+        memberUid: cloudUser.uid,
+        memberName: cloudIdentity.displayName || membership.memberName,
+        status: 'active',
+        updatedAt: new Date().toISOString(),
+      };
+      const exists = prev.some((m) => m.id === activated.id);
+      return exists
+        ? prev.map((m) => (m.id === activated.id ? activated : m))
+        : [activated, ...prev];
     });
     setActiveWorkspaceId(membership.workspaceId);
     setTeamModalOpen(false);
@@ -1108,7 +1182,7 @@ export default function App() {
           activeWorkspaceId={effectiveWorkspaceId || cloudUser.uid}
           activeWorkspaceRole={activeWorkspaceRole}
           ownedMembers={ownedMembers}
-          incomingMemberships={incomingMemberships}
+          incomingMemberships={mergedIncomingMemberships}
           onRefreshAuth={() => void handleCloudSignIn(true)}
           onSaveWorkspaceName={handleSaveStudioWorkspaceName}
           onInviteMember={handleInviteTeamMember}
@@ -1120,8 +1194,8 @@ export default function App() {
             const targetName =
               targetId === cloudUser.uid
                 ? ownWorkspaceName
-                : incomingMemberships.find((m) => m.workspaceId === targetId)?.workspaceName ||
-                  'Workspace Bersama';
+                : mergedIncomingMemberships.find((m) => m.workspaceId === targetId)
+                    ?.workspaceName || 'Workspace Bersama';
             notify(`Beralih ke "${targetName}"...`);
           }}
           onLeaveWorkspace={handleLeaveSharedWorkspace}

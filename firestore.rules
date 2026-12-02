@@ -20,26 +20,23 @@ service cloud.firestore {
         && request.auth.token.email.size() >= 3;
     }
 
-    function hasGoogleIdentityEmail() {
-      return 'firebase' in request.auth.token
+    function isGoogleAuthUser() {
+      return isSignedIn()
+        && 'firebase' in request.auth.token
         && 'sign_in_provider' in request.auth.token.firebase
-        && request.auth.token.firebase.sign_in_provider == 'google.com'
-        && 'identities' in request.auth.token.firebase
-        && 'email' in request.auth.token.firebase.identities
-        && request.auth.token.firebase.identities.email is list
-        && request.auth.token.firebase.identities.email.size() >= 1
-        && request.auth.token.firebase.identities.email[0] is string
-        && request.auth.token.firebase.identities.email[0].size() >= 3;
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && (hasTokenEmail() || hasGoogleIdentityEmail());
+      return isSignedIn() && (hasTokenEmail() || isGoogleAuthUser());
     }
 
     function authEmailLower() {
-      return hasTokenEmail()
-        ? request.auth.token.email.lower()
-        : request.auth.token.firebase.identities.email[0].lower();
+      return request.auth.token.email.lower();
+    }
+
+    function isInviteTokenId(id) {
+      return id is string && id.matches('^inv_[a-zA-Z0-9]{20,64}$');
     }
 
     function isValidId(id) {
@@ -406,9 +403,18 @@ service cloud.firestore {
     match /workspaceMemberships/{membershipId} {
       allow get: if isVerifiedUser()
         && isValidId(membershipId)
-        && (existing().ownerId == request.auth.uid || existing().memberEmail == authEmailLower());
+        && (
+          existing().ownerId == request.auth.uid
+          || existing().memberUid == request.auth.uid
+          || (hasTokenEmail() && existing().memberEmail == authEmailLower())
+          || (existing().status == 'pending' && isInviteTokenId(membershipId))
+        );
       allow list: if isVerifiedUser()
-        && (resource.data.ownerId == request.auth.uid || resource.data.memberEmail == authEmailLower());
+        && (
+          resource.data.ownerId == request.auth.uid
+          || resource.data.memberUid == request.auth.uid
+          || (hasTokenEmail() && resource.data.memberEmail == authEmailLower())
+        );
       allow create: if isVerifiedUser()
         && isValidId(membershipId)
         && isValidWorkspaceMembership(incoming(), membershipId)
@@ -416,7 +422,7 @@ service cloud.firestore {
         && incoming().workspaceId == request.auth.uid
         && incoming().status == 'pending'
         && incoming().memberUid == ''
-        && incoming().memberEmail != authEmailLower()
+        && (!hasTokenEmail() || incoming().memberEmail != authEmailLower())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && workspaceExists(request.auth.uid);
@@ -445,11 +451,15 @@ service cloud.firestore {
           ) ||
           // Action 2: Invited assistant accepts pending invitation atomically with /members/{uid} creation
           (
-            existing().memberEmail == authEmailLower()
-            && existing().status == 'pending'
+            existing().status == 'pending'
+            && existing().ownerId != request.auth.uid
             && incoming().status == 'active'
             && incoming().memberUid == request.auth.uid
             && incoming().role == existing().role
+            && (
+              (hasTokenEmail() && existing().memberEmail == authEmailLower())
+              || isInviteTokenId(membershipId)
+            )
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'memberUid',
               'memberName',
@@ -463,7 +473,8 @@ service cloud.firestore {
         && isValidId(membershipId)
         && (
           existing().ownerId == request.auth.uid
-          || existing().memberEmail == authEmailLower()
+          || existing().memberUid == request.auth.uid
+          || (hasTokenEmail() && existing().memberEmail == authEmailLower())
         );
     }
 
@@ -501,16 +512,25 @@ service cloud.firestore {
           && request.auth.uid == memberUid
           && memberUid != userId
           && isValidWorkspaceMember(incoming(), userId, memberUid)
-          && incoming().email == authEmailLower()
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && workspaceExists(userId)
           && exists(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId))
           && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.ownerId == userId
-          && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.memberEmail == authEmailLower()
           && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.status == 'pending'
           && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.role == incoming().role
-          && getAfter(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.status == 'active';
+          && (
+            (
+              hasTokenEmail()
+              && incoming().email == authEmailLower()
+              && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.memberEmail == authEmailLower()
+            ) || (
+              isInviteTokenId(incoming().membershipId)
+              && incoming().email == get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.memberEmail
+            )
+          )
+          && getAfter(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.status == 'active'
+          && getAfter(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.memberUid == request.auth.uid;
         allow update: if isVerifiedOwner(userId)
           && isValidId(memberUid)
           && isValidWorkspaceMember(incoming(), userId, memberUid)

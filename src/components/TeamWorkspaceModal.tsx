@@ -128,16 +128,22 @@ export function TeamWorkspaceModal({
     }
   }
 
-  async function handleCopyWhatsAppInvite(email?: string) {
+  async function handleCopyWhatsAppInvite(member?: WorkspaceMembership) {
     const appUrl = window.location.origin;
+    const targetMember =
+      member ?? ownedMembers.find((m) => m.status === 'pending' && m.id.startsWith('inv_'));
+    const joinUrl =
+      targetMember && targetMember.id.startsWith('inv_')
+        ? `${appUrl}/?invite=${encodeURIComponent(targetMember.id)}`
+        : appUrl;
     const text = [
       `Halo! Aku sudah mengundangmu ke Workspace "${ownWorkspaceName}" di Marketeam AI.`,
-      email ? `Email terdaftar: ${email}` : '',
+      targetMember?.memberEmail ? `Email terdaftar: ${targetMember.memberEmail}` : '',
       '',
       `Cara bergabung:`,
-      `1. Buka ${appUrl}`,
-      `2. Klik "Sign in with Google" memakai akun Google yang diundang.`,
-      `3. Klik tombol "Mode Tim" di bar atas → klik "Terima & Buka Workspace".`,
+      `1. Buka link undangan ini: ${joinUrl}`,
+      `2. Klik "Sign in with Google" memakai akun Google kamu.`,
+      `3. Klik "Terima & Buka Workspace" pada undangan yang langsung muncul (atau lewat tombol "Mode Tim").`,
       '',
       'Semua jadwal Content Queue, Kalender Bulanan, & Visual Studio otomatis tersinkronisasi real-time!',
     ]
@@ -147,10 +153,14 @@ export function TeamWorkspaceModal({
     try {
       await navigator.clipboard.writeText(text);
       setCopiedInviteMsg(true);
-      onNotify('Pesan undangan siap kirim ke WhatsApp berhasil disalin.');
+      onNotify(
+        targetMember && targetMember.id.startsWith('inv_')
+          ? `Link undangan 1-klik untuk ${targetMember.memberEmail} berhasil disalin (siap kirim ke WA).`
+          : 'Pesan undangan siap kirim ke WhatsApp berhasil disalin.'
+      );
       window.setTimeout(() => setCopiedInviteMsg(false), 2500);
     } catch {
-      onNotify(`Bagikan tautan ini ke asisten: ${appUrl}`);
+      onNotify(`Bagikan tautan ini ke asisten: ${joinUrl}`);
     }
   }
 
@@ -628,11 +638,13 @@ export function TeamWorkspaceModal({
                           {member.status === 'pending' && (
                             <button
                               type="button"
-                              onClick={() => void handleCopyWhatsAppInvite(member.memberEmail)}
+                              onClick={() => void handleCopyWhatsAppInvite(member)}
                               className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg"
                             >
                               <Copy className="w-3.5 h-3.5" />
-                              <span>Kirim WA</span>
+                              <span>
+                                {member.id.startsWith('inv_') ? 'Salin Link WA' : 'Kirim WA'}
+                              </span>
                             </button>
                           )}
 

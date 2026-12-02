@@ -53,6 +53,29 @@ export function isValidEmailAddress(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
 }
 
+const INVITE_ID_REGEX = /^inv_[a-zA-Z0-9]{20,64}$/;
+
+export function isValidInviteTokenId(id: string | null | undefined): boolean {
+  return typeof id === 'string' && INVITE_ID_REGEX.test(id.trim());
+}
+
+export function generateInviteMembershipId(): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  const bytes = new Uint8Array(28);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let suffix = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    suffix += alphabet[bytes[i] % alphabet.length];
+  }
+  return `inv_${suffix}`;
+}
+
 export function buildMembershipId(ownerUid: string, memberEmail: string): string {
   const cleanOwner = ownerUid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
   const cleanEmail = normalizeEmail(memberEmail)
@@ -114,37 +137,107 @@ export function subscribeOwnedTeamMemberships(
 }
 
 export function subscribeIncomingTeamMemberships(
-  userEmail: string,
+  params: { userUid: string; userEmail?: string | null },
   onUpdate: (memberships: WorkspaceMembership[]) => void,
   onError: (err: Error) => void
 ): Unsubscribe {
-  const normalized = normalizeEmail(userEmail);
   const path = 'workspaceMemberships';
-  const q = query(
-    collection(db, 'workspaceMemberships'),
-    where('memberEmail', '==', normalized)
-  );
-  return onSnapshot(
-    q,
-    (snap) => {
-      const list: WorkspaceMembership[] = [];
-      snap.forEach((docSnap) => {
-        const mapped = mapMembershipDoc(docSnap.id, docSnap.data());
-        if (mapped.status !== 'revoked') {
-          list.push(mapped);
-        }
-      });
-      list.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-      onUpdate(list);
-    },
-    (err) => {
-      try {
-        handleFirestoreError(err, OperationType.LIST, path);
-      } catch (wrapped) {
-        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-      }
+  const byUidMap = new Map<string, WorkspaceMembership>();
+  const byEmailMap = new Map<string, WorkspaceMembership>();
+  const unsubs: Unsubscribe[] = [];
+
+  const emitMerged = () => {
+    const merged = new Map<string, WorkspaceMembership>();
+    for (const [id, item] of byEmailMap.entries()) {
+      merged.set(id, item);
     }
+    for (const [id, item] of byUidMap.entries()) {
+      merged.set(id, item);
+    }
+    const list = Array.from(merged.values()).filter((m) => m.status !== 'revoked');
+    list.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    onUpdate(list);
+  };
+
+  // 1. Always subscribe by memberUid (works for every Google account even when JWT omits email)
+  const uidQuery = query(
+    collection(db, 'workspaceMemberships'),
+    where('memberUid', '==', params.userUid)
   );
+  unsubs.push(
+    onSnapshot(
+      uidQuery,
+      (snap) => {
+        byUidMap.clear();
+        snap.forEach((docSnap) => {
+          const mapped = mapMembershipDoc(docSnap.id, docSnap.data());
+          if (mapped.status !== 'revoked') {
+            byUidMap.set(mapped.id, mapped);
+          }
+        });
+        emitMerged();
+      },
+      (err) => {
+        try {
+          handleFirestoreError(err, OperationType.LIST, path);
+        } catch (wrapped) {
+          onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+        }
+      }
+    )
+  );
+
+  // 2. Also subscribe by memberEmail (automatically discovers email-matched pending invites when JWT includes email)
+  const normalized = params.userEmail ? normalizeEmail(params.userEmail) : '';
+  if (normalized) {
+    const emailQuery = query(
+      collection(db, 'workspaceMemberships'),
+      where('memberEmail', '==', normalized)
+    );
+    unsubs.push(
+      onSnapshot(
+        emailQuery,
+        (snap) => {
+          byEmailMap.clear();
+          snap.forEach((docSnap) => {
+            const mapped = mapMembershipDoc(docSnap.id, docSnap.data());
+            if (mapped.status !== 'revoked') {
+              byEmailMap.set(mapped.id, mapped);
+            }
+          });
+          emitMerged();
+        },
+        () => {
+          // Accounts without JWT email claim rely on memberUid + 1-click invite link; emit merged UID memberships cleanly
+          byEmailMap.clear();
+          emitMerged();
+        }
+      )
+    );
+  }
+
+  return () => {
+    for (const unsub of unsubs) {
+      unsub();
+    }
+  };
+}
+
+export async function fetchPendingInviteById(
+  inviteId: string
+): Promise<WorkspaceMembership | null> {
+  const cleanId = inviteId.trim();
+  if (!isValidInviteTokenId(cleanId)) return null;
+  const path = `workspaceMemberships/${cleanId}`;
+  try {
+    const snap = await getDoc(doc(db, 'workspaceMemberships', cleanId));
+    if (!snap.exists()) return null;
+    const mapped = mapMembershipDoc(snap.id, snap.data());
+    return mapped.status === 'pending' ? mapped : null;
+  } catch (err) {
+    console.warn(`Could not read invite ${path}:`, err);
+    return null;
+  }
 }
 
 export async function inviteTeamMember(params: {
@@ -155,6 +248,7 @@ export async function inviteTeamMember(params: {
   memberEmail: string;
   memberName?: string;
   role: TeamRole;
+  existingMembers?: WorkspaceMembership[];
 }): Promise<WorkspaceMembership> {
   const normalizedTarget = normalizeEmail(params.memberEmail);
   if (!isValidEmailAddress(normalizedTarget)) {
@@ -164,30 +258,21 @@ export async function inviteTeamMember(params: {
     throw new Error('Anda tidak perlu mengundang email pemilik workspace sendiri.');
   }
 
-  const membershipId = buildMembershipId(params.ownerUid, normalizedTarget);
+  const duplicate = (params.existingMembers ?? []).find(
+    (m) => normalizeEmail(m.memberEmail) === normalizedTarget && m.status !== 'revoked'
+  );
+  if (duplicate) {
+    if (duplicate.status === 'active') {
+      throw new Error(`Akun ${normalizedTarget} sudah aktif tergabung di workspace ini.`);
+    }
+    throw new Error(
+      `Undangan untuk ${normalizedTarget} sudah ada di daftar. Klik tombol "Kirim WA" di baris mereka untuk menyalin link gabung.`
+    );
+  }
+
+  const membershipId = generateInviteMembershipId();
   const path = `workspaceMemberships/${membershipId}`;
   const ref = doc(db, 'workspaceMemberships', membershipId);
-
-  // Check if invite already exists
-  try {
-    const existingSnap = await getDoc(ref);
-    if (existingSnap.exists()) {
-      const existingData = existingSnap.data();
-      if (existingData?.status === 'active') {
-        throw new Error(`Akun ${normalizedTarget} sudah aktif tergabung di workspace ini.`);
-      }
-      if (existingData?.status === 'pending') {
-        throw new Error(
-          `Undangan untuk ${normalizedTarget} sudah dikirim dan menunggu mereka masuk dengan Google.`
-        );
-      }
-    }
-  } catch (err) {
-    if (err instanceof Error && (err.message.includes('sudah aktif') || err.message.includes('sudah dikirim'))) {
-      throw err;
-    }
-    // Missing doc is expected on create; ignore get errors if non-blocking
-  }
 
   const safeWorkspaceName = clampStr(params.workspaceName, 120, 'Workspace Studio') || 'Workspace Studio';
   const safeOwnerName = clampStr(params.ownerName, 120, 'Pemilik Workspace') || 'Pemilik Workspace';
@@ -247,12 +332,12 @@ export async function acceptWorkspaceInvite(
     throw new Error('Undangan tidak ditemukan atau sudah dicabut oleh pemilik workspace.');
   }
 
+  const cleanEmail = normalizeEmail(membership.memberEmail || user.email);
   const cleanDisplayName = clampStr(
-    user.displayName || membership.memberName || user.email.split('@')[0],
+    user.displayName || membership.memberName || cleanEmail.split('@')[0],
     120,
     'Asisten'
   );
-  const cleanEmail = normalizeEmail(user.email);
 
   const batch = writeBatch(db);
 
