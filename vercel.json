@@ -35,7 +35,15 @@
       "destination": "/api/index"
     },
     {
-      "source": "/((?!api/|sw\\.js|registerSW\\.js|manifest\\.webmanifest|workbox-.*|pwa-.*|apple-touch-icon\\.png|icon\\.svg|assets/).*)",
+      "source": "/privacy",
+      "destination": "/privacy.html"
+    },
+    {
+      "source": "/terms",
+      "destination": "/terms.html"
+    },
+    {
+      "source": "/((?!api/|privacy\\.html|terms\\.html|sw\\.js|registerSW\\.js|manifest\\.webmanifest|workbox-.*|pwa-.*|apple-touch-icon\\.png|icon\\.svg|assets/).*)",
       "destination": "/index.html"
     }
   ]

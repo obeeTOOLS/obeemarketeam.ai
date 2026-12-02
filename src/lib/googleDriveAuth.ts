@@ -73,11 +73,21 @@ export function parseGoogleAuthError(err: unknown): GoogleAuthErrorDetail {
   };
 }
 
-const provider = new GoogleAuthProvider();
-for (const scope of GOOGLE_DRIVE_SCOPES) {
-  provider.addScope(scope);
+export function getGoogleOAuthAudienceUrl(): string {
+  return `https://console.cloud.google.com/auth/audience?project=${FIREBASE_PROJECT_ID}`;
 }
-provider.setCustomParameters({ prompt: 'select_account' });
+
+// Basic sign-in provider (standard openid/email/profile only — no restricted Drive scope)
+// Used for Cloud Sync & Mode Tim so assistants/clients can sign in without triggering Drive scope checks.
+const basicAuthProvider = new GoogleAuthProvider();
+basicAuthProvider.setCustomParameters({ prompt: 'select_account' });
+
+// Elevated Google Drive provider (requests drive.readonly only when user explicitly opens Media Vault)
+const driveAuthProvider = new GoogleAuthProvider();
+for (const scope of GOOGLE_DRIVE_SCOPES) {
+  driveAuthProvider.addScope(scope);
+}
+driveAuthProvider.setCustomParameters({ prompt: 'select_account' });
 
 let isSigningIn = false;
 // Strictly in-memory OAuth access token cache (never stored in localStorage/sessionStorage)
@@ -105,7 +115,7 @@ export function initGoogleDriveAuth(
 export async function signInGoogleDrive(): Promise<{ user: User; accessToken: string }> {
   try {
     isSigningIn = true;
-    const result = await signInWithPopup(auth, provider);
+    const result = await signInWithPopup(auth, driveAuthProvider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
       throw new Error(
@@ -122,12 +132,8 @@ export async function signInGoogleDrive(): Promise<{ user: User; accessToken: st
 export async function signInForCloudSync(): Promise<{ user: User; hasDriveAccess: boolean }> {
   try {
     isSigningIn = true;
-    const result = await signInWithPopup(auth, provider);
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    if (credential?.accessToken) {
-      cachedAccessToken = credential.accessToken;
-    }
-    return { user: result.user, hasDriveAccess: Boolean(credential?.accessToken) };
+    const result = await signInWithPopup(auth, basicAuthProvider);
+    return { user: result.user, hasDriveAccess: Boolean(cachedAccessToken) };
   } finally {
     isSigningIn = false;
   }
@@ -136,7 +142,7 @@ export async function signInForCloudSync(): Promise<{ user: User; hasDriveAccess
 export async function signInForCloudSyncRedirect(): Promise<void> {
   isSigningIn = true;
   try {
-    await signInWithRedirect(auth, provider);
+    await signInWithRedirect(auth, basicAuthProvider);
   } catch (err) {
     isSigningIn = false;
     throw err;

@@ -2,6 +2,7 @@ import {
   Check,
   Copy,
   Crown,
+  ExternalLink,
   Eye,
   Loader2,
   LogOut,
@@ -14,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import { getGoogleOAuthAudienceUrl } from '../lib/googleDriveAuth';
 import type { TeamRole, WorkspaceMembership, WorkspaceRole } from '../lib/teamSync';
 
 interface TeamWorkspaceModalProps {
@@ -133,7 +135,7 @@ export function TeamWorkspaceModal({
       `Cara bergabung:`,
       `1. Buka ${appUrl}`,
       `2. Klik "Sign in with Google" memakai akun Google yang diundang.`,
-      `3. Klik tombol "Tim & Akses" di bar atas → klik "Terima & Buka Workspace".`,
+      `3. Klik tombol "Mode Tim" di bar atas → klik "Terima & Buka Workspace".`,
       '',
       'Semua jadwal Content Queue, Kalender Bulanan, & Visual Studio otomatis tersinkronisasi real-time!',
     ]
@@ -522,6 +524,23 @@ export function TeamWorkspaceModal({
                 </button>
               </div>
             </form>
+
+            {/* Google OAuth Test Users Tip */}
+            <div className="p-3 bg-[#FFFBEB] border border-[#FDE68A] rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-[11px] text-[#78350F]">
+              <p className="leading-relaxed">
+                <strong>Jika asisten muncul &ldquo;Error 403: access_denied&rdquo; saat login Google:</strong>{' '}
+                tambahkan email asisten ke daftar <strong>Test users</strong> (atau ubah status ke <strong>In production</strong>) di Google Auth Audience satu kali saja.
+              </p>
+              <a
+                href={getGoogleOAuthAudienceUrl()}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-1.5 h-8 px-3 bg-[#162A47] hover:bg-[#1E385D] text-white font-semibold rounded-lg whitespace-nowrap shrink-0"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Buka Google Audience</span>
+              </a>
+            </div>
 
             {/* Member List */}
             <div className="pt-2 border-t border-[#F0EAE1] space-y-2">
