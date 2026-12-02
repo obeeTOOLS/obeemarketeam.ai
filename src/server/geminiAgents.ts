@@ -98,6 +98,50 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): 
 }
 
 const FALLBACK_LITE_MODEL = 'gemini-3.1-flash-lite';
+const MODEL_COOLDOWN_MS = 90_000;
+const modelCooldownUntil: Record<string, number> = {};
+
+export class GeminiApiError extends Error {
+  readonly statusCode: number;
+  readonly retryable: boolean;
+
+  constructor(message: string, statusCode: number, retryable: boolean) {
+    super(message);
+    this.name = 'GeminiApiError';
+    this.statusCode = statusCode;
+    this.retryable = retryable;
+  }
+}
+
+function isModelCoolingDown(model: string): boolean {
+  const until = modelCooldownUntil[model];
+  if (!until) return false;
+  if (Date.now() >= until) {
+    delete modelCooldownUntil[model];
+    return false;
+  }
+  return true;
+}
+
+function markModelUnhealthy(model: string, durationMs = MODEL_COOLDOWN_MS): void {
+  modelCooldownUntil[model] = Date.now() + durationMs;
+}
+
+function clearModelCooldown(model: string): void {
+  delete modelCooldownUntil[model];
+}
+
+function getOrderedModelCandidates(primaryModel: string): string[] {
+  if (primaryModel === FALLBACK_LITE_MODEL) {
+    return [FALLBACK_LITE_MODEL];
+  }
+  const primaryCooling = isModelCoolingDown(primaryModel);
+  const liteCooling = isModelCoolingDown(FALLBACK_LITE_MODEL);
+  if (primaryCooling && !liteCooling) {
+    return [FALLBACK_LITE_MODEL, primaryModel];
+  }
+  return [primaryModel, FALLBACK_LITE_MODEL];
+}
 
 function isRateLimitError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
@@ -105,35 +149,47 @@ function isRateLimitError(err: unknown): boolean {
 }
 
 function isTransientError(err: unknown): boolean {
+  if (err instanceof SyntaxError) return true;
   const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
   return (
     msg.includes('503') ||
+    msg.includes('502') ||
     msg.includes('500') ||
     msg.includes('504') ||
     msg.includes('request_timeout') ||
     msg.includes('timeout') ||
+    msg.includes('etimedout') ||
     msg.includes('unavailable') ||
     msg.includes('high demand') ||
     msg.includes('overloaded') ||
     msg.includes('deadline_exceeded') ||
     msg.includes('econnreset') ||
-    msg.includes('fetch failed')
+    msg.includes('fetch failed') ||
+    msg.includes('network') ||
+    msg.includes('socket') ||
+    msg.includes('aborted') ||
+    msg.includes('empty json') ||
+    msg.includes('syntaxerror') ||
+    msg.includes('unexpected end') ||
+    msg.includes('unexpected token')
   );
 }
 
-function parseRetryDelayMs(err: unknown, attempt: number): number {
+function parseRetryDelayMs(err: unknown, round: number): number {
   const msg = err instanceof Error ? err.message : String(err);
+  const jitter = Math.floor(Math.random() * 450);
   if (msg.includes('REQUEST_TIMEOUT')) {
-    return 400;
+    return 450 + jitter;
   }
   const match = msg.match(/retry(?:\s+in|Delay["']?\s*[:=]\s*["']?)\s*(\d+(?:\.\d+)?)s/i);
   if (match) {
     const parsedSec = Number.parseFloat(match[1]);
     if (Number.isFinite(parsedSec) && parsedSec > 0) {
-      return Math.min(Math.ceil(parsedSec * 1000) + 300, 3_500);
+      return Math.min(Math.ceil(parsedSec * 1000) + 300, 4_500);
     }
   }
-  return Math.min(1200 * Math.pow(2, attempt), 3_500);
+  const base = round <= 0 ? 1_400 : round === 1 ? 2_400 : 3_600;
+  return Math.min(base + jitter, 4_500);
 }
 
 function extractCleanErrorMessage(raw: string): string {
@@ -154,7 +210,10 @@ function extractCleanErrorMessage(raw: string): string {
   return trimmed;
 }
 
-function formatGeminiError(err: unknown): Error {
+function formatGeminiError(err: unknown): GeminiApiError {
+  if (err instanceof GeminiApiError) {
+    return err;
+  }
   const raw = err instanceof Error ? err.message : String(err);
   const lower = raw.toLowerCase();
 
@@ -163,45 +222,74 @@ function formatGeminiError(err: unknown): Error {
     raw.includes('PERMISSION_DENIED') ||
     raw.includes('403')
   ) {
-    return new Error(
-      'API key Gemini tidak valid atau belum memiliki izin. Periksa kembali GEMINI_API_KEY di Environment Variables Vercel / Secrets.'
+    return new GeminiApiError(
+      'API key Gemini tidak valid atau belum memiliki izin. Periksa kembali GEMINI_API_KEY di Environment Variables Vercel / Secrets.',
+      403,
+      false
     );
   }
   if (raw.includes('RESOURCE_EXHAUSTED') || raw.includes('429')) {
-    return new Error(
-      'Batas kuota kecepatan Gemini API (429) sementara penuh pada model utama maupun cadangan. Tunggu 30–60 detik lalu coba lagi.'
+    return new GeminiApiError(
+      'Batas kuota kecepatan Gemini API (429) sementara penuh pada model utama maupun cadangan. Tunggu 15–30 detik lalu lanjutkan tahap ini.',
+      429,
+      true
     );
   }
   if (
     raw.includes('503') ||
+    raw.includes('502') ||
     lower.includes('unavailable') ||
     lower.includes('high demand') ||
-    lower.includes('overloaded')
+    lower.includes('overloaded') ||
+    lower.includes('fetch failed') ||
+    lower.includes('econnreset') ||
+    lower.includes('socket')
   ) {
-    return new Error(
-      'Server model Gemini sedang mengalami lonjakan trafik sementara (503) baik di model utama maupun cadangan. Silakan tunggu 10–20 detik lalu klik coba lagi.'
+    return new GeminiApiError(
+      'Server model Gemini sedang mengalami lonjakan trafik sementara (503) di model utama maupun cadangan. Sistem sudah mencoba ulang otomatis — klik lanjutkan tahap ini beberapa detik lagi.',
+      503,
+      true
     );
   }
   if (
     raw.includes('504') ||
     lower.includes('request_timeout') ||
     lower.includes('deadline_exceeded') ||
-    lower.includes('timeout')
+    lower.includes('timeout') ||
+    lower.includes('etimedout')
   ) {
-    return new Error(
-      'Permintaan ke model Gemini melewati batas waktu. Silakan coba klik ulang beberapa detik lagi.'
+    return new GeminiApiError(
+      'Permintaan ke model Gemini melewati batas waktu. Klik lanjutkan tahap ini untuk meneruskan tanpa mengulang dari awal.',
+      504,
+      true
     );
   }
-  return new Error(extractCleanErrorMessage(raw) || 'Gagal menghasilkan output agen.');
+  if (
+    err instanceof SyntaxError ||
+    lower.includes('empty json') ||
+    lower.includes('unexpected end') ||
+    lower.includes('unexpected token')
+  ) {
+    return new GeminiApiError(
+      'Respons model Gemini sempat terpotong sementara. Klik lanjutkan tahap ini untuk mencoba ulang.',
+      503,
+      true
+    );
+  }
+  return new GeminiApiError(
+    extractCleanErrorMessage(raw) || 'Gagal menghasilkan output agen.',
+    500,
+    false
+  );
 }
 
 const AGENT_THINKING_LEVEL: Record<AgentKey, ThinkingLevel> = {
-  orchestrator: ThinkingLevel.MEDIUM,
-  researcher: ThinkingLevel.MEDIUM,
+  orchestrator: ThinkingLevel.LOW,
+  researcher: ThinkingLevel.LOW,
   copywriter: ThinkingLevel.LOW,
   ads: ThinkingLevel.LOW,
   seo: ThinkingLevel.LOW,
-  analyst: ThinkingLevel.MEDIUM,
+  analyst: ThinkingLevel.LOW,
 };
 
 type MultimodalContents =
@@ -227,7 +315,7 @@ async function invokeStructuredModel<T>(params: {
     responseMimeType: 'application/json',
     responseSchema: params.schema,
   };
-  if (params.thinkingLevel) {
+  if (params.thinkingLevel && params.model === 'gemini-4-hydrogen') {
     config.thinkingConfig = {
       thinkingLevel: params.thinkingLevel,
     };
@@ -267,68 +355,79 @@ async function generateStructuredJson<T>(params: {
   thinkingLevelOverride?: ThinkingLevel;
   primaryTimeoutMs?: number;
   fallbackTimeoutMs?: number;
+  totalBudgetMs?: number;
 }): Promise<T> {
   const resolvedContents: MultimodalContents = params.contents ?? params.userPrompt ?? '';
   const resolvedThinking = params.thinkingLevelOverride ?? AGENT_THINKING_LEVEL[params.agent];
-  const primaryTimeoutMs = params.primaryTimeoutMs ?? 28_000;
-  const fallbackTimeoutMs = params.fallbackTimeoutMs ?? 22_000;
-  let lastError: unknown;
-  let shouldFallback = false;
+  const primaryTimeoutMs = params.primaryTimeoutMs ?? 20_000;
+  const fallbackTimeoutMs = params.fallbackTimeoutMs ?? 17_000;
+  const totalBudgetMs = params.totalBudgetMs ?? 42_000;
+  const startedAt = Date.now();
 
-  // Attempt 1-2 on primary model; if attempt 1 times out, fail over immediately to lite pool instead of waiting twice
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const orderedCandidates = getOrderedModelCandidates(params.model);
+  const attemptPlan =
+    orderedCandidates.length >= 2
+      ? [orderedCandidates[0], orderedCandidates[1], orderedCandidates[0], orderedCandidates[1]]
+      : [orderedCandidates[0], orderedCandidates[0], orderedCandidates[0]];
+
+  const failedModels = new Set<string>();
+  let lastError: unknown;
+
+  for (let idx = 0; idx < attemptPlan.length; idx++) {
+    const targetModel = attemptPlan[idx];
+    const elapsedMs = Date.now() - startedAt;
+    const remainingMs = totalBudgetMs - elapsedMs;
+
+    if (idx > 0 && remainingMs < 6_500) {
+      break;
+    }
+
+    const baseCap = targetModel === FALLBACK_LITE_MODEL ? fallbackTimeoutMs : primaryTimeoutMs;
+    const attemptTimeoutMs = Math.min(baseCap, Math.max(6_500, remainingMs - 500));
+
     try {
-      return await invokeStructuredModel<T>({
-        model: params.model,
-        thinkingLevel: resolvedThinking,
+      const result = await invokeStructuredModel<T>({
+        model: targetModel,
+        thinkingLevel: targetModel === 'gemini-4-hydrogen' ? resolvedThinking : undefined,
         systemInstruction: params.systemInstruction,
         contents: resolvedContents,
         schema: params.schema,
-        timeoutMs: primaryTimeoutMs,
+        timeoutMs: attemptTimeoutMs,
       });
+
+      clearModelCooldown(targetModel);
+      for (const failedModel of failedModels) {
+        if (failedModel !== targetModel) {
+          markModelUnhealthy(failedModel, MODEL_COOLDOWN_MS);
+        }
+      }
+      return result;
     } catch (err) {
       lastError = err;
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('REQUEST_TIMEOUT')) {
-        shouldFallback = true;
-        break;
+      const retryable = isRateLimitError(err) || isTransientError(err);
+      if (!retryable) {
+        throw formatGeminiError(err);
       }
-      if (isRateLimitError(err) || isTransientError(err)) {
-        shouldFallback = true;
-        if (attempt === 0) {
-          await sleep(parseRetryDelayMs(err, attempt));
-          continue;
-        }
-        break;
-      }
-      throw formatGeminiError(err);
-    }
-  }
 
-  // Seamless fallback to Flash Lite pool whenever primary hits 429, 503 high demand, or timeout
-  if (shouldFallback && params.model !== FALLBACK_LITE_MODEL) {
-    for (let fbAttempt = 0; fbAttempt < 2; fbAttempt++) {
-      try {
-        return await invokeStructuredModel<T>({
-          model: FALLBACK_LITE_MODEL,
-          systemInstruction: params.systemInstruction,
-          contents: resolvedContents,
-          schema: params.schema,
-          timeoutMs: fallbackTimeoutMs,
-        });
-      } catch (fbErr) {
-        lastError = fbErr;
-        const fbMsg = fbErr instanceof Error ? fbErr.message : String(fbErr);
-        if (
-          fbAttempt === 0 &&
-          !fbMsg.includes('REQUEST_TIMEOUT') &&
-          (isRateLimitError(fbErr) || isTransientError(fbErr))
-        ) {
-          await sleep(parseRetryDelayMs(fbErr, fbAttempt));
-          continue;
-        }
-        throw formatGeminiError(fbErr);
+      failedModels.add(targetModel);
+
+      if (idx >= attemptPlan.length - 1) {
+        break;
       }
+
+      const nextModel = attemptPlan[idx + 1];
+      const remainingAfterErr = totalBudgetMs - (Date.now() - startedAt);
+      if (remainingAfterErr < 7_000) {
+        break;
+      }
+
+      // Immediate hop to backup pool on first failure; jittered backoff on subsequent rounds
+      const isFirstImmediateFailover = idx === 0 && nextModel !== targetModel;
+      const round = Math.floor(idx / Math.max(1, orderedCandidates.length));
+      const rawDelay = isFirstImmediateFailover ? 250 : parseRetryDelayMs(err, round);
+      const maxAllowedDelay = Math.max(200, remainingAfterErr - 7_000);
+      const delayMs = Math.min(rawDelay, maxAllowedDelay);
+      await sleep(delayMs);
     }
   }
 
@@ -341,10 +440,13 @@ async function invokeGroundedGeneration(params: {
   totalBudgetMs?: number;
 }): Promise<{ text: string; sources: GroundingSource[] }> {
   const ai = getAiClient();
-  const totalBudgetMs = params.totalBudgetMs ?? 12_000;
+  const totalBudgetMs = params.totalBudgetMs ?? 9_500;
   const startedAt = Date.now();
-  // Grounding tools run fastest and most reliably on Flash Lite first for quick enrichment, or Hydrogen with a tight cap
-  const modelsToTry = [FALLBACK_LITE_MODEL, 'gemini-4-hydrogen'];
+  // Grounding tools run fastest on Flash Lite first, unless Flash Lite is currently cooling down
+  const modelsToTry =
+    isModelCoolingDown(FALLBACK_LITE_MODEL) && !isModelCoolingDown('gemini-4-hydrogen')
+      ? ['gemini-4-hydrogen', FALLBACK_LITE_MODEL]
+      : [FALLBACK_LITE_MODEL, 'gemini-4-hydrogen'];
 
   for (const model of modelsToTry) {
     const remainingMs = totalBudgetMs - (Date.now() - startedAt);
@@ -358,7 +460,7 @@ async function invokeGroundedGeneration(params: {
         config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
       }
 
-      const perModelTimeout = Math.min(remainingMs, model === FALLBACK_LITE_MODEL ? 8_500 : 8_000);
+      const perModelTimeout = Math.min(remainingMs, model === FALLBACK_LITE_MODEL ? 7_000 : 7_000);
       const response = await withTimeout(
         ai.models.generateContent({
           model,
@@ -386,6 +488,7 @@ async function invokeGroundedGeneration(params: {
       }
 
       if (text) {
+        clearModelCooldown(model);
         return { text, sources: sources.slice(0, 6) };
       }
     } catch (err) {
@@ -396,7 +499,7 @@ async function invokeGroundedGeneration(params: {
       if (isRateLimitError(err) || isTransientError(err)) {
         const remainingAfterErr = totalBudgetMs - (Date.now() - startedAt);
         if (remainingAfterErr > 3_500) {
-          await sleep(500);
+          await sleep(400);
           continue;
         }
       }
@@ -446,6 +549,7 @@ async function fetchLiveMarketGrounding(params: {
   const grounded = await invokeGroundedGeneration({
     contents: queryPrompt,
     tool: 'googleSearch',
+    totalBudgetMs: 9_000,
   });
   return { summaryText: grounded.text, sources: grounded.sources };
 }
@@ -491,6 +595,7 @@ export async function runMarketResearcher(params: {
     systemInstruction,
     userPrompt,
     schema: AGENT_RESPONSE_SCHEMAS.researcher,
+    totalBudgetMs: params.useSearchGrounding ? 36_000 : 42_000,
   });
 
   return {

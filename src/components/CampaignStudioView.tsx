@@ -12,7 +12,7 @@ import {
   PlusCircle,
   RotateCw,
 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   requestAgentRevision,
   requestContentCopy,
@@ -20,6 +20,8 @@ import {
   requestOrchestratorBrief,
   requestPerformanceAds,
   requestSeoArticle,
+  subscribeApiRetryStatus,
+  type ApiRetryStatus,
 } from '../lib/apiClient';
 import {
   buildQueueItemFromEmail,
@@ -105,6 +107,11 @@ export function CampaignStudioView({
   const [revisingAgent, setRevisingAgent] = useState<AgentKey | null>(null);
   const [revisionError, setRevisionError] = useState<Partial<Record<AgentKey, string>>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [retryNotice, setRetryNotice] = useState<ApiRetryStatus | null>(null);
+
+  useEffect(() => {
+    return subscribeApiRetryStatus(setRetryNotice);
+  }, []);
 
   function copyText(id: string, text: string) {
     navigator.clipboard?.writeText(text);
@@ -163,7 +170,7 @@ export function CampaignStudioView({
       onUpsertCampaign(workingKit);
       setStep('brief', 'done');
 
-      await pause(1200);
+      await pause(1600);
       setStep('research', 'running');
       setActiveResultTab('research');
       const researchRes = await requestMarketResearch({
@@ -177,7 +184,7 @@ export function CampaignStudioView({
       onUpsertCampaign(workingKit);
       setStep('research', 'done');
 
-      await pause(1200);
+      await pause(1600);
       setStep('copy', 'running');
       setActiveResultTab('copy');
       const copyRes = await requestContentCopy({
@@ -191,7 +198,7 @@ export function CampaignStudioView({
       onUpsertCampaign(workingKit);
       setStep('copy', 'done');
 
-      await pause(1200);
+      await pause(1600);
       setStep('ads', 'running');
       setActiveResultTab('ads');
       const adsRes = await requestPerformanceAds({
@@ -207,7 +214,7 @@ export function CampaignStudioView({
       setStep('ads', 'done');
 
       if (includeSeo) {
-        await pause(1200);
+        await pause(1600);
         setStep('seo', 'running');
         setActiveResultTab('seo');
         const seoSeed = workingKit.orchestratorBrief?.campaignName || trimmedGoal;
@@ -267,7 +274,7 @@ export function CampaignStudioView({
             (step === 'ads' && Boolean(updated.performanceAds)) ||
             (step === 'seo' && Boolean(updated.seoContent));
           if (alreadyDone) continue;
-          await pause(1200);
+          await pause(1600);
         }
 
         currentStep = step;
@@ -782,7 +789,9 @@ export function CampaignStudioView({
                 </div>
                 <div className="mt-0.5 text-xs text-[#64748B] font-mono truncate">
                   {st === 'running'
-                    ? 'Memproses...'
+                    ? retryNotice
+                      ? `Mencoba ulang (${retryNotice.attempt}/${retryNotice.maxRetries})...`
+                      : 'Memproses...'
                     : st === 'done'
                     ? 'Selesai'
                     : st === 'error'
@@ -855,6 +864,34 @@ export function CampaignStudioView({
             </div>
           </div>
 
+          {/* Live Automatic Retry Banner */}
+          {isPipelineRunning && retryNotice && (
+            <div className="mt-5 p-4 bg-[#FFFBEB] border border-[#E87D1E]/40 rounded-xl flex items-start sm:items-center gap-3">
+              <Loader2 className="w-4 h-4 text-[#D26D14] animate-spin shrink-0 mt-0.5 sm:mt-0" />
+              <div className="text-sm text-[#92400E]">
+                <strong className="font-semibold">{retryNotice.reason}.</strong>{' '}
+                {retryNotice.waitSec > 0 ? (
+                  <>
+                    Otomatis mencoba ulang tahap ini (percobaan{' '}
+                    <span className="font-mono font-semibold">
+                      {retryNotice.attempt}/{retryNotice.maxRetries}
+                    </span>
+                    ) dalam <span className="font-mono font-semibold">{retryNotice.waitSec} detik</span>
+                    ... Mohon tunggu sebentar, kampanye tetap berjalan.
+                  </>
+                ) : (
+                  <>
+                    Sedang menghubungi ulang model Gemini (percobaan{' '}
+                    <span className="font-mono font-semibold">
+                      {retryNotice.attempt}/{retryNotice.maxRetries}
+                    </span>
+                    )...
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Step Error Recovery Banner */}
           {stepErrors[activeResultTab] && (
             <div className="mt-5 p-4 bg-[#FEF2F0] border border-[#DF5B42]/40 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -869,7 +906,7 @@ export function CampaignStudioView({
                 className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#DF5B42] hover:bg-[#C94B33] rounded-lg whitespace-nowrap shrink-0"
               >
                 <RotateCw className="w-3.5 h-3.5" />
-                <span>Coba Lagi Tahap Ini</span>
+                <span>Lanjutkan dari Tahap Ini</span>
               </button>
             </div>
           )}

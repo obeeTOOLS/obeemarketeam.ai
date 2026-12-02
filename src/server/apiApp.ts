@@ -18,6 +18,7 @@ import {
 } from './agentPrompts.ts';
 import { AGENT_RESPONSE_SCHEMAS } from './agentSchemas.ts';
 import {
+  GeminiApiError,
   runAdsFromAnalysis,
   runAgentRevision,
   runBrandBrainUrlIngest,
@@ -92,6 +93,31 @@ function normalizeLanguage(lang: unknown): OutputLanguage {
 function normalizeObjective(obj: unknown): AdObjective {
   if (obj === 'Traffic' || obj === 'Leads' || obj === 'Sales') return obj;
   return 'Sales';
+}
+
+function sendAgentError(res: Response, err: unknown, fallbackMessage: string): void {
+  if (err instanceof GeminiApiError) {
+    res.status(err.statusCode).json({
+      error: err.message,
+      retryable: err.retryable,
+    });
+    return;
+  }
+  const message = err instanceof Error ? err.message : fallbackMessage;
+  const lower = message.toLowerCase();
+  const isTransient =
+    message.includes('503') ||
+    message.includes('502') ||
+    message.includes('504') ||
+    message.includes('429') ||
+    lower.includes('timeout') ||
+    lower.includes('overloaded') ||
+    lower.includes('high demand') ||
+    lower.includes('unavailable');
+  res.status(isTransient ? 503 : 500).json({
+    error: message,
+    retryable: isTransient,
+  });
 }
 
 function sanitizePublicUrl(raw: unknown): string | null {
@@ -688,7 +714,7 @@ export function createApiApp(): Express {
       });
       res.json({ data, model: AGENT_MODELS.orchestrator });
     } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Orchestrator failed.' });
+      sendAgentError(res, err, 'Orchestrator failed.');
     }
   });
 
@@ -712,7 +738,7 @@ export function createApiApp(): Express {
       });
       res.json({ data, model: AGENT_MODELS.researcher });
     } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Market Researcher failed.' });
+      sendAgentError(res, err, 'Market Researcher failed.');
     }
   });
 
@@ -736,7 +762,7 @@ export function createApiApp(): Express {
       });
       res.json({ data, model: AGENT_MODELS.copywriter });
     } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Copywriter failed.' });
+      sendAgentError(res, err, 'Copywriter failed.');
     }
   });
 
@@ -761,7 +787,7 @@ export function createApiApp(): Express {
       });
       res.json({ data, model: AGENT_MODELS.ads });
     } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Performance Ads agent failed.' });
+      sendAgentError(res, err, 'Performance Ads agent failed.');
     }
   });
 
@@ -827,7 +853,7 @@ export function createApiApp(): Express {
       });
       res.json({ data, model: AGENT_MODELS.seo });
     } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'SEO Writer failed.' });
+      sendAgentError(res, err, 'SEO Writer failed.');
     }
   });
 
@@ -849,9 +875,7 @@ export function createApiApp(): Express {
       });
       res.json({ data, model: AGENT_MODELS.analyst });
     } catch (err) {
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'Organic content analysis failed.',
-      });
+      sendAgentError(res, err, 'Organic content analysis failed.');
     }
   });
 
@@ -873,7 +897,7 @@ export function createApiApp(): Express {
       });
       res.json({ data, model: AGENT_MODELS.analyst });
     } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Campaign Analyst failed.' });
+      sendAgentError(res, err, 'Campaign Analyst failed.');
     }
   });
 
@@ -906,7 +930,7 @@ export function createApiApp(): Express {
       });
       res.json({ data, model: AGENT_MODELS[agent as AgentKey] });
     } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Agent revision failed.' });
+      sendAgentError(res, err, 'Agent revision failed.');
     }
   });
 
@@ -954,9 +978,7 @@ export function createApiApp(): Express {
       });
       res.json({ data, model: AGENT_MODELS.researcher });
     } catch (err) {
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'URL Auto-Ingest gagal diproses.',
-      });
+      sendAgentError(res, err, 'URL Auto-Ingest gagal diproses.');
     }
   });
 
@@ -980,12 +1002,7 @@ export function createApiApp(): Express {
       });
       res.json({ data, model: AGENT_MODELS.ads });
     } catch (err) {
-      res.status(500).json({
-        error:
-          err instanceof Error
-            ? err.message
-            : 'Gagal menghasilkan variasi iklan optimasi dari hasil analisis.',
-      });
+      sendAgentError(res, err, 'Gagal menghasilkan variasi iklan optimasi dari hasil analisis.');
     }
   });
 
@@ -1009,12 +1026,7 @@ export function createApiApp(): Express {
       });
       res.json({ data, model: AGENT_MODELS.copywriter });
     } catch (err) {
-      res.status(500).json({
-        error:
-          err instanceof Error
-            ? err.message
-            : 'Gagal menghasilkan 3 variasi script Re-Hook dari hasil analisis organik.',
-      });
+      sendAgentError(res, err, 'Gagal menghasilkan 3 variasi script Re-Hook dari hasil analisis organik.');
     }
   });
 
@@ -1039,12 +1051,7 @@ export function createApiApp(): Express {
       });
       res.json({ data, model: AGENT_MODELS.copywriter });
     } catch (err) {
-      res.status(500).json({
-        error:
-          err instanceof Error
-            ? err.message
-            : 'Gagal mengoptimalkan teks slide carousel dengan AI.',
-      });
+      sendAgentError(res, err, 'Gagal mengoptimalkan teks slide carousel dengan AI.');
     }
   });
 
@@ -1075,12 +1082,7 @@ export function createApiApp(): Express {
       });
       res.json({ data, model: AGENT_MODELS.copywriter });
     } catch (err) {
-      res.status(500).json({
-        error:
-          err instanceof Error
-            ? err.message
-            : 'Gagal mengubah konten ke multi-kanal dengan AI.',
-      });
+      sendAgentError(res, err, 'Gagal mengubah konten ke multi-kanal dengan AI.');
     }
   });
 
@@ -1114,12 +1116,7 @@ export function createApiApp(): Express {
       });
       res.json({ data, model: AGENT_MODELS.copywriter });
     } catch (err) {
-      res.status(500).json({
-        error:
-          err instanceof Error
-            ? err.message
-            : 'Gagal mengoptimalkan caption Reels & TikTok dengan AI.',
-      });
+      sendAgentError(res, err, 'Gagal mengoptimalkan caption Reels & TikTok dengan AI.');
     }
   });
 
@@ -1193,12 +1190,7 @@ export function createApiApp(): Express {
 
       res.json({ data, model: AGENT_MODELS.copywriter });
     } catch (err) {
-      res.status(500).json({
-        error:
-          err instanceof Error
-            ? err.message
-            : 'Gagal meminta rekomendasi foto Google Drive dari AI.',
-      });
+      sendAgentError(res, err, 'Gagal meminta rekomendasi foto Google Drive dari AI.');
     }
   });
 
@@ -1222,9 +1214,7 @@ export function createApiApp(): Express {
       });
       res.json({ data, model: AGENT_MODELS.analyst });
     } catch (err) {
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'Guardrail audit failed.',
-      });
+      sendAgentError(res, err, 'Guardrail audit failed.');
     }
   });
 
@@ -1255,9 +1245,7 @@ export function createApiApp(): Express {
       });
       res.json({ data, model: AGENT_MODELS.copywriter });
     } catch (err) {
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'Gagal membuat Kalender Konten 30 Hari.',
-      });
+      sendAgentError(res, err, 'Gagal membuat Kalender Konten 30 Hari.');
     }
   });
 
@@ -1325,12 +1313,7 @@ export function createApiApp(): Express {
       });
       res.json({ data, model: 'gemini-4-hydrogen' });
     } catch (err) {
-      res.status(500).json({
-        error:
-          err instanceof Error
-            ? err.message
-            : 'Gagal mengekstrak Visual Identity dari gambar referensi.',
-      });
+      sendAgentError(res, err, 'Gagal mengekstrak Visual Identity dari gambar referensi.');
     }
   });
 
@@ -1349,12 +1332,7 @@ export function createApiApp(): Express {
       });
       res.json({ data, model: 'gemini-4-hydrogen' });
     } catch (err) {
-      res.status(500).json({
-        error:
-          err instanceof Error
-            ? err.message
-            : 'Gagal menghasilkan rekomendasi Visual Identity AI.',
-      });
+      sendAgentError(res, err, 'Gagal menghasilkan rekomendasi Visual Identity AI.');
     }
   });
 

@@ -37,34 +37,167 @@ import type {
   WebhookPublishResult,
 } from '../shared/marketingTypes';
 
-async function postJson<T>(url: string, body: unknown): Promise<{ data: T; model: string }> {
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+export interface ApiRetryStatus {
+  url: string;
+  attempt: number;
+  maxRetries: number;
+  waitSec: number;
+  reason: string;
+}
 
-  let payload: Record<string, unknown> = {};
-  try {
-    payload = (await response.json()) as Record<string, unknown>;
-  } catch {
-    // Non-JSON response fallback
+type RetryStatusListener = (status: ApiRetryStatus | null) => void;
+
+const retryStatusListeners = new Set<RetryStatusListener>();
+let currentRetryStatus: ApiRetryStatus | null = null;
+let retryTokenCounter = 0;
+let activeRetryToken = 0;
+
+function emitRetryStatus(status: ApiRetryStatus | null, token: number): void {
+  if (status === null && token !== activeRetryToken) return;
+  if (status !== null) {
+    activeRetryToken = token;
+  } else {
+    activeRetryToken = 0;
   }
-
-  if (!response.ok) {
-    let fallbackMessage = `Request failed with status ${response.status}`;
-    if (response.status === 504) {
-      fallbackMessage =
-        'Waktu tunggu server habis (504). Proses AI atau pencarian URL terlalu lama — coba klik ulang sekali lagi, atau tempel Bio & info produk singkat agar ekstraksi berjalan jauh lebih cepat.';
-    } else if (response.status === 502 || response.status === 503) {
-      fallbackMessage =
-        'Server sedang sibuk sementara (502/503). Tunggu beberapa detik lalu coba ulangi.';
+  currentRetryStatus = status;
+  retryStatusListeners.forEach((listener) => {
+    try {
+      listener(status);
+    } catch {
+      // ignore subscriber errors
     }
-    const message = typeof payload.error === 'string' ? payload.error : fallbackMessage;
-    throw new Error(message);
-  }
+  });
+}
 
-  return payload as { data: T; model: string };
+export function subscribeApiRetryStatus(listener: RetryStatusListener): () => void {
+  retryStatusListeners.add(listener);
+  listener(currentRetryStatus);
+  return () => {
+    retryStatusListeners.delete(listener);
+  };
+}
+
+function isAutoRetryableEndpoint(url: string): boolean {
+  return url.startsWith('/api/orchestrator/') || url.startsWith('/api/agents/');
+}
+
+function isRetryableHttpStatus(status: number): boolean {
+  return status === 429 || status === 502 || status === 503 || status === 504;
+}
+
+function getRetryReasonLabel(status: number | null): string {
+  if (status === 429) return 'Batas kuota kecepatan Gemini sementara penuh (429)';
+  if (status === 504) return 'Waktu tunggu server AI melewati batas (504)';
+  if (status === 502 || status === 503) return 'Server Gemini sedang padat sementara (503)';
+  return 'Koneksi ke server AI sempat terputus sementara';
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitWithCountdown(
+  totalMs: number,
+  info: Omit<ApiRetryStatus, 'waitSec'>,
+  token: number
+): Promise<void> {
+  let remainingMs = totalMs;
+  while (remainingMs > 0) {
+    emitRetryStatus({ ...info, waitSec: Math.max(1, Math.ceil(remainingMs / 1000)) }, token);
+    const step = Math.min(1000, remainingMs);
+    await sleepMs(step);
+    remainingMs -= step;
+  }
+  emitRetryStatus({ ...info, waitSec: 0 }, token);
+}
+
+async function postJson<T>(url: string, body: unknown): Promise<{ data: T; model: string }> {
+  const canRetry = isAutoRetryableEndpoint(url);
+  const maxRetries = canRetry ? 3 : 0;
+  const retryDelaysMs = [2_600, 5_500, 9_500];
+  const token = ++retryTokenCounter;
+
+  try {
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      let response: Response;
+      try {
+        response = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      } catch (networkErr) {
+        if (attempt < maxRetries) {
+          const jitter = Math.floor(Math.random() * 600);
+          const delayMs = (retryDelaysMs[attempt] ?? 8_000) + jitter;
+          await waitWithCountdown(
+            delayMs,
+            {
+              url,
+              attempt: attempt + 1,
+              maxRetries,
+              reason: getRetryReasonLabel(null),
+            },
+            token
+          );
+          continue;
+        }
+        throw new Error(
+          networkErr instanceof Error
+            ? `Koneksi ke server terputus: ${networkErr.message}`
+            : 'Koneksi ke server terputus sementara. Silakan coba lagi.'
+        );
+      }
+
+      let payload: Record<string, unknown> = {};
+      try {
+        payload = (await response.json()) as Record<string, unknown>;
+      } catch {
+        // Non-JSON response fallback
+      }
+
+      if (response.ok) {
+        return payload as { data: T; model: string };
+      }
+
+      const retryableFailure =
+        isRetryableHttpStatus(response.status) || payload.retryable === true;
+
+      if (retryableFailure && attempt < maxRetries) {
+        const jitter = Math.floor(Math.random() * 700);
+        const delayMs = (retryDelaysMs[attempt] ?? 8_500) + jitter;
+        await waitWithCountdown(
+          delayMs,
+          {
+            url,
+            attempt: attempt + 1,
+            maxRetries,
+            reason: getRetryReasonLabel(response.status),
+          },
+          token
+        );
+        continue;
+      }
+
+      let fallbackMessage = `Request failed with status ${response.status}`;
+      if (response.status === 504) {
+        fallbackMessage =
+          'Waktu tunggu server habis (504). Proses AI atau pencarian URL terlalu lama — klik lanjutkan tahap ini beberapa detik lagi.';
+      } else if (response.status === 502 || response.status === 503) {
+        fallbackMessage =
+          'Server Gemini sedang padat sementara (503) meski sudah dicoba ulang otomatis. Tunggu 10 detik lalu klik lanjutkan tahap ini.';
+      } else if (response.status === 429) {
+        fallbackMessage =
+          'Batas kecepatan Gemini API sementara penuh (429). Tunggu 15–30 detik lalu klik lanjutkan tahap ini.';
+      }
+      const message = typeof payload.error === 'string' ? payload.error : fallbackMessage;
+      throw new Error(message);
+    }
+
+    throw new Error('Permintaan gagal setelah beberapa percobaan ulang otomatis.');
+  } finally {
+    emitRetryStatus(null, token);
+  }
 }
 
 export async function fetchBlueprint(): Promise<BlueprintPayload> {
