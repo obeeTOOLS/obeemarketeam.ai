@@ -78,8 +78,8 @@ const WORKFLOW_STEPS: Array<{
     description:
       'Kirim postingan Foto maupun Video Reels/TikTok berstatus Approved/Scheduled secara otomatis ke akun masing-masing klien sesuai jadwal WIB tanpa risiko terkirim ganda.',
     howTo: [
-      'Pasang URL Webhook HTTPS Make.com / n8n / Zapier di tab Webhook Auto-Publish (otomatis membawa brandName, mediaType, videoUrl, coverImageUrl, imageUrl, leadCtaKeyword, userTags, collaborators, serta scheduledAtIso WIB).',
-      'Pisahkan cabang Foto (Create a photo post) dan cabang Video Reels (Create a reel post) di Router Make.com cukup memakai filter 2. mediaType = video dan 2. videoUrl Exists.',
+      'Pasang URL Webhook HTTPS Make.com / n8n / Zapier di tab Webhook Auto-Publish (otomatis membawa brandName, isVideo, publishToInstagramReels, videoUrl, coverImageUrl, imageUrl, leadCtaKeyword, userTags, collaborators, serta scheduledAtIso WIB).',
+      'Pisahkan cabang Foto (filter 2. isVideo = Is false + 2. imageUrl = Exists) dan cabang Reels (filter 2. publishToInstagramReels = Is true + 2. videoUrl = Exists, kosongkan Cover Frame) di Router Make.com.',
       'Isi Tag Akun di Foto (maks. 20), Undang Kolaborator (maks. 3), lalu aktifkan saklar "Jadwalkan Auto-Publish" dengan tanggal + jam WIB (preset Prime Time 09:00, 12:00, 17:00, 19:30).',
       'Begitu Webhook berhasil merespons sukses, status konten otomatis berubah menjadi Published beserta tanggal tayangnya.',
     ],
@@ -268,6 +268,24 @@ const AUDIT_READING_STEPS = [
   },
 ];
 
+const MAKE_MULTI_PAGE_CHECKLIST = [
+  {
+    code: '01',
+    title: '1 Facebook Page = 1 Akun IG',
+    desc: 'Pastikan akun Instagram klien bertipe Business atau Creator dan sudah terhubung (Linked) ke Facebook Page milik klien tersebut.',
+  },
+  {
+    code: '02',
+    title: 'Centang Page & IG di Pop-Up Meta',
+    desc: 'Saat klik Add atau Reauthorize di Make.com, wajib centang keduanya: Facebook Page klien DAN akun Instagram klien agar tidak error.',
+  },
+  {
+    code: '03',
+    title: 'Filter brandName Persis Brand Brain',
+    desc: 'Samakan nilai filter 1. brandName di Router dengan Nama Brand di Marketeam AI. Buat 2 cabang per klien jika memakai Foto dan Reels.',
+  },
+];
+
 export function GuideView({ onNavigate }: GuideViewProps) {
   return (
     <div className="w-full space-y-6">
@@ -385,6 +403,130 @@ export function GuideView({ onNavigate }: GuideViewProps) {
                     </span>
                   </div>
                   <p className="text-xs text-[#475569] leading-relaxed">{stage.meaning}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Make.com Multi-Client & Different Facebook Page Guide */}
+          <div className="pt-6 border-t border-[#E6DFD5] space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-[#162A47]">
+                  Panduan Webhook Make.com Multi-Klien (Facebook Page Berbeda)
+                </h2>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  Cara menghubungkan banyak akun Instagram klien yang berada pada Facebook Page berbeda — tetap rapi cukup dengan 1 Scenario &amp; 1 Webhook URL, atau dipisah per klien bila diperlukan.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('queue')}
+                className="text-xs font-semibold text-[#1A7A62] hover:underline self-start sm:self-auto whitespace-nowrap"
+              >
+                Buka Webhook Auto-Publish →
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {/* Scenario 1 */}
+              <div className="bg-white border border-[#1A7A62]/45 rounded-xl p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span aria-hidden="true" className="block w-8 h-1.5 rounded-full bg-[#1A7A62]" />
+                  <span className="font-mono text-xs font-semibold text-[#1A7A62]">
+                    Skenario 01 · Paling Disarankan
+                  </span>
+                </div>
+                <h3 className="text-sm font-bold text-[#162A47] leading-snug">
+                  Facebook Page Berbeda, tapi Akun FB-mu Admin di Semua Page Klien
+                </h3>
+                <p className="text-xs text-[#475569] leading-relaxed">
+                  Kamu cukup memakai <strong>1 Scenario, 1 Webhook URL, dan 1 Connection Facebook</strong> yang sama untuk seluruh klien.
+                </p>
+                <ol className="space-y-2 text-xs text-[#162A47] list-decimal pl-4">
+                  <li className="leading-relaxed">
+                    Pastikan akun Instagram klien bertipe <strong>Business / Creator</strong> dan sudah terhubung (<em>Linked</em>) ke Facebook Page klien tersebut.
+                  </li>
+                  <li className="leading-relaxed">
+                    Di <strong>Router</strong> Make.com, tambahkan cabang baru untuk klien tersebut dengan filter{' '}
+                    <code className="font-mono text-[11px] bg-[#FAF6F0] px-1.5 py-0.5 rounded border border-[#E6DFD5]">
+                      1. brandName
+                    </code>{' '}
+                    sama persis dengan Nama Brand di Brand Brain (pisahkan cabang Foto{' '}
+                    <code className="font-mono text-[11px] bg-[#FAF6F0] px-1 py-0.5 rounded border border-[#E6DFD5]">
+                      2. isVideo = Is false
+                    </code>{' '}
+                    dan cabang Reels{' '}
+                    <code className="font-mono text-[11px] bg-[#FAF6F0] px-1 py-0.5 rounded border border-[#E6DFD5]">
+                      2. publishToInstagramReels = Is true
+                    </code>
+                    ).
+                  </li>
+                  <li className="leading-relaxed">
+                    Buka modul <strong>Instagram for Business (Facebook login)</strong> di cabang klien itu → pakai <strong>Connection</strong> Facebook utamamu → lalu di dropdown <strong>Page</strong> pilih <strong>Facebook Page milik klien</strong> tersebut.
+                  </li>
+                  <li className="leading-relaxed">
+                    <strong>Jika Page klien baru belum muncul di dropdown:</strong> buka menu{' '}
+                    <strong>Connections</strong> di sidebar kiri Make.com → klik <strong>Reauthorize</strong> pada koneksi Facebook-mu → di pop-up Meta klik <strong>Edit previous settings</strong> → centang Facebook Page &amp; akun IG klien baru → simpan → lalu klik ikon refresh di sebelah kolom <strong>Page</strong>.
+                  </li>
+                </ol>
+              </div>
+
+              {/* Scenario 2 */}
+              <div className="bg-white border border-[#E87D1E]/55 rounded-xl p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span aria-hidden="true" className="block w-8 h-1.5 rounded-full bg-[#E87D1E]" />
+                  <span className="font-mono text-xs font-semibold text-[#D26D14]">
+                    Skenario 02 · Akun Login Terpisah
+                  </span>
+                </div>
+                <h3 className="text-sm font-bold text-[#162A47] leading-snug">
+                  Facebook Page Klien Ada di Akun Facebook Login yang Berbeda
+                </h3>
+                <p className="text-xs text-[#475569] leading-relaxed">
+                  Jika kamu mengelola Page klien dengan akun FB berbeda, atau klien memegang akunnya sendiri, pilih salah satu dari 2 cara berikut:
+                </p>
+                <div className="space-y-3 pt-1">
+                  <div className="p-3.5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg space-y-1">
+                    <div className="text-xs font-bold text-[#162A47]">
+                      Opsi A — Tetap 1 Scenario &amp; 1 Webhook (Multi-Connection)
+                    </div>
+                    <p className="text-xs text-[#334155] leading-relaxed">
+                      Di modul <strong>Instagram for Business (Facebook login)</strong> khusus cabang klien tersebut, klik tombol <strong>Add</strong> di kolom <strong>Connection</strong> → login dengan akun Facebook pengelola Page klien → beri nama jelas (misal{' '}
+                      <code className="font-mono text-[11px] bg-white px-1 py-0.5 rounded border border-[#E6DFD5]">
+                        IG Klien B
+                      </code>
+                      ) → pilih <strong>Page</strong> klien tersebut. Dalam 1 Scenario, tiap cabang Router boleh memakai Connection berbeda.
+                    </p>
+                  </div>
+
+                  <div className="p-3.5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg space-y-1">
+                    <div className="text-xs font-bold text-[#162A47]">
+                      Opsi B — Pisah Webhook URL Khusus Klien (Akun Make.com Sendiri)
+                    </div>
+                    <p className="text-xs text-[#334155] leading-relaxed">
+                      Buat Scenario terpisah di akun Make.com klien, lalu di Marketeam AI buka{' '}
+                      <strong>Content Queue → Webhook Auto-Publish → Override Khusus Brand</strong> untuk klien itu dan tempel Webhook URL miliknya. Konten klien tersebut otomatis terkirim ke Webhook khusus tanpa mengganggu klien lain.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 3-Point Meta & Make.com Quick Checklist */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {MAKE_MULTI_PAGE_CHECKLIST.map((item) => (
+                <div
+                  key={item.code}
+                  className="p-3.5 bg-[#FAF6F0]/80 border border-[#E6DFD5] rounded-xl space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#162A47]">{item.title}</span>
+                    <span className="font-mono text-[11px] font-semibold text-[#1A7A62] tabular-nums">
+                      {item.code}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#475569] leading-relaxed">{item.desc}</p>
                 </div>
               ))}
             </div>
