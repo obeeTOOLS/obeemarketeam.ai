@@ -3,6 +3,7 @@ import {
   BookOpen,
   CheckCircle2,
   Cloud,
+  Download,
   ExternalLink,
   Loader2,
   LogOut,
@@ -38,8 +39,11 @@ export interface CloudSyncNavProps {
     campaigns: number;
     queue: number;
   };
+  popupHelpNeeded?: boolean;
   isBusy: boolean;
   onSignIn: () => void;
+  onSignInRedirect?: () => void;
+  onExportBackup?: () => void;
   onSignOut: () => void;
   onForceSync: () => void;
 }
@@ -107,10 +111,10 @@ export function TopNav({
   const cloudMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (cloudSync.unauthorizedDomainHost) {
+    if (cloudSync.unauthorizedDomainHost || cloudSync.popupHelpNeeded) {
       setCloudMenuOpen(true);
     }
-  }, [cloudSync.unauthorizedDomainHost]);
+  }, [cloudSync.unauthorizedDomainHost, cloudSync.popupHelpNeeded]);
 
   useEffect(() => {
     if (!cloudMenuOpen) return;
@@ -249,20 +253,72 @@ export function TopNav({
             {/* Cross-Device Cloud Sync Control */}
             <div className="relative" ref={cloudMenuRef}>
               {cloudSync.status === 'signed-out' ? (
-                <button
-                  type="button"
-                  onClick={cloudSync.onSignIn}
-                  disabled={cloudSync.isBusy}
-                  title="Masuk dengan akun Google untuk sinkronisasi otomatis antar Laptop, HP, dan Tablet"
-                  className="inline-flex items-center gap-2 h-8 px-3 text-xs font-semibold text-[#1F1F1F] bg-white hover:bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 shadow-xs"
-                >
-                  {cloudSync.isBusy ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#162A47]" />
-                  ) : (
-                    <GoogleLogoSvg />
+                <>
+                  <div className="inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={cloudSync.onSignIn}
+                      disabled={cloudSync.isBusy}
+                      title="Masuk dengan akun Google untuk sinkronisasi otomatis antar Laptop, HP, dan Tablet"
+                      className="inline-flex items-center gap-2 h-8 px-3 text-xs font-semibold text-[#1F1F1F] bg-white hover:bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 shadow-xs"
+                    >
+                      {cloudSync.isBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#162A47]" />
+                      ) : (
+                        <GoogleLogoSvg />
+                      )}
+                      <span>Sign in with Google</span>
+                    </button>
+                    {cloudSync.popupHelpNeeded && (
+                      <button
+                        type="button"
+                        onClick={() => setCloudMenuOpen((prev) => !prev)}
+                        className="h-8 px-2.5 text-[11px] font-semibold text-[#C65F0E] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#FED7AA] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                      >
+                        Popup macet?
+                      </button>
+                    )}
+                  </div>
+
+                  {cloudMenuOpen && cloudSync.popupHelpNeeded && (
+                    <div className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] bg-white border border-[#E6DFD5] rounded-xl shadow-xl z-50 p-3.5 space-y-2.5 text-left">
+                      <div className="text-xs font-bold text-[#162A47]">
+                        Popup login Google macet / layar putih?
+                      </div>
+                      <p className="text-[11px] text-[#475569] leading-relaxed">
+                        Ini biasanya terjadi di browser kantor jika <strong>Third-party cookies</strong> diblokir atau ekstensi <strong>AdBlock / Brave Shields</strong> menahan jendela popup. Coba login tanpa popup di bawah:
+                      </p>
+                      <div className="flex flex-col gap-1.5 pt-1">
+                        {cloudSync.onSignInRedirect && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCloudMenuOpen(false);
+                              cloudSync.onSignInRedirect?.();
+                            }}
+                            className="w-full inline-flex items-center justify-center gap-2 h-8 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg transition-colors"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            <span>Login Tanpa Popup (Mode Redirect)</span>
+                          </button>
+                        )}
+                        {cloudSync.onExportBackup && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCloudMenuOpen(false);
+                              cloudSync.onExportBackup?.();
+                            }}
+                            className="w-full inline-flex items-center justify-center gap-2 h-8 px-3 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg transition-colors"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Unduh Backup .JSON (Pindah Cepat)</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   )}
-                  <span>Sign in with Google</span>
-                </button>
+                </>
               ) : (
                 <>
                   <button

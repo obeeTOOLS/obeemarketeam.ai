@@ -1,7 +1,9 @@
 import {
+  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   type User,
 } from 'firebase/auth';
 import { FIREBASE_PROJECT_ID, auth } from './firebase';
@@ -75,6 +77,7 @@ const provider = new GoogleAuthProvider();
 for (const scope of GOOGLE_DRIVE_SCOPES) {
   provider.addScope(scope);
 }
+provider.setCustomParameters({ prompt: 'select_account' });
 
 let isSigningIn = false;
 // Strictly in-memory OAuth access token cache (never stored in localStorage/sessionStorage)
@@ -127,6 +130,34 @@ export async function signInForCloudSync(): Promise<{ user: User; hasDriveAccess
     return { user: result.user, hasDriveAccess: Boolean(credential?.accessToken) };
   } finally {
     isSigningIn = false;
+  }
+}
+
+export async function signInForCloudSyncRedirect(): Promise<void> {
+  isSigningIn = true;
+  try {
+    await signInWithRedirect(auth, provider);
+  } catch (err) {
+    isSigningIn = false;
+    throw err;
+  }
+}
+
+export async function consumeGoogleRedirectResult(): Promise<{
+  user: User;
+  hasDriveAccess: boolean;
+} | null> {
+  try {
+    const result = await getRedirectResult(auth);
+    if (!result) return null;
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    if (credential?.accessToken) {
+      cachedAccessToken = credential.accessToken;
+    }
+    return { user: result.user, hasDriveAccess: Boolean(credential?.accessToken) };
+  } catch (err) {
+    console.warn('Google redirect result warning:', err);
+    return null;
   }
 }
 

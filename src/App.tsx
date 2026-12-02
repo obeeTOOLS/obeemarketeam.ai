@@ -28,8 +28,10 @@ import {
 import { exportJsonFile } from './lib/exporters';
 import { auth } from './lib/firebase';
 import {
+  consumeGoogleRedirectResult,
   parseGoogleAuthError,
   signInForCloudSync,
+  signInForCloudSyncRedirect,
   signOutGoogleDrive,
   type GoogleAuthErrorDetail,
 } from './lib/googleDriveAuth';
@@ -108,6 +110,7 @@ export default function App() {
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>('signed-out');
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [cloudDomainIssue, setCloudDomainIssue] = useState<GoogleAuthErrorDetail | null>(null);
+  const [popupHelpNeeded, setPopupHelpNeeded] = useState(false);
   const [isCloudBusy, setIsCloudBusy] = useState(false);
 
   const debouncedTimersRef = useRef<Map<string, number>>(new Map());
@@ -208,6 +211,18 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     let unsubCloud: (() => void) | null = null;
+
+    // Pick up any completed signInWithRedirect result (also hydrates Drive token in memory)
+    void consumeGoogleRedirectResult().then((res) => {
+      if (!cancelled && res) {
+        setPopupHelpNeeded(false);
+        notify(
+          res.hasDriveAccess
+            ? `Terhubung sebagai ${res.user.email || 'Akun Google'} (Cloud Sync + Google Drive aktif).`
+            : `Terhubung sebagai ${res.user.email || 'Akun Google'} (Cloud Sync aktif).`
+        );
+      }
+    });
 
     const unsubAuth = onAuthStateChanged(auth, async (user) => {
       if (unsubCloud) {
@@ -340,16 +355,29 @@ export default function App() {
     setIsCloudBusy(true);
     setCloudError(null);
     setCloudDomainIssue(null);
+    const startedAt = Date.now();
+
+    // If popup stays open/white for >12s, reveal non-popup Redirect fallback + Backup option
+    const stuckTimer = window.setTimeout(() => {
+      setPopupHelpNeeded(true);
+    }, 12_000);
+
     try {
       const { user, hasDriveAccess } = await signInForCloudSync();
+      window.clearTimeout(stuckTimer);
+      setPopupHelpNeeded(false);
       notify(
         hasDriveAccess
           ? `Terhubung sebagai ${user.email || 'Akun Google'} (Cloud Sync + Google Drive aktif).`
           : `Terhubung sebagai ${user.email || 'Akun Google'} (Cloud Sync aktif).`
       );
     } catch (err) {
+      window.clearTimeout(stuckTimer);
       const parsed = parseGoogleAuthError(err);
       if (parsed.silent) {
+        if (Date.now() - startedAt > 5_000) {
+          setPopupHelpNeeded(true);
+        }
         return;
       }
       if (parsed.isUnauthorizedDomain) {
@@ -361,9 +389,25 @@ export default function App() {
         );
         return;
       }
+      setPopupHelpNeeded(true);
       setCloudError(parsed.message);
       notify(parsed.message);
     } finally {
+      window.clearTimeout(stuckTimer);
+      setIsCloudBusy(false);
+    }
+  }
+
+  async function handleCloudSignInRedirect() {
+    setIsCloudBusy(true);
+    setCloudError(null);
+    try {
+      notify('Mengalihkan ke halaman login Google tanpa popup...');
+      await signInForCloudSyncRedirect();
+    } catch (err) {
+      const parsed = parseGoogleAuthError(err);
+      setCloudError(parsed.message);
+      notify(parsed.message);
       setIsCloudBusy(false);
     }
   }
@@ -646,8 +690,11 @@ export default function App() {
             campaigns: campaigns.length,
             queue: queueItems.length,
           },
+          popupHelpNeeded,
           isBusy: isCloudBusy,
           onSignIn: () => void handleCloudSignIn(),
+          onSignInRedirect: () => void handleCloudSignInRedirect(),
+          onExportBackup: handleExportWorkspaceBackup,
           onSignOut: () => void handleCloudSignOut(),
           onForceSync: () => void handleForceSyncLocalToCloud(),
         }}
