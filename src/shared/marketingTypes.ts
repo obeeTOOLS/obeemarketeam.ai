@@ -572,6 +572,80 @@ export function normalizeInstagramHandle(raw: string): string {
     .slice(0, 30);
 }
 
+export const INSTAGRAM_PRIME_TIMES = [
+  { time: '09:00', label: '09:00 WIB (Pagi)' },
+  { time: '12:00', label: '12:00 WIB (Istirahat)' },
+  { time: '17:00', label: '17:00 WIB (Sore)' },
+  { time: '19:30', label: '19:30 WIB (Prime Time)' },
+] as const;
+
+export function normalizeScheduledTime(raw?: string): string {
+  if (!raw) return '09:00';
+  const m = /^(\d{1,2}):(\d{2})$/.exec(raw.trim());
+  if (!m) return '09:00';
+  const hh = Math.max(0, Math.min(23, Number(m[1])));
+  const mm = Math.max(0, Math.min(59, Number(m[2])));
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+export function extractScheduledYmdDate(raw?: string): string {
+  if (!raw) return '';
+  const m = /\b(\d{4}-\d{2}-\d{2})\b/.exec(raw.trim());
+  return m ? m[1] : '';
+}
+
+export function extractScheduledTimeFromString(raw?: string): string {
+  if (!raw) return '';
+  const m = /T(\d{2}:\d{2})/.exec(raw.trim());
+  return m ? normalizeScheduledTime(m[1]) : '';
+}
+
+export function buildScheduledWibInfo(
+  scheduledFor?: string,
+  scheduledTime?: string
+): {
+  dateYmd: string;
+  timeWib: string;
+  isoWib: string;
+  unixSeconds: number;
+  ms: number;
+} | null {
+  const dateYmd = extractScheduledYmdDate(scheduledFor);
+  if (!dateYmd) return null;
+  const embeddedTime = extractScheduledTimeFromString(scheduledFor);
+  const timeWib = normalizeScheduledTime(scheduledTime || embeddedTime || '09:00');
+  const isoWib = `${dateYmd}T${timeWib}:00+07:00`;
+  const ms = Date.parse(isoWib);
+  if (Number.isNaN(ms)) return null;
+  return {
+    dateYmd,
+    timeWib,
+    isoWib,
+    unixSeconds: Math.floor(ms / 1000),
+    ms,
+  };
+}
+
+export function formatScheduledCountdown(targetMs: number, nowMs = Date.now()): string {
+  const diffMs = targetMs - nowMs;
+  if (diffMs <= 0) {
+    const overdueMin = Math.floor(Math.abs(diffMs) / 60000);
+    if (overdueMin < 1) return 'Jatuh tempo sekarang';
+    if (overdueMin < 60) return `Terlewat ${overdueMin} menit`;
+    const overdueHrs = Math.floor(overdueMin / 60);
+    if (overdueHrs < 24) return `Terlewat ${overdueHrs} jam`;
+    return `Terlewat ${Math.floor(overdueHrs / 24)} hari`;
+  }
+  const totalMin = Math.ceil(diffMs / 60000);
+  if (totalMin < 60) return `Tayang dalam ${totalMin} menit`;
+  const hrs = Math.floor(totalMin / 60);
+  const remMin = totalMin % 60;
+  if (hrs < 24) return remMin > 0 ? `Tayang dalam ${hrs}j ${remMin}m` : `Tayang dalam ${hrs} jam`;
+  const days = Math.floor(hrs / 24);
+  const remHrs = hrs % 24;
+  return remHrs > 0 ? `Tayang dalam ${days}h ${remHrs}j` : `Tayang dalam ${days} hari`;
+}
+
 export interface ContentQueueItem {
   id: string;
   campaignId?: string;
@@ -584,6 +658,9 @@ export interface ContentQueueItem {
   metadataSummary: string;
   status: QueueStatus;
   scheduledFor: string;
+  scheduledTime?: string; // "HH:mm" WIB (UTC+7)
+  autoPublishEnabled?: boolean;
+  autoPublishError?: string;
   revisionCount: number;
   updatedAt: string;
   publishedAt?: string;

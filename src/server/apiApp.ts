@@ -1146,6 +1146,30 @@ export function createApiApp(): Express {
             contentType: typeof item.contentType === 'string' ? item.contentType : '',
             status: typeof item.status === 'string' ? item.status : 'Scheduled',
             scheduledFor: typeof item.scheduledFor === 'string' ? item.scheduledFor : '',
+            ...(() => {
+              const rawDate = typeof item.scheduledFor === 'string' ? item.scheduledFor.trim() : '';
+              const dateMatch = /\b(\d{4}-\d{2}-\d{2})\b/.exec(rawDate);
+              const dateYmd = dateMatch ? dateMatch[1] : '';
+              const embeddedTimeMatch = /T(\d{2}:\d{2})/.exec(rawDate);
+              const rawTime =
+                (typeof item.scheduledTime === 'string' && item.scheduledTime.trim()) ||
+                (embeddedTimeMatch ? embeddedTimeMatch[1] : '');
+              const timeMatch = /^(\d{1,2}):(\d{2})$/.exec(rawTime);
+              const timeWib = timeMatch
+                ? `${String(Math.max(0, Math.min(23, Number(timeMatch[1])))).padStart(2, '0')}:${String(Math.max(0, Math.min(59, Number(timeMatch[2])))).padStart(2, '0')}`
+                : '09:00';
+              const isoWib = dateYmd ? `${dateYmd}T${timeWib}:00+07:00` : '';
+              const parsedMs = isoWib ? Date.parse(isoWib) : Number.NaN;
+              const unixSeconds = Number.isNaN(parsedMs) ? 0 : Math.floor(parsedMs / 1000);
+              return {
+                scheduledTime: dateYmd ? timeWib : '',
+                scheduledDateWib: dateYmd,
+                scheduledTimeWib: dateYmd ? timeWib : '',
+                scheduledAtIso: Number.isNaN(parsedMs) ? '' : isoWib,
+                scheduledAtUnix: unixSeconds,
+                autoPublishEnabled: Boolean(item.autoPublishEnabled),
+              };
+            })(),
             body: typeof item.body === 'string' ? item.body : '',
             metadataSummary: typeof item.metadataSummary === 'string' ? item.metadataSummary : '',
             imageUrl: sanitizeWebhookImageUrl(item.imageUrl, publicBaseUrl),

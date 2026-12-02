@@ -529,6 +529,13 @@ export function WebhookPublishPanel({
               </span>
             </li>
             <li>
+              <strong>Posting Terjadwal Otomatis (Tanggal + Jam WIB):</strong> Aktifkan saklar <em>Jadwalkan Auto-Publish</em> di editor konten dan pilih tanggal + jam WIB (tersedia preset Prime Time <code className="font-mono">09:00</code>, <code className="font-mono">12:00</code>, <code className="font-mono">17:00</code>, <code className="font-mono">19:30</code>).
+              <span className="block mt-1 text-[#475569]">
+                • <strong>Mode Langsung (Nol Setup):</strong> Selama Marketeam AI terbuka di laptop/HP, penjadwal bawaan otomatis menembak Webhook Make.com tepat saat jam WIB tiba dan menandai konten <em>Published</em>.<br />
+                • <strong>Mode 24/7 (Tetap Tayang Saat Laptop Mati — Opsional):</strong> Setiap payload Webhook juga membawa <code className="font-mono">2. scheduledAtIso</code> (format ISO WIB) &amp; <code className="font-mono">2. scheduledAtUnix</code>. Anda bisa menyimpan kiriman ke Google Sheets / Make Data Store lalu memakai slot skenario aktif ke-2 gratis di Make.com (berjalan 4x sehari: 09.00, 12.00, 17.00, 19.30 WIB) untuk menerbitkan baris yang sudah jatuh tempo.
+              </span>
+            </li>
+            <li>
               Jika suatu klien memakai akun Make.com sendiri, cukup pilih kliennya di atas → aktifkan mode <strong>URL Webhook Khusus Klien Ini</strong> → tempel URL Webhook milik klien tersebut.
             </li>
           </ol>

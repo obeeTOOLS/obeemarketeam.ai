@@ -195,6 +195,20 @@
           "type": "string",
           "maxLength": 64
         },
+        "scheduledTime": {
+          "type": "string",
+          "maxLength": 10,
+          "description": "24-hour WIB publish time (HH:mm)."
+        },
+        "autoPublishEnabled": {
+          "type": "boolean",
+          "description": "Whether this item is armed for automatic scheduled webhook publishing."
+        },
+        "autoPublishError": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Last error message if scheduled auto-publish failed."
+        },
         "publishedAt": {
           "type": "string",
           "maxLength": 64

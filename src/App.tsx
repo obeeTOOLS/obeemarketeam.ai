@@ -10,6 +10,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { SeoStudioView } from './components/SeoStudioView';
 import { TeamWorkspaceModal } from './components/TeamWorkspaceModal';
 import { TopNav, type CloudSyncStatus, type WorkspaceTab } from './components/TopNav';
+import { useAutoPublishScheduler } from './hooks/useAutoPublishScheduler';
 import { useAutoRotateSupport } from './hooks/useAutoRotateSupport';
 import {
   clearKnownCloudTimestamps,
@@ -882,6 +883,16 @@ export default function App() {
     });
   }
 
+  const autoPublishScheduler = useAutoPublishScheduler({
+    items: queueItems,
+    brands,
+    webhookProfiles,
+    enabled: !cloudUser || isOwnWorkspace,
+    onUpdateItem: handleUpdateQueueItem,
+    onAppendWebhookLog: handleAppendWebhookLog,
+    onNotify: notify,
+  });
+
   async function handleSaveStudioWorkspaceName(nextName: string) {
     if (!cloudUser || !cloudIdentity.isVerified) return;
     await saveWorkspaceDisplayName(cloudUser.uid, nextName);
@@ -1273,6 +1284,7 @@ export default function App() {
             onChangeWebhookProfiles={handleChangeWebhookProfiles}
             webhookLogs={webhookLogs}
             onAppendWebhookLog={handleAppendWebhookLog}
+            autoPublishScheduler={autoPublishScheduler}
             onNotify={notify}
           />
         )}

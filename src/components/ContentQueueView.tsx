@@ -1,10 +1,12 @@
 import {
   AlertTriangle,
+  CalendarClock,
   CalendarDays,
   Check,
   CheckCircle2,
   Clapperboard,
   ClipboardList,
+  Clock,
   Copy,
   Download,
   ExternalLink,
@@ -34,18 +36,23 @@ import {
   exportQueueToMarkdown,
 } from '../lib/exporters';
 import { generateAndUploadAutoPoster } from '../lib/posterRenderer';
-import type {
-  BrandBrain,
-  BrandWebhookOverride,
-  CampaignKit,
-  ContentCalendarOutput,
-  ContentQueueItem,
-  GuardrailCheckOutput,
-  QueueStatus,
-  WebhookConfig,
-  WebhookDispatchLog,
-  WebhookProfilesStore,
+import type { AutoPublishSchedulerState } from '../hooks/useAutoPublishScheduler';
+import {
+  extractScheduledTimeFromString,
+  formatScheduledCountdown,
+  normalizeScheduledTime,
+  type BrandBrain,
+  type BrandWebhookOverride,
+  type CampaignKit,
+  type ContentCalendarOutput,
+  type ContentQueueItem,
+  type GuardrailCheckOutput,
+  type QueueStatus,
+  type WebhookConfig,
+  type WebhookDispatchLog,
+  type WebhookProfilesStore,
 } from '../shared/marketingTypes';
+import { AutoPublishScheduleCard } from './AutoPublishScheduleCard';
 import { ContentCalendarPanel } from './ContentCalendarPanel';
 import { InstagramTagCollabPanel } from './InstagramTagCollabPanel';
 import { ProductionBriefModal } from './ProductionBriefModal';
@@ -74,6 +81,7 @@ interface ContentQueueViewProps {
   ) => void;
   webhookLogs: WebhookDispatchLog[];
   onAppendWebhookLog: (entry: WebhookDispatchLog) => void;
+  autoPublishScheduler: AutoPublishSchedulerState;
   onNotify: (message: string) => void;
 }
 
@@ -135,6 +143,7 @@ export function ContentQueueView({
   onChangeWebhookProfiles,
   webhookLogs,
   onAppendWebhookLog,
+  autoPublishScheduler,
   onNotify,
 }: ContentQueueViewProps) {
   const [subTab, setSubTab] = useState<'queue' | 'calendar' | 'webhook'>('queue');
@@ -255,6 +264,8 @@ export function ContentQueueView({
           onUpdateItem({
             ...sentItem,
             status: 'Published',
+            autoPublishEnabled: false,
+            autoPublishError: undefined,
             publishedAt: sentItem.publishedAt || publishedTimestamp,
             updatedAt: publishedTimestamp,
           });
@@ -1012,6 +1023,63 @@ export function ContentQueueView({
           );
         })()}
 
+        {/* Active Auto-Publish Scheduled Queue Strip */}
+        {autoPublishScheduler.armedItems.length > 0 && (
+          <div className="px-5 py-3.5 bg-[#F2FBF8] border-b border-[#1A7A62]/25 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#162A47]">
+                <CalendarClock className="w-4 h-4 text-[#1A7A62] shrink-0" />
+                <span>
+                  Auto-Publish Terjadwal Aktif ({autoPublishScheduler.armedItems.length} konten)
+                </span>
+                {autoPublishScheduler.isRunning && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1A7A62]">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    <span>Mengirim jadwal jatuh tempo...</span>
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {autoPublishScheduler.armedItems.slice(0, 4).map((entry) => (
+                  <button
+                    key={entry.item.id}
+                    type="button"
+                    onClick={() => openItemEditor(entry.item.id, true)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors ${
+                      entry.isDue
+                        ? 'bg-[#FFF7ED] border-[#F59E3F]/60 text-[#9A3412] hover:bg-[#FFEDD5]'
+                        : 'bg-white border-[#1A7A62]/30 text-[#162A47] hover:bg-[#E6F4F0]'
+                    }`}
+                  >
+                    <Clock className="w-3 h-3 text-[#1A7A62] shrink-0" />
+                    <span className="truncate max-w-[140px]">{entry.item.title}</span>
+                    <span className="font-mono text-[10px] text-[#475569]">
+                      · {formatScheduledCountdown(entry.scheduledMs, autoPublishScheduler.lastCheckedAt)}
+                    </span>
+                  </button>
+                ))}
+                {autoPublishScheduler.armedItems.length > 4 && (
+                  <span className="text-[11px] text-[#64748B] self-center">
+                    +{autoPublishScheduler.armedItems.length - 4} lainnya
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {autoPublishScheduler.dueCount > 0 && (
+              <button
+                type="button"
+                disabled={autoPublishScheduler.isRunning}
+                onClick={() => void autoPublishScheduler.runDueNow()}
+                className="inline-flex items-center gap-1.5 h-8 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-50 whitespace-nowrap shrink-0 self-start md:self-center"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>Kirim Jatuh Tempo ({autoPublishScheduler.dueCount})</span>
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Inline Editor, Guardrail & Visual Studio (Positioned directly above table so it is immediately visible) */}
         {selectedItem && (
           <div
@@ -1262,6 +1330,29 @@ export function ContentQueueView({
                 </div>
               </div>
             </div>
+
+            {/* WIB Scheduled Auto-Publish Controls */}
+            {(() => {
+              const targetWh = resolveWebhookTargetForBrand(undefined, selectedItem.brandName);
+              let hostLabel = '';
+              if (targetWh.url) {
+                try {
+                  hostLabel = new URL(targetWh.url).host;
+                } catch {
+                  hostLabel = targetWh.url;
+                }
+              }
+              return (
+                <AutoPublishScheduleCard
+                  item={selectedItem}
+                  webhookReady={Boolean(targetWh.url)}
+                  webhookHostLabel={hostLabel}
+                  nowMs={autoPublishScheduler.lastCheckedAt}
+                  onUpdateItem={onUpdateItem}
+                  onOpenWebhookTab={() => setSubTab('webhook')}
+                />
+              );
+            })()}
 
             <div>
               <label htmlFor="q-edit-body" className="block text-xs font-semibold text-[#475569] mb-1">
@@ -1515,23 +1606,74 @@ export function ContentQueueView({
                       </td>
 
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <input
-                          type="datetime-local"
-                          aria-label={`Jadwal untuk ${item.title}`}
-                          value={item.scheduledFor}
-                          onChange={(e) =>
-                            onUpdateItem({
-                              ...item,
-                              scheduledFor: e.target.value,
-                              status:
-                                e.target.value && item.status !== 'Published'
-                                  ? 'Scheduled'
-                                  : item.status,
-                              updatedAt: new Date().toISOString(),
-                            })
-                          }
-                          className="h-8 px-2 font-mono text-xs tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none"
-                        />
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="datetime-local"
+                            aria-label={`Jadwal untuk ${item.title}`}
+                            value={
+                              /^\d{4}-\d{2}-\d{2}$/.test(item.scheduledFor.trim())
+                                ? `${item.scheduledFor.trim()}T${normalizeScheduledTime(item.scheduledTime)}`
+                                : item.scheduledFor
+                            }
+                            onChange={(e) => {
+                              const rawVal = e.target.value;
+                              const nextTime = extractScheduledTimeFromString(rawVal) || item.scheduledTime || '09:00';
+                              onUpdateItem({
+                                ...item,
+                                scheduledFor: rawVal,
+                                scheduledTime: nextTime,
+                                autoPublishError: undefined,
+                                status:
+                                  rawVal && item.status !== 'Published'
+                                    ? 'Scheduled'
+                                    : item.status,
+                                updatedAt: new Date().toISOString(),
+                              });
+                            }}
+                            className="h-8 px-2 font-mono text-xs tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none"
+                          />
+                          {item.status !== 'Published' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextArmed = !item.autoPublishEnabled;
+                                const nextDate =
+                                  extractScheduledYmd(item.scheduledFor) || getOffsetYmd(1);
+                                const nextTime = normalizeScheduledTime(
+                                  item.scheduledTime ||
+                                    extractScheduledTimeFromString(item.scheduledFor) ||
+                                    '09:00'
+                                );
+                                onUpdateItem({
+                                  ...item,
+                                  scheduledFor: item.scheduledFor || nextDate,
+                                  scheduledTime: nextTime,
+                                  status:
+                                    nextArmed &&
+                                    (item.status === 'Draft' || item.status === 'In Production')
+                                      ? 'Scheduled'
+                                      : item.status,
+                                  autoPublishEnabled: nextArmed,
+                                  autoPublishError: undefined,
+                                  updatedAt: new Date().toISOString(),
+                                });
+                              }}
+                              title={
+                                item.autoPublishEnabled
+                                  ? 'Auto-Publish Terjadwal AKTIF (klik untuk matikan)'
+                                  : 'Aktifkan Auto-Publish Terjadwal (WIB)'
+                              }
+                              className={`inline-flex items-center gap-1 h-8 px-2 text-[11px] font-bold rounded-md border transition-colors ${
+                                item.autoPublishEnabled
+                                  ? 'bg-[#E6F4F0] text-[#1A7A62] border-[#1A7A62]/40 hover:bg-[#D5ECE6]'
+                                  : 'bg-white text-[#94A3B8] border-[#E6DFD5] hover:text-[#162A47] hover:bg-[#FAF6F0]'
+                              }`}
+                            >
+                              <CalendarClock className="w-3.5 h-3.5" />
+                              {item.autoPublishEnabled && <span>Auto</span>}
+                            </button>
+                          )}
+                        </div>
                       </td>
 
                       <td className="py-3 px-5 text-right whitespace-nowrap">

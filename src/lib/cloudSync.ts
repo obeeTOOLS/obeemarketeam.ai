@@ -231,6 +231,15 @@ function buildQueueItemPayload(
   if (item.campaignId) {
     payload.campaignId = clampString(item.campaignId, 128);
   }
+  if (item.scheduledTime) {
+    payload.scheduledTime = clampString(item.scheduledTime, 10);
+  }
+  if (typeof item.autoPublishEnabled === 'boolean') {
+    payload.autoPublishEnabled = item.autoPublishEnabled;
+  }
+  if (item.autoPublishError) {
+    payload.autoPublishError = clampString(item.autoPublishError, 300);
+  }
   if (item.publishedAt) {
     payload.publishedAt = clampString(item.publishedAt, 64);
   }
@@ -1071,6 +1080,11 @@ export function subscribeCloudWorkspace(
             metadataSummary: String(d.metadataSummary || ''),
             status: d.status ?? 'Draft',
             scheduledFor: String(d.scheduledFor || ''),
+            scheduledTime: typeof d.scheduledTime === 'string' ? d.scheduledTime : undefined,
+            autoPublishEnabled:
+              typeof d.autoPublishEnabled === 'boolean' ? d.autoPublishEnabled : undefined,
+            autoPublishError:
+              typeof d.autoPublishError === 'string' ? d.autoPublishError : undefined,
             publishedAt: typeof d.publishedAt === 'string' ? d.publishedAt : undefined,
             publishedUrl: typeof d.publishedUrl === 'string' ? d.publishedUrl : undefined,
             imageUrl: typeof d.imageUrl === 'string' ? d.imageUrl : undefined,

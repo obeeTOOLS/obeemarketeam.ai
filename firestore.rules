@@ -285,6 +285,9 @@ service cloud.firestore {
           'metadataSummary',
           'status',
           'scheduledFor',
+          'scheduledTime',
+          'autoPublishEnabled',
+          'autoPublishError',
           'publishedAt',
           'publishedUrl',
           'imageUrl',
@@ -310,6 +313,9 @@ service cloud.firestore {
         && data.metadataSummary is string && data.metadataSummary.size() <= 400
         && data.status in ['Draft', 'In Production', 'Approved', 'Scheduled', 'Published']
         && data.scheduledFor is string && data.scheduledFor.size() <= 64
+        && isOptionalBoundedString(data, 'scheduledTime', 10)
+        && (!('autoPublishEnabled' in data) || data.autoPublishEnabled is bool)
+        && isOptionalBoundedString(data, 'autoPublishError', 300)
         && isOptionalBoundedString(data, 'publishedAt', 64)
         && isOptionalBoundedString(data, 'publishedUrl', 500)
         && isOptionalBoundedString(data, 'imageUrl', 1000)
@@ -675,10 +681,13 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && workspaceExists(userId)
           && (
-            // Action 1: Status, Schedule & Publish Tracking Update
+            // Action 1: Status, Schedule & Auto-Publish Tracking Update
             incoming().diff(existing()).affectedKeys().hasOnly([
               'status',
               'scheduledFor',
+              'scheduledTime',
+              'autoPublishEnabled',
+              'autoPublishError',
               'publishedAt',
               'publishedUrl',
               'updatedAt'
@@ -704,6 +713,9 @@ service cloud.firestore {
               'metadataSummary',
               'status',
               'scheduledFor',
+              'scheduledTime',
+              'autoPublishEnabled',
+              'autoPublishError',
               'publishedAt',
               'publishedUrl',
               'imageUrl',
