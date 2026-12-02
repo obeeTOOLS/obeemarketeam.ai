@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Image as ImageIcon,
   ImagePlus,
+  LayoutGrid,
   ListChecks,
   Loader2,
   MonitorPlay,
@@ -20,6 +21,7 @@ import {
   Search,
   Send,
   ShieldCheck,
+  Table2,
   Trash2,
   Webhook,
   X,
@@ -46,6 +48,7 @@ import type {
 } from '../shared/marketingTypes';
 import { ContentCalendarPanel } from './ContentCalendarPanel';
 import { ProductionBriefModal } from './ProductionBriefModal';
+import { extractScheduledYmd, QueueCalendarGrid } from './QueueCalendarGrid';
 import { QueueVisualStudio } from './QueueVisualStudio';
 import { RepurposeModal } from './RepurposeModal';
 import { TeleprompterModal } from './TeleprompterModal';
@@ -74,6 +77,20 @@ interface ContentQueueViewProps {
 }
 
 type StatusFilterOption = 'All' | 'PendingProduction' | QueueStatus;
+type DateHorizonOption = 'all' | 'today' | 'week' | 'unscheduled';
+
+function getTodayYmd(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+function getOffsetYmd(daysAhead: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + daysAhead);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
 
 const STATUS_FILTERS: Array<{ id: StatusFilterOption; label: string }> = [
   { id: 'All', label: 'Semua' },
@@ -120,7 +137,9 @@ export function ContentQueueView({
   onNotify,
 }: ContentQueueViewProps) {
   const [subTab, setSubTab] = useState<'queue' | 'calendar' | 'webhook'>('queue');
+  const [queueDisplayMode, setQueueDisplayMode] = useState<'table' | 'calendar'>('table');
   const [statusFilter, setStatusFilter] = useState<StatusFilterOption>('All');
+  const [dateHorizon, setDateHorizon] = useState<DateHorizonOption>('all');
   const [channelFilter, setChannelFilter] = useState<string>('All');
   const [brandFilter, setBrandFilter] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -356,7 +375,10 @@ export function ContentQueueView({
     return ['All', ...Array.from(set)];
   }, [brands, items]);
 
-  const filteredItems = useMemo(() => {
+  const todayYmd = getTodayYmd();
+  const weekEndYmd = getOffsetYmd(7);
+
+  const baseFilteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
       if (statusFilter === 'PendingProduction') {
@@ -377,6 +399,38 @@ export function ContentQueueView({
       return true;
     });
   }, [items, statusFilter, channelFilter, brandFilter, searchQuery]);
+
+  const horizonCounts = useMemo(() => {
+    let todayCount = 0;
+    let weekCount = 0;
+    let unscheduledCount = 0;
+    for (const item of baseFilteredItems) {
+      const ymd = extractScheduledYmd(item.scheduledFor);
+      if (!ymd) {
+        unscheduledCount += 1;
+      } else {
+        if (ymd === todayYmd) todayCount += 1;
+        if (ymd >= todayYmd && ymd <= weekEndYmd) weekCount += 1;
+      }
+    }
+    return {
+      all: baseFilteredItems.length,
+      today: todayCount,
+      week: weekCount,
+      unscheduled: unscheduledCount,
+    };
+  }, [baseFilteredItems, todayYmd, weekEndYmd]);
+
+  const filteredItems = useMemo(() => {
+    if (dateHorizon === 'all') return baseFilteredItems;
+    return baseFilteredItems.filter((item) => {
+      const ymd = extractScheduledYmd(item.scheduledFor);
+      if (dateHorizon === 'unscheduled') return !ymd;
+      if (!ymd) return false;
+      if (dateHorizon === 'today') return ymd === todayYmd;
+      return ymd >= todayYmd && ymd <= weekEndYmd;
+    });
+  }, [baseFilteredItems, dateHorizon, todayYmd, weekEndYmd]);
 
   const counts = useMemo((): Record<StatusFilterOption, number> => {
     const draft = items.filter((i) => i.status === 'Draft').length;
@@ -533,15 +587,30 @@ export function ContentQueueView({
     }
   }
 
-  function handleAddManualItem() {
+  function handleRescheduleItem(item: ContentQueueItem, newDateYmd: string) {
+    const timeMatch = item.scheduledFor?.match(/T(\d{2}:\d{2})/);
+    const timePart = timeMatch ? timeMatch[1] : '10:00';
+    const nextScheduledFor = `${newDateYmd}T${timePart}`;
+    onUpdateItem({
+      ...item,
+      scheduledFor: nextScheduledFor,
+      updatedAt: new Date().toISOString(),
+    });
+    onNotify(`Jadwal "${item.title}" dipindahkan ke ${newDateYmd} pukul ${timePart}.`);
+  }
+
+  function handleAddManualItem(prefillDateYmd?: string) {
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, '0');
-    const scheduledFor = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T10:00`;
+    const datePart =
+      prefillDateYmd || `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const scheduledFor = `${datePart}T10:00`;
 
+    const targetBrandName = brandFilter !== 'All' ? brandFilter : activeBrand.brandName;
     const newItem: ContentQueueItem = {
       id: `q_${Date.now()}`,
-      brandName: activeBrand.brandName,
-      title: `Draft Konten Baru — ${activeBrand.brandName}`,
+      brandName: targetBrandName,
+      title: `Draft Konten Baru — ${targetBrandName}`,
       agentSource: 'copywriter',
       channel: 'Instagram',
       contentType: 'Caption / Post',
@@ -554,7 +623,11 @@ export function ContentQueueView({
     };
     onAddItem(newItem);
     openItemEditor(newItem.id, false);
-    onNotify('Entri konten baru ditambahkan ke queue.');
+    onNotify(
+      prefillDateYmd
+        ? `Slot baru untuk ${targetBrandName} ditambahkan pada tanggal ${prefillDateYmd}.`
+        : 'Entri konten baru ditambahkan ke queue.'
+    );
   }
 
   return (
@@ -809,6 +882,64 @@ export function ContentQueueView({
                 </option>
               ))}
             </select>
+          </div>
+        </div>
+
+        {/* Display Mode Switcher (Tabel vs Kalender Bulanan) & Quick Date Horizon Bar */}
+        <div className="px-6 py-2.5 bg-white border-b border-[#E6DFD5] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'all', label: 'Semua Tanggal', count: horizonCounts.all },
+                { id: 'today', label: 'Hari Ini', count: horizonCounts.today },
+                { id: 'week', label: '7 Hari Ke Depan', count: horizonCounts.week },
+                { id: 'unscheduled', label: 'Belum Dijadwalkan', count: horizonCounts.unscheduled },
+              ] as Array<{ id: DateHorizonOption; label: string; count: number }>
+            ).map((opt) => {
+              const active = dateHorizon === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setDateHorizon(opt.id)}
+                  className={`h-7 px-2.5 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-[#FFF5EA] text-[#C65F0E] border-[#E87D1E]/50'
+                      : 'bg-[#FAF6F0] text-[#475569] border-[#E6DFD5] hover:text-[#162A47]'
+                  }`}
+                >
+                  {opt.label}{' '}
+                  <span className="font-mono tabular-nums ml-0.5">({opt.count})</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="inline-flex items-center p-0.5 bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg">
+            <button
+              type="button"
+              onClick={() => setQueueDisplayMode('table')}
+              className={`inline-flex items-center gap-1.5 h-7 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                queueDisplayMode === 'table'
+                  ? 'bg-[#162A47] text-white'
+                  : 'text-[#475569] hover:text-[#162A47]'
+              }`}
+            >
+              <Table2 className="w-3.5 h-3.5" />
+              <span>Tabel</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setQueueDisplayMode('calendar')}
+              className={`inline-flex items-center gap-1.5 h-7 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                queueDisplayMode === 'calendar'
+                  ? 'bg-[#162A47] text-white'
+                  : 'text-[#475569] hover:text-[#162A47]'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Kalender Bulanan</span>
+            </button>
           </div>
         </div>
 
@@ -1185,8 +1316,18 @@ export function ContentQueueView({
           </div>
         )}
 
-        {/* Queue Data Table */}
-        {filteredItems.length === 0 ? (
+        {/* Monthly Editorial Calendar Grid OR Queue Data Table */}
+        {queueDisplayMode === 'calendar' ? (
+          <QueueCalendarGrid
+            items={filteredItems}
+            brands={brands}
+            activeBrand={activeBrand}
+            selectedId={selectedId}
+            onSelectItem={(itemId) => openItemEditor(itemId, false)}
+            onRescheduleItem={handleRescheduleItem}
+            onAddForDate={(dateYmd) => handleAddManualItem(dateYmd)}
+          />
+        ) : filteredItems.length === 0 ? (
           <div className="p-12 text-center space-y-2">
             <div className="w-10 h-1.5 rounded-full bg-[#E87D1E] mx-auto mb-3" aria-hidden="true" />
             <h2 className="text-base font-bold text-[#162A47]">
@@ -1195,7 +1336,7 @@ export function ContentQueueView({
             <p className="text-sm text-[#475569] max-w-md mx-auto">
               {items.length === 0
                 ? 'Jalankan One-Click Campaign Generator, SEO Studio, atau Closed-Loop Analyst lalu klik "Ke Queue", atau buat entri manual di atas.'
-                : 'Coba ubah filter status, kanal, atau kata kunci pencarian Anda.'}
+                : 'Coba ubah filter status, tanggal, kanal, atau kata kunci pencarian Anda.'}
             </p>
           </div>
         ) : (

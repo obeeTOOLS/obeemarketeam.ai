@@ -36,8 +36,8 @@ const WORKFLOW_STEPS: Array<{
       'Susun paket kampanye penuh atau jadwal konten bulanan 12–30 slot yang seimbang antara Awareness, Engagement, Social Proof, dan Conversion.',
     howTo: [
       'Di Campaign Studio: tulis 1 tujuan kampanye untuk memicu Orchestrator → Researcher (+ Google Search) → Copywriter → Performance Ads, lalu revisi satuan via Refine/Revise.',
-      'Di Content Queue → tab Kalender 30 Hari AI: pilih tema, tanggal mulai, dan jumlah slot, lalu generate kalender otomatis.',
-      'Klik "1-Klik Poster & Masuk Queue" agar seluruh slot kalender langsung dibuatkan poster .JPEG sesuai Brand Guideline.',
+      'Di Content Queue → tab Kalender 30 Hari AI: pilih tema, tanggal mulai, dan jumlah slot, lalu klik "1-Klik Poster & Masuk Queue" agar seluruh slot langsung masuk antrean beserta posternya.',
+      'Gunakan tombol "Kalender Bulanan" (Senin–Minggu) serta filter cepat "Hari Ini / 7 Hari Ke Depan" di Content Queue untuk memantau jadwal lintas semua klien, pindah tanggal lewat drag & drop (atau tombol Pindah Tanggal di HP/Tablet), dan isi celah hari kosong 1 klik.',
     ],
     actionLabel: 'Buka Campaign Studio',
     targetTab: 'campaign',
