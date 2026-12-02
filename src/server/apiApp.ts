@@ -1,3 +1,4 @@
+import { put } from '@vercel/blob';
 import { randomUUID } from 'crypto';
 import { lookup as dnsLookup } from 'dns/promises';
 import express, { type Express, type Request, type Response } from 'express';
@@ -319,8 +320,33 @@ export function createApiApp(): Express {
         return;
       }
 
-      await mkdir(MEDIA_DIR, { recursive: true });
       const filename = `${randomUUID()}.${detected.ext}`;
+      const safeRatio =
+        typeof aspectRatio === 'string' && VALID_ASPECT_RATIOS.has(aspectRatio)
+          ? aspectRatio
+          : '1:1';
+
+      // Prefer permanent public Vercel Blob CDN when configured (prevents /tmp 404s on Vercel Serverless)
+      if (process.env.BLOB_READ_WRITE_TOKEN) {
+        const blob = await put(`marketeam-media/${filename}`, buffer, {
+          access: 'public',
+          contentType: detected.mimeType,
+          addRandomSuffix: false,
+        });
+        res.json({
+          data: {
+            imageUrl: blob.url,
+            relativeUrl: blob.url,
+            mimeType: detected.mimeType,
+            aspectRatio: safeRatio,
+            sizeBytes: buffer.length,
+          },
+          model: 'vercel-blob',
+        });
+        return;
+      }
+
+      await mkdir(MEDIA_DIR, { recursive: true });
       const targetPath = path.resolve(MEDIA_DIR, filename);
       if (!targetPath.startsWith(MEDIA_DIR + path.sep)) {
         res.status(400).json({ error: 'Nama file media tidak valid.' });
@@ -330,10 +356,6 @@ export function createApiApp(): Express {
       await writeFile(targetPath, buffer);
       void pruneOldMediaFiles();
 
-      const safeRatio =
-        typeof aspectRatio === 'string' && VALID_ASPECT_RATIOS.has(aspectRatio)
-          ? aspectRatio
-          : '1:1';
       const baseUrl = getPublicBaseUrl(req);
       const relativeUrl = `/api/media/${filename}`;
 
