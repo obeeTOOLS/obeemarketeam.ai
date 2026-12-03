@@ -14,6 +14,9 @@ import {
   type CampaignMetricsInput,
   type CarouselSlideDraft,
   type ContentCalendarOutput,
+  type ContentEvidenceAngle,
+  type ContentEvidencePack,
+  type ContentEvidencePoint,
   type ContentRepurposeOutput,
   type ContentStrategyOutput,
   type DrivePhotoCandidate,
@@ -55,6 +58,7 @@ import {
   brandDocumentIngestSchema,
   carouselSlidesSchema,
   contentCalendarSchema,
+  contentEvidencePackSchema,
   contentRepurposeSchema,
   drivePhotoRecommendSchema,
   guardrailCheckSchema,
@@ -821,13 +825,291 @@ export async function runMarketResearcher(params: {
   };
 }
 
+function normalizeEvidenceAngle(raw?: string): ContentEvidenceAngle {
+  if (raw === 'opinion-review') return 'opinion-review';
+  if (raw === 'data-education') return 'data-education';
+  if (raw === 'comparison') return 'comparison';
+  return 'balanced';
+}
+
+function evidenceAngleDirective(angle: ContentEvidenceAngle): string {
+  if (angle === 'opinion-review') {
+    return 'CONTENT ANGLE: OPINION / REVIEW / COMMENTARY — React directly to the key points from the reference URL(s) with a sharp, credible practitioner POV, backed by the verified data points so the opinion feels authoritative rather than baseless.';
+  }
+  if (angle === 'data-education') {
+    return 'CONTENT ANGLE: DATA-BACKED EDUCATION — Open hooks and structure core lessons around the verified statistics and real benchmarks below so the audience saves and shares the content as credible reference material.';
+  }
+  if (angle === 'comparison') {
+    return 'CONTENT ANGLE: COMPARATIVE BREAKDOWN (A vs B / MYTH vs FACT / BEFORE vs AFTER) — Highlight clear contrasts grounded in the verified comparative benchmarks and source highlights below.';
+  }
+  return 'CONTENT ANGLE: BALANCED — Naturally weave key takeaways from the reference URL(s) and verified comparative data points into hooks, arguments, and proof sections.';
+}
+
+async function buildContentEvidencePack(params: {
+  brand: BrandBrain;
+  topic: string;
+  referenceUrls?: string[];
+  includeDataComparison?: boolean;
+  evidenceAngle?: ContentEvidenceAngle;
+  marketRegion?: string;
+  language: OutputLanguage;
+}): Promise<ContentEvidencePack | undefined> {
+  const refUrls = Array.isArray(params.referenceUrls)
+    ? Array.from(new Set(params.referenceUrls.map((u) => u.trim()).filter(Boolean))).slice(0, 3)
+    : [];
+  const wantStats = Boolean(params.includeDataComparison);
+
+  if (refUrls.length === 0 && !wantStats) {
+    return undefined;
+  }
+
+  const angle = normalizeEvidenceAngle(params.evidenceAngle);
+  const region = params.marketRegion?.trim() || (params.language === 'id' ? 'Indonesia' : 'Global');
+  const yearNow = new Date().getFullYear();
+
+  const urlTask =
+    refUrls.length > 0
+      ? invokeGroundedGeneration({
+          tool: 'urlContext',
+          totalBudgetMs: 11_000,
+          contents: [
+            `Read the following reference URL(s) carefully to enrich content creation for brand "${params.brand.brandName}" (${params.brand.industryNiche}) on the topic "${params.topic}":`,
+            ...refUrls.map((u, idx) => `${idx + 1}. ${u}`),
+            '',
+            'Extract strictly what is actually written on those pages:',
+            '- Main thesis, news update, review verdict, or core arguments worth commenting on',
+            '- Specific facts, dates, metrics, or product/industry details mentioned',
+            '- Controversial points, strengths/weaknesses, or discussion hooks for an insightful commentary',
+            `Respond clearly in ${languageLabel(params.language)}. Do NOT fabricate content if a page is unreachable.`,
+          ].join('\n'),
+        })
+      : Promise.resolve({ text: '', sources: [] as GroundingSource[] });
+
+  const searchTask = wantStats
+    ? invokeGroundedGeneration({
+        tool: 'googleSearch',
+        totalBudgetMs: 11_500,
+        contents: [
+          `Find real, verifiable statistics, survey data, market benchmarks, or factual comparisons relevant to "${params.topic}" in the "${params.brand.industryNiche}" industry (Target market: ${region}, prioritize recent ${yearNow - 1}–${yearNow} data).`,
+          `Focus on credible comparative numbers or documented facts that strengthen educational, opinion, or review content so it is NOT treated as mere assumption.`,
+          'For every data point found, state the EXACT number/fact, the comparison/benchmark context, the publisher/source name, and the year. NEVER invent statistics if exact numbers are unavailable.',
+          `Summarize concisely in ${languageLabel(params.language)}.`,
+        ].join('\n'),
+      })
+    : Promise.resolve({ text: '', sources: [] as GroundingSource[] });
+
+  const [urlResult, initialSearchResult] = await Promise.all([urlTask, searchTask]);
+
+  let searchResult = initialSearchResult;
+  // Fallback Google Search if user passed reference URLs but urlContext returned empty/thin and search didn't run yet
+  if (refUrls.length > 0 && urlResult.text.length < 120 && !wantStats) {
+    searchResult = await invokeGroundedGeneration({
+      tool: 'googleSearch',
+      totalBudgetMs: 9_000,
+      contents: [
+        `Search for public coverage, summary, and verified facts about these reference URL(s) and topic "${params.topic}":`,
+        ...refUrls.map((u, idx) => `${idx + 1}. ${u}`),
+        `Summarize key factual takeaways and any verifiable figures in ${languageLabel(params.language)}.`,
+      ].join('\n'),
+    });
+  }
+
+  const combinedSourcesMap = new Map<string, GroundingSource>();
+  for (const src of [...urlResult.sources, ...searchResult.sources]) {
+    if (src.uri && !combinedSourcesMap.has(src.uri)) {
+      combinedSourcesMap.set(src.uri, src);
+    }
+  }
+  for (const u of refUrls) {
+    if (!combinedSourcesMap.has(u)) {
+      let hostLabel = u;
+      try {
+        hostLabel = new URL(u).hostname.replace(/^www\./, '');
+      } catch {
+        // keep raw
+      }
+      combinedSourcesMap.set(u, { title: `Referensi: ${hostLabel}`, uri: u });
+    }
+  }
+  const sources = Array.from(combinedSourcesMap.values()).slice(0, 8);
+
+  const hasUrlText = urlResult.text.trim().length > 0;
+  const hasSearchText = searchResult.text.trim().length > 0;
+
+  if (!hasUrlText && !hasSearchText) {
+    return {
+      status: 'fallback_model_knowledge',
+      angle,
+      summary:
+        params.language === 'id'
+          ? 'Pencarian live web atau pembacaan URL sementara tidak mengembalikan data tambahan; konten tetap ditulis tanpa mengarang angka statistik.'
+          : 'Live web search or URL retrieval did not return additional data; content was crafted without fabricating statistics.',
+      sourceUrlHighlights: [],
+      dataPoints: [],
+      sources,
+      referenceUrlsUsed: refUrls,
+    };
+  }
+
+  const rawEvidenceNotes = [
+    hasUrlText ? `=== REFERENCE URL CONTEXT FINDINGS ===\n${urlResult.text.slice(0, 4500)}` : '',
+    hasSearchText
+      ? `=== GOOGLE SEARCH COMPARATIVE & STATISTICAL FINDINGS ===\n${searchResult.text.slice(0, 4500)}`
+      : '',
+    sources.length > 0
+      ? `=== AVAILABLE VERIFIED SOURCE URLS ===\n${sources.map((s) => `- ${s.title}: ${s.uri}`).join('\n')}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  let structured: {
+    summary: string;
+    sourceUrlHighlights: string[];
+    dataPoints: ContentEvidencePoint[];
+  } = {
+    summary: '',
+    sourceUrlHighlights: [],
+    dataPoints: [],
+  };
+
+  try {
+    structured = await generateStructuredJson<{
+      summary: string;
+      sourceUrlHighlights: string[];
+      dataPoints: ContentEvidencePoint[];
+    }>({
+      agent: 'researcher',
+      model: FALLBACK_LITE_MODEL,
+      thinkingLevelOverride: ThinkingLevel.LOW,
+      primaryTimeoutMs: 14_000,
+      fallbackTimeoutMs: 12_000,
+      totalBudgetMs: 22_000,
+      systemInstruction: [
+        'You are a strict Fact-Checking Research Editor structuring raw URL Context & Google Search notes into a clean Evidence Pack for marketing copywriters.',
+        'ABSOLUTE ANTI-HALLUCINATION RULES:',
+        '1. Extract ONLY statistics, percentages, benchmarks, and facts that are EXPLICITLY supported by the raw findings provided below.',
+        '2. NEVER invent numbers, survey percentages, years, or publisher names that are not present in the raw findings.',
+        '3. If no exact numeric statistics appear in the raw findings, extract factual comparative insights (qualitative contrast backed by the sources) or return fewer dataPoints rather than fabricating numbers.',
+        '4. Attach sourceUrl strictly from the AVAILABLE VERIFIED SOURCE URLS list when matching (otherwise empty string "").',
+        `5. Write all fields in ${languageLabel(params.language)}.`,
+      ].join('\n'),
+      userPrompt: [
+        `TOPIC: ${params.topic}`,
+        `BRAND NICHE: ${params.brand.industryNiche}`,
+        `REQUESTED ANGLE: ${angle}`,
+        rawEvidenceNotes,
+      ].join('\n\n'),
+      schema: contentEvidencePackSchema,
+    });
+  } catch {
+    // Graceful fallback using raw grounded summary text if structuring fails
+    structured = {
+      summary: (searchResult.text || urlResult.text).slice(0, 320),
+      sourceUrlHighlights: hasUrlText ? [urlResult.text.slice(0, 260)] : [],
+      dataPoints: [],
+    };
+  }
+
+  const status: ContentEvidencePack['status'] =
+    hasSearchText ? 'live_search' : hasUrlText ? 'url_only' : 'fallback_model_knowledge';
+
+  const cleanDataPoints: ContentEvidencePoint[] = Array.isArray(structured.dataPoints)
+    ? structured.dataPoints
+        .filter((p) => p && typeof p.metricOrFact === 'string' && p.metricOrFact.trim())
+        .slice(0, 5)
+        .map((p) => ({
+          metricOrFact: p.metricOrFact.trim().slice(0, 260),
+          comparisonContext: (p.comparisonContext || '').trim().slice(0, 280),
+          sourceName: (p.sourceName || 'Sumber Web').trim().slice(0, 120),
+          sourceUrl:
+            typeof p.sourceUrl === 'string' && /^https?:\/\//i.test(p.sourceUrl.trim())
+              ? p.sourceUrl.trim().slice(0, 400)
+              : undefined,
+          yearOrPeriod: (p.yearOrPeriod || '').trim().slice(0, 40) || undefined,
+        }))
+    : [];
+
+  return {
+    status,
+    angle,
+    summary: (structured.summary || '').trim().slice(0, 420),
+    sourceUrlHighlights: cleanStringList(structured.sourceUrlHighlights, 5, 260),
+    dataPoints: cleanDataPoints,
+    sources,
+    referenceUrlsUsed: refUrls,
+  };
+}
+
+function formatEvidencePackForPrompt(pack?: ContentEvidencePack): string {
+  if (!pack) return '';
+  if (
+    pack.status === 'fallback_model_knowledge' &&
+    pack.sourceUrlHighlights.length === 0 &&
+    pack.dataPoints.length === 0
+  ) {
+    return [
+      '=== GROUNDING NOTE ===',
+      'Live web/URL retrieval did not return additional numbers for this run. Do NOT fabricate fake percentages or fake survey citations; rely on Brand Brain knowledge and real-world qualitative reasoning.',
+      '=== END GROUNDING NOTE ===',
+    ].join('\n');
+  }
+
+  const lines: string[] = [
+    '=== VERIFIED REFERENCE URL & COMPARATIVE DATA EVIDENCE PACK (GROUNDED) ===',
+    evidenceAngleDirective(pack.angle),
+    pack.summary ? `Executive Synthesis: ${pack.summary}` : '',
+  ];
+
+  if (pack.sourceUrlHighlights.length > 0) {
+    lines.push(
+      'KEY TAKEAWAYS FROM USER REFERENCE URL(S):',
+      ...pack.sourceUrlHighlights.map((h, i) => `${i + 1}. ${h}`)
+    );
+  }
+
+  if (pack.dataPoints.length > 0) {
+    lines.push(
+      'VERIFIED STATISTICS & COMPARATIVE BENCHMARKS (CITE NATURALLY TO STRENGTHEN CREDIBILITY):',
+      ...pack.dataPoints.map(
+        (d, i) =>
+          `${i + 1}. [${d.sourceName}${d.yearOrPeriod ? ` ${d.yearOrPeriod}` : ''}] ${d.metricOrFact}${d.comparisonContext ? ` — Comparative Context: ${d.comparisonContext}` : ''}`
+      )
+    );
+  }
+
+  lines.push(
+    'STRICT CITATION & ANTI-HALLUCINATION RULES:',
+    '- Weave relevant reference URL insights and verified data points naturally into hooks, body arguments, comparisons, or educational breakdowns so the content reads as evidence-backed authority rather than baseless opinion.',
+    '- Whenever citing a statistic or finding, include brief inline attribution (e.g., "Menurut [SourceName]..." or "(Sumber: [SourceName])").',
+    '- NEVER invent, exaggerate, or alter statistics beyond what is explicitly listed in this Evidence Pack.',
+    '=== END EVIDENCE PACK ==='
+  );
+
+  return lines.filter(Boolean).join('\n');
+}
+
 export async function runContentCopywriter(params: {
   brand: BrandBrain;
   goal: string;
   orchestratorBrief?: OrchestratorBrief;
   marketResearch?: MarketResearchOutput;
+  referenceUrls?: string[];
+  includeDataComparison?: boolean;
+  evidenceAngle?: ContentEvidenceAngle;
+  marketRegion?: string;
   language: OutputLanguage;
 }): Promise<ContentStrategyOutput> {
+  const evidencePack = await buildContentEvidencePack({
+    brand: params.brand,
+    topic: params.goal,
+    referenceUrls: params.referenceUrls,
+    includeDataComparison: params.includeDataComparison,
+    evidenceAngle: params.evidenceAngle,
+    marketRegion: params.marketRegion,
+    language: params.language,
+  });
+
   const systemInstruction = buildSystemInstruction('copywriter', params.brand, params.language);
   const userPrompt = [
     `CAMPAIGN GOAL: ${params.goal}`,
@@ -837,6 +1119,7 @@ export async function runContentCopywriter(params: {
     params.marketResearch
       ? `MARKET RESEARCH INSIGHTS:\n${JSON.stringify(params.marketResearch, null, 2)}`
       : '',
+    formatEvidencePackForPrompt(evidencePack),
     '',
     'EXECUTION ALIGNMENT RULES:',
     '- Align each piece with the Orchestrator Brief funnelMap, messagingPillars, and campaignGuardrails (strictly follow doEmphasize and avoidAngles).',
@@ -850,13 +1133,15 @@ export async function runContentCopywriter(params: {
     .filter(Boolean)
     .join('\n\n');
 
-  return generateStructuredJson<ContentStrategyOutput>({
+  const copyOutput = await generateStructuredJson<ContentStrategyOutput>({
     agent: 'copywriter',
     model: AGENT_MODELS.copywriter,
     systemInstruction,
     userPrompt,
     schema: AGENT_RESPONSE_SCHEMAS.copywriter,
   });
+
+  return evidencePack ? { ...copyOutput, evidencePack } : copyOutput;
 }
 
 export async function runPerformanceAds(params: {
@@ -906,9 +1191,23 @@ export async function runSeoWriter(params: {
   outputFormat?: SeoOutputFormat;
   sourceQueueDraft?: SeoSourceQueueDraft;
   reframeAuthority?: boolean;
+  referenceUrls?: string[];
+  includeDataComparison?: boolean;
+  evidenceAngle?: ContentEvidenceAngle;
+  marketRegion?: string;
   language: OutputLanguage;
 }): Promise<SeoContentOutput> {
   const format: SeoOutputFormat = params.outputFormat ?? 'blog-article';
+  const evidencePack = await buildContentEvidencePack({
+    brand: params.brand,
+    topic: `${params.seedKeyword} (${params.searchIntent})`,
+    referenceUrls: params.referenceUrls,
+    includeDataComparison: params.includeDataComparison,
+    evidenceAngle: params.evidenceAngle,
+    marketRegion: params.marketRegion,
+    language: params.language,
+  });
+
   const systemInstruction = buildSystemInstruction('seo', params.brand, params.language);
 
   const sourceDraftBlock = params.sourceQueueDraft
@@ -955,6 +1254,7 @@ export async function runSeoWriter(params: {
     params.campaignContext ? `CAMPAIGN CONTEXT: ${params.campaignContext}` : '',
     sourceDraftBlock,
     authorityReframerBlock,
+    formatEvidencePackForPrompt(evidencePack),
     '',
     formatDirective,
   ]
@@ -972,6 +1272,7 @@ export async function runSeoWriter(params: {
   return {
     ...result,
     outputFormat: format,
+    evidencePack,
   };
 }
 
@@ -1552,6 +1853,10 @@ export async function runContentCalendarGenerator(params: {
   totalSlots: number;
   channels: string[];
   campaignContext?: string;
+  referenceUrls?: string[];
+  includeDataComparison?: boolean;
+  evidenceAngle?: ContentEvidenceAngle;
+  marketRegion?: string;
   language: OutputLanguage;
 }): Promise<ContentCalendarOutput> {
   const safeSlots = Math.max(8, Math.min(30, Math.round(params.totalSlots || 15)));
@@ -1560,6 +1865,17 @@ export async function runContentCalendarGenerator(params: {
   const datePlan = buildCalendarDateSequence(params.startDate, safeSlots);
   const personalMode = isPersonalBrand(params.brand);
   const pillarPlan = assignCalendarPillars(safeSlots, personalMode);
+
+  const evidencePack = await buildContentEvidencePack({
+    brand: params.brand,
+    topic: params.monthTheme,
+    referenceUrls: params.referenceUrls,
+    includeDataComparison: params.includeDataComparison,
+    evidenceAngle: params.evidenceAngle,
+    marketRegion: params.marketRegion,
+    language: params.language,
+  });
+  const evidencePromptBlock = formatEvidencePackForPrompt(evidencePack);
 
   const enrichedPlan = datePlan.map((row, idx) => ({
     ...row,
@@ -1605,6 +1921,7 @@ export async function runContentCalendarGenerator(params: {
       const userPrompt = [
         `MONTHLY THEME / GOAL: ${params.monthTheme}`,
         params.campaignContext ? `ACTIVE CAMPAIGN CONTEXT:\n${params.campaignContext}` : '',
+        evidencePromptBlock,
         `ACTIVE CHANNELS: ${safeChannels.join(', ')}`,
         phaseNote,
         `EXACT NUMBER OF SLOTS TO GENERATE IN THIS BATCH: ${chunk.length}`,
@@ -1671,6 +1988,7 @@ export async function runContentCalendarGenerator(params: {
       conversion: countPillar('conver') || countPillar('promo'),
     },
     slots: normalizedSlots,
+    evidencePack,
   };
 }
 

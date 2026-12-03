@@ -17,11 +17,17 @@ import { buildQueueItemFromSeo } from '../lib/exporters';
 import type {
   BrandBrain,
   CampaignKit,
+  ContentEvidenceAngle,
   ContentQueueItem,
   OutputLanguage,
   SeoContentOutput,
   SeoOutputFormat,
 } from '../shared/marketingTypes';
+import {
+  ContentEvidencePackCard,
+  ContentSourceGroundingControl,
+  parseContentReferenceUrls,
+} from './ContentGroundingPanels';
 import { RefineBar } from './RefineBar';
 import { TeleprompterModal } from './TeleprompterModal';
 
@@ -182,6 +188,12 @@ export function SeoStudioView({
   });
   const [searchIntent, setSearchIntent] = useState(INTENT_OPTIONS[0]);
   const [language, setLanguage] = useState<OutputLanguage>(activeBrand.defaultLanguage);
+  const [referenceUrlsText, setReferenceUrlsText] = useState('');
+  const [includeDataComparison, setIncludeDataComparison] = useState(false);
+  const [evidenceAngle, setEvidenceAngle] = useState<ContentEvidenceAngle>('balanced');
+  const [marketRegion, setMarketRegion] = useState(
+    activeBrand.defaultLanguage === 'en' ? 'Global' : 'Indonesia'
+  );
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<SeoContentOutput | null>(
@@ -224,6 +236,7 @@ export function SeoStudioView({
       setSeedKeyword(deriveDefaultSeedKeyword(activeBrand, sourceCampaign));
     }
     setLanguage(activeBrand.defaultLanguage);
+    setMarketRegion(activeBrand.defaultLanguage === 'en' ? 'Global' : 'Indonesia');
     setError(null);
     setRevisionError(null);
     setRevisionCount(0);
@@ -287,6 +300,10 @@ export function SeoStudioView({
             }
           : undefined,
         language,
+        referenceUrls: parseContentReferenceUrls(referenceUrlsText),
+        includeDataComparison,
+        evidenceAngle,
+        marketRegion: marketRegion.trim() || undefined,
       });
       setResult(res.data);
       setSyncedFromCampaignName(null);
@@ -319,7 +336,11 @@ export function SeoStudioView({
         feedback,
         campaignContext: `Seed Keyword: ${seedKeyword}, Search Intent: ${searchIntent}, Target Format: ${activeFormat}`,
       });
-      setResult({ ...res.data, outputFormat: activeFormat });
+      setResult({
+        ...res.data,
+        outputFormat: activeFormat,
+        evidencePack: res.data.evidencePack ?? result.evidencePack,
+      });
       setRevisionCount((c) => c + 1);
       onNotify('Revisi naskah selesai diterapkan.');
     } catch (err) {
@@ -590,6 +611,19 @@ export function SeoStudioView({
             </div>
           </div>
 
+          <ContentSourceGroundingControl
+            idPrefix="seo"
+            referenceUrlsText={referenceUrlsText}
+            onReferenceUrlsChange={setReferenceUrlsText}
+            includeDataComparison={includeDataComparison}
+            onIncludeDataComparisonChange={setIncludeDataComparison}
+            evidenceAngle={evidenceAngle}
+            onEvidenceAngleChange={setEvidenceAngle}
+            marketRegion={marketRegion}
+            onMarketRegionChange={setMarketRegion}
+            disabled={isGenerating}
+          />
+
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
             <div className="flex items-center gap-1 p-1 bg-[#F7F3EC] border border-[#E6DFD5] rounded-lg h-10">
               <button
@@ -710,6 +744,10 @@ export function SeoStudioView({
               </button>
             </div>
           </div>
+
+          {result.evidencePack && (
+            <ContentEvidencePackCard evidencePack={result.evidencePack} />
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div>

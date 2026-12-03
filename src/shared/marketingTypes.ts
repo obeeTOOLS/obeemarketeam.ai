@@ -469,10 +469,40 @@ export interface LandingPageCopy {
   primaryCta: string;
 }
 
+export type ContentEvidenceAngle =
+  | 'balanced'
+  | 'opinion-review'
+  | 'data-education'
+  | 'comparison';
+
+export interface ContentEvidencePoint {
+  metricOrFact: string;
+  comparisonContext: string;
+  sourceName: string;
+  sourceUrl?: string;
+  yearOrPeriod?: string;
+}
+
+export type ContentEvidenceStatus =
+  | 'live_search'
+  | 'url_only'
+  | 'fallback_model_knowledge';
+
+export interface ContentEvidencePack {
+  status: ContentEvidenceStatus;
+  angle: ContentEvidenceAngle;
+  summary: string;
+  sourceUrlHighlights: string[];
+  dataPoints: ContentEvidencePoint[];
+  sources: GroundingSource[];
+  referenceUrlsUsed: string[];
+}
+
 export interface ContentStrategyOutput {
   socialPosts: SocialPostItem[];
   emailSequence: EmailSequenceItem[];
   landingPage: LandingPageCopy;
+  evidencePack?: ContentEvidencePack;
 }
 
 export interface MetaAdVariation {
@@ -535,6 +565,7 @@ export interface SeoContentOutput {
   };
   outline: string[];
   fullArticleMarkdown: string;
+  evidencePack?: ContentEvidencePack;
 }
 
 export interface CampaignMetricsInput {
@@ -979,6 +1010,7 @@ export interface ContentCalendarOutput {
     conversion: number;
   };
   slots: CalendarSlot[];
+  evidencePack?: ContentEvidencePack;
 }
 
 export type WebhookProvider = 'make' | 'n8n' | 'zapier' | 'custom';

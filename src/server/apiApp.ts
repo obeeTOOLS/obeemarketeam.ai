@@ -55,6 +55,7 @@ import {
   type BrandKnowledgeDocCategory,
   type CampaignAnalysisOutput,
   type CampaignMetricsInput,
+  type ContentEvidenceAngle,
   type DrivePhotoCandidate,
   type OrganicMetricsInput,
   type OutputLanguage,
@@ -888,9 +889,37 @@ export function createApiApp(): Express {
     }
   });
 
+  const sanitizeContentReferenceUrls = (raw: unknown): string[] =>
+    Array.isArray(raw)
+      ? Array.from(
+          new Set(
+            raw
+              .map((u) => sanitizePublicUrl(u))
+              .filter((u): u is string => Boolean(u))
+          )
+        ).slice(0, 3)
+      : [];
+
+  const normalizeContentEvidenceAngle = (raw: unknown): ContentEvidenceAngle => {
+    if (raw === 'opinion-review' || raw === 'data-education' || raw === 'comparison') {
+      return raw;
+    }
+    return 'balanced';
+  };
+
   app.post('/api/agents/copywriter', async (req: Request, res: Response) => {
     try {
-      const { brand, goal, orchestratorBrief, marketResearch, language } = req.body ?? {};
+      const {
+        brand,
+        goal,
+        orchestratorBrief,
+        marketResearch,
+        referenceUrls,
+        includeDataComparison,
+        evidenceAngle,
+        marketRegion,
+        language,
+      } = req.body ?? {};
       if (!isValidBrand(brand)) {
         res.status(400).json({ error: 'Brand Brain configuration is required.' });
         return;
@@ -904,6 +933,13 @@ export function createApiApp(): Express {
         goal: goal.trim(),
         orchestratorBrief,
         marketResearch,
+        referenceUrls: sanitizeContentReferenceUrls(referenceUrls),
+        includeDataComparison: Boolean(includeDataComparison),
+        evidenceAngle: normalizeContentEvidenceAngle(evidenceAngle),
+        marketRegion:
+          typeof marketRegion === 'string' && marketRegion.trim()
+            ? marketRegion.trim().slice(0, 80)
+            : undefined,
         language: normalizeLanguage(language),
       });
       res.json({ data, model: AGENT_MODELS.copywriter });
@@ -947,6 +983,10 @@ export function createApiApp(): Express {
         outputFormat,
         sourceQueueDraft,
         reframeAuthority,
+        referenceUrls,
+        includeDataComparison,
+        evidenceAngle,
+        marketRegion,
         language,
       } = req.body ?? {};
       if (!isValidBrand(brand)) {
@@ -995,6 +1035,13 @@ export function createApiApp(): Express {
         outputFormat: normalizedFormat,
         sourceQueueDraft: normalizedDraft,
         reframeAuthority: Boolean(reframeAuthority),
+        referenceUrls: sanitizeContentReferenceUrls(referenceUrls),
+        includeDataComparison: Boolean(includeDataComparison),
+        evidenceAngle: normalizeContentEvidenceAngle(evidenceAngle),
+        marketRegion:
+          typeof marketRegion === 'string' && marketRegion.trim()
+            ? marketRegion.trim().slice(0, 80)
+            : undefined,
         language: normalizeLanguage(language),
       });
       res.json({ data, model: AGENT_MODELS.seo });
@@ -1453,8 +1500,19 @@ export function createApiApp(): Express {
 
   app.post('/api/agents/calendar', async (req: Request, res: Response) => {
     try {
-      const { brand, monthTheme, startDate, totalSlots, channels, campaignContext, language } =
-        req.body ?? {};
+      const {
+        brand,
+        monthTheme,
+        startDate,
+        totalSlots,
+        channels,
+        campaignContext,
+        referenceUrls,
+        includeDataComparison,
+        evidenceAngle,
+        marketRegion,
+        language,
+      } = req.body ?? {};
       if (!isValidBrand(brand)) {
         res.status(400).json({ error: 'Brand Brain configuration is required.' });
         return;
@@ -1474,6 +1532,13 @@ export function createApiApp(): Express {
         totalSlots: Number(totalSlots) || 15,
         channels: safeChannels,
         campaignContext: typeof campaignContext === 'string' ? campaignContext : undefined,
+        referenceUrls: sanitizeContentReferenceUrls(referenceUrls),
+        includeDataComparison: Boolean(includeDataComparison),
+        evidenceAngle: normalizeContentEvidenceAngle(evidenceAngle),
+        marketRegion:
+          typeof marketRegion === 'string' && marketRegion.trim()
+            ? marketRegion.trim().slice(0, 80)
+            : undefined,
         language: normalizeLanguage(language),
       });
       res.json({ data, model: AGENT_MODELS.copywriter });

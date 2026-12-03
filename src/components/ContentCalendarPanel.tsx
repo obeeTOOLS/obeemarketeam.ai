@@ -8,9 +8,15 @@ import type {
   CalendarSlot,
   CampaignKit,
   ContentCalendarOutput,
+  ContentEvidenceAngle,
   ContentQueueItem,
   OutputLanguage,
 } from '../shared/marketingTypes';
+import {
+  ContentEvidencePackCard,
+  ContentSourceGroundingControl,
+  parseContentReferenceUrls,
+} from './ContentGroundingPanels';
 
 interface ContentCalendarPanelProps {
   activeBrand: BrandBrain;
@@ -117,6 +123,12 @@ export function ContentCalendarPanel({
     'Email',
   ]);
   const [language, setLanguage] = useState<OutputLanguage>(activeBrand.defaultLanguage);
+  const [referenceUrlsText, setReferenceUrlsText] = useState('');
+  const [includeDataComparison, setIncludeDataComparison] = useState(false);
+  const [evidenceAngle, setEvidenceAngle] = useState<ContentEvidenceAngle>('balanced');
+  const [marketRegion, setMarketRegion] = useState(
+    activeBrand.defaultLanguage === 'en' ? 'Global' : 'Indonesia'
+  );
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [weekFilter, setWeekFilter] = useState<number>(0); // 0 = All weeks
@@ -126,6 +138,7 @@ export function ContentCalendarPanel({
   useEffect(() => {
     setMonthTheme(defaultThemeForBrand(activeBrand, latestBrandCampaign));
     setLanguage(activeBrand.defaultLanguage);
+    setMarketRegion(activeBrand.defaultLanguage === 'en' ? 'Global' : 'Indonesia');
     setWeekFilter(0);
     setError(null);
     setQueuedSlotKeys({});
@@ -170,6 +183,10 @@ export function ContentCalendarPanel({
         channels: selectedChannels,
         campaignContext,
         language,
+        referenceUrls: parseContentReferenceUrls(referenceUrlsText),
+        includeDataComparison,
+        evidenceAngle,
+        marketRegion: marketRegion.trim() || undefined,
       });
 
       onSaveCalendar(activeBrand.id, res.data);
@@ -351,6 +368,19 @@ export function ContentCalendarPanel({
             </select>
           </div>
         </div>
+
+        <ContentSourceGroundingControl
+          idPrefix="cal"
+          referenceUrlsText={referenceUrlsText}
+          onReferenceUrlsChange={setReferenceUrlsText}
+          includeDataComparison={includeDataComparison}
+          onIncludeDataComparisonChange={setIncludeDataComparison}
+          evidenceAngle={evidenceAngle}
+          onEvidenceAngleChange={setEvidenceAngle}
+          marketRegion={marketRegion}
+          onMarketRegionChange={setMarketRegion}
+          disabled={isGenerating}
+        />
 
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -538,6 +568,10 @@ export function ContentCalendarPanel({
               </div>
             </div>
           </div>
+
+          {savedCalendar.evidencePack && (
+            <ContentEvidencePackCard evidencePack={savedCalendar.evidencePack} />
+          )}
 
           {/* Slot Cards Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

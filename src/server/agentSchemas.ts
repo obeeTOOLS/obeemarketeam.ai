@@ -1039,6 +1039,59 @@ export const brandDocumentIngestSchema: Schema = {
   ],
 };
 
+export const contentEvidencePackSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    summary: {
+      type: Type.STRING,
+      description:
+        '1-2 concise sentences summarizing the verified findings from the reference URL(s) and/or Google Search comparative data',
+    },
+    sourceUrlHighlights: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description:
+        'Up to 5 sharp key points, claims, news facts, or review highlights directly extracted from the provided reference URL(s). Return empty array if no reference URLs were provided.',
+    },
+    dataPoints: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          metricOrFact: {
+            type: Type.STRING,
+            description:
+              'Exact verifiable statistic, benchmark, survey finding, or documented fact strictly present in the provided research text. NEVER invent numbers or percentages.',
+          },
+          comparisonContext: {
+            type: Type.STRING,
+            description:
+              'Clear comparative takeaway (e.g. Before vs After, Method A vs Method B, or industry benchmark contrast) explaining why this data strengthens the content.',
+          },
+          sourceName: {
+            type: Type.STRING,
+            description:
+              'Publisher, report, or domain name (e.g. "DataReportal Indonesia", "Kompas.com", "McKinsey")',
+          },
+          sourceUrl: {
+            type: Type.STRING,
+            description:
+              'Exact source URL from the provided grounding sources list if available, otherwise empty string ""',
+          },
+          yearOrPeriod: {
+            type: Type.STRING,
+            description: 'Year or timeframe mentioned in the source (e.g. "2025", "Q4 2025", or empty string "")',
+          },
+        },
+        required: ['metricOrFact', 'comparisonContext', 'sourceName', 'sourceUrl', 'yearOrPeriod'],
+      },
+      description:
+        'Up to 5 verified statistical or comparative proof points strictly backed by the grounding research.',
+    },
+  },
+  required: ['summary', 'sourceUrlHighlights', 'dataPoints'],
+};
+
 export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   orchestrator: orchestratorBriefSchema,
   researcher: marketResearchSchema,

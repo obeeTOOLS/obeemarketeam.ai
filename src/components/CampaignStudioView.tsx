@@ -47,6 +47,7 @@ import {
   type AgentKey,
   type BrandBrain,
   type CampaignKit,
+  type ContentEvidenceAngle,
   type ContentQueueItem,
   type ContentStrategyOutput,
   type MarketResearchOutput,
@@ -58,6 +59,7 @@ import {
   type SeoContentOutput,
   type StepStatus,
 } from '../shared/marketingTypes';
+import { ContentEvidencePackCard } from './ContentGroundingPanels';
 import { RefineBar } from './RefineBar';
 
 interface CampaignStudioViewProps {
@@ -118,6 +120,8 @@ export function CampaignStudioView({
   const [referenceUrlsText, setReferenceUrlsText] = useState(
     activeKit?.marketResearch?.referenceUrls?.join(', ') || ''
   );
+  const [includeDataComparison, setIncludeDataComparison] = useState(false);
+  const [evidenceAngle, setEvidenceAngle] = useState<ContentEvidenceAngle>('balanced');
   const [usePerformanceMemory, setUsePerformanceMemory] = useState(true);
 
   const [isPipelineRunning, setIsPipelineRunning] = useState(false);
@@ -382,6 +386,10 @@ export function CampaignStudioView({
         orchestratorBrief: workingKit.orchestratorBrief,
         marketResearch: workingKit.marketResearch,
         language,
+        referenceUrls: parsedRefUrls,
+        includeDataComparison,
+        evidenceAngle,
+        marketRegion: cleanRegion,
       });
       workingKit = { ...workingKit, contentStrategy: copyRes.data };
       onUpsertCampaign(workingKit);
@@ -413,6 +421,10 @@ export function CampaignStudioView({
           searchIntent: 'Commercial Investigation & Product Education',
           campaignContext: workingKit.orchestratorBrief?.corePositioning,
           language,
+          referenceUrls: parsedRefUrls,
+          includeDataComparison,
+          evidenceAngle,
+          marketRegion: cleanRegion,
         });
         workingKit = { ...workingKit, seoContent: seoRes.data };
         onUpsertCampaign(workingKit);
@@ -507,12 +519,24 @@ export function CampaignStudioView({
           });
           updated = { ...updated, marketResearch: res.data };
         } else if (step === 'copy') {
+          const retryUrls =
+            parseReferenceUrls(referenceUrlsText).length > 0
+              ? parseReferenceUrls(referenceUrlsText)
+              : updated.marketResearch?.referenceUrls;
+          const retryRegion =
+            marketRegion.trim() ||
+            updated.marketResearch?.marketRegion ||
+            (updated.language === 'id' ? 'Indonesia' : 'Global');
           const res = await requestContentCopy({
             brand: activeBrand,
             goal: updated.goal,
             orchestratorBrief: updated.orchestratorBrief,
             marketResearch: updated.marketResearch,
             language: updated.language,
+            referenceUrls: retryUrls,
+            includeDataComparison,
+            evidenceAngle,
+            marketRegion: retryRegion,
           });
           updated = { ...updated, contentStrategy: res.data };
         } else if (step === 'ads') {
@@ -526,12 +550,24 @@ export function CampaignStudioView({
           });
           updated = { ...updated, performanceAds: res.data };
         } else if (step === 'seo') {
+          const retryUrls =
+            parseReferenceUrls(referenceUrlsText).length > 0
+              ? parseReferenceUrls(referenceUrlsText)
+              : updated.marketResearch?.referenceUrls;
+          const retryRegion =
+            marketRegion.trim() ||
+            updated.marketResearch?.marketRegion ||
+            (updated.language === 'id' ? 'Indonesia' : 'Global');
           const res = await requestSeoArticle({
             brand: activeBrand,
             seedKeyword: updated.orchestratorBrief?.campaignName || updated.goal,
             searchIntent: 'Commercial Investigation & Product Education',
             campaignContext: updated.orchestratorBrief?.corePositioning,
             language: updated.language,
+            referenceUrls: retryUrls,
+            includeDataComparison,
+            evidenceAngle,
+            marketRegion: retryRegion,
           });
           updated = { ...updated, seoContent: res.data };
         }
@@ -601,7 +637,10 @@ export function CampaignStudioView({
         });
         onUpsertCampaign({
           ...activeKit,
-          contentStrategy: res.data,
+          contentStrategy: {
+            ...res.data,
+            evidencePack: res.data.evidencePack ?? activeKit.contentStrategy.evidencePack,
+          },
           revisionCounts: {
             ...activeKit.revisionCounts,
             copywriter: (activeKit.revisionCounts.copywriter ?? 0) + 1,
@@ -635,7 +674,10 @@ export function CampaignStudioView({
         });
         onUpsertCampaign({
           ...activeKit,
-          seoContent: res.data,
+          seoContent: {
+            ...res.data,
+            evidencePack: res.data.evidencePack ?? activeKit.seoContent.evidencePack,
+          },
           revisionCounts: {
             ...activeKit.revisionCounts,
             seo: (activeKit.revisionCounts.seo ?? 0) + 1,
@@ -1005,6 +1047,17 @@ export function CampaignStudioView({
             <label className="inline-flex items-center gap-2 cursor-pointer select-none">
               <input
                 type="checkbox"
+                checked={includeDataComparison}
+                disabled={isPipelineRunning}
+                onChange={(e) => setIncludeDataComparison(e.target.checked)}
+                className="w-4 h-4 rounded border-[#CBD5E1] accent-[#E87D1E]"
+              />
+              <span>Perkuat Copy &amp; SEO dengan Data Statistik &amp; Komparasi (Google Search)</span>
+            </label>
+
+            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
                 checked={includeSeo}
                 disabled={isPipelineRunning}
                 onChange={(e) => setIncludeSeo(e.target.checked)}
@@ -1013,6 +1066,29 @@ export function CampaignStudioView({
               <span>Sertakan Artikel SEO &amp; Klaster Keyword (Agent 4)</span>
             </label>
           </div>
+
+          {(includeDataComparison || parseReferenceUrls(referenceUrlsText).length > 0) && (
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 pt-2 text-xs">
+              <label
+                htmlFor="campaign-evidence-angle"
+                className="font-semibold text-[#162A47] whitespace-nowrap"
+              >
+                Sudut Pandang Referensi &amp; Data:
+              </label>
+              <select
+                id="campaign-evidence-angle"
+                disabled={isPipelineRunning}
+                value={evidenceAngle}
+                onChange={(e) => setEvidenceAngle(e.target.value as ContentEvidenceAngle)}
+                className="h-8 px-2.5 text-xs font-medium text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none sm:max-w-xs"
+              >
+                <option value="balanced">Seimbang (Auto)</option>
+                <option value="opinion-review">Ulasan &amp; Reaksi Opini</option>
+                <option value="data-education">Edukasi Berbasis Data</option>
+                <option value="comparison">Komparasi (A vs B / Mitos vs Fakta)</option>
+              </select>
+            </div>
+          )}
         </form>
       </section>
 
@@ -2017,6 +2093,10 @@ export function CampaignStudioView({
                 />
               ) : (
                 <div className="space-y-8">
+                  {activeKit.contentStrategy.evidencePack && (
+                    <ContentEvidencePackCard evidencePack={activeKit.contentStrategy.evidencePack} />
+                  )}
+
                   <div>
                     <h3 className="text-sm font-bold text-[#162A47] mb-3">
                       Social Media Scripts & Captions
@@ -2433,6 +2513,10 @@ export function CampaignStudioView({
                       <span>Kirim Artikel ke Queue</span>
                     </button>
                   </div>
+
+                  {activeKit.seoContent.evidencePack && (
+                    <ContentEvidencePackCard evidencePack={activeKit.seoContent.evidencePack} />
+                  )}
 
                   <div className="p-5 bg-[#FAF6F0]/60 border border-[#E6DFD5] rounded-xl max-h-[480px] overflow-y-auto">
                     <pre className="whitespace-pre-wrap font-sans text-sm text-[#162A47] leading-relaxed">

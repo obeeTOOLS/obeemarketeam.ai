@@ -12,6 +12,7 @@ import type {
   CampaignMetricsInput,
   CarouselSlideDraft,
   ContentCalendarOutput,
+  ContentEvidenceAngle,
   ContentQueueItem,
   ContentRepurposeOutput,
   ContentStrategyOutput,
@@ -296,6 +297,10 @@ export function requestContentCopy(params: {
   goal: string;
   orchestratorBrief?: OrchestratorBrief;
   marketResearch?: MarketResearchOutput;
+  referenceUrls?: string[];
+  includeDataComparison?: boolean;
+  evidenceAngle?: ContentEvidenceAngle;
+  marketRegion?: string;
   language: OutputLanguage;
 }) {
   return postJson<ContentStrategyOutput>('/api/agents/copywriter', params);
@@ -320,6 +325,10 @@ export function requestSeoArticle(params: {
   outputFormat?: SeoOutputFormat;
   sourceQueueDraft?: SeoSourceQueueDraft;
   reframeAuthority?: boolean;
+  referenceUrls?: string[];
+  includeDataComparison?: boolean;
+  evidenceAngle?: ContentEvidenceAngle;
+  marketRegion?: string;
   language: OutputLanguage;
 }) {
   return postJson<SeoContentOutput>('/api/agents/seo', params);
@@ -411,6 +420,10 @@ export function requestContentCalendar(params: {
   totalSlots: number;
   channels: string[];
   campaignContext?: string;
+  referenceUrls?: string[];
+  includeDataComparison?: boolean;
+  evidenceAngle?: ContentEvidenceAngle;
+  marketRegion?: string;
   language: OutputLanguage;
 }) {
   return postJson<ContentCalendarOutput>('/api/agents/calendar', params);
