@@ -1092,6 +1092,63 @@ export const contentEvidencePackSchema: Schema = {
   required: ['summary', 'sourceUrlHighlights', 'dataPoints'],
 };
 
+export const photoPromptDirectorSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    artDirectionSummary: {
+      type: Type.STRING,
+      description:
+        '1-2 concise sentences explaining the overall visual direction, lighting, and brand color alignment for the poster/slide photography.',
+    },
+    concepts: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          conceptTitle: {
+            type: Type.STRING,
+            description: 'Short catchy concept name (e.g. "Warm Editorial Cafe · Ruang Teks Atas")',
+          },
+          moodAndComposition: {
+            type: Type.STRING,
+            description:
+              'Concise explanation of camera framing, subject placement, and where negative space sits so poster text stays crisp.',
+          },
+          geminiPromptEn: {
+            type: Type.STRING,
+            description:
+              'Complete, production-ready English image generation prompt optimized for Gemini Image / Google Flow. Includes subject, setting, camera/lens, natural lighting, brand color accents, exact aspect ratio instruction, negative space placement, and strict NO TEXT / NO LETTERS / NO WATERMARK constraint.',
+          },
+          geminiPromptId: {
+            type: Type.STRING,
+            description:
+              'Complete, production-ready Bahasa Indonesia image generation prompt equivalent to geminiPromptEn, ready to paste in Gemini App.',
+          },
+          productAttachTip: {
+            type: Type.STRING,
+            description:
+              'Practical tip on whether to attach a real product/brand photo in Gemini App before pasting this prompt (or empty string "" if pure background).',
+          },
+          recommendedCropFocus: {
+            type: Type.STRING,
+            description: 'Must be one of: "top", "center", or "bottom".',
+          },
+        },
+        required: [
+          'conceptTitle',
+          'moodAndComposition',
+          'geminiPromptEn',
+          'geminiPromptId',
+          'productAttachTip',
+          'recommendedCropFocus',
+        ],
+      },
+      description: 'Exactly 3 distinct, high-craft visual concepts for the user to choose from.',
+    },
+  },
+  required: ['artDirectionSummary', 'concepts'],
+};
+
 export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   orchestrator: orchestratorBriefSchema,
   researcher: marketResearchSchema,

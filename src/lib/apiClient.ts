@@ -28,6 +28,8 @@ import type {
   OutputLanguage,
   PerformanceAdsOutput,
   PerformanceMemorySnippet,
+  PhotoPromptDirectorOutput,
+  PhotoPromptMode,
   ReelsLeadCopyOutput,
   RepurposeTargetChannel,
   SeoContentOutput,
@@ -538,5 +540,21 @@ export function requestReelsLeadCopy(params: {
 }) {
   return postJson<ReelsLeadCopyOutput>('/api/agents/reels-lead-copy', params);
 }
+
+export function requestPhotoPrompts(params: {
+  brand: BrandBrain;
+  headline: string;
+  subcopy?: string;
+  itemBody?: string;
+  channel: string;
+  aspectRatio: ImageAspectRatio;
+  mode: PhotoPromptMode;
+  layoutContext?: string;
+  customDirection?: string;
+  language: OutputLanguage;
+}) {
+  return postJson<PhotoPromptDirectorOutput>('/api/agents/photo-prompts', params);
+}
+
 
 

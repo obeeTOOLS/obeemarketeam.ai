@@ -1,6 +1,7 @@
 import { GoogleGenAI, ThinkingLevel, type Schema } from '@google/genai';
 import {
   DEFAULT_BRAND_VISUAL_IDENTITY,
+  getBrandVisualIdentity,
   isPersonalBrand,
   sanitizeHexColor,
   type AbTestRecommendation,
@@ -26,6 +27,7 @@ import {
   type GroundingSource,
   type GroundingStatus,
   type GuardrailCheckOutput,
+  type ImageAspectRatio,
   type MarketResearchOutput,
   type OrchestratorBrief,
   type OrganicMetricsInput,
@@ -33,6 +35,9 @@ import {
   type OutputLanguage,
   type PerformanceAdsOutput,
   type PerformanceMemorySnippet,
+  type PhotoPromptConcept,
+  type PhotoPromptDirectorOutput,
+  type PhotoPromptMode,
   type ReelsLeadCopyOutput,
   type RepurposeTargetChannel,
   type RepurposedAssetItem,
@@ -63,6 +68,7 @@ import {
   drivePhotoRecommendSchema,
   guardrailCheckSchema,
   organicRehookSchema,
+  photoPromptDirectorSchema,
   reelsLeadCopySchema,
   visualIdentityExtractSchema,
   visualIdentityRecommendationsSchema,
@@ -2724,5 +2730,148 @@ export async function runBrandDocumentIngest(params: {
     extractionNotes: (raw.extractionNotes || 'Ekstraksi dokumen selesai.').trim().slice(0, 500),
   };
 }
+
+function photoModeDirective(mode: PhotoPromptMode): string {
+  switch (mode) {
+    case 'product-staging':
+      return [
+        'MODE: PRODUCT STAGING (IMAGE-TO-IMAGE IN GEMINI APP / GOOGLE FLOW).',
+        'Every prompt MUST instruct the image model to keep the user-uploaded product photo 100% intact (exact shape, packaging, typography on label, proportions, and colors) while transforming ONLY the environment, tabletop surface, background depth, props, and commercial studio lighting.',
+        'Provide a clear productAttachTip telling the user to attach their real product photo before pasting the prompt.',
+      ].join(' ');
+    case 'editorial-lifestyle':
+      return [
+        'MODE: EDITORIAL LIFESTYLE / CANDID HUMAN-FIRST PHOTOGRAPHY.',
+        'Craft authentic, natural documentary/editorial photography (35mm or 50mm lens, realistic daylight, natural candid human interaction or studio BTS vibe — zero glossy plastic AI look). If the brand language is Indonesian, reflect realistic Southeast Asian / Indonesian modern urban or artisan context where appropriate.',
+      ].join(' ');
+    case 'flatlay-minimal':
+      return [
+        'MODE: MINIMALIST FLATLAY / OVERHEAD STUDIO COMPOSITION.',
+        'Craft clean top-down (90-degree overhead) or crisp minimalist tabletop photography with generous uncluttered negative space and subtle props matching the brand color palette.',
+      ].join(' ');
+    default:
+      return [
+        'MODE: POSTER BACKGROUND PHOTOGRAPHY (READY FOR TEXT OVERLAY).',
+        'Craft atmospheric, high-craft commercial photography designed specifically as a clean background behind typography overlays, with intentional negative space and smooth tonal depth so white/brand headlines stay effortlessly legible.',
+      ].join(' ');
+  }
+}
+
+function layoutSpaceDirective(layoutContext: string, aspectRatio: ImageAspectRatio): string {
+  if (layoutContext === 'reels-safe-zone' || aspectRatio === '9:16') {
+    return 'ASPECT RATIO 9:16 (Vertical Reels/Story Cover): Keep the main subject softly framed with clean breathing space in the middle band and avoid cluttered details near the bottom 25% and right edge.';
+  }
+  if (layoutContext === 'carousel-split-top') {
+    return `ASPECT RATIO ${aspectRatio} (Carousel Split-Top Photo Frame): The image will be placed in a crisp horizontal/upper photo window above a text card, so keep the key subject centered and immediately recognizable without needing large dark text space.`;
+  }
+  if (layoutContext === 'carousel-full-bg') {
+    return `ASPECT RATIO ${aspectRatio} (Carousel Full-Bleed Background): Keep the main visual subject in the upper-middle third and leave darker/softer uncluttered space in the lower half for slide typography.`;
+  }
+  return `ASPECT RATIO ${aspectRatio} (Single Poster Canvas): Compose with intentional uncluttered negative space (upper or lower third depending on the concept) so bold headline and CTA button sit cleanly without visual clutter.`;
+}
+
+export async function runPhotoPromptDirector(params: {
+  brand: BrandBrain;
+  headline: string;
+  subcopy?: string;
+  itemBody?: string;
+  channel: string;
+  aspectRatio: ImageAspectRatio;
+  mode: PhotoPromptMode;
+  layoutContext?: string;
+  customDirection?: string;
+  language: OutputLanguage;
+}): Promise<PhotoPromptDirectorOutput> {
+  const visual = getBrandVisualIdentity(params.brand);
+  const aspectRatio: ImageAspectRatio =
+    params.aspectRatio === '1:1' ||
+    params.aspectRatio === '4:5' ||
+    params.aspectRatio === '9:16' ||
+    params.aspectRatio === '16:9'
+      ? params.aspectRatio
+      : '4:5';
+  const mode: PhotoPromptMode =
+    params.mode === 'product-staging' ||
+    params.mode === 'editorial-lifestyle' ||
+    params.mode === 'flatlay-minimal'
+      ? params.mode
+      : 'poster-background';
+
+  const systemInstruction = [
+    'You are an Award-Winning Commercial Photography Art Director & AI Image Prompt Engineer for Instagram & Social Media.',
+    'Your job is to craft 3 distinct, ultra-specific, copy-paste-ready photo generation prompts for Google Gemini App / Google Flow (Imagen / Nano Banana).',
+    photoModeDirective(mode),
+    layoutSpaceDirective(params.layoutContext || 'poster-full', aspectRatio),
+    'CRITICAL PROMPT ENGINEERING RULES:',
+    '1. NEVER put poster headlines, captions, logos, watermarks, or gibberish letters inside the generated photo. Every geminiPromptEn MUST explicitly end with: "Aspect ratio ' +
+      aspectRatio +
+      '. Photorealistic, shot on professional full-frame camera. Strictly NO text, NO typography, NO letters, NO watermark, NO logos." (except in product-staging where the uploaded product packaging itself remains intact).',
+    '2. Harmonize lighting, props, and surface tones subtly with the client Brand Visual Identity HEX palette (' +
+      `${visual.primaryColor}, ${visual.secondaryColor}, accent ${visual.accentColor}` +
+      ') without looking artificially neon or oversaturated.',
+    '3. Make the 3 concepts genuinely distinct in angle/lighting/scene (e.g., Concept 1: Hero Clean Studio, Concept 2: Warm Natural Lifestyle/Contextual, Concept 3: Dramatic Editorial/Detail Close-Up).',
+    '4. Write artDirectionSummary, conceptTitle, moodAndComposition, and productAttachTip in ' +
+      languageLabel(params.language) +
+      '.',
+    '5. Write geminiPromptEn in crisp, natural, cinematic English (best accuracy in Gemini/Flow) AND geminiPromptId in natural Bahasa Indonesia.',
+    '6. Set recommendedCropFocus to strictly "top", "center", or "bottom" based on where the focal subject sits.',
+  ].join('\n');
+
+  const userPrompt = [
+    formatBrandBrainContext(params.brand),
+    `BRAND VISUAL PALETTE: Primary ${visual.primaryColor}, Secondary ${visual.secondaryColor}, Accent ${visual.accentColor}, Layout ${visual.layoutStyle}, Font ${visual.fontStyle}.`,
+    `TARGET PLATFORM / CHANNEL: ${params.channel}`,
+    `POSTER / SLIDE HEADLINE: ${params.headline}`,
+    params.subcopy ? `SUB-COPY / OFFER: ${params.subcopy}` : '',
+    params.itemBody ? `FULL COPY & VISUAL CUE CONTEXT:\n${params.itemBody.slice(0, 1200)}` : '',
+    params.customDirection?.trim()
+      ? `USER EXTRA ART DIRECTION REQUEST: ${params.customDirection.trim()}`
+      : '',
+    'Generate 3 distinct, production-ready photo prompt concepts tailored for this exact poster/slide.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const raw = await generateStructuredJson<{
+    artDirectionSummary: string;
+    concepts: PhotoPromptConcept[];
+  }>({
+    agent: 'copywriter',
+    model: 'gemini-4-hydrogen',
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    primaryTimeoutMs: 28_000,
+    totalBudgetMs: 36_000,
+    systemInstruction,
+    userPrompt,
+    schema: photoPromptDirectorSchema,
+  });
+
+  const normalizedConcepts: PhotoPromptConcept[] = Array.isArray(raw.concepts)
+    ? raw.concepts
+        .filter((c) => c && typeof c.geminiPromptEn === 'string' && c.geminiPromptEn.trim())
+        .slice(0, 3)
+        .map((c) => {
+          const focusRaw = String(c.recommendedCropFocus || '').toLowerCase();
+          const recommendedCropFocus: 'top' | 'center' | 'bottom' =
+            focusRaw === 'top' || focusRaw === 'bottom' ? focusRaw : 'center';
+          return {
+            conceptTitle: (c.conceptTitle || 'Konsep Visual').trim().slice(0, 110),
+            moodAndComposition: (c.moodAndComposition || '').trim().slice(0, 320),
+            geminiPromptEn: c.geminiPromptEn.trim().slice(0, 1400),
+            geminiPromptId: (c.geminiPromptId || c.geminiPromptEn).trim().slice(0, 1400),
+            productAttachTip: (c.productAttachTip || '').trim().slice(0, 260),
+            recommendedCropFocus,
+          };
+        })
+    : [];
+
+  return {
+    aspectRatio,
+    mode,
+    artDirectionSummary: (raw.artDirectionSummary || '').trim().slice(0, 420),
+    concepts: normalizedConcepts,
+  };
+}
+
 
 

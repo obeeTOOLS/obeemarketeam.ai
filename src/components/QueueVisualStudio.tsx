@@ -33,6 +33,7 @@ import {
   suggestRatioForChannel,
 } from '../lib/posterRenderer';
 import { MediaVaultModal } from './MediaVaultModal';
+import { PhotoPromptDirectorModal } from './PhotoPromptDirectorModal';
 import {
   getBrandVisualIdentity,
   type BrandBrain,
@@ -112,6 +113,9 @@ export function QueueVisualStudio({
   } | null>(null);
   const [isOptimizingSlides, setIsOptimizingSlides] = useState(false);
   const [vaultTarget, setVaultTarget] = useState<null | 'single' | 'carousel'>(null);
+  const [promptDirectorTarget, setPromptDirectorTarget] = useState<null | 'single' | 'carousel'>(
+    null
+  );
 
   const [manualUrl, setManualUrl] = useState(item.imageUrl || '');
   const [isHosting, setIsHosting] = useState(false);
@@ -1051,10 +1055,18 @@ export function QueueVisualStudio({
                   <button
                     type="button"
                     onClick={() => setVaultTarget('single')}
-                    className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-lg"
+                    className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-lg whitespace-nowrap shrink-0"
                   >
                     <FolderOpen className="w-3.5 h-3.5" />
                     <span>Pustaka Foto</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPromptDirectorTarget('single')}
+                    className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#B45309] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/45 rounded-lg whitespace-nowrap shrink-0"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[#E87D1E]" />
+                    <span>Prompt Foto AI</span>
                   </button>
                   {bgPhotoSrc && (
                     <button
@@ -1438,10 +1450,18 @@ export function QueueVisualStudio({
                         <button
                           type="button"
                           onClick={() => setVaultTarget('carousel')}
-                          className="inline-flex items-center gap-1 h-7 px-2.5 text-xs font-semibold text-[#1A7A62] bg-white hover:bg-[#E6F4F0] border border-[#1A7A62]/40 rounded-md"
+                          className="inline-flex items-center gap-1 h-7 px-2.5 text-xs font-semibold text-[#1A7A62] bg-white hover:bg-[#E6F4F0] border border-[#1A7A62]/40 rounded-md whitespace-nowrap shrink-0"
                         >
                           <FolderOpen className="w-3 h-3" />
                           <span>Dari Pustaka</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPromptDirectorTarget('carousel')}
+                          className="inline-flex items-center gap-1 h-7 px-2.5 text-xs font-semibold text-[#B45309] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/45 rounded-md whitespace-nowrap shrink-0"
+                        >
+                          <Sparkles className="w-3 h-3 text-[#E87D1E]" />
+                          <span>Prompt Foto AI</span>
                         </button>
                         {selectedSlide.photoDataUrl && (
                           <>
@@ -1788,6 +1808,58 @@ export function QueueVisualStudio({
           onClose={() => setVaultTarget(null)}
         />
       )}
+
+      {promptDirectorTarget && (() => {
+        const isSingle = promptDirectorTarget === 'single';
+        const safeSlideIdx = Math.min(activeSlideIndex, Math.max(0, carouselSlides.length - 1));
+        const activeSlide = carouselSlides[safeSlideIdx];
+        const modalAspectRatio: ImageAspectRatio = isSingle ? aspectRatio : carouselRatio;
+        const modalLayoutContext = isSingle
+          ? aspectRatio === '9:16' && reelsSafeZone
+            ? 'reels-safe-zone'
+            : 'poster-full'
+          : (activeSlide?.photoLayout ?? 'split-top') === 'full-bg'
+          ? 'carousel-full-bg'
+          : 'carousel-split-top';
+
+        return (
+          <PhotoPromptDirectorModal
+            activeBrand={activeBrand}
+            targetLabel={
+              isSingle
+                ? `Kartu Visual (${aspectRatio})`
+                : `Carousel Slide 0${safeSlideIdx + 1} (${carouselRatio})`
+            }
+            headline={isSingle ? headline : activeSlide?.headline || headline}
+            subcopy={isSingle ? subcopy : activeSlide?.body || subcopy}
+            itemBody={item.body}
+            channel={item.channel}
+            aspectRatio={modalAspectRatio}
+            layoutContext={modalLayoutContext}
+            onUploadGeneratedPhoto={async (file, recommendedFocusY) => {
+              if (file.size > 15 * 1024 * 1024) {
+                throw new Error('Ukuran file foto maksimal 15 MB.');
+              }
+              const dataUrl = await resizePhotoFileToDataUrl(file);
+              if (isSingle) {
+                setBgPhotoSrc(dataUrl);
+                setError(null);
+                onNotify('Foto hasil generate AI berhasil dipasang ke Kartu Visual.');
+              } else {
+                handleUpdateCarouselSlide(safeSlideIdx, {
+                  photoDataUrl: dataUrl,
+                  photoLayout: activeSlide?.photoLayout ?? 'split-top',
+                  photoFocusY: recommendedFocusY ?? activeSlide?.photoFocusY ?? 35,
+                });
+                setError(null);
+                onNotify(`Foto hasil generate AI berhasil dipasang ke Slide 0${safeSlideIdx + 1}.`);
+              }
+            }}
+            onNotify={onNotify}
+            onClose={() => setPromptDirectorTarget(null)}
+          />
+        );
+      })()}
     </div>
   );
 }

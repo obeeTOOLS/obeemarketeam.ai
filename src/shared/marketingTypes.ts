@@ -1265,3 +1265,26 @@ export interface DrivePhotoRecommendOutput {
   strategyTip: string;
   recommendations: DrivePhotoRecommendation[];
 }
+
+export type PhotoPromptMode =
+  | 'poster-background'
+  | 'product-staging'
+  | 'editorial-lifestyle'
+  | 'flatlay-minimal';
+
+export interface PhotoPromptConcept {
+  conceptTitle: string;
+  moodAndComposition: string;
+  geminiPromptEn: string;
+  geminiPromptId: string;
+  productAttachTip: string;
+  recommendedCropFocus: 'top' | 'center' | 'bottom';
+}
+
+export interface PhotoPromptDirectorOutput {
+  aspectRatio: ImageAspectRatio;
+  mode: PhotoPromptMode;
+  artDirectionSummary: string;
+  concepts: PhotoPromptConcept[];
+}
+

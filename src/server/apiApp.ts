@@ -40,6 +40,7 @@ import {
   runOrganicContentAnalysis,
   runOrganicRehooksFromAnalysis,
   runPerformanceAds,
+  runPhotoPromptDirector,
   runReelsLeadCopyOptimizer,
   runSeoWriter,
   runVisualIdentityExtractFromImages,
@@ -57,9 +58,11 @@ import {
   type CampaignMetricsInput,
   type ContentEvidenceAngle,
   type DrivePhotoCandidate,
+  type ImageAspectRatio,
   type OrganicMetricsInput,
   type OutputLanguage,
   type PerformanceMemorySnippet,
+  type PhotoPromptMode,
   type RepurposeTargetChannel,
   type VideoPublishTarget,
 } from '../shared/marketingTypes.ts';
@@ -1631,6 +1634,62 @@ export function createApiApp(): Express {
       res.json({ data, model: 'gemini-4-hydrogen' });
     } catch (err) {
       sendAgentError(res, err, 'Gagal menghasilkan rekomendasi Visual Identity AI.');
+    }
+  });
+
+  app.post('/api/agents/photo-prompts', async (req: Request, res: Response) => {
+    try {
+      const {
+        brand,
+        headline,
+        subcopy,
+        itemBody,
+        channel,
+        aspectRatio,
+        mode,
+        layoutContext,
+        customDirection,
+        language,
+      } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Profil Brand Brain aktif diperlukan.' });
+        return;
+      }
+      const safeHeadline =
+        typeof headline === 'string' && headline.trim()
+          ? headline.trim().slice(0, 200)
+          : brand.brandName;
+      const safeRatio: ImageAspectRatio =
+        aspectRatio === '1:1' ||
+        aspectRatio === '4:5' ||
+        aspectRatio === '9:16' ||
+        aspectRatio === '16:9'
+          ? aspectRatio
+          : '4:5';
+      const safeMode: PhotoPromptMode =
+        mode === 'product-staging' ||
+        mode === 'editorial-lifestyle' ||
+        mode === 'flatlay-minimal'
+          ? mode
+          : 'poster-background';
+
+      const data = await runPhotoPromptDirector({
+        brand,
+        headline: safeHeadline,
+        subcopy: typeof subcopy === 'string' ? subcopy.trim().slice(0, 320) : undefined,
+        itemBody: typeof itemBody === 'string' ? itemBody.trim().slice(0, 1500) : undefined,
+        channel: typeof channel === 'string' && channel.trim() ? channel.trim().slice(0, 60) : 'Instagram',
+        aspectRatio: safeRatio,
+        mode: safeMode,
+        layoutContext:
+          typeof layoutContext === 'string' ? layoutContext.trim().slice(0, 40) : undefined,
+        customDirection:
+          typeof customDirection === 'string' ? customDirection.trim().slice(0, 360) : undefined,
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal meracik prompt foto poster AI.');
     }
   });
 
