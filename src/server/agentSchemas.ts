@@ -11,7 +11,7 @@ export const orchestratorBriefSchema: Schema = {
     targetKpis: {
       type: Type.ARRAY,
       items: { type: Type.STRING },
-      description: '3 to 4 concrete target KPIs (e.g., CTR, ROAS, CVR).',
+      description: '3 to 4 concrete, measurable target KPIs with realistic benchmarks (e.g., CTR, ROAS, Hold Rate 3s, DM/Leads).',
     },
     agentDirectives: {
       type: Type.OBJECT,
@@ -23,6 +23,59 @@ export const orchestratorBriefSchema: Schema = {
       },
       required: ['researcher', 'copywriter', 'adsSpecialist', 'seoWriter'],
     },
+    funnelMap: {
+      type: Type.ARRAY,
+      description: '3-stage funnel strategy mapping Cold (Awareness), Warm (Consideration/Trust), and Hot (Conversion/Action).',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          stage: { type: Type.STRING, description: 'Cold, Warm, or Hot' },
+          objective: { type: Type.STRING, description: 'What this stage must achieve.' },
+          keyMessage: { type: Type.STRING, description: 'Core message tailored to this awareness level.' },
+          contentFormat: { type: Type.STRING, description: 'Best format/asset for this stage.' },
+        },
+        required: ['stage', 'objective', 'keyMessage', 'contentFormat'],
+      },
+    },
+    messagingPillars: {
+      type: Type.ARRAY,
+      description: '3 distinct messaging pillars with concrete proof points and CTA direction.',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          pillar: { type: Type.STRING },
+          proofPoint: { type: Type.STRING },
+          ctaDirection: { type: Type.STRING },
+        },
+        required: ['pillar', 'proofPoint', 'ctaDirection'],
+      },
+    },
+    channelPriority: {
+      type: Type.ARRAY,
+      description: '2 to 4 channels ranked by Primary vs Secondary role with clear strategic rationale.',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          channel: { type: Type.STRING },
+          role: { type: Type.STRING, description: 'Primary or Secondary' },
+          rationale: { type: Type.STRING },
+        },
+        required: ['channel', 'role', 'rationale'],
+      },
+    },
+    campaignGuardrails: {
+      type: Type.OBJECT,
+      description: 'Clear strategic do-emphasize priorities and angles/cliches to avoid in this campaign.',
+      properties: {
+        doEmphasize: { type: Type.ARRAY, items: { type: Type.STRING } },
+        avoidAngles: { type: Type.ARRAY, items: { type: Type.STRING } },
+      },
+      required: ['doEmphasize', 'avoidAngles'],
+    },
+    performanceInsightUsed: {
+      type: Type.STRING,
+      description: 'Optional concise note explaining how past Campaign Analyst audit data shaped this brief. Leave empty string if no past audit data was provided.',
+    },
   },
   required: [
     'campaignName',
@@ -31,6 +84,10 @@ export const orchestratorBriefSchema: Schema = {
     'offerSummary',
     'targetKpis',
     'agentDirectives',
+    'funnelMap',
+    'messagingPillars',
+    'channelPriority',
+    'campaignGuardrails',
   ],
 };
 
@@ -81,10 +138,59 @@ export const marketResearchSchema: Schema = {
     contentHooks: {
       type: Type.ARRAY,
       items: { type: Type.STRING },
-      description: '5 to 7 scroll-stopping hooks ready for video, social, and ad openings.',
+      description: '6 scroll-stopping hooks ready for video, social, and ad openings.',
+    },
+    voiceOfCustomer: {
+      type: Type.ARRAY,
+      description: '4 to 5 realistic verbatim-style comments, DM questions, or search queries voiced by the target audience.',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          quoteOrQuestion: { type: Type.STRING },
+          sourceContext: { type: Type.STRING, description: 'e.g., Komentar Reels/TikTok, DM Instagram, Pencarian Google, Review Marketplace' },
+          underlyingEmotion: { type: Type.STRING, description: 'Core emotional driver (e.g., Skeptis, Frustrasi, Takut Salah Pilih, FOMO)' },
+        },
+        required: ['quoteOrQuestion', 'sourceContext', 'underlyingEmotion'],
+      },
+    },
+    objectionMatrix: {
+      type: Type.ARRAY,
+      description: '3 to 4 top buying or engagement objections mapped to root fear, winning rebuttal, and concrete proof angle.',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          objection: { type: Type.STRING },
+          rootFear: { type: Type.STRING },
+          winningRebuttal: { type: Type.STRING },
+          proofAngle: { type: Type.STRING },
+        },
+        required: ['objection', 'rootFear', 'winningRebuttal', 'proofAngle'],
+      },
+    },
+    categorizedHooks: {
+      type: Type.ARRAY,
+      description: '5 to 6 scroll-stopping hooks explicitly tagged by angle category (Contrarian, Story, Proof, Curiosity, Pain) with a concrete 3-second visual opening cue.',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          category: { type: Type.STRING, description: 'Contrarian, Story, Proof, Curiosity, or Pain' },
+          hook: { type: Type.STRING },
+          visualOpening3Sec: { type: Type.STRING, description: 'Concrete visual shot or on-screen text action for the first 3 seconds.' },
+        },
+        required: ['category', 'hook', 'visualOpening3Sec'],
+      },
     },
   },
-  required: ['personas', 'competitorGaps', 'marketTrends', 'campaignAngles', 'contentHooks'],
+  required: [
+    'personas',
+    'competitorGaps',
+    'marketTrends',
+    'campaignAngles',
+    'contentHooks',
+    'voiceOfCustomer',
+    'objectionMatrix',
+    'categorizedHooks',
+  ],
 };
 
 export const contentStrategySchema: Schema = {

@@ -1,18 +1,26 @@
 import {
   AlertCircle,
+  ArrowRight,
   Check,
   CheckCircle2,
   Clock,
   Copy,
   Download,
+  Edit3,
   ExternalLink,
   Globe,
+  Link2,
   Loader2,
+  MapPin,
   Play,
   PlusCircle,
   RotateCw,
+  Save,
+  ShieldCheck,
+  TrendingUp,
+  X,
 } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   requestAgentRevision,
   requestContentCopy,
@@ -45,6 +53,8 @@ import {
   type OrchestratorBrief,
   type OutputLanguage,
   type PerformanceAdsOutput,
+  type PerformanceMemorySnippet,
+  type PerformanceReportRecord,
   type SeoContentOutput,
   type StepStatus,
 } from '../shared/marketingTypes';
@@ -53,6 +63,7 @@ import { RefineBar } from './RefineBar';
 interface CampaignStudioViewProps {
   activeBrand: BrandBrain;
   campaigns: CampaignKit[];
+  performanceReports?: PerformanceReportRecord[];
   activeCampaignId: string | null;
   onSelectCampaign: (id: string) => void;
   onUpsertCampaign: (kit: CampaignKit) => void;
@@ -74,9 +85,18 @@ const PERSONAL_SAMPLE_GOALS = [
   'Cerita perjalanan membangun tim kreatif dan undangan diskusi / kolaborasi proyek bersama komunitas',
 ];
 
+function parseReferenceUrls(raw: string): string[] {
+  return raw
+    .split(/[\n,]+/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .slice(0, 3);
+}
+
 export function CampaignStudioView({
   activeBrand,
   campaigns,
+  performanceReports = [],
   activeCampaignId,
   onSelectCampaign,
   onUpsertCampaign,
@@ -92,6 +112,13 @@ export function CampaignStudioView({
   );
   const [useSearchGrounding, setUseSearchGrounding] = useState(true);
   const [includeSeo, setIncludeSeo] = useState(false);
+  const [marketRegion, setMarketRegion] = useState(
+    activeKit?.marketResearch?.marketRegion || (activeBrand.defaultLanguage === 'en' ? 'Global' : 'Indonesia')
+  );
+  const [referenceUrlsText, setReferenceUrlsText] = useState(
+    activeKit?.marketResearch?.referenceUrls?.join(', ') || ''
+  );
+  const [usePerformanceMemory, setUsePerformanceMemory] = useState(true);
 
   const [isPipelineRunning, setIsPipelineRunning] = useState(false);
   const [stepStatuses, setStepStatuses] = useState<Record<ResultTab, StepStatus>>({
@@ -109,9 +136,62 @@ export function CampaignStudioView({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [retryNotice, setRetryNotice] = useState<ApiRetryStatus | null>(null);
 
+  // Inline manual edit states for Brief & Research
+  const [isEditingBrief, setIsEditingBrief] = useState(false);
+  const [briefDraft, setBriefDraft] = useState<{
+    campaignName: string;
+    corePositioning: string;
+    primaryAngle: string;
+    offerSummary: string;
+    targetKpisText: string;
+    researcherDir: string;
+    copywriterDir: string;
+    adsDir: string;
+    seoDir: string;
+  } | null>(null);
+
+  const [isEditingResearch, setIsEditingResearch] = useState(false);
+  const [researchDraft, setResearchDraft] = useState<{
+    marketTrendsText: string;
+    contentHooksText: string;
+  } | null>(null);
+
+  const brandPerformanceReports = useMemo(() => {
+    return performanceReports
+      .filter(
+        (rep) =>
+          rep.brandId === activeBrand.id ||
+          rep.brandName.trim().toLowerCase() === activeBrand.brandName.trim().toLowerCase()
+      )
+      .slice(0, 3);
+  }, [performanceReports, activeBrand.id, activeBrand.brandName]);
+
+  function getActivePerformanceMemory(): PerformanceMemorySnippet[] | undefined {
+    if (!usePerformanceMemory || brandPerformanceReports.length === 0) return undefined;
+    return brandPerformanceReports.map((rep) => ({
+      title: rep.title,
+      mode: rep.mode,
+      channel: rep.channel,
+      periodLabel: rep.periodLabel,
+      metricsSummary: rep.metricsSummary,
+      overallHealth: rep.analysis.overallHealth,
+      topBottlenecks: rep.analysis.bottlenecks
+        .slice(0, 2)
+        .map((b) => `${b.metric} (${b.severity}): ${b.diagnosis}`),
+      topActions: rep.analysis.priorityActionPlan.slice(0, 2),
+    }));
+  }
+
   useEffect(() => {
     return subscribeApiRetryStatus(setRetryNotice);
   }, []);
+
+  useEffect(() => {
+    setIsEditingBrief(false);
+    setBriefDraft(null);
+    setIsEditingResearch(false);
+    setResearchDraft(null);
+  }, [activeKit?.id]);
 
   function copyText(id: string, text: string) {
     navigator.clipboard?.writeText(text);
@@ -124,11 +204,108 @@ export function CampaignStudioView({
     setStepErrors((prev) => ({ ...prev, [step]: err }));
   }
 
-  async function handleRunFullCampaign(e: FormEvent) {
-    e.preventDefault();
+  function startBriefManualEdit() {
+    if (!activeKit?.orchestratorBrief) return;
+    const b = activeKit.orchestratorBrief;
+    setBriefDraft({
+      campaignName: b.campaignName,
+      corePositioning: b.corePositioning,
+      primaryAngle: b.primaryAngle,
+      offerSummary: b.offerSummary,
+      targetKpisText: b.targetKpis.join('\n'),
+      researcherDir: b.agentDirectives.researcher,
+      copywriterDir: b.agentDirectives.copywriter,
+      adsDir: b.agentDirectives.adsSpecialist,
+      seoDir: b.agentDirectives.seoWriter,
+    });
+    setIsEditingBrief(true);
+  }
+
+  function saveBriefManualEdit() {
+    if (!activeKit?.orchestratorBrief || !briefDraft) return;
+    const nextKpis = briefDraft.targetKpisText
+      .split('\n')
+      .map((line) => line.replace(/^[-•*]\s*/, '').trim())
+      .filter(Boolean);
+    const updatedBrief: OrchestratorBrief = {
+      ...activeKit.orchestratorBrief,
+      campaignName: briefDraft.campaignName.trim() || activeKit.orchestratorBrief.campaignName,
+      corePositioning: briefDraft.corePositioning.trim(),
+      primaryAngle: briefDraft.primaryAngle.trim(),
+      offerSummary: briefDraft.offerSummary.trim(),
+      targetKpis: nextKpis.length > 0 ? nextKpis : activeKit.orchestratorBrief.targetKpis,
+      agentDirectives: {
+        researcher: briefDraft.researcherDir.trim(),
+        copywriter: briefDraft.copywriterDir.trim(),
+        adsSpecialist: briefDraft.adsDir.trim(),
+        seoWriter: briefDraft.seoDir.trim(),
+      },
+    };
+    onUpsertCampaign({ ...activeKit, orchestratorBrief: updatedBrief });
+    setIsEditingBrief(false);
+    setBriefDraft(null);
+    onNotify('Perubahan manual pada Orchestrator Brief disimpan. Langkah Copywriter & Ads akan mengikuti brief terbaru ini.');
+  }
+
+  function startResearchManualEdit() {
+    if (!activeKit?.marketResearch) return;
+    const r = activeKit.marketResearch;
+    const baseHooks =
+      r.categorizedHooks && r.categorizedHooks.length > 0
+        ? r.categorizedHooks.map((item) => item.hook)
+        : r.contentHooks;
+    setResearchDraft({
+      marketTrendsText: r.marketTrends.join('\n'),
+      contentHooksText: baseHooks.join('\n'),
+    });
+    setIsEditingResearch(true);
+  }
+
+  function saveResearchManualEdit() {
+    if (!activeKit?.marketResearch || !researchDraft) return;
+    const nextTrends = researchDraft.marketTrendsText
+      .split('\n')
+      .map((line) => line.replace(/^[-•*]\s*/, '').trim())
+      .filter(Boolean);
+    const nextHooks = researchDraft.contentHooksText
+      .split('\n')
+      .map((line) => line.replace(/^[-•*\d.]+\s*/, '').trim())
+      .filter(Boolean);
+
+    const existingCat = activeKit.marketResearch.categorizedHooks;
+    const updatedCategorized =
+      existingCat && existingCat.length > 0 && nextHooks.length > 0
+        ? nextHooks.map((hook, idx) => ({
+            category: existingCat[idx]?.category || 'Custom',
+            hook,
+            visualOpening3Sec:
+              existingCat[idx]?.visualOpening3Sec ||
+              'Mulai dengan teks hook besar di layar + close-up ekspresi / demonstrasi langsung.',
+          }))
+        : existingCat;
+
+    const updatedResearch: MarketResearchOutput = {
+      ...activeKit.marketResearch,
+      marketTrends: nextTrends.length > 0 ? nextTrends : activeKit.marketResearch.marketTrends,
+      contentHooks: nextHooks.length > 0 ? nextHooks : activeKit.marketResearch.contentHooks,
+      categorizedHooks: updatedCategorized,
+    };
+    onUpsertCampaign({ ...activeKit, marketResearch: updatedResearch });
+    setIsEditingResearch(false);
+    setResearchDraft(null);
+    onNotify('Perubahan manual pada Market Research disimpan.');
+  }
+
+  async function runCampaignPipeline(mode: 'full' | 'checkpoint') {
     const trimmedGoal = goal.trim();
     if (!trimmedGoal || isPipelineRunning) return;
 
+    const cleanRegion = marketRegion.trim() || (language === 'id' ? 'Indonesia' : 'Global');
+    const parsedRefUrls = parseReferenceUrls(referenceUrlsText);
+    const perfMemory = getActivePerformanceMemory();
+
+    setIsEditingBrief(false);
+    setIsEditingResearch(false);
     setIsPipelineRunning(true);
     setStepErrors({});
     setStepStatuses({
@@ -165,6 +342,8 @@ export function CampaignStudioView({
         goal: trimmedGoal,
         adObjective,
         language,
+        marketRegion: cleanRegion,
+        performanceMemory: perfMemory,
       });
       workingKit = { ...workingKit, orchestratorBrief: briefRes.data };
       onUpsertCampaign(workingKit);
@@ -179,10 +358,20 @@ export function CampaignStudioView({
         orchestratorBrief: workingKit.orchestratorBrief,
         language,
         useSearchGrounding,
+        marketRegion: cleanRegion,
+        referenceUrls: parsedRefUrls,
+        performanceMemory: perfMemory,
       });
       workingKit = { ...workingKit, marketResearch: researchRes.data };
       onUpsertCampaign(workingKit);
       setStep('research', 'done');
+
+      if (mode === 'checkpoint') {
+        onNotify(
+          'Checkpoint Brief & Market Research selesai! Silakan review atau edit manual, lalu klik "Lanjutkan ke Copywriter & Ads".'
+        );
+        return;
+      }
 
       await pause(1600);
       setStep('copy', 'running');
@@ -249,6 +438,11 @@ export function CampaignStudioView({
     }
   }
 
+  function handleRunFullCampaign(e: FormEvent) {
+    e.preventDefault();
+    void runCampaignPipeline('full');
+  }
+
   async function handleRetrySingleStep(startStep: ResultTab) {
     if (!activeKit || isPipelineRunning) return;
     setIsPipelineRunning(true);
@@ -287,6 +481,11 @@ export function CampaignStudioView({
             goal: updated.goal,
             adObjective: updated.adObjective,
             language: updated.language,
+            marketRegion:
+              marketRegion.trim() ||
+              updated.marketResearch?.marketRegion ||
+              (updated.language === 'id' ? 'Indonesia' : 'Global'),
+            performanceMemory: getActivePerformanceMemory(),
           });
           updated = { ...updated, orchestratorBrief: res.data };
         } else if (step === 'research') {
@@ -296,6 +495,15 @@ export function CampaignStudioView({
             orchestratorBrief: updated.orchestratorBrief,
             language: updated.language,
             useSearchGrounding: updated.useSearchGrounding,
+            marketRegion:
+              marketRegion.trim() ||
+              updated.marketResearch?.marketRegion ||
+              (updated.language === 'id' ? 'Indonesia' : 'Global'),
+            referenceUrls:
+              parseReferenceUrls(referenceUrlsText).length > 0
+                ? parseReferenceUrls(referenceUrlsText)
+                : updated.marketResearch?.referenceUrls,
+            performanceMemory: getActivePerformanceMemory(),
           });
           updated = { ...updated, marketResearch: res.data };
         } else if (step === 'copy') {
@@ -695,11 +903,20 @@ export function CampaignStudioView({
               </div>
             </div>
 
-            <div className="flex items-center justify-end">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={isPipelineRunning || !goal.trim()}
+                onClick={() => void runCampaignPipeline('checkpoint')}
+                className="flex-1 md:flex-none inline-flex items-center justify-center gap-1.5 h-10 px-4 text-xs sm:text-sm font-semibold text-[#162A47] bg-[#FAF6F0] border border-[#162A47]/30 hover:bg-[#F2EAE0] rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
+                title="Jalankan Orchestrator Brief & Market Researcher dulu agar bisa direview atau diedit sebelum membuat Copy & Ads"
+              >
+                <span>Brief &amp; Riset Dulu</span>
+              </button>
               <button
                 type="submit"
                 disabled={isPipelineRunning || !goal.trim()}
-                className="w-full md:w-auto inline-flex items-center justify-center gap-2 h-10 px-5 text-sm font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
+                className="flex-1 md:flex-none inline-flex items-center justify-center gap-2 h-10 px-5 text-xs sm:text-sm font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
               >
                 {isPipelineRunning ? (
                   <>
@@ -709,14 +926,55 @@ export function CampaignStudioView({
                 ) : (
                   <>
                     <Play className="w-4 h-4" />
-                    <span>Jalankan Kampanye</span>
+                    <span>Jalankan Semua</span>
                   </>
                 )}
               </button>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-6 pt-3 border-t border-[#E6DFD5] text-xs text-[#334155]">
+          {/* Grounding Context: Market Region & Competitor/Reference URLs */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 pt-3 border-t border-[#E6DFD5]">
+            <div className="md:col-span-4">
+              <label
+                htmlFor="campaign-region-input"
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#475569] mb-1.5"
+              >
+                <MapPin className="w-3.5 h-3.5 text-[#1A7A62]" />
+                <span>Target Wilayah / Pasar</span>
+              </label>
+              <input
+                id="campaign-region-input"
+                type="text"
+                disabled={isPipelineRunning}
+                value={marketRegion}
+                onChange={(e) => setMarketRegion(e.target.value)}
+                placeholder="Contoh: Indonesia, Jabodetabek, Bali, Global"
+                className="w-full h-9 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none disabled:bg-[#F7F3EC]"
+              />
+            </div>
+
+            <div className="md:col-span-8">
+              <label
+                htmlFor="campaign-ref-urls"
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#475569] mb-1.5"
+              >
+                <Link2 className="w-3.5 h-3.5 text-[#1A7A62]" />
+                <span>URL Referensi / Kompetitor (Opsional, maks 3 URL pisahkan koma)</span>
+              </label>
+              <input
+                id="campaign-ref-urls"
+                type="text"
+                disabled={isPipelineRunning}
+                value={referenceUrlsText}
+                onChange={(e) => setReferenceUrlsText(e.target.value)}
+                placeholder="https://kompetitor.com/promo, https://brandreferensi.id"
+                className="w-full h-9 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none disabled:bg-[#F7F3EC]"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2.5 pt-3 border-t border-[#E6DFD5] text-xs text-[#334155]">
             <label className="inline-flex items-center gap-2 cursor-pointer select-none">
               <input
                 type="checkbox"
@@ -731,12 +989,28 @@ export function CampaignStudioView({
             <label className="inline-flex items-center gap-2 cursor-pointer select-none">
               <input
                 type="checkbox"
+                checked={usePerformanceMemory && brandPerformanceReports.length > 0}
+                disabled={isPipelineRunning || brandPerformanceReports.length === 0}
+                onChange={(e) => setUsePerformanceMemory(e.target.checked)}
+                className="w-4 h-4 rounded border-[#CBD5E1] accent-[#1A7A62] disabled:opacity-40"
+              />
+              <span className={brandPerformanceReports.length === 0 ? 'text-[#94A3B8]' : ''}>
+                Gunakan Memori Audit Performa Terakhir
+                {brandPerformanceReports.length > 0
+                  ? ` (${brandPerformanceReports.length} laporan ${activeBrand.brandName})`
+                  : ' (belum ada laporan di Campaign Analyst)'}
+              </span>
+            </label>
+
+            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
                 checked={includeSeo}
                 disabled={isPipelineRunning}
                 onChange={(e) => setIncludeSeo(e.target.checked)}
                 className="w-4 h-4 rounded border-[#CBD5E1] accent-[#1A7A62]"
               />
-              <span>Sertakan Artikel SEO & Klaster Keyword (Agent 4) dalam pipeline</span>
+              <span>Sertakan Artikel SEO &amp; Klaster Keyword (Agent 4)</span>
             </label>
           </div>
         </form>
@@ -911,6 +1185,33 @@ export function CampaignStudioView({
             </div>
           )}
 
+          {/* Checkpoint Continuation Banner */}
+          {!isPipelineRunning &&
+            activeKit.orchestratorBrief &&
+            activeKit.marketResearch &&
+            (!activeKit.contentStrategy || !activeKit.performanceAds) && (
+              <div className="mt-5 p-4 bg-[#FAF6F0] border border-[#1A7A62]/40 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-[#162A47]">
+                    Checkpoint Strategi &amp; Riset Siap — Review Sebelum Produksi
+                  </div>
+                  <p className="text-xs text-[#475569] mt-0.5 leading-relaxed">
+                    Periksa hasil Orchestrator Brief &amp; Market Researcher di bawah. Anda bisa klik <strong>Edit Manual</strong> atau revisi AI dulu sebelum membuat Copywriter &amp; Performance Ads.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleRetrySingleStep(activeKit.contentStrategy ? 'ads' : 'copy')
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-4 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap shrink-0"
+                >
+                  <span>Lanjutkan ke Copywriter &amp; Ads</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
           {/* TAB 1: ORCHESTRATOR BRIEF */}
           {activeResultTab === 'brief' && (
             <div className="pt-6">
@@ -920,8 +1221,159 @@ export function CampaignStudioView({
                   label="Orchestrator sedang menyusun Strategic Campaign Brief..."
                   onRun={() => handleRetrySingleStep('brief')}
                 />
+              ) : isEditingBrief && briefDraft ? (
+                <div className="space-y-5 p-5 bg-[#FAF6F0]/70 border border-[#DDD4C7] rounded-xl">
+                  <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#E6DFD5]">
+                    <div>
+                      <h3 className="text-sm font-bold text-[#162A47]">Edit Manual Orchestrator Brief</h3>
+                      <p className="text-xs text-[#64748B]">
+                        Perubahan di sini langsung menjadi acuan utama bagi Researcher, Copywriter, dan Ads Specialist.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsEditingBrief(false);
+                          setBriefDraft(null);
+                        }}
+                        className="inline-flex items-center gap-1 h-8 px-3 text-xs font-medium text-[#475569] bg-white border border-[#DDD4C7] rounded-md hover:bg-[#F7F3EC] whitespace-nowrap"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>Batal</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={saveBriefManualEdit}
+                        className="inline-flex items-center gap-1 h-8 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md whitespace-nowrap"
+                      >
+                        <Save className="w-3.5 h-3.5" />
+                        <span>Simpan Brief</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#475569] mb-1">Nama Kampanye</label>
+                    <input
+                      type="text"
+                      value={briefDraft.campaignName}
+                      onChange={(e) => setBriefDraft({ ...briefDraft, campaignName: e.target.value })}
+                      className="w-full h-9 px-3 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#475569] mb-1">Core Positioning</label>
+                      <textarea
+                        rows={3}
+                        value={briefDraft.corePositioning}
+                        onChange={(e) => setBriefDraft({ ...briefDraft, corePositioning: e.target.value })}
+                        className="w-full px-3 py-2 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none leading-relaxed"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#475569] mb-1">Primary Creative Angle</label>
+                      <textarea
+                        rows={3}
+                        value={briefDraft.primaryAngle}
+                        onChange={(e) => setBriefDraft({ ...briefDraft, primaryAngle: e.target.value })}
+                        className="w-full px-3 py-2 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none leading-relaxed"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#475569] mb-1">Offer Framing</label>
+                      <textarea
+                        rows={3}
+                        value={briefDraft.offerSummary}
+                        onChange={(e) => setBriefDraft({ ...briefDraft, offerSummary: e.target.value })}
+                        className="w-full px-3 py-2 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none leading-relaxed"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#475569] mb-1">Target KPIs (1 KPI per baris)</label>
+                      <textarea
+                        rows={3}
+                        value={briefDraft.targetKpisText}
+                        onChange={(e) => setBriefDraft({ ...briefDraft, targetKpisText: e.target.value })}
+                        className="w-full px-3 py-2 text-xs font-mono text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none leading-relaxed"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-[#E6DFD5]">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#475569] mb-1">Arahan untuk Market Researcher</label>
+                      <textarea
+                        rows={2}
+                        value={briefDraft.researcherDir}
+                        onChange={(e) => setBriefDraft({ ...briefDraft, researcherDir: e.target.value })}
+                        className="w-full px-3 py-2 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#475569] mb-1">Arahan untuk Content Copywriter</label>
+                      <textarea
+                        rows={2}
+                        value={briefDraft.copywriterDir}
+                        onChange={(e) => setBriefDraft({ ...briefDraft, copywriterDir: e.target.value })}
+                        className="w-full px-3 py-2 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#475569] mb-1">Arahan untuk Performance Ads</label>
+                      <textarea
+                        rows={2}
+                        value={briefDraft.adsDir}
+                        onChange={(e) => setBriefDraft({ ...briefDraft, adsDir: e.target.value })}
+                        className="w-full px-3 py-2 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#475569] mb-1">Arahan untuk SEO Writer</label>
+                      <textarea
+                        rows={2}
+                        value={briefDraft.seoDir}
+                        onChange={(e) => setBriefDraft({ ...briefDraft, seoDir: e.target.value })}
+                        className="w-full px-3 py-2 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
               ) : (
                 <div className="space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-xs text-[#64748B]">
+                      Blueprint strategi utama yang menjadi fondasi seluruh sub-agen.
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isPipelineRunning}
+                      onClick={startBriefManualEdit}
+                      className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] hover:bg-[#F2EAE0] rounded-lg whitespace-nowrap shrink-0"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>Edit Manual</span>
+                    </button>
+                  </div>
+
+                  {activeKit.orchestratorBrief.performanceInsightUsed &&
+                    activeKit.orchestratorBrief.performanceInsightUsed.trim().length > 0 && (
+                      <div className="p-4 bg-[#F3FAF7] border border-[#1A7A62]/35 rounded-xl flex items-start gap-3">
+                        <TrendingUp className="w-4 h-4 text-[#1A7A62] shrink-0 mt-0.5" />
+                        <div className="text-xs text-[#162A47] leading-relaxed">
+                          <span className="font-bold text-[#1A7A62] block mb-0.5">
+                            Closed-Loop Learning dari Audit Performa Terakhir
+                          </span>
+                          {activeKit.orchestratorBrief.performanceInsightUsed}
+                        </div>
+                      </div>
+                    )}
+
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div>
                       <h3 className="text-xs font-semibold text-[#64748B] mb-1.5">
@@ -961,6 +1413,145 @@ export function CampaignStudioView({
                       </ul>
                     </div>
                   </div>
+
+                  {/* Funnel Map (Cold -> Warm -> Hot) */}
+                  {activeKit.orchestratorBrief.funnelMap &&
+                    activeKit.orchestratorBrief.funnelMap.length > 0 && (
+                      <div className="pt-5 border-t border-[#E6DFD5]">
+                        <h3 className="text-sm font-bold text-[#162A47] mb-3">
+                          Peta Strategi Funnel (Cold → Warm → Hot)
+                        </h3>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                          {activeKit.orchestratorBrief.funnelMap.map((stage, idx) => (
+                            <div
+                              key={idx}
+                              className="p-4 bg-[#FAF6F0]/60 border border-[#E6DFD5] rounded-xl space-y-2"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-mono text-xs font-bold uppercase tracking-wide text-[#D26D14]">
+                                  0{idx + 1} · {stage.stage}
+                                </span>
+                                <span className="text-[11px] font-medium text-[#1A7A62] truncate">
+                                  {stage.contentFormat}
+                                </span>
+                              </div>
+                              <div className="text-xs font-bold text-[#162A47]">
+                                {stage.objective}
+                              </div>
+                              <p className="text-xs text-[#334155] leading-relaxed">
+                                {stage.keyMessage}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                  {/* Messaging Pillars */}
+                  {activeKit.orchestratorBrief.messagingPillars &&
+                    activeKit.orchestratorBrief.messagingPillars.length > 0 && (
+                      <div className="pt-5 border-t border-[#E6DFD5]">
+                        <h3 className="text-sm font-bold text-[#162A47] mb-3">
+                          Pilar Pesan Utama &amp; Bukti Pendukung
+                        </h3>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                          {activeKit.orchestratorBrief.messagingPillars.map((pillar, idx) => (
+                            <div
+                              key={idx}
+                              className="p-4 bg-white border border-[#E6DFD5] rounded-xl space-y-2"
+                            >
+                              <div className="text-xs font-bold text-[#162A47]">
+                                {idx + 1}. {pillar.pillar}
+                              </div>
+                              <p className="text-xs text-[#334155] leading-relaxed">
+                                <span className="font-semibold text-[#475569]">Bukti: </span>
+                                {pillar.proofPoint}
+                              </p>
+                              <p className="text-xs text-[#1A7A62] font-medium pt-1 border-t border-[#F1ECE4]">
+                                Arah CTA: {pillar.ctaDirection}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                  {/* Channel Priority & Campaign Guardrails */}
+                  {((activeKit.orchestratorBrief.channelPriority &&
+                    activeKit.orchestratorBrief.channelPriority.length > 0) ||
+                    activeKit.orchestratorBrief.campaignGuardrails) && (
+                    <div className="pt-5 border-t border-[#E6DFD5] grid grid-cols-1 lg:grid-cols-2 gap-6">
+                      {activeKit.orchestratorBrief.channelPriority &&
+                        activeKit.orchestratorBrief.channelPriority.length > 0 && (
+                          <div>
+                            <h3 className="text-sm font-bold text-[#162A47] mb-3">
+                              Prioritas Kanal Eksekusi
+                            </h3>
+                            <div className="overflow-x-auto border border-[#E6DFD5] rounded-xl">
+                              <table className="w-full text-left border-collapse text-xs">
+                                <thead>
+                                  <tr className="bg-[#F7F3EC] border-b border-[#E6DFD5] text-[#475569]">
+                                    <th className="py-2 px-3 font-semibold">Kanal</th>
+                                    <th className="py-2 px-3 font-semibold">Peran</th>
+                                    <th className="py-2 px-3 font-semibold">Alasan Strategis</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#E6DFD5]">
+                                  {activeKit.orchestratorBrief.channelPriority.map((ch, idx) => (
+                                    <tr key={idx}>
+                                      <td className="py-2.5 px-3 font-bold text-[#162A47] whitespace-nowrap">
+                                        {ch.channel}
+                                      </td>
+                                      <td
+                                        className={`py-2.5 px-3 font-mono font-semibold whitespace-nowrap ${
+                                          ch.role.toLowerCase().includes('primary')
+                                            ? 'text-[#1A7A62]'
+                                            : 'text-[#64748B]'
+                                        }`}
+                                      >
+                                        {ch.role}
+                                      </td>
+                                      <td className="py-2.5 px-3 text-[#334155]">{ch.rationale}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        )}
+
+                      {activeKit.orchestratorBrief.campaignGuardrails && (
+                        <div>
+                          <h3 className="text-sm font-bold text-[#162A47] mb-3 flex items-center gap-1.5">
+                            <ShieldCheck className="w-4 h-4 text-[#1A7A62]" />
+                            <span>Campaign Guardrails</span>
+                          </h3>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                            <div className="p-3.5 bg-[#F3FAF7] border border-[#1A7A62]/30 rounded-xl">
+                              <div className="font-bold text-[#1A7A62] mb-1.5">Wajib Ditekankan</div>
+                              <ul className="space-y-1 text-[#162A47]">
+                                {activeKit.orchestratorBrief.campaignGuardrails.doEmphasize.map(
+                                  (item, idx) => (
+                                    <li key={idx}>• {item}</li>
+                                  )
+                                )}
+                              </ul>
+                            </div>
+                            <div className="p-3.5 bg-[#FEF6F4] border border-[#DF5B42]/30 rounded-xl">
+                              <div className="font-bold text-[#B93822] mb-1.5">Hindari Angle Ini</div>
+                              <ul className="space-y-1 text-[#7F1D1D]">
+                                {activeKit.orchestratorBrief.campaignGuardrails.avoidAngles.map(
+                                  (item, idx) => (
+                                    <li key={idx}>• {item}</li>
+                                  )
+                                )}
+                              </ul>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   <div className="pt-5 border-t border-[#E6DFD5]">
                     <h3 className="text-sm font-bold text-[#162A47] mb-3">
@@ -1015,11 +1606,118 @@ export function CampaignStudioView({
               {!activeKit.marketResearch ? (
                 <StepPendingState
                   isRunning={stepStatuses.research === 'running'}
-                  label="Market Researcher sedang memetakan persona, celah kompetitor, dan tren..."
+                  label="Market Researcher sedang memetakan persona, VoC, celah kompetitor, dan tren..."
                   onRun={() => handleRetrySingleStep('research')}
                 />
               ) : (
                 <div className="space-y-8">
+                  {/* Grounding Status & Manual Edit Toolbar */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E6DFD5]">
+                    <div className="flex items-start sm:items-center gap-2.5 text-xs">
+                      <span
+                        aria-hidden="true"
+                        className={`w-2 h-2 rounded-full shrink-0 mt-1 sm:mt-0 ${
+                          activeKit.marketResearch.groundingStatus === 'live_web' ||
+                          (activeKit.marketResearch.sources &&
+                            activeKit.marketResearch.sources.length > 0)
+                            ? 'bg-[#1A7A62]'
+                            : activeKit.marketResearch.groundingStatus === 'fallback_no_sources'
+                              ? 'bg-[#E87D1E]'
+                              : 'bg-[#94A3B8]'
+                        }`}
+                      />
+                      <div className="text-[#334155] leading-relaxed">
+                        <span className="font-bold text-[#162A47]">
+                          {activeKit.marketResearch.groundingStatus === 'live_web' ||
+                          (activeKit.marketResearch.sources &&
+                            activeKit.marketResearch.sources.length > 0)
+                            ? 'Live Web Grounding Aktif'
+                            : activeKit.marketResearch.groundingStatus === 'fallback_no_sources'
+                              ? 'Mode Fallback (Tanpa Sumber Web Terverifikasi)'
+                              : 'Mode Brand Brain Internal'}
+                        </span>
+                        {activeKit.marketResearch.marketRegion && (
+                          <>
+                            <span className="mx-1.5 text-[#94A3B8]" aria-hidden="true">·</span>
+                            <span className="font-medium text-[#162A47]">
+                              Wilayah: {activeKit.marketResearch.marketRegion}
+                            </span>
+                          </>
+                        )}
+                        {activeKit.marketResearch.groundingSummary && (
+                          <span className="block sm:inline sm:ml-1.5 text-[#64748B]">
+                            — {activeKit.marketResearch.groundingSummary}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {!isEditingResearch ? (
+                      <button
+                        type="button"
+                        disabled={isPipelineRunning}
+                        onClick={startResearchManualEdit}
+                        className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] hover:bg-[#F2EAE0] rounded-lg whitespace-nowrap shrink-0 self-start sm:self-auto"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>Edit Hooks &amp; Tren</span>
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsEditingResearch(false);
+                            setResearchDraft(null);
+                          }}
+                          className="inline-flex items-center gap-1 h-8 px-3 text-xs font-medium text-[#475569] bg-white border border-[#DDD4C7] rounded-md whitespace-nowrap"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          <span>Batal</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={saveResearchManualEdit}
+                          className="inline-flex items-center gap-1 h-8 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md whitespace-nowrap"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          <span>Simpan Riset</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {isEditingResearch && researchDraft && (
+                    <div className="p-4 bg-[#FAF6F0]/80 border border-[#DDD4C7] rounded-xl grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-semibold text-[#162A47] mb-1.5">
+                          Edit Scroll-Stopping Hooks (1 hook per baris)
+                        </label>
+                        <textarea
+                          rows={6}
+                          value={researchDraft.contentHooksText}
+                          onChange={(e) =>
+                            setResearchDraft({ ...researchDraft, contentHooksText: e.target.value })
+                          }
+                          className="w-full px-3 py-2 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none leading-relaxed"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-[#162A47] mb-1.5">
+                          Edit Tren Pasar Terdeteksi (1 tren per baris)
+                        </label>
+                        <textarea
+                          rows={6}
+                          value={researchDraft.marketTrendsText}
+                          onChange={(e) =>
+                            setResearchDraft({ ...researchDraft, marketTrendsText: e.target.value })
+                          }
+                          className="w-full px-3 py-2 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none leading-relaxed"
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   <div>
                     <h3 className="text-sm font-bold text-[#162A47] mb-3">
                       Audience Personas
@@ -1062,6 +1760,65 @@ export function CampaignStudioView({
                       ))}
                     </div>
                   </div>
+
+                  {/* Voice of Customer (VoC) */}
+                  {activeKit.marketResearch.voiceOfCustomer &&
+                    activeKit.marketResearch.voiceOfCustomer.length > 0 && (
+                      <div className="pt-6 border-t border-[#E6DFD5]">
+                        <h3 className="text-sm font-bold text-[#162A47] mb-3">
+                          Voice of Customer (Bahasa &amp; Pertanyaan Asli Audiens)
+                        </h3>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {activeKit.marketResearch.voiceOfCustomer.map((voc, idx) => (
+                            <div
+                              key={idx}
+                              className="p-4 bg-[#FAF6F0]/70 border border-[#E6DFD5] rounded-xl space-y-1.5"
+                            >
+                              <p className="text-sm font-medium text-[#162A47] italic leading-snug">
+                                &ldquo;{voc.quoteOrQuestion}&rdquo;
+                              </p>
+                              <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#64748B]">
+                                <span className="font-semibold text-[#1A7A62]">{voc.sourceContext}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>Emosi: {voc.underlyingEmotion}</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                  {/* Objection-Handling Matrix */}
+                  {activeKit.marketResearch.objectionMatrix &&
+                    activeKit.marketResearch.objectionMatrix.length > 0 && (
+                      <div className="pt-6 border-t border-[#E6DFD5]">
+                        <h3 className="text-sm font-bold text-[#162A47] mb-3">
+                          Matriks Penanganan Keraguan (Objection-Handling Matrix)
+                        </h3>
+                        <div className="overflow-x-auto border border-[#E6DFD5] rounded-xl">
+                          <table className="w-full text-left border-collapse text-xs">
+                            <thead>
+                              <tr className="bg-[#F7F3EC] border-b border-[#E6DFD5] text-[#475569]">
+                                <th className="py-2.5 px-4 font-semibold">Keraguan Audiens</th>
+                                <th className="py-2.5 px-4 font-semibold">Akar Kekhawatiran</th>
+                                <th className="py-2.5 px-4 font-semibold">Rebuttal Terbaik</th>
+                                <th className="py-2.5 px-4 font-semibold">Sudut Bukti (Proof)</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[#E6DFD5]">
+                              {activeKit.marketResearch.objectionMatrix.map((row, idx) => (
+                                <tr key={idx} className="hover:bg-[#FAF6F0]/60 align-top">
+                                  <td className="py-3 px-4 font-bold text-[#162A47]">{row.objection}</td>
+                                  <td className="py-3 px-4 text-[#475569]">{row.rootFear}</td>
+                                  <td className="py-3 px-4 text-[#162A47] font-medium">{row.winningRebuttal}</td>
+                                  <td className="py-3 px-4 text-[#1A7A62]">{row.proofAngle}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
 
                   <div className="pt-6 border-t border-[#E6DFD5]">
                     <h3 className="text-sm font-bold text-[#162A47] mb-3">
@@ -1113,50 +1870,98 @@ export function CampaignStudioView({
                           </div>
                         ))}
                       </div>
-                    </div>
 
-                    <div>
-                      <h3 className="text-sm font-bold text-[#162A47] mb-3">
-                        Scroll-Stopping Hooks & Tren Pasar
-                      </h3>
-                      <ol className="space-y-2 text-sm text-[#162A47]">
-                        {activeKit.marketResearch.contentHooks.map((hook, idx) => (
-                          <li
-                            key={idx}
-                            className="flex items-start justify-between gap-3 py-2 border-b border-[#E6DFD5] last:border-b-0"
-                          >
-                            <span className="leading-snug">
-                              <span className="font-mono text-xs text-[#D26D14] font-semibold mr-2 tabular-nums">
-                                0{idx + 1}
-                              </span>
-                              {hook}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => copyText(`hook-${idx}`, hook)}
-                              aria-label="Salin hook"
-                              className="p-1.5 text-[#64748B] hover:text-[#162A47] shrink-0"
-                            >
-                              {copiedId === `hook-${idx}` ? (
-                                <Check className="w-3.5 h-3.5 text-[#1A7A62]" />
-                              ) : (
-                                <Copy className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                          </li>
-                        ))}
-                      </ol>
-
-                      <div className="mt-4 pt-4 border-t border-[#E6DFD5]">
-                        <div className="text-xs font-semibold text-[#475569] mb-2">
+                      <div className="mt-5 pt-4 border-t border-[#E6DFD5]">
+                        <div className="text-xs font-bold text-[#162A47] mb-2">
                           Tren Pasar Terdeteksi
                         </div>
-                        <ul className="space-y-1 text-xs text-[#334155]">
+                        <ul className="space-y-1.5 text-xs text-[#334155] leading-relaxed">
                           {activeKit.marketResearch.marketTrends.map((trend, idx) => (
                             <li key={idx}>• {trend}</li>
                           ))}
                         </ul>
                       </div>
+                    </div>
+
+                    <div>
+                      <h3 className="text-sm font-bold text-[#162A47] mb-3">
+                        {activeKit.marketResearch.categorizedHooks &&
+                        activeKit.marketResearch.categorizedHooks.length > 0
+                          ? 'Scroll-Stopping Hooks + Arah Visual 3 Detik Pertama'
+                          : 'Scroll-Stopping Hooks'}
+                      </h3>
+
+                      {activeKit.marketResearch.categorizedHooks &&
+                      activeKit.marketResearch.categorizedHooks.length > 0 ? (
+                        <div className="space-y-3">
+                          {activeKit.marketResearch.categorizedHooks.map((item, idx) => (
+                            <div
+                              key={idx}
+                              className="p-3.5 bg-[#FAF6F0]/60 border border-[#E6DFD5] rounded-xl space-y-1.5"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <span className="font-mono text-[11px] font-bold uppercase tracking-wide text-[#D26D14]">
+                                    0{idx + 1} · {item.category}
+                                  </span>
+                                  <p className="text-sm font-semibold text-[#162A47] mt-0.5 leading-snug">
+                                    {item.hook}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    copyText(
+                                      `cathook-${idx}`,
+                                      `${item.hook}\n[3s Visual: ${item.visualOpening3Sec}]`
+                                    )
+                                  }
+                                  aria-label="Salin hook dan arah visual"
+                                  className="p-1.5 text-[#64748B] hover:text-[#162A47] shrink-0"
+                                >
+                                  {copiedId === `cathook-${idx}` ? (
+                                    <Check className="w-3.5 h-3.5 text-[#1A7A62]" />
+                                  ) : (
+                                    <Copy className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                              </div>
+                              <div className="text-xs text-[#475569] leading-relaxed">
+                                <span className="font-semibold text-[#1A7A62]">Visual 3 Detik: </span>
+                                {item.visualOpening3Sec}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <ol className="space-y-2 text-sm text-[#162A47]">
+                          {activeKit.marketResearch.contentHooks.map((hook, idx) => (
+                            <li
+                              key={idx}
+                              className="flex items-start justify-between gap-3 py-2 border-b border-[#E6DFD5] last:border-b-0"
+                            >
+                              <span className="leading-snug">
+                                <span className="font-mono text-xs text-[#D26D14] font-semibold mr-2 tabular-nums">
+                                  0{idx + 1}
+                                </span>
+                                {hook}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => copyText(`hook-${idx}`, hook)}
+                                aria-label="Salin hook"
+                                className="p-1.5 text-[#64748B] hover:text-[#162A47] shrink-0"
+                              >
+                                {copiedId === `hook-${idx}` ? (
+                                  <Check className="w-3.5 h-3.5 text-[#1A7A62]" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            </li>
+                          ))}
+                        </ol>
+                      )}
                     </div>
                   </div>
 
@@ -1164,7 +1969,7 @@ export function CampaignStudioView({
                     <div className="pt-5 border-t border-[#E6DFD5]">
                       <div className="flex items-center gap-2 text-xs font-bold text-[#162A47] mb-2.5">
                         <Globe className="w-3.5 h-3.5 text-[#1A7A62]" />
-                        <span>Sumber Referensi Live Google Search Grounding</span>
+                        <span>Sumber Referensi Live Web &amp; URL Context Grounding</span>
                       </div>
                       <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {activeKit.marketResearch.sources.map((src, idx) => (
@@ -1192,7 +1997,7 @@ export function CampaignStudioView({
                     suggestions={[
                       'Buat hook jauh lebih tajam dan menyentuh rasa frustrasi audiens',
                       'Tambahkan persona pembeli skeptis yang sensitif harga',
-                      'Perdalam analisis kelemahan kompetitor lokal',
+                      'Perdalam analisis kelemahan kompetitor lokal & objection matrix',
                     ]}
                     onRevise={(fb) => handleReviseAgent('researcher', fb)}
                   />

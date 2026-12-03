@@ -19,6 +19,7 @@ import {
   type DrivePhotoRecommendOutput,
   type DrivePhotoRecommendation,
   type GroundingSource,
+  type GroundingStatus,
   type GuardrailCheckOutput,
   type MarketResearchOutput,
   type OrchestratorBrief,
@@ -26,6 +27,7 @@ import {
   type OrganicRehookOutput,
   type OutputLanguage,
   type PerformanceAdsOutput,
+  type PerformanceMemorySnippet,
   type ReelsLeadCopyOutput,
   type RepurposeTargetChannel,
   type RepurposedAssetItem,
@@ -460,7 +462,7 @@ async function invokeGroundedGeneration(params: {
         config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
       }
 
-      const perModelTimeout = Math.min(remainingMs, model === FALLBACK_LITE_MODEL ? 7_000 : 7_000);
+      const perModelTimeout = Math.min(remainingMs, Math.max(7_000, Math.floor(totalBudgetMs * 0.78)));
       const response = await withTimeout(
         ai.models.generateContent({
           model,
@@ -489,7 +491,7 @@ async function invokeGroundedGeneration(params: {
 
       if (text) {
         clearModelCooldown(model);
-        return { text, sources: sources.slice(0, 6) };
+        return { text, sources: sources.slice(0, 8) };
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -510,19 +512,83 @@ async function invokeGroundedGeneration(params: {
   return { text: '', sources: [] };
 }
 
+function buildTemporalContext(language: OutputLanguage, marketRegion?: string): string {
+  const now = new Date();
+  const locale = language === 'id' ? 'id-ID' : 'en-US';
+  const formattedDate = now.toLocaleDateString(locale, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+  const quarter = `Q${Math.floor(now.getMonth() / 3) + 1} ${now.getFullYear()}`;
+  const region = marketRegion?.trim() || (language === 'id' ? 'Indonesia' : 'Global');
+
+  return [
+    '=== TEMPORAL & REGIONAL CONTEXT ===',
+    `Current Date: ${formattedDate} (${quarter})`,
+    `Primary Market Region / Geography: ${region}`,
+    'Use this real calendar date and market region to make seasonal timing, cultural hooks, buyer urgency, and trend observations immediately relevant.',
+    '=== END TEMPORAL & REGIONAL CONTEXT ===',
+  ].join('\n');
+}
+
+function formatPerformanceMemoryContext(snippets?: PerformanceMemorySnippet[]): string {
+  if (!Array.isArray(snippets) || snippets.length === 0) return '';
+  const clean = snippets.slice(0, 3);
+  const lines = [
+    '=== HISTORICAL CAMPAIGN ANALYST MEMORY (CLOSED-LOOP LEARNING FOR THIS BRAND) ===',
+    'Use these recent real audit lessons to fix past bottlenecks and double down on what works:',
+  ];
+
+  clean.forEach((s, idx) => {
+    lines.push(
+      `${idx + 1}. [${s.mode === 'organic' ? 'Organic Audit' : 'Paid Ads Audit'}] ${s.title} (${s.channel}${s.periodLabel ? ` · ${s.periodLabel}` : ''})`,
+      `   - Health: ${s.overallHealth} | Metrics: ${s.metricsSummary}`,
+      s.topBottlenecks.length > 0
+        ? `   - Diagnosed Bottlenecks: ${s.topBottlenecks.slice(0, 2).join(' ; ')}`
+        : '',
+      s.topActions.length > 0
+        ? `   - Winning / Priority Actions: ${s.topActions.slice(0, 2).join(' ; ')}`
+        : ''
+    );
+  });
+
+  lines.push('=== END PERFORMANCE MEMORY ===');
+  return lines.filter(Boolean).join('\n');
+}
+
 export async function runOrchestratorBrief(params: {
   brand: BrandBrain;
   goal: string;
   adObjective: AdObjective;
   language: OutputLanguage;
+  marketRegion?: string;
+  performanceMemory?: PerformanceMemorySnippet[];
 }): Promise<OrchestratorBrief> {
   const systemInstruction = buildSystemInstruction('orchestrator', params.brand, params.language);
+  const temporalContext = buildTemporalContext(params.language, params.marketRegion);
+  const perfMemory = formatPerformanceMemoryContext(params.performanceMemory);
+
   const userPrompt = [
+    temporalContext,
+    perfMemory,
     `CAMPAIGN GOAL: ${params.goal}`,
     `PRIMARY AD OBJECTIVE: ${params.adObjective}`,
     '',
-    'Produce a cohesive Strategic Campaign Brief with concrete positioning, offer framing, measurable target KPIs, and sharp execution directives for each specialist agent.',
-  ].join('\n');
+    'Produce a cohesive, agency-grade Strategic Campaign Brief with:',
+    '- Sharp corePositioning, primaryAngle, offerSummary, and 3-4 realistic measurable targetKpis.',
+    '- A 3-stage funnelMap (Cold, Warm, Hot) with objective, keyMessage, and best contentFormat for each stage.',
+    '- 3 distinct messagingPillars (each with concrete proofPoint and ctaDirection).',
+    '- 2-4 channelPriority recommendations ranked as Primary vs Secondary with strategic rationale.',
+    '- Clear campaignGuardrails (doEmphasize vs avoidAngles).',
+    '- Concrete execution directives for researcher, copywriter, adsSpecialist, and seoWriter.',
+    perfMemory
+      ? '- Populate performanceInsightUsed summarizing concretely how the past Campaign Analyst audit memory shaped this brief.'
+      : '- Leave performanceInsightUsed as an empty string since no past audit data was supplied.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 
   return generateStructuredJson<OrchestratorBrief>({
     agent: 'orchestrator',
@@ -537,21 +603,137 @@ async function fetchLiveMarketGrounding(params: {
   brand: BrandBrain;
   goal: string;
   language: OutputLanguage;
-}): Promise<{ summaryText: string; sources: GroundingSource[] }> {
-  const queryPrompt = [
-    `Research current market trends, customer discussions, and competitor positioning in ${params.brand.industryNiche}.`,
-    `Brand: ${params.brand.brandName}. Product: ${params.brand.productDetails}.`,
-    `Competitors to inspect: ${params.brand.competitors.join(', ') || 'top category leaders'}.`,
-    `Campaign goal: ${params.goal}.`,
-    `Summarize the freshest observable consumer pain points, seasonal/category trends, and competitor messaging angles in concise bullet points (${params.language === 'id' ? 'Bahasa Indonesia' : 'English'}).`,
-  ].join('\n');
+  marketRegion?: string;
+  referenceUrls?: string[];
+  useSearchGrounding: boolean;
+}): Promise<{
+  summaryText: string;
+  sources: GroundingSource[];
+  groundingStatus: GroundingStatus;
+  groundingSummary: string;
+}> {
+  const region = params.marketRegion?.trim() || (params.language === 'id' ? 'Indonesia' : 'Global');
+  const year = new Date().getFullYear();
+  const langName = params.language === 'id' ? 'Bahasa Indonesia' : 'English';
+  const refUrls = (params.referenceUrls ?? []).slice(0, 3);
 
-  const grounded = await invokeGroundedGeneration({
-    contents: queryPrompt,
-    tool: 'googleSearch',
-    totalBudgetMs: 9_000,
-  });
-  return { summaryText: grounded.text, sources: grounded.sources };
+  const tasks: Array<Promise<{ label: string; text: string; sources: GroundingSource[] }>> = [];
+
+  if (params.useSearchGrounding) {
+    const trendsAndVocPrompt = [
+      `Search the live web for ${year} market trends, consumer discussions, FAQs, and audience frustrations in "${params.brand.industryNiche}" specifically in ${region}.`,
+      `Brand: ${params.brand.brandName}. Product/Service: ${params.brand.productDetails}.`,
+      `Campaign Goal: ${params.goal}.`,
+      `Return concise, factual bullet points in ${langName} covering: (1) freshest observable category/seasonal trends in ${region}, (2) real questions/complaints people ask online or in comments/forums, and (3) content formats getting traction now.`,
+    ].join('\n');
+
+    tasks.push(
+      invokeGroundedGeneration({
+        contents: trendsAndVocPrompt,
+        tool: 'googleSearch',
+        totalBudgetMs: 13_000,
+      }).then((res) => ({ label: 'Tren Pasar & Voice of Customer (Google Search)', ...res }))
+    );
+
+    if (refUrls.length === 0) {
+      const competitorSearchPrompt = [
+        `Search the live web for current positioning, offers, pricing/promos, and messaging angles of these competitors in ${region}: ${params.brand.competitors.join(', ') || `top ${params.brand.industryNiche} brands`}.`,
+        `Compare briefly against ${params.brand.brandName} (${params.brand.usp}).`,
+        `Summarize observed competitor angles and obvious positioning gaps in concise bullet points (${langName}).`,
+      ].join('\n');
+
+      tasks.push(
+        invokeGroundedGeneration({
+          contents: competitorSearchPrompt,
+          tool: 'googleSearch',
+          totalBudgetMs: 13_000,
+        }).then((res) => ({ label: 'Intelijen Kompetitor (Google Search)', ...res }))
+      );
+    }
+  }
+
+  if (refUrls.length > 0) {
+    const urlInspectPrompt = [
+      `Inspect the exact live content of these competitor/reference web pages: ${refUrls.join(' , ')}`,
+      `Extract their headline positioning, main offer/value proposition, proof points, target audience cues, and visible messaging blind spots or weaknesses compared to ${params.brand.brandName} (${params.brand.usp}).`,
+      `Return concise bullet points in ${langName}.`,
+    ].join('\n');
+
+    tasks.push(
+      invokeGroundedGeneration({
+        contents: urlInspectPrompt,
+        tool: 'urlContext',
+        totalBudgetMs: 13_500,
+      }).then((res) => ({
+        label: 'Analisis Halaman Referensi / Kompetitor (URL Context)',
+        text: res.text,
+        sources:
+          res.sources.length > 0
+            ? res.sources
+            : res.text
+              ? refUrls.map((u) => {
+                  try {
+                    return { title: new URL(u).hostname.replace(/^www\./, ''), uri: u };
+                  } catch {
+                    return { title: u, uri: u };
+                  }
+                })
+              : [],
+      }))
+    );
+  }
+
+  if (tasks.length === 0) {
+    return {
+      summaryText: '',
+      sources: [],
+      groundingStatus: 'disabled',
+      groundingSummary: '',
+    };
+  }
+
+  const settled = await Promise.allSettled(tasks);
+  const sections: string[] = [];
+  const mergedSources: GroundingSource[] = [];
+  const seenUris = new Set<string>();
+  let urlContextSucceeded = false;
+
+  for (const outcome of settled) {
+    if (outcome.status !== 'fulfilled') continue;
+    const { label, text, sources } = outcome.value;
+    if (text.trim()) {
+      sections.push(`### ${label}\n${text.trim()}`);
+      if (label.includes('URL Context')) {
+        urlContextSucceeded = true;
+      }
+    }
+    for (const src of sources) {
+      if (src.uri && !seenUris.has(src.uri)) {
+        seenUris.add(src.uri);
+        mergedSources.push(src);
+      }
+    }
+  }
+
+  const finalSources = mergedSources.slice(0, 8);
+  const summaryText = sections.join('\n\n');
+  const hasLiveEvidence = Boolean(summaryText) && (finalSources.length > 0 || urlContextSucceeded);
+
+  const groundingStatus: GroundingStatus = hasLiveEvidence ? 'live_web' : 'fallback_no_sources';
+  const groundingSummary = hasLiveEvidence
+    ? params.language === 'id'
+      ? `Tersambung ke riset web aktual (${finalSources.length} sumber${refUrls.length > 0 ? ` termasuk ${refUrls.length} URL referensi` : ''}) untuk wilayah ${region}.`
+      : `Grounded in live web research (${finalSources.length} sources${refUrls.length > 0 ? ` including ${refUrls.length} reference URLs` : ''}) for ${region}.`
+    : params.language === 'id'
+      ? `Pencarian web langsung tidak mengembalikan sumber terverifikasi (timeout/hasil terbatas). Riset tetap disusun dari Brand Brain & konteks kampanye.`
+      : `Live web grounding returned no verifiable sources within the timeout budget. Analysis synthesized from Brand Brain and campaign context.`;
+
+  return {
+    summaryText,
+    sources: finalSources,
+    groundingStatus,
+    groundingSummary,
+  };
 }
 
 export async function runMarketResearcher(params: {
@@ -560,31 +742,59 @@ export async function runMarketResearcher(params: {
   orchestratorBrief?: OrchestratorBrief;
   language: OutputLanguage;
   useSearchGrounding?: boolean;
+  marketRegion?: string;
+  referenceUrls?: string[];
+  performanceMemory?: PerformanceMemorySnippet[];
 }): Promise<MarketResearchOutput> {
+  const refUrls = (params.referenceUrls ?? []).slice(0, 3);
+  const region = params.marketRegion?.trim() || (params.language === 'id' ? 'Indonesia' : 'Global');
   let groundedSummary = '';
   let sources: GroundingSource[] = [];
+  let groundingStatus: GroundingStatus = 'disabled';
+  let groundingSummary =
+    params.language === 'id'
+      ? 'Live Web Search dinonaktifkan — riset disusun dari Brand Brain & brief kampanye.'
+      : 'Live Web Search disabled — synthesized from Brand Brain and campaign brief.';
 
-  if (params.useSearchGrounding) {
+  if (params.useSearchGrounding || refUrls.length > 0) {
     const grounded = await fetchLiveMarketGrounding({
       brand: params.brand,
       goal: params.goal,
       language: params.language,
+      marketRegion: region,
+      referenceUrls: refUrls,
+      useSearchGrounding: Boolean(params.useSearchGrounding),
     });
     groundedSummary = grounded.summaryText;
     sources = grounded.sources;
+    groundingStatus = grounded.groundingStatus;
+    groundingSummary = grounded.groundingSummary;
   }
 
   const systemInstruction = buildSystemInstruction('researcher', params.brand, params.language);
+  const temporalContext = buildTemporalContext(params.language, region);
+  const perfMemory = formatPerformanceMemoryContext(params.performanceMemory);
+
   const userPrompt = [
+    temporalContext,
+    perfMemory,
     `CAMPAIGN GOAL: ${params.goal}`,
     params.orchestratorBrief
       ? `ORCHESTRATOR BRIEF:\n${JSON.stringify(params.orchestratorBrief, null, 2)}`
       : '',
     groundedSummary
-      ? `LIVE WEB RESEARCH FINDINGS (INCORPORATE RELEVANT TRENDS & EVIDENCE):\n${groundedSummary}`
+      ? `LIVE WEB & COMPETITOR RESEARCH FINDINGS (INCORPORATE RELEVANT TRENDS, REAL LANGUAGE & EVIDENCE):\n${groundedSummary}`
       : '',
     '',
-    'Deliver 2-3 vivid audience personas, concrete competitor gaps for each listed competitor (or top category rivals), 4-5 current market trends, 3-4 sharp campaign angle ideas, and 6 scroll-stopping content hooks.',
+    'Deliver:',
+    '- 2-3 vivid audience personas with real daily context, desires, and concrete buying objections.',
+    '- Concrete competitor gaps for each listed competitor (and any inspected reference URLs).',
+    '- 4-5 current, region-relevant market trends.',
+    '- 3-4 sharp campaign angle ideas with clear emotional triggers.',
+    '- 4-5 authentic voiceOfCustomer verbatim-style comments, DM questions, or search queries.',
+    '- 3-4 objectionMatrix entries mapping top hesitations to rootFear, winningRebuttal, and concrete proofAngle.',
+    '- 5-6 categorizedHooks covering varied angles (Contrarian, Story, Proof, Curiosity, Pain), each with a concrete visualOpening3Sec shot/text direction.',
+    '- 6 scroll-stopping contentHooks (flat strings mirroring your strongest hooks for quick copy/paste).',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -595,12 +805,16 @@ export async function runMarketResearcher(params: {
     systemInstruction,
     userPrompt,
     schema: AGENT_RESPONSE_SCHEMAS.researcher,
-    totalBudgetMs: params.useSearchGrounding ? 36_000 : 42_000,
+    totalBudgetMs: params.useSearchGrounding || refUrls.length > 0 ? 36_000 : 42_000,
   });
 
   return {
     ...result,
     sources: sources.length > 0 ? sources : undefined,
+    groundingStatus,
+    groundingSummary,
+    marketRegion: region,
+    referenceUrls: refUrls.length > 0 ? refUrls : undefined,
   };
 }
 
@@ -620,6 +834,10 @@ export async function runContentCopywriter(params: {
     params.marketResearch
       ? `MARKET RESEARCH INSIGHTS:\n${JSON.stringify(params.marketResearch, null, 2)}`
       : '',
+    '',
+    'EXECUTION ALIGNMENT RULES:',
+    '- Align each piece with the Orchestrator Brief funnelMap, messagingPillars, and campaignGuardrails (strictly follow doEmphasize and avoidAngles).',
+    '- Reuse authentic phrases from voiceOfCustomer, open videos/carousels with the strongest categorizedHooks & visualOpening3Sec cues, and explicitly answer top objections from objectionMatrix in the Email Sequence and Landing Page FAQs.',
     '',
     'Produce:',
     '- 3 ready-to-publish social posts: 1 Instagram Carousel/Caption, 1 TikTok 30-45s script, and 1 LinkedIn authority post.',
@@ -656,6 +874,10 @@ export async function runPerformanceAds(params: {
     params.marketResearch
       ? `MARKET RESEARCH INSIGHTS:\n${JSON.stringify(params.marketResearch, null, 2)}`
       : '',
+    '',
+    'EXECUTION ALIGNMENT RULES:',
+    '- Anchor ad variations in the Orchestrator Brief funnelMap, messagingPillars, and campaignGuardrails.',
+    '- Build first-3-second visual hooks directly from categorizedHooks / visualOpening3Sec and neutralize buyer skepticism using objectionMatrix rebuttals & voiceOfCustomer language.',
     '',
     'Generate:',
     '- 3 distinct Meta Ads variations (at least one PAS, at least one AIDA, and one social proof/offer angle) complete with 3-second visual hook creative briefs and audience targeting suggestions.',

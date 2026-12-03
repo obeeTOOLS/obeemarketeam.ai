@@ -268,6 +268,30 @@ export interface BrandBrain {
   updatedAt: string;
 }
 
+export interface FunnelStagePlan {
+  stage: 'Cold' | 'Warm' | 'Hot' | string;
+  objective: string;
+  keyMessage: string;
+  contentFormat: string;
+}
+
+export interface MessagingPillar {
+  pillar: string;
+  proofPoint: string;
+  ctaDirection: string;
+}
+
+export interface ChannelPriorityItem {
+  channel: string;
+  role: 'Primary' | 'Secondary' | string;
+  rationale: string;
+}
+
+export interface CampaignGuardrails {
+  doEmphasize: string[];
+  avoidAngles: string[];
+}
+
 export interface OrchestratorBrief {
   campaignName: string;
   corePositioning: string;
@@ -280,6 +304,11 @@ export interface OrchestratorBrief {
     adsSpecialist: string;
     seoWriter: string;
   };
+  funnelMap?: FunnelStagePlan[];
+  messagingPillars?: MessagingPillar[];
+  channelPriority?: ChannelPriorityItem[];
+  campaignGuardrails?: CampaignGuardrails;
+  performanceInsightUsed?: string;
 }
 
 export interface AudiencePersona {
@@ -306,6 +335,38 @@ export interface GroundingSource {
   uri: string;
 }
 
+export interface VoiceOfCustomerItem {
+  quoteOrQuestion: string;
+  sourceContext: string;
+  underlyingEmotion: string;
+}
+
+export interface ObjectionMatrixItem {
+  objection: string;
+  rootFear: string;
+  winningRebuttal: string;
+  proofAngle: string;
+}
+
+export interface CategorizedHookItem {
+  category: 'Contrarian' | 'Story' | 'Proof' | 'Curiosity' | 'Pain' | string;
+  hook: string;
+  visualOpening3Sec: string;
+}
+
+export type GroundingStatus = 'live_web' | 'fallback_no_sources' | 'disabled';
+
+export interface PerformanceMemorySnippet {
+  title: string;
+  mode: PerformanceAuditMode;
+  channel: string;
+  periodLabel: string;
+  metricsSummary: string;
+  overallHealth: string;
+  topBottlenecks: string[];
+  topActions: string[];
+}
+
 export interface MarketResearchOutput {
   personas: AudiencePersona[];
   competitorGaps: CompetitorGap[];
@@ -313,6 +374,13 @@ export interface MarketResearchOutput {
   campaignAngles: CampaignAngleIdea[];
   contentHooks: string[];
   sources?: GroundingSource[];
+  voiceOfCustomer?: VoiceOfCustomerItem[];
+  objectionMatrix?: ObjectionMatrixItem[];
+  categorizedHooks?: CategorizedHookItem[];
+  groundingStatus?: GroundingStatus;
+  groundingSummary?: string;
+  marketRegion?: string;
+  referenceUrls?: string[];
 }
 
 export interface SocialPostItem {

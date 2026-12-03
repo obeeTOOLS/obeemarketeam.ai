@@ -56,6 +56,7 @@ import {
   type DrivePhotoCandidate,
   type OrganicMetricsInput,
   type OutputLanguage,
+  type PerformanceMemorySnippet,
   type RepurposeTargetChannel,
   type VideoPublishTarget,
 } from '../shared/marketingTypes.ts';
@@ -152,6 +153,71 @@ function sanitizePublicUrl(raw: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+function sanitizeMarketRegion(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw.trim().slice(0, 80);
+  return cleaned || undefined;
+}
+
+function sanitizeReferenceUrls(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const results: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (results.length >= 3) break;
+    const cleaned = sanitizePublicUrl(entry);
+    if (!cleaned || cleaned.length > 500) continue;
+    try {
+      const parsed = new URL(cleaned);
+      if (isIP(parsed.hostname) && isPrivateOrReservedIp(parsed.hostname)) continue;
+      if (!seen.has(cleaned)) {
+        seen.add(cleaned);
+        results.push(cleaned);
+      }
+    } catch {
+      // ignore invalid
+    }
+  }
+  return results;
+}
+
+function sanitizePerformanceMemory(raw: unknown): PerformanceMemorySnippet[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const cleaned: PerformanceMemorySnippet[] = [];
+  for (const item of raw.slice(0, 3)) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const title = typeof obj.title === 'string' ? obj.title.trim().slice(0, 140) : '';
+    const metricsSummary =
+      typeof obj.metricsSummary === 'string' ? obj.metricsSummary.trim().slice(0, 260) : '';
+    if (!title && !metricsSummary) continue;
+    const topBottlenecks = Array.isArray(obj.topBottlenecks)
+      ? obj.topBottlenecks
+          .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+          .slice(0, 3)
+          .map((x) => x.trim().slice(0, 220))
+      : [];
+    const topActions = Array.isArray(obj.topActions)
+      ? obj.topActions
+          .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+          .slice(0, 3)
+          .map((x) => x.trim().slice(0, 220))
+      : [];
+    cleaned.push({
+      title: title || 'Laporan Audit Performa',
+      mode: obj.mode === 'organic' ? 'organic' : 'paid',
+      channel: typeof obj.channel === 'string' ? obj.channel.trim().slice(0, 80) : 'Multi-Channel',
+      periodLabel: typeof obj.periodLabel === 'string' ? obj.periodLabel.trim().slice(0, 60) : '',
+      metricsSummary,
+      overallHealth:
+        typeof obj.overallHealth === 'string' ? obj.overallHealth.trim().slice(0, 100) : '',
+      topBottlenecks,
+      topActions,
+    });
+  }
+  return cleaned.length > 0 ? cleaned : undefined;
 }
 
 function isPrivateOrReservedIp(ip: string): boolean {
@@ -761,7 +827,7 @@ export function createApiApp(): Express {
 
   app.post('/api/orchestrator/brief', async (req: Request, res: Response) => {
     try {
-      const { brand, goal, adObjective, language } = req.body ?? {};
+      const { brand, goal, adObjective, language, marketRegion, performanceMemory } = req.body ?? {};
       if (!isValidBrand(brand)) {
         res.status(400).json({ error: 'Brand Brain configuration with brandName is required.' });
         return;
@@ -775,6 +841,8 @@ export function createApiApp(): Express {
         goal: goal.trim(),
         adObjective: normalizeObjective(adObjective),
         language: normalizeLanguage(language),
+        marketRegion: sanitizeMarketRegion(marketRegion),
+        performanceMemory: sanitizePerformanceMemory(performanceMemory),
       });
       res.json({ data, model: AGENT_MODELS.orchestrator });
     } catch (err) {
@@ -784,7 +852,16 @@ export function createApiApp(): Express {
 
   app.post('/api/agents/researcher', async (req: Request, res: Response) => {
     try {
-      const { brand, goal, orchestratorBrief, language, useSearchGrounding } = req.body ?? {};
+      const {
+        brand,
+        goal,
+        orchestratorBrief,
+        language,
+        useSearchGrounding,
+        marketRegion,
+        referenceUrls,
+        performanceMemory,
+      } = req.body ?? {};
       if (!isValidBrand(brand)) {
         res.status(400).json({ error: 'Brand Brain configuration is required.' });
         return;
@@ -799,6 +876,9 @@ export function createApiApp(): Express {
         orchestratorBrief,
         language: normalizeLanguage(language),
         useSearchGrounding: Boolean(useSearchGrounding),
+        marketRegion: sanitizeMarketRegion(marketRegion),
+        referenceUrls: sanitizeReferenceUrls(referenceUrls),
+        performanceMemory: sanitizePerformanceMemory(performanceMemory),
       });
       res.json({ data, model: AGENT_MODELS.researcher });
     } catch (err) {

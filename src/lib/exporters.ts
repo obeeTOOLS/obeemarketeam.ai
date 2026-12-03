@@ -108,22 +108,81 @@ export function exportCampaignKitToMarkdown(kit: CampaignKit): void {
   ];
 
   if (kit.orchestratorBrief) {
+    const b = kit.orchestratorBrief;
     lines.push(
       '## 1. Strategic Brief (Orchestrator)',
-      `- **Positioning:** ${kit.orchestratorBrief.corePositioning}`,
-      `- **Primary Angle:** ${kit.orchestratorBrief.primaryAngle}`,
-      `- **Offer:** ${kit.orchestratorBrief.offerSummary}`,
-      `- **Target KPIs:** ${kit.orchestratorBrief.targetKpis.join(' | ')}`,
-      ''
+      `- **Positioning:** ${b.corePositioning}`,
+      `- **Primary Angle:** ${b.primaryAngle}`,
+      `- **Offer:** ${b.offerSummary}`,
+      `- **Target KPIs:** ${b.targetKpis.join(' | ')}`
     );
+    if (b.performanceInsightUsed?.trim()) {
+      lines.push(`- **Performance Memory Applied:** ${b.performanceInsightUsed.trim()}`);
+    }
+    if (b.funnelMap && b.funnelMap.length > 0) {
+      lines.push('', '### Funnel Strategy (Cold -> Warm -> Hot)');
+      b.funnelMap.forEach((f) =>
+        lines.push(`- **${f.stage}** (${f.contentFormat}): ${f.objective} — *${f.keyMessage}*`)
+      );
+    }
+    if (b.messagingPillars && b.messagingPillars.length > 0) {
+      lines.push('', '### Messaging Pillars');
+      b.messagingPillars.forEach((p, i) =>
+        lines.push(`${i + 1}. **${p.pillar}** — Proof: ${p.proofPoint} | CTA: ${p.ctaDirection}`)
+      );
+    }
+    if (b.channelPriority && b.channelPriority.length > 0) {
+      lines.push('', '### Channel Priority');
+      b.channelPriority.forEach((c) => lines.push(`- **${c.channel} (${c.role}):** ${c.rationale}`));
+    }
+    if (b.campaignGuardrails) {
+      lines.push(
+        '',
+        '### Campaign Guardrails',
+        `- **Do Emphasize:** ${b.campaignGuardrails.doEmphasize.join(' | ')}`,
+        `- **Avoid Angles:** ${b.campaignGuardrails.avoidAngles.join(' | ')}`
+      );
+    }
+    lines.push('');
   }
 
   if (kit.marketResearch) {
+    const r = kit.marketResearch;
     lines.push('## 2. Market & Trend Research');
-    lines.push('### Content Hooks');
-    kit.marketResearch.contentHooks.forEach((h) => lines.push(`- ${h}`));
-    lines.push('### Market Trends');
-    kit.marketResearch.marketTrends.forEach((t) => lines.push(`- ${t}`));
+    if (r.marketRegion || r.groundingSummary) {
+      lines.push(
+        `- **Region:** ${r.marketRegion || 'Global'}${r.groundingSummary ? ` | **Grounding:** ${r.groundingSummary}` : ''}`
+      );
+    }
+    if (r.voiceOfCustomer && r.voiceOfCustomer.length > 0) {
+      lines.push('', '### Voice of Customer (VoC)');
+      r.voiceOfCustomer.forEach((v) =>
+        lines.push(`- "${v.quoteOrQuestion}" *(${v.sourceContext} · ${v.underlyingEmotion})*`)
+      );
+    }
+    if (r.objectionMatrix && r.objectionMatrix.length > 0) {
+      lines.push('', '### Objection-Handling Matrix');
+      r.objectionMatrix.forEach((o) =>
+        lines.push(
+          `- **Objection:** ${o.objection} | **Root Fear:** ${o.rootFear} | **Rebuttal:** ${o.winningRebuttal} | **Proof:** ${o.proofAngle}`
+        )
+      );
+    }
+    if (r.categorizedHooks && r.categorizedHooks.length > 0) {
+      lines.push('', '### Categorized Hooks + 3s Visual Opening');
+      r.categorizedHooks.forEach((h) =>
+        lines.push(`- **[${h.category}]** ${h.hook} _(3s Visual: ${h.visualOpening3Sec})_`)
+      );
+    } else {
+      lines.push('', '### Content Hooks');
+      r.contentHooks.forEach((h) => lines.push(`- ${h}`));
+    }
+    lines.push('', '### Market Trends');
+    r.marketTrends.forEach((t) => lines.push(`- ${t}`));
+    if (r.sources && r.sources.length > 0) {
+      lines.push('', '### Live Web Sources');
+      r.sources.forEach((s) => lines.push(`- [${s.title}](${s.uri})`));
+    }
     lines.push('');
   }
 

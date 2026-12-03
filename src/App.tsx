@@ -1352,6 +1352,7 @@ export default function App() {
           <CampaignStudioView
             activeBrand={activeBrand}
             campaigns={campaigns}
+            performanceReports={performanceReports}
             activeCampaignId={activeCampaignId}
             onSelectCampaign={setActiveCampaignId}
             onUpsertCampaign={handleUpsertCampaign}

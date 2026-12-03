@@ -24,6 +24,7 @@ import type {
   OrganicRehookOutput,
   OutputLanguage,
   PerformanceAdsOutput,
+  PerformanceMemorySnippet,
   ReelsLeadCopyOutput,
   RepurposeTargetChannel,
   SeoContentOutput,
@@ -266,6 +267,8 @@ export function requestOrchestratorBrief(params: {
   goal: string;
   adObjective: AdObjective;
   language: OutputLanguage;
+  marketRegion?: string;
+  performanceMemory?: PerformanceMemorySnippet[];
 }) {
   return postJson<OrchestratorBrief>('/api/orchestrator/brief', params);
 }
@@ -276,6 +279,9 @@ export function requestMarketResearch(params: {
   orchestratorBrief?: OrchestratorBrief;
   language: OutputLanguage;
   useSearchGrounding: boolean;
+  marketRegion?: string;
+  referenceUrls?: string[];
+  performanceMemory?: PerformanceMemorySnippet[];
 }) {
   return postJson<MarketResearchOutput>('/api/agents/researcher', params);
 }
