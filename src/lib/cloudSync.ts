@@ -179,6 +179,36 @@ function buildBrandPayload(
   if (Array.isArray(brand.showcaseProjects)) {
     payload.showcaseProjects = stripUndefinedDeep(brand.showcaseProjects.slice(0, 25));
   }
+  if (Array.isArray(brand.knowledgeDocs)) {
+    payload.knowledgeDocs = stripUndefinedDeep(
+      brand.knowledgeDocs.slice(0, 10).map((doc, idx) => ({
+        id: clampNonEmpty(doc.id, 80, `kdoc-${idx + 1}`),
+        fileName: clampString(doc.fileName, 140),
+        docTitle: clampNonEmpty(doc.docTitle, 140, 'Dokumen Brand'),
+        category:
+          doc.category === 'brandbook' ||
+          doc.category === 'company-profile' ||
+          doc.category === 'product-catalog'
+            ? doc.category
+            : 'other',
+        uploadedAt: clampNonEmpty(doc.uploadedAt, 64, new Date().toISOString()),
+        brandStoryAndOverview: clampString(doc.brandStoryAndOverview, 1600),
+        brandValues: Array.isArray(doc.brandValues)
+          ? doc.brandValues.map((v) => clampString(v, 180)).filter(Boolean).slice(0, 10)
+          : [],
+        taglines: Array.isArray(doc.taglines)
+          ? doc.taglines.map((t) => clampString(t, 180)).filter(Boolean).slice(0, 8)
+          : [],
+        keyProductsOrServices: Array.isArray(doc.keyProductsOrServices)
+          ? doc.keyProductsOrServices.map((p) => clampString(p, 220)).filter(Boolean).slice(0, 12)
+          : [],
+        visualAndPhotoGuidelines: clampString(doc.visualAndPhotoGuidelines, 1200),
+        keyFactsAndProofPoints: Array.isArray(doc.keyFactsAndProofPoints)
+          ? doc.keyFactsAndProofPoints.map((f) => clampString(f, 240)).filter(Boolean).slice(0, 12)
+          : [],
+      }))
+    );
+  }
   if (brand.visualIdentity) {
     const cleanVisual = { ...brand.visualIdentity };
     if (cleanVisual.logoDataUrl && cleanVisual.logoDataUrl.length > 350_000) {
@@ -1211,6 +1241,7 @@ export function subscribeCloudWorkspace(
             brandMode: d.brandMode === 'personal' ? 'personal' : 'business',
             personalProfile: d.personalProfile,
             showcaseProjects: Array.isArray(d.showcaseProjects) ? d.showcaseProjects : undefined,
+            knowledgeDocs: Array.isArray(d.knowledgeDocs) ? d.knowledgeDocs : undefined,
             industryNiche: String(d.industryNiche || ''),
             productDetails: String(d.productDetails || ''),
             usp: String(d.usp || ''),

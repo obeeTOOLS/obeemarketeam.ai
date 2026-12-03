@@ -5,6 +5,8 @@ import type {
   AgentKey,
   BlueprintPayload,
   BrandBrain,
+  BrandDocumentIngestResult,
+  BrandKnowledgeDocCategory,
   BrandMode,
   CampaignAnalysisOutput,
   CampaignMetricsInput,
@@ -240,6 +242,9 @@ async function postJson<T>(url: string, body: unknown): Promise<{ data: T; model
       } else if (response.status === 502 || response.status === 503) {
         fallbackMessage =
           'Server Gemini sedang padat sementara (503) meski sudah dicoba ulang otomatis. Tunggu 10 detik lalu klik lanjutkan tahap ini.';
+      } else if (response.status === 413) {
+        fallbackMessage =
+          'Ukuran file terlalu besar untuk batas server (413). Kompres PDF ke bawah 3 MB atau gunakan mode tempel teks dokumen.';
       } else if (response.status === 429) {
         fallbackMessage =
           'Batas kecepatan permintaan sementara penuh (429). Tunggu 15–30 detik lalu klik lanjutkan tahap ini.';
@@ -355,6 +360,18 @@ export function requestBrandBrainUrlIngest(params: {
   language: OutputLanguage;
 }) {
   return postJson<UrlIngestResult>('/api/agents/ingest-url', params);
+}
+
+export function requestBrandDocumentIngest(params: {
+  pdfDataUrl?: string;
+  documentText?: string;
+  fileName: string;
+  categoryHint?: BrandKnowledgeDocCategory | 'auto';
+  existingBrand?: BrandBrain;
+  brandMode?: BrandMode;
+  language: OutputLanguage;
+}) {
+  return postJson<BrandDocumentIngestResult>('/api/agents/ingest-document', params);
 }
 
 export function requestAdsFromAnalysis(params: {

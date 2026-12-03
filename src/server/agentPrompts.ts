@@ -127,6 +127,53 @@ export function formatBrandBrainContext(brand: BrandBrain): string {
     );
   }
 
+  const knowledgeDocs = Array.isArray(brand.knowledgeDocs)
+    ? brand.knowledgeDocs.filter((doc) => doc && (doc.docTitle?.trim() || doc.brandStoryAndOverview?.trim()))
+    : [];
+
+  if (knowledgeDocs.length > 0) {
+    baseLines.push(
+      '',
+      '=== BRAND KNOWLEDGE BASE (CLIENT COMPANY PROFILE, BRANDBOOK & OFFICIAL DOCS) ===',
+      'Treat the following client-provided documents as authoritative ground truth for Brand Story, Official Taglines, Brand Values, Flagship Variants/Services, Proof Points, and Visual Art Direction:'
+    );
+
+    knowledgeDocs.slice(0, 6).forEach((doc, idx) => {
+      const categoryLabel =
+        doc.category === 'brandbook'
+          ? 'Brandbook & Visual Identity'
+          : doc.category === 'company-profile'
+            ? 'Company Profile'
+            : doc.category === 'product-catalog'
+              ? 'Product / Service Catalog'
+              : 'Brand Reference Doc';
+
+      baseLines.push(`--- Document ${idx + 1}: ${doc.docTitle.trim() || doc.fileName} [${categoryLabel}] ---`);
+      if (doc.brandStoryAndOverview?.trim()) {
+        baseLines.push(`Brand Story & Overview: ${doc.brandStoryAndOverview.trim().slice(0, 900)}`);
+      }
+      if (Array.isArray(doc.taglines) && doc.taglines.length > 0) {
+        baseLines.push(`Official Taglines / Slogans: ${doc.taglines.slice(0, 6).join(' | ')}`);
+      }
+      if (Array.isArray(doc.brandValues) && doc.brandValues.length > 0) {
+        baseLines.push(`Core Brand Values & Pillars: ${doc.brandValues.slice(0, 8).join(' | ')}`);
+      }
+      if (Array.isArray(doc.keyProductsOrServices) && doc.keyProductsOrServices.length > 0) {
+        baseLines.push(`Key Products / Variants / Services: ${doc.keyProductsOrServices.slice(0, 10).join(' | ')}`);
+      }
+      if (Array.isArray(doc.keyFactsAndProofPoints) && doc.keyFactsAndProofPoints.length > 0) {
+        baseLines.push(`Key Facts & Proof Points: ${doc.keyFactsAndProofPoints.slice(0, 10).join(' | ')}`);
+      }
+      if (doc.visualAndPhotoGuidelines?.trim()) {
+        baseLines.push(
+          `Visual, Photography & Logo Guidelines (Use for visual prompts, hooks & art direction): ${doc.visualAndPhotoGuidelines.trim().slice(0, 700)}`
+        );
+      }
+    });
+
+    baseLines.push('=== END BRAND KNOWLEDGE BASE ===');
+  }
+
   baseLines.push('=== END BRAND BRAIN ===');
   return baseLines.join('\n');
 }

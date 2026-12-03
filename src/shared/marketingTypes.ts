@@ -243,12 +243,70 @@ export interface ShowcaseProject {
   visualHook: string;
 }
 
+export type BrandKnowledgeDocCategory =
+  | 'company-profile'
+  | 'brandbook'
+  | 'product-catalog'
+  | 'other';
+
+export interface BrandKnowledgeDocument {
+  id: string;
+  fileName: string;
+  docTitle: string;
+  category: BrandKnowledgeDocCategory;
+  uploadedAt: string;
+  brandStoryAndOverview: string;
+  brandValues: string[];
+  taglines: string[];
+  keyProductsOrServices: string[];
+  visualAndPhotoGuidelines: string;
+  keyFactsAndProofPoints: string[];
+}
+
+export interface BrandDocumentIngestResult {
+  docTitle: string;
+  category: BrandKnowledgeDocCategory;
+  brandName?: string;
+  industryNiche?: string;
+  productDetails?: string;
+  usp?: string;
+  targetAudience?: {
+    demographics: string;
+    psychographics: string;
+    corePainPoints: string[];
+  };
+  toneOfVoice?: {
+    style: string;
+    doUse: string[];
+    avoidWords: string[];
+  };
+  competitors?: string[];
+  defaultLanguage?: OutputLanguage;
+  brandStoryAndOverview: string;
+  brandValues: string[];
+  taglines: string[];
+  keyProductsOrServices: string[];
+  visualAndPhotoGuidelines: string;
+  keyFactsAndProofPoints: string[];
+  extractedVisualIdentity?: {
+    primaryColor: string;
+    secondaryColor: string;
+    accentColor: string;
+    textColor: string;
+    fontStyle: VisualFontStyle;
+    layoutStyle: VisualLayoutStyle;
+    detectedHandle?: string;
+  };
+  extractionNotes: string;
+}
+
 export interface BrandBrain {
   id: string;
   brandName: string;
   brandMode?: BrandMode;
   personalProfile?: PersonalBrandProfile;
   showcaseProjects?: ShowcaseProject[];
+  knowledgeDocs?: BrandKnowledgeDocument[];
   industryNiche: string;
   productDetails: string;
   usp: string;

@@ -39,6 +39,8 @@ import {
   isPersonalBrand,
   sanitizeHexColor,
   type BrandBrain,
+  type BrandDocumentIngestResult,
+  type BrandKnowledgeDocument,
   type BrandMode,
   type BrandVisualIdentity,
   type OutputLanguage,
@@ -50,6 +52,11 @@ import {
   type VisualIdentityRecommendationsResult,
   type VisualLayoutStyle,
 } from '../shared/marketingTypes';
+import {
+  BrandDocumentIngestPanel,
+  BrandKnowledgeBaseSection,
+  type DocumentIngestApplyMode,
+} from './BrandKnowledgePanels';
 
 interface BrandBrainViewProps {
   brands: BrandBrain[];
@@ -80,6 +87,21 @@ function commaToArray(raw: string): string[] {
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean);
+}
+
+function mergeUniqueStrings(existing: string[], incoming: string[], maxItems: number): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of [...existing, ...incoming]) {
+    const clean = raw.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= maxItems) break;
+  }
+  return out;
 }
 
 function detectSocialPlatformName(rawUrl: string): string | null {
@@ -277,6 +299,9 @@ export function BrandBrainView({
   const [showcaseProjects, setShowcaseProjects] = useState<ShowcaseProject[]>(
     () => activeBrand.showcaseProjects ?? []
   );
+  const [knowledgeDocs, setKnowledgeDocs] = useState<BrandKnowledgeDocument[]>(
+    () => activeBrand.knowledgeDocs ?? []
+  );
   const [newProjectName, setNewProjectName] = useState('');
   const [newProjectClient, setNewProjectClient] = useState('');
   const [newProjectAngle, setNewProjectAngle] = useState('');
@@ -313,6 +338,7 @@ export function BrandBrainView({
   } | null>(null);
 
   const formSectionRef = useRef<HTMLFormElement | null>(null);
+  const knowledgeBaseSectionRef = useRef<HTMLDivElement | null>(null);
   const socialSnippetRef = useRef<HTMLTextAreaElement | null>(null);
 
   const detectedSocialPlatform = detectSocialPlatformName(ingestBrandUrl);
@@ -343,6 +369,7 @@ export function BrandBrainView({
     setDefaultLanguage(activeBrand.defaultLanguage);
     setVisualIdentity(getBrandVisualIdentity(activeBrand));
     setShowcaseProjects(activeBrand.showcaseProjects ?? []);
+    setKnowledgeDocs(activeBrand.knowledgeDocs ?? []);
     setNewProjectName('');
     setNewProjectClient('');
     setNewProjectAngle('');
@@ -432,6 +459,7 @@ export function BrandBrainView({
         watermarkHandle: visualIdentity.watermarkHandle?.trim().slice(0, 48) || undefined,
       },
       showcaseProjects: showcaseProjects.length > 0 ? showcaseProjects : undefined,
+      knowledgeDocs: knowledgeDocs.length > 0 ? knowledgeDocs : undefined,
       updatedAt: new Date().toISOString(),
     };
   }
@@ -510,8 +538,267 @@ export function BrandBrainView({
     setDefaultLanguage(preset.defaultLanguage);
     setVisualIdentity(getBrandVisualIdentity(preset));
     setShowcaseProjects(preset.showcaseProjects ?? []);
+    setKnowledgeDocs(preset.knowledgeDocs ?? []);
     setIngestResultBanner(null);
     onNotify(`Template "${preset.brandName}" dimuat ke form. Klik Simpan Brand Brain untuk menerapkan.`);
+  }
+
+  function handleApplyDocumentIngest(
+    result: BrandDocumentIngestResult,
+    fileName: string,
+    mode: DocumentIngestApplyMode
+  ) {
+    const newKnowledgeDoc: BrandKnowledgeDocument = {
+      id: `kdoc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      fileName,
+      docTitle: result.docTitle || fileName,
+      category: result.category,
+      uploadedAt: new Date().toISOString(),
+      brandStoryAndOverview: result.brandStoryAndOverview || '',
+      brandValues: result.brandValues ?? [],
+      taglines: result.taglines ?? [],
+      keyProductsOrServices: result.keyProductsOrServices ?? [],
+      visualAndPhotoGuidelines: result.visualAndPhotoGuidelines || '',
+      keyFactsAndProofPoints: result.keyFactsAndProofPoints ?? [],
+    };
+
+    if (mode === 'new-brand') {
+      const nextVisual: BrandVisualIdentity = result.extractedVisualIdentity
+        ? {
+            primaryColor: sanitizeHexColor(
+              result.extractedVisualIdentity.primaryColor,
+              DEFAULT_BRAND_VISUAL_IDENTITY.primaryColor
+            ),
+            secondaryColor: sanitizeHexColor(
+              result.extractedVisualIdentity.secondaryColor,
+              DEFAULT_BRAND_VISUAL_IDENTITY.secondaryColor
+            ),
+            accentColor: sanitizeHexColor(
+              result.extractedVisualIdentity.accentColor,
+              DEFAULT_BRAND_VISUAL_IDENTITY.accentColor
+            ),
+            textColor: sanitizeHexColor(
+              result.extractedVisualIdentity.textColor,
+              DEFAULT_BRAND_VISUAL_IDENTITY.textColor
+            ),
+            fontStyle: result.extractedVisualIdentity.fontStyle,
+            layoutStyle: result.extractedVisualIdentity.layoutStyle,
+            watermarkHandle: result.extractedVisualIdentity.detectedHandle,
+          }
+        : { ...DEFAULT_BRAND_VISUAL_IDENTITY };
+
+      const newBrand: BrandBrain = {
+        id: `brand_${Date.now()}`,
+        brandName: (result.brandName || result.docTitle || 'Brand dari Dokumen').slice(0, 120),
+        brandMode: 'business',
+        industryNiche: result.industryNiche || '',
+        productDetails: result.productDetails || '',
+        usp: result.usp || '',
+        targetAudience: {
+          demographics: result.targetAudience?.demographics || '',
+          psychographics: result.targetAudience?.psychographics || '',
+          corePainPoints: result.targetAudience?.corePainPoints ?? [],
+        },
+        toneOfVoice: {
+          style: result.toneOfVoice?.style || '',
+          doUse: result.toneOfVoice?.doUse ?? [],
+          avoidWords: result.toneOfVoice?.avoidWords ?? [],
+        },
+        competitors: result.competitors ?? [],
+        defaultLanguage: result.defaultLanguage === 'en' ? 'en' : 'id',
+        visualIdentity: nextVisual,
+        knowledgeDocs: [newKnowledgeDoc],
+        updatedAt: new Date().toISOString(),
+      };
+      onCreateBrand(newBrand);
+      onNotify(
+        `Profil baru "${newBrand.brandName}" berhasil dibuat dari dokumen "${newKnowledgeDoc.docTitle}" dan langsung aktif.`
+      );
+      return;
+    }
+
+    const currentDraft = buildDraftBrand();
+    const nextKnowledgeDocs = [newKnowledgeDoc, ...knowledgeDocs].slice(0, 10);
+
+    if (mode === 'knowledge-only') {
+      const updatedBrand: BrandBrain = {
+        ...currentDraft,
+        knowledgeDocs: nextKnowledgeDocs,
+        updatedAt: new Date().toISOString(),
+      };
+      setKnowledgeDocs(nextKnowledgeDocs);
+      onSaveBrand(updatedBrand);
+      onNotify(
+        `Dokumen "${newKnowledgeDoc.docTitle}" disimpan ke Brand Knowledge Base "${updatedBrand.brandName}" untuk semua agen AI.`
+      );
+      return;
+    }
+
+    // Smart Merge mode: enrich empty fields and deduplicate lists without overwriting existing valuable data
+    const mergedIndustry = currentDraft.industryNiche.trim()
+      ? currentDraft.industryNiche
+      : result.industryNiche || '';
+
+    const mergedProductDetails = (() => {
+      const existing = currentDraft.productDetails.trim();
+      const incoming = (result.productDetails || '').trim();
+      if (!existing) return incoming;
+      if (!incoming || existing.toLowerCase().includes(incoming.slice(0, 60).toLowerCase())) {
+        return existing;
+      }
+      return `${existing}\n\n[Tambahan dari ${newKnowledgeDoc.docTitle}]: ${incoming}`.slice(0, 3800);
+    })();
+
+    const mergedUsp = (() => {
+      const existing = currentDraft.usp.trim();
+      const incoming = (result.usp || '').trim();
+      if (!existing) return incoming;
+      if (!incoming || existing.toLowerCase().includes(incoming.slice(0, 50).toLowerCase())) {
+        return existing;
+      }
+      return `${existing} | ${incoming}`.slice(0, 1900);
+    })();
+
+    const mergedDemographics = currentDraft.targetAudience.demographics.trim()
+      ? currentDraft.targetAudience.demographics
+      : result.targetAudience?.demographics || '';
+
+    const mergedPsychographics = currentDraft.targetAudience.psychographics.trim()
+      ? currentDraft.targetAudience.psychographics
+      : result.targetAudience?.psychographics || '';
+
+    const mergedPainPoints = mergeUniqueStrings(
+      currentDraft.targetAudience.corePainPoints,
+      result.targetAudience?.corePainPoints ?? [],
+      15
+    );
+
+    const mergedToneStyle = currentDraft.toneOfVoice.style.trim()
+      ? currentDraft.toneOfVoice.style
+      : result.toneOfVoice?.style || '';
+
+    const mergedDoUse = mergeUniqueStrings(
+      currentDraft.toneOfVoice.doUse,
+      result.toneOfVoice?.doUse ?? [],
+      20
+    );
+
+    const mergedAvoidWords = mergeUniqueStrings(
+      currentDraft.toneOfVoice.avoidWords,
+      result.toneOfVoice?.avoidWords ?? [],
+      25
+    );
+
+    const mergedCompetitors = mergeUniqueStrings(
+      currentDraft.competitors,
+      result.competitors ?? [],
+      20
+    );
+
+    const updatedBrand: BrandBrain = {
+      ...currentDraft,
+      brandName:
+        currentDraft.brandName === 'Brand Baru' && result.brandName
+          ? result.brandName
+          : currentDraft.brandName,
+      industryNiche: mergedIndustry,
+      productDetails: mergedProductDetails,
+      usp: mergedUsp,
+      targetAudience: {
+        demographics: mergedDemographics,
+        psychographics: mergedPsychographics,
+        corePainPoints: mergedPainPoints,
+      },
+      toneOfVoice: {
+        style: mergedToneStyle,
+        doUse: mergedDoUse,
+        avoidWords: mergedAvoidWords,
+      },
+      competitors: mergedCompetitors,
+      knowledgeDocs: nextKnowledgeDocs,
+      updatedAt: new Date().toISOString(),
+    };
+
+    setBrandName(updatedBrand.brandName);
+    setIndustryNiche(updatedBrand.industryNiche);
+    setProductDetails(updatedBrand.productDetails);
+    setUsp(updatedBrand.usp);
+    setDemographics(updatedBrand.targetAudience.demographics);
+    setPsychographics(updatedBrand.targetAudience.psychographics);
+    setPainPointsText(updatedBrand.targetAudience.corePainPoints.join('\n'));
+    setToneStyle(updatedBrand.toneOfVoice.style);
+    setDoUseText(updatedBrand.toneOfVoice.doUse.join('\n'));
+    setAvoidWordsText(updatedBrand.toneOfVoice.avoidWords.join(', '));
+    setCompetitorsText(updatedBrand.competitors.join(', '));
+    setKnowledgeDocs(nextKnowledgeDocs);
+    onSaveBrand(updatedBrand);
+    onNotify(
+      `Dokumen "${newKnowledgeDoc.docTitle}" berhasil digabungkan ke Brand Brain "${updatedBrand.brandName}" & disimpan otomatis.`
+    );
+  }
+
+  function handleApplyVisualFromDocument(
+    extractedVisual: NonNullable<BrandDocumentIngestResult['extractedVisualIdentity']>
+  ) {
+    const nextVisual: BrandVisualIdentity = {
+      ...visualIdentity,
+      primaryColor: sanitizeHexColor(
+        extractedVisual.primaryColor,
+        visualIdentity.primaryColor
+      ),
+      secondaryColor: sanitizeHexColor(
+        extractedVisual.secondaryColor,
+        visualIdentity.secondaryColor
+      ),
+      accentColor: sanitizeHexColor(
+        extractedVisual.accentColor,
+        visualIdentity.accentColor
+      ),
+      textColor: sanitizeHexColor(
+        extractedVisual.textColor,
+        visualIdentity.textColor
+      ),
+      fontStyle: extractedVisual.fontStyle,
+      layoutStyle: extractedVisual.layoutStyle,
+      watermarkHandle: extractedVisual.detectedHandle || visualIdentity.watermarkHandle,
+    };
+    setVisualIdentity(nextVisual);
+    const updatedBrand: BrandBrain = {
+      ...buildDraftBrand(),
+      visualIdentity: nextVisual,
+      updatedAt: new Date().toISOString(),
+    };
+    onSaveBrand(updatedBrand);
+    onNotify('Palet warna & gaya visual dari PDF berhasil diterapkan ke Identitas Visual Brand.');
+  }
+
+  function handleAddManualKnowledgeDoc(newDoc: BrandKnowledgeDocument) {
+    const nextDocs = [newDoc, ...knowledgeDocs].slice(0, 10);
+    setKnowledgeDocs(nextDocs);
+    const updatedBrand: BrandBrain = {
+      ...buildDraftBrand(),
+      knowledgeDocs: nextDocs,
+      updatedAt: new Date().toISOString(),
+    };
+    onSaveBrand(updatedBrand);
+    onNotify(`Catatan pengetahuan "${newDoc.docTitle}" ditambahkan & disimpan ke Brand Knowledge Base.`);
+  }
+
+  function handleRemoveKnowledgeDoc(id: string) {
+    const target = knowledgeDocs.find((d) => d.id === id);
+    const nextDocs = knowledgeDocs.filter((d) => d.id !== id);
+    setKnowledgeDocs(nextDocs);
+    const updatedBrand: BrandBrain = {
+      ...buildDraftBrand(),
+      knowledgeDocs: nextDocs.length > 0 ? nextDocs : undefined,
+      updatedAt: new Date().toISOString(),
+    };
+    onSaveBrand(updatedBrand);
+    onNotify(
+      target
+        ? `Dokumen "${target.docTitle}" dihapus dari Brand Knowledge Base.`
+        : 'Dokumen dihapus dari Brand Knowledge Base.'
+    );
   }
 
   function handleBackupFileChange(e: ChangeEvent<HTMLInputElement>) {
@@ -770,6 +1057,7 @@ export function BrandBrainView({
         defaultLanguage: safeLang,
         visualIdentity: nextVisualIdentity,
         showcaseProjects: shouldOverwrite ? activeBrand.showcaseProjects : undefined,
+        knowledgeDocs: shouldOverwrite ? activeBrand.knowledgeDocs : undefined,
         updatedAt: new Date().toISOString(),
       };
 
@@ -1317,6 +1605,24 @@ export function BrandBrainView({
             </p>
           )}
         </div>
+        )}
+
+        {/* PDF Company Profile / Brandbook Importer (Owner Only) */}
+        {isOwner && (
+          <BrandDocumentIngestPanel
+            activeBrand={activeBrand}
+            brandMode={brandMode}
+            defaultLanguage={defaultLanguage}
+            currentDocsCount={knowledgeDocs.length}
+            onApplyResult={handleApplyDocumentIngest}
+            onApplyVisualIdentity={handleApplyVisualFromDocument}
+            onJumpToKnowledgeBase={() =>
+              knowledgeBaseSectionRef.current?.scrollIntoView({
+                behavior: 'smooth',
+                block: 'start',
+              })
+            }
+          />
         )}
 
         {showJsonPreview && (
@@ -2569,6 +2875,16 @@ export function BrandBrainView({
             </div>
           </div>
           </fieldset>
+
+          {/* 06. Brand Knowledge Base (Company Profile, Brandbook & Official Docs) */}
+          <div ref={knowledgeBaseSectionRef}>
+            <BrandKnowledgeBaseSection
+              docs={knowledgeDocs}
+              isLocked={isCoreLocked}
+              onAddManualDoc={handleAddManualKnowledgeDoc}
+              onRemoveDoc={handleRemoveKnowledgeDoc}
+            />
+          </div>
 
           {/* Footer Actions */}
           <div className="px-6 py-4 bg-[#FAF6F0] flex flex-wrap items-center justify-between gap-3">

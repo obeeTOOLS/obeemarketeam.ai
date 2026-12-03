@@ -852,6 +852,193 @@ export const reelsLeadCopySchema: Schema = {
   ],
 };
 
+export const brandDocumentIngestSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    docTitle: {
+      type: Type.STRING,
+      description:
+        'Clean concise title of the document (e.g. "KRIUPS! Brandbook & Visual Identity 2026" or "PT Maju Company Profile")',
+    },
+    category: {
+      type: Type.STRING,
+      description:
+        'Must be one of: "company-profile", "brandbook", "product-catalog", or "other"',
+    },
+    brandName: {
+      type: Type.STRING,
+      description: 'Official brand or company name extracted from the document (empty string if unclear)',
+    },
+    industryNiche: {
+      type: Type.STRING,
+      description: 'Specific industry & market niche (empty string if not mentioned)',
+    },
+    productDetails: {
+      type: Type.STRING,
+      description:
+        'Concise summary of core products, variants, services, ingredients/specs, or offerings mentioned in the document',
+    },
+    usp: {
+      type: Type.STRING,
+      description:
+        'Core Unique Selling Proposition, brand promise, or competitive differentiation found in the document',
+    },
+    targetAudience: {
+      type: Type.OBJECT,
+      properties: {
+        demographics: {
+          type: Type.STRING,
+          description: 'Target audience age, gender, location, occupation, or customer segments',
+        },
+        psychographics: {
+          type: Type.STRING,
+          description: 'Lifestyle, habits, aspirations, and buying mindset of the target segments',
+        },
+        corePainPoints: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: 'Up to 6 real customer pain points or triggers inferred or stated in the document',
+        },
+      },
+      required: ['demographics', 'psychographics', 'corePainPoints'],
+    },
+    toneOfVoice: {
+      type: Type.OBJECT,
+      properties: {
+        style: {
+          type: Type.STRING,
+          description: 'Brand personality, communication voice, and copywriting tone (e.g. energetic, playful, warm, authoritative)',
+        },
+        doUse: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: 'Up to 6 phrases, communication styles, or copy principles explicitly encouraged by the brand',
+        },
+        avoidWords: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: 'Up to 6 taboo words, visual/copy don-ts, or off-brand tones to strictly avoid',
+        },
+      },
+      required: ['style', 'doUse', 'avoidWords'],
+    },
+    competitors: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: 'Direct competitors or market benchmarks mentioned (or empty array if none mentioned)',
+    },
+    defaultLanguage: {
+      type: Type.STRING,
+      description: 'Detected primary brand language: "id" (Indonesian) or "en" (English)',
+    },
+    brandStoryAndOverview: {
+      type: Type.STRING,
+      description:
+        'Rich 2-4 sentence summary of the brand origin story, mission, vision, positioning, and core identity so all AI agents deeply understand the brand',
+    },
+    brandValues: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: 'Up to 8 core brand values, pillars, or personality traits (e.g. "Playful & Energetic", "Natural Ingredients")',
+    },
+    taglines: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: 'Up to 6 official taglines, slogans, or signature brand phrases directly from the document',
+    },
+    keyProductsOrServices: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description:
+        'Up to 10 concrete flagship products, SKUs, flavor variants, service packages, or deliverables with brief detail',
+    },
+    visualAndPhotoGuidelines: {
+      type: Type.STRING,
+      description:
+        'Actionable art direction summary covering photography style, lighting, props, logo usage dos/don-ts, packaging visual cues, and typography vibe',
+    },
+    keyFactsAndProofPoints: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description:
+        'Up to 10 concrete proof points, certifications, years in business, manufacturing standards, client achievements, or brand milestones from the document',
+    },
+    hasVisualIdentity: {
+      type: Type.BOOLEAN,
+      description:
+        'True ONLY if the document explicitly defines brand colors/HEX codes, brandbook visual identity, or clearly branded slide/page color system',
+    },
+    extractedVisualIdentity: {
+      type: Type.OBJECT,
+      properties: {
+        primaryColor: {
+          type: Type.STRING,
+          description: 'Primary dominant brand HEX color (#RRGGBB) — read exact HEX code from Brandbook if printed!',
+        },
+        secondaryColor: {
+          type: Type.STRING,
+          description: 'Secondary supporting brand HEX color (#RRGGBB)',
+        },
+        accentColor: {
+          type: Type.STRING,
+          description: 'Vibrant accent / highlight / CTA brand HEX color (#RRGGBB)',
+        },
+        textColor: {
+          type: Type.STRING,
+          description: 'High-contrast legible text HEX color (#RRGGBB) on top of primaryColor (e.g. #FFFFFF or #1A1A1A)',
+        },
+        fontStyle: {
+          type: Type.STRING,
+          description: 'Must be one of: "modern-sans", "editorial-serif", or "bold-promo"',
+        },
+        layoutStyle: {
+          type: Type.STRING,
+          description: 'Must be one of: "editorial-card", "minimal-frame", or "bold-split"',
+        },
+        detectedHandle: {
+          type: Type.STRING,
+          description: 'Official social media @handle if shown in the document, otherwise empty string ""',
+        },
+      },
+      required: [
+        'primaryColor',
+        'secondaryColor',
+        'accentColor',
+        'textColor',
+        'fontStyle',
+        'layoutStyle',
+        'detectedHandle',
+      ],
+    },
+    extractionNotes: {
+      type: Type.STRING,
+      description:
+        '1-2 concise sentences summarizing what was successfully extracted from the document and noting any missing sections (e.g. pricing or competitors not in PDF)',
+    },
+  },
+  required: [
+    'docTitle',
+    'category',
+    'brandName',
+    'industryNiche',
+    'productDetails',
+    'usp',
+    'targetAudience',
+    'toneOfVoice',
+    'competitors',
+    'defaultLanguage',
+    'brandStoryAndOverview',
+    'brandValues',
+    'taglines',
+    'keyProductsOrServices',
+    'visualAndPhotoGuidelines',
+    'keyFactsAndProofPoints',
+    'hasVisualIdentity',
+    'extractedVisualIdentity',
+    'extractionNotes',
+  ],
+};
+
 export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   orchestrator: orchestratorBriefSchema,
   researcher: marketResearchSchema,

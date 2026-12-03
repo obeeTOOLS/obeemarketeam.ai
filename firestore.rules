@@ -235,6 +235,7 @@ service cloud.firestore {
           'brandMode',
           'personalProfile',
           'showcaseProjects',
+          'knowledgeDocs',
           'industryNiche',
           'productDetails',
           'usp',
@@ -254,6 +255,7 @@ service cloud.firestore {
         && (!('brandMode' in data) || data.brandMode in ['business', 'personal'])
         && isOptionalMap(data, 'personalProfile')
         && isOptionalBoundedList(data, 'showcaseProjects', 25)
+        && isOptionalBoundedList(data, 'knowledgeDocs', 10)
         && data.industryNiche is string && data.industryNiche.size() <= 300
         && data.productDetails is string && data.productDetails.size() <= 4000
         && data.usp is string && data.usp.size() <= 2000

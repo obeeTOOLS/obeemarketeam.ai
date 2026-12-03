@@ -7,6 +7,8 @@ import {
   type AdObjective,
   type AgentKey,
   type BrandBrain,
+  type BrandDocumentIngestResult,
+  type BrandKnowledgeDocCategory,
   type BrandMode,
   type CampaignAnalysisOutput,
   type CampaignMetricsInput,
@@ -50,6 +52,7 @@ import {
 import {
   AGENT_RESPONSE_SCHEMAS,
   brandBrainIngestSchema,
+  brandDocumentIngestSchema,
   carouselSlidesSchema,
   contentCalendarSchema,
   contentRepurposeSchema,
@@ -2192,4 +2195,216 @@ export async function runReelsLeadCopyOptimizer(params: {
     ).trim(),
   };
 }
+
+function normalizeKnowledgeCategory(
+  value: string | undefined,
+  fallback: BrandKnowledgeDocCategory = 'company-profile'
+): BrandKnowledgeDocCategory {
+  const clean = (value || '').trim().toLowerCase();
+  if (clean === 'company-profile') return 'company-profile';
+  if (clean === 'brandbook') return 'brandbook';
+  if (clean === 'product-catalog') return 'product-catalog';
+  if (clean === 'other') return 'other';
+  return fallback;
+}
+
+function cleanStringList(items: unknown, maxItems: number, maxLen = 220): string[] {
+  if (!Array.isArray(items)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of items) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim().slice(0, maxLen);
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+    if (result.length >= maxItems) break;
+  }
+  return result;
+}
+
+interface RawBrandDocumentIngestResult extends BrandDocumentIngestResult {
+  hasVisualIdentity?: boolean;
+}
+
+export async function runBrandDocumentIngest(params: {
+  pdfBase64?: string;
+  documentText?: string;
+  fileName: string;
+  categoryHint?: BrandKnowledgeDocCategory | 'auto';
+  existingBrand?: BrandBrain;
+  brandMode?: BrandMode;
+  language: OutputLanguage;
+}): Promise<BrandDocumentIngestResult> {
+  const isPersonal = params.brandMode === 'personal' || (params.existingBrand ? isPersonalBrand(params.existingBrand) : false);
+  const categoryGuidance =
+    params.categoryHint && params.categoryHint !== 'auto'
+      ? `The user indicated this document is primarily a "${params.categoryHint}" document (still extract ALL brand knowledge and visual details present across every page).`
+      : 'Auto-classify the document category strictly as one of: "brandbook" (if visual identity, logo rules, typography, colors, photography style), "company-profile" (company overview, vision/mission, milestones, services), "product-catalog" (SKUs, variants, pricing/specs), or "other".';
+
+  const systemInstruction = [
+    'You are a Senior Brand Strategist & Creative Director extracting structured Brand Brain intelligence from a client document (PDF Brandbook, Company Profile, Pitch Deck, or Product Catalog).',
+    'CRITICAL EXTRACTION RULES:',
+    '1. Read EVERY page carefully — including visual pages, color swatches, printed HEX codes, packaging mockups, typography slides, persona tables, and Do/Don\'t rules.',
+    '2. NEVER invent facts, metrics, certifications, or competitors that are not supported by the document. If a section (such as competitors) is genuinely absent, return an empty string or empty array for that field and note it briefly in extractionNotes.',
+    '3. BRAND KNOWLEDGE EXTRACTION (must be comprehensive and immediately useful to marketing AI agents):',
+    '   - brandStoryAndOverview: Distill the brand essence, origin story, mission, vision, and positioning in 2-4 dense, concrete sentences.',
+    '   - brandValues: Extract concrete brand values, pillars, and personality traits.',
+    '   - taglines: Capture exact official taglines, slogans, or signature phrases verbatim.',
+    '   - keyProductsOrServices: List concrete products, variants/flavors, packaging sizes, or flagship services.',
+    '   - visualAndPhotoGuidelines: Summarize photography direction, lighting, props, logo usage dos/don-ts, packaging style, and typography feel so copywriters & visual designers stay 100% on-brand.',
+    '   - keyFactsAndProofPoints: Capture measurable proof points, standards, ingredients, audience insights, or milestones.',
+    '4. VISUAL IDENTITY EXTRACTION (for Brandbooks & designed decks):',
+    '   - Set hasVisualIdentity = true ONLY when the document defines brand colors, HEX codes, or has an unmistakable designed brand color palette.',
+    '   - If exact HEX codes (e.g. #335C31, #ED6825) are printed in the document, use those EXACT uppercase 6-digit HEX codes — do NOT approximate them!',
+    '   - Choose textColor with strong legible contrast against primaryColor (e.g. #FFFFFF on dark primary, #111827 on light primary).',
+    '   - Map fontStyle strictly to "modern-sans", "editorial-serif", or "bold-promo" and layoutStyle strictly to "editorial-card", "minimal-frame", or "bold-split".',
+    isPersonal
+      ? '5. CONTEXT: Target profile is in Personal Brand / Founder mode — frame toneOfVoice and positioning naturally around the individual/founder voice where applicable.'
+      : '5. CONTEXT: Target profile is in Business / Brand mode — capture structured brand positioning, audience segments, and voice guidelines.',
+    `6. ${categoryGuidance}`,
+    `7. Write all narrative summaries and notes in ${languageLabel(params.language)} while keeping official brand names, taglines, and product names exact.`,
+  ].join('\n');
+
+  const existingSummary = params.existingBrand?.brandName?.trim()
+    ? [
+        'CURRENT ACTIVE BRAND CONTEXT (for alignment — still extract everything fresh from the uploaded document):',
+        `Existing Brand Name: ${params.existingBrand.brandName}`,
+        params.existingBrand.industryNiche ? `Existing Niche: ${params.existingBrand.industryNiche}` : '',
+        params.existingBrand.usp ? `Existing USP: ${params.existingBrand.usp.slice(0, 260)}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
+    : '';
+
+  const promptParts: string[] = [
+    `SOURCE FILE NAME: ${params.fileName}`,
+    existingSummary,
+  ];
+
+  const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+
+  if (params.pdfBase64) {
+    parts.push({
+      inlineData: {
+        mimeType: 'application/pdf',
+        data: params.pdfBase64,
+      },
+    });
+    promptParts.push(
+      'Analyze the attached PDF document thoroughly across all pages (text, tables, color palettes, HEX codes, logo/photo guidelines, and product visuals) and return the complete structured JSON.'
+    );
+  } else if (params.documentText?.trim()) {
+    promptParts.push(
+      'CLIENT DOCUMENT TEXT TO ANALYZE:',
+      params.documentText.trim().slice(0, 25_000),
+      'Extract all structured Brand Brain fields, Brand Knowledge Base details, and any explicitly mentioned visual/color guidelines into the structured JSON.'
+    );
+  } else {
+    throw new Error('Dokumen PDF atau teks Company Profile wajib diisi.');
+  }
+
+  parts.push({ text: promptParts.filter(Boolean).join('\n\n') });
+
+  const raw = await generateStructuredJson<RawBrandDocumentIngestResult>({
+    agent: 'researcher',
+    model: 'gemini-4-hydrogen',
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    primaryTimeoutMs: 45_000,
+    totalBudgetMs: 52_000,
+    systemInstruction,
+    contents: { parts },
+    schema: brandDocumentIngestSchema,
+  });
+
+  const fallbackCategory: BrandKnowledgeDocCategory =
+    params.categoryHint && params.categoryHint !== 'auto'
+      ? params.categoryHint
+      : 'company-profile';
+
+  const normalizedCategory = normalizeKnowledgeCategory(raw.category, fallbackCategory);
+
+  const cleanHandle = (raw.extractedVisualIdentity?.detectedHandle || '').trim();
+  const normalizedHandle = cleanHandle
+    ? (cleanHandle.startsWith('@') ? cleanHandle : `@${cleanHandle.replace(/^@+/, '')}`).slice(
+        0,
+        48
+      )
+    : undefined;
+
+  const hasValidVisual =
+    Boolean(raw.hasVisualIdentity) &&
+    Boolean(raw.extractedVisualIdentity?.primaryColor?.trim()) &&
+    /^#?[0-9a-fA-F]{6}$/.test(raw.extractedVisualIdentity?.primaryColor?.trim() || '');
+
+  const extractedVisualIdentity = hasValidVisual && raw.extractedVisualIdentity
+    ? {
+        primaryColor: sanitizeHexColor(
+          raw.extractedVisualIdentity.primaryColor,
+          DEFAULT_BRAND_VISUAL_IDENTITY.primaryColor
+        ),
+        secondaryColor: sanitizeHexColor(
+          raw.extractedVisualIdentity.secondaryColor,
+          DEFAULT_BRAND_VISUAL_IDENTITY.secondaryColor
+        ),
+        accentColor: sanitizeHexColor(
+          raw.extractedVisualIdentity.accentColor,
+          DEFAULT_BRAND_VISUAL_IDENTITY.accentColor
+        ),
+        textColor: sanitizeHexColor(
+          raw.extractedVisualIdentity.textColor,
+          DEFAULT_BRAND_VISUAL_IDENTITY.textColor
+        ),
+        fontStyle: normalizeFontStyle(raw.extractedVisualIdentity.fontStyle),
+        layoutStyle: normalizeLayoutStyle(raw.extractedVisualIdentity.layoutStyle),
+        detectedHandle: normalizedHandle,
+      }
+    : undefined;
+
+  const defaultTitle = params.fileName.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim() || 'Dokumen Brand';
+
+  return {
+    docTitle: (raw.docTitle || defaultTitle).trim().slice(0, 140),
+    category: normalizedCategory,
+    brandName: (raw.brandName || '').trim().slice(0, 120) || undefined,
+    industryNiche: (raw.industryNiche || '').trim().slice(0, 180) || undefined,
+    productDetails: (raw.productDetails || '').trim().slice(0, 2000) || undefined,
+    usp: (raw.usp || '').trim().slice(0, 1200) || undefined,
+    targetAudience:
+      raw.targetAudience &&
+      (raw.targetAudience.demographics?.trim() ||
+        raw.targetAudience.psychographics?.trim() ||
+        (Array.isArray(raw.targetAudience.corePainPoints) && raw.targetAudience.corePainPoints.length > 0))
+        ? {
+            demographics: (raw.targetAudience.demographics || '').trim().slice(0, 700),
+            psychographics: (raw.targetAudience.psychographics || '').trim().slice(0, 700),
+            corePainPoints: cleanStringList(raw.targetAudience.corePainPoints, 8, 220),
+          }
+        : undefined,
+    toneOfVoice:
+      raw.toneOfVoice &&
+      (raw.toneOfVoice.style?.trim() ||
+        (Array.isArray(raw.toneOfVoice.doUse) && raw.toneOfVoice.doUse.length > 0) ||
+        (Array.isArray(raw.toneOfVoice.avoidWords) && raw.toneOfVoice.avoidWords.length > 0))
+        ? {
+            style: (raw.toneOfVoice.style || '').trim().slice(0, 400),
+            doUse: cleanStringList(raw.toneOfVoice.doUse, 8, 180),
+            avoidWords: cleanStringList(raw.toneOfVoice.avoidWords, 8, 140),
+          }
+        : undefined,
+    competitors: cleanStringList(raw.competitors, 8, 120),
+    defaultLanguage: raw.defaultLanguage === 'en' ? 'en' : 'id',
+    brandStoryAndOverview: (raw.brandStoryAndOverview || '').trim().slice(0, 1600),
+    brandValues: cleanStringList(raw.brandValues, 10, 180),
+    taglines: cleanStringList(raw.taglines, 8, 180),
+    keyProductsOrServices: cleanStringList(raw.keyProductsOrServices, 12, 220),
+    visualAndPhotoGuidelines: (raw.visualAndPhotoGuidelines || '').trim().slice(0, 1200),
+    keyFactsAndProofPoints: cleanStringList(raw.keyFactsAndProofPoints, 12, 240),
+    extractedVisualIdentity,
+    extractionNotes: (raw.extractionNotes || 'Ekstraksi dokumen selesai.').trim().slice(0, 500),
+  };
+}
+
 

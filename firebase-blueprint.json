@@ -82,6 +82,9 @@
         "showcaseProjects": {
           "type": "array"
         },
+        "knowledgeDocs": {
+          "type": "array"
+        },
         "industryNiche": {
           "type": "string",
           "maxLength": 300

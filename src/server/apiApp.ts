@@ -27,6 +27,7 @@ import {
   runAdsFromAnalysis,
   runAgentRevision,
   runBrandBrainUrlIngest,
+  runBrandDocumentIngest,
   runCampaignAnalyst,
   runCarouselCopyOptimizer,
   runContentCalendarGenerator,
@@ -51,6 +52,7 @@ import {
   type AdObjective,
   type AgentKey,
   type BrandBrain,
+  type BrandKnowledgeDocCategory,
   type CampaignAnalysisOutput,
   type CampaignMetricsInput,
   type DrivePhotoCandidate,
@@ -451,7 +453,7 @@ async function pruneOldMediaFiles(): Promise<void> {
 export function createApiApp(): Express {
   const app = express();
   app.set('trust proxy', true);
-  app.use(express.json({ limit: '8mb' }));
+  app.use(express.json({ limit: '14mb' }));
 
   const aiRateLimiter = createSlidingWindowRateLimiter({
     windowMs: 60_000,
@@ -1123,6 +1125,93 @@ export function createApiApp(): Express {
       res.json({ data, model: AGENT_MODELS.researcher });
     } catch (err) {
       sendAgentError(res, err, 'URL Auto-Ingest gagal diproses.');
+    }
+  });
+
+  app.post('/api/agents/ingest-document', async (req: Request, res: Response) => {
+    try {
+      const {
+        pdfDataUrl,
+        documentText,
+        fileName,
+        categoryHint,
+        existingBrand,
+        brandMode,
+        language,
+      } = req.body ?? {};
+
+      const cleanFileName =
+        typeof fileName === 'string' && fileName.trim()
+          ? fileName.trim().slice(0, 140)
+          : 'dokumen-brand.pdf';
+
+      const validCategoryHints = new Set([
+        'auto',
+        'company-profile',
+        'brandbook',
+        'product-catalog',
+        'other',
+      ]);
+      const normalizedCategoryHint: BrandKnowledgeDocCategory | 'auto' =
+        typeof categoryHint === 'string' && validCategoryHints.has(categoryHint)
+          ? (categoryHint as BrandKnowledgeDocCategory | 'auto')
+          : 'auto';
+
+      const normalizedBrandMode = brandMode === 'personal' ? 'personal' : 'business';
+      const cleanedText =
+        typeof documentText === 'string' ? documentText.trim().slice(0, 25_000) : '';
+
+      let pdfBase64: string | undefined;
+
+      if (typeof pdfDataUrl === 'string' && pdfDataUrl.trim()) {
+        const match = pdfDataUrl
+          .trim()
+          .match(/^data:application\/pdf(?:;[^;,]+)*;base64,([A-Za-z0-9+/=\s]+)$/i);
+        if (!match) {
+          res.status(400).json({
+            error: 'Format file tidak valid. Harap unggah dokumen berformat .pdf yang valid.',
+          });
+          return;
+        }
+        const compactBase64 = match[1].replace(/\s+/g, '');
+        const decoded = Buffer.from(compactBase64, 'base64');
+        const maxPdfBytes = 10 * 1024 * 1024;
+        if (decoded.length === 0 || decoded.length > maxPdfBytes) {
+          res.status(400).json({
+            error: 'Ukuran PDF maksimal 10 MB. Kompres dokumen PDF Anda lalu coba lagi.',
+          });
+          return;
+        }
+        if (decoded.length < 5 || decoded.subarray(0, 5).toString('ascii') !== '%PDF-') {
+          res.status(400).json({
+            error: 'File tidak dikenali sebagai dokumen PDF asli (header %PDF- tidak ditemukan).',
+          });
+          return;
+        }
+        pdfBase64 = compactBase64;
+      }
+
+      if (!pdfBase64 && cleanedText.length < 40) {
+        res.status(400).json({
+          error:
+            'Unggah file PDF Company Profile/Brandbook atau tempel teks dokumen minimal 40 karakter.',
+        });
+        return;
+      }
+
+      const data = await runBrandDocumentIngest({
+        pdfBase64,
+        documentText: pdfBase64 ? undefined : cleanedText,
+        fileName: cleanFileName,
+        categoryHint: normalizedCategoryHint,
+        existingBrand: isValidBrand(existingBrand) ? existingBrand : undefined,
+        brandMode: normalizedBrandMode,
+        language: normalizeLanguage(language),
+      });
+
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      sendAgentError(res, err, 'Ekstraksi dokumen PDF / Company Profile gagal diproses.');
     }
   });
 
