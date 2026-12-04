@@ -703,6 +703,8 @@ export interface OrganicRehookOutput {
 }
 
 export type CarouselPhotoLayout = 'split-top' | 'full-bg';
+export type CarouselTextPosition = 'top' | 'center' | 'bottom';
+export type CarouselTextAlign = 'left' | 'center';
 
 export interface CarouselSlideDraft {
   id: string;
@@ -713,6 +715,8 @@ export interface CarouselSlideDraft {
   photoDataUrl?: string;
   photoLayout?: CarouselPhotoLayout;
   photoFocusY?: number;
+  textPosition?: CarouselTextPosition;
+  textAlign?: CarouselTextAlign;
 }
 
 export interface InstagramUserTag {
