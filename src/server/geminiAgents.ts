@@ -7,6 +7,10 @@ import {
   type AbTestRecommendation,
   type AdObjective,
   type AgentKey,
+  type ArticleToReelsDuration,
+  type ArticleToReelsEpisode,
+  type ArticleToReelsMode,
+  type ArticleToReelsOutput,
   type BrandBrain,
   type BrandDocumentIngestResult,
   type BrandKnowledgeDocCategory,
@@ -59,6 +63,7 @@ import {
 } from './agentPrompts.ts';
 import {
   AGENT_RESPONSE_SCHEMAS,
+  articleToReelsSchema,
   brandBrainIngestSchema,
   brandDocumentIngestSchema,
   carouselSlidesSchema,
@@ -2873,6 +2878,146 @@ export async function runPhotoPromptDirector(params: {
     concepts: normalizedConcepts,
   };
 }
+
+export async function runArticleToReelsConverter(params: {
+  brand: BrandBrain;
+  articleTitle: string;
+  articleMarkdown: string;
+  seedKeyword?: string;
+  durationSec: ArticleToReelsDuration;
+  mode: ArticleToReelsMode;
+  customFocus?: string;
+  language: OutputLanguage;
+}): Promise<ArticleToReelsOutput> {
+  const durationSec: ArticleToReelsDuration =
+    params.durationSec === 45 || params.durationSec === 90 ? params.durationSec : 60;
+  const mode: ArticleToReelsMode =
+    params.mode === 'series-3-part' ? 'series-3-part' : 'single-core';
+
+  const wordTarget =
+    durationSec === 45
+      ? { min: 90, max: 115, desc: '45 seconds (~90–115 spoken words excluding visual cues)' }
+      : durationSec === 90
+      ? { min: 185, max: 225, desc: '90 seconds (~185–225 spoken words excluding visual cues)' }
+      : { min: 125, max: 155, desc: '60 seconds (~125–155 spoken words excluding visual cues)' };
+
+  const modeDirective =
+    mode === 'series-3-part'
+      ? [
+          'CONVERSION MODE: SERIES 3 PART (RETURN EXACTLY 3 CONNECTED EPISODES).',
+          '- Preserve the FULL intellectual depth of the SEO article by splitting it into 3 cohesive short-form episodes so nothing feels rushed or shallow:',
+          '  * Part 1: Masalah Nyata, Mitos, & Pergeseran Sudut Pandang (open sharp, build curiosity, end with a natural bridge to Part 2).',
+          '  * Part 2: Kerangka Berpikir, Data/Bukti Utama, & Penjelasan Inti (deliver the deepest insight/comparison from the article).',
+          '  * Part 3: Langkah Praktis, Kesalahan Umum yang Harus Dihindari, & Penutup Aplikatif (memorable takeaway + natural discussion/save CTA).',
+          `- Each of the 3 episodes MUST stay tight around ${wordTarget.desc} so each episode is truly filmable in ${durationSec}s.`,
+        ].join('\n')
+      : [
+          'CONVERSION MODE: 1 VIDEO INTISARI PADAT (RETURN EXACTLY 1 EPISODE).',
+          '- Distill the single strongest thesis, the 2–3 most insightful reasoning points, and the sharpest analogy/data point from the SEO article into ONE deeply authoritative short-form video.',
+          `- Keep total spoken words strictly around ${wordTarget.desc} (calibrated to a calm, clear ~130 words/min speaking pace).`,
+        ].join('\n');
+
+  const personalVoiceNote = isPersonalBrand(params.brand)
+    ? `PERSONAL BRAND SPEAKING VOICE: Speak in natural first-person (${params.brand.personalProfile?.pronoun || 'aku'}) with calm, grounded practitioner authority—like explaining directly to a smart colleague over coffee. Avoid loud clickbait shouting or robotic textbook stiffness.`
+    : 'BRAND SPEAKING VOICE: Speak with calm, authoritative, structured clarity aligned with the Brand Brain Tone of Voice. Avoid cheesy clickbait hype or stiff written-essay phrasing.';
+
+  const systemInstruction = [
+    'You are an Elite Short-Form Documentary & Educational Video Scriptwriter specializing in adapting deep long-form SEO articles into high-retention Instagram Reels & TikTok talking-head scripts.',
+    'CORE PRINCIPLE — DEPTH OVER HYPE:',
+    '- The user loves the intellectual rigor, clear explanation flow, concrete data/analogies, and calm authoritative voice of their SEO Blog Article.',
+    '- NEVER water down the insight into generic motivational fluff or loud clickbait ("OMG GUYS WAJIB TAU!!").',
+    '- Instead, translate dense written blog prose into crisp, rhythmic SPOKEN LANGUAGE: shorter sentences, natural conversational transitions, one clear thought per line so the speaker can breathe and deliver smoothly on a Teleprompter.',
+    personalVoiceNote,
+    modeDirective,
+    'MANDATORY TELEPROMPTER SCRIPT STRUCTURE (for every episode fullScriptMarkdown):',
+    '1. Start with `[HOOK]` on its own line (or `[HOOK] <kalimat hook 0-3 detik>`), delivering a sharp, calm, curiosity-triggering opening line derived from the article.',
+    '2. Follow with `[BODY]` and deliver the structured explanation in short, breathable spoken paragraphs (1–2 sentences per paragraph).',
+    '3. Weave in 2–4 concise visual/editing cues on their own lines using `[TEKS LAYAR: ...]` or `[B-ROLL: ...]` to keep viewer retention high without cluttering spoken lines.',
+    '4. End with `[CTA]` followed by a natural, non-pushy conversational closing (e.g., inviting reflection, save for later, or continuing to the next part).',
+    '5. NEVER put alternative hook lists, word counts, or meta commentary inside `fullScriptMarkdown`—keep `fullScriptMarkdown` 100% clean for direct Teleprompter reading. Put the main hook + 2 alternative hooks inside `hookOptions`.',
+    `6. Write all outputs strictly in ${languageLabel(params.language)}.`,
+  ].join('\n');
+
+  const userPrompt = [
+    formatBrandBrainContext(params.brand),
+    `SOURCE SEO ARTICLE TITLE: ${params.articleTitle}`,
+    params.seedKeyword ? `SEED KEYWORD / CORE TOPIC: ${params.seedKeyword}` : '',
+    `TARGET VIDEO DURATION PER EPISODE: ${durationSec} seconds (${wordTarget.min}–${wordTarget.max} spoken words).`,
+    params.customFocus?.trim()
+      ? `USER EXTRA FOCUS REQUEST: ${params.customFocus.trim()}`
+      : '',
+    `SOURCE SEO BLOG ARTICLE (DISTILL & ADAPT THIS EXACT DEPTH INTO SPOKEN REELS/TIKTOK):\n${params.articleMarkdown.slice(0, 14_000)}`,
+    mode === 'series-3-part'
+      ? 'Convert this article into a deeply insightful 3-part Reels/TikTok script series ready for Teleprompter.'
+      : 'Convert this article into 1 deeply insightful, condensed Reels/TikTok talking-head script ready for Teleprompter.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const raw = await generateStructuredJson<{
+    adaptationStrategy: string;
+    episodes: ArticleToReelsEpisode[];
+  }>({
+    agent: 'seo',
+    model: 'gemini-4-hydrogen',
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    primaryTimeoutMs: 36_000,
+    totalBudgetMs: 45_000,
+    systemInstruction,
+    userPrompt,
+    schema: articleToReelsSchema,
+  });
+
+  const expectedCount = mode === 'series-3-part' ? 3 : 1;
+  const normalizedEpisodes: ArticleToReelsEpisode[] = Array.isArray(raw.episodes)
+    ? raw.episodes
+        .filter((ep) => ep && typeof ep.fullScriptMarkdown === 'string' && ep.fullScriptMarkdown.trim())
+        .slice(0, expectedCount)
+        .map((ep, idx) => ({
+          partNumber: Number.isFinite(Number(ep.partNumber)) ? Number(ep.partNumber) : idx + 1,
+          partLabel:
+            (ep.partLabel || '').trim().slice(0, 80) ||
+            (mode === 'series-3-part' ? `Part ${idx + 1}` : 'Video Intisari'),
+          title: (ep.title || params.articleTitle).trim().slice(0, 140),
+          angleSummary: (ep.angleSummary || '').trim().slice(0, 280),
+          estimatedDurationSec:
+            Number.isFinite(Number(ep.estimatedDurationSec)) && Number(ep.estimatedDurationSec) >= 20
+              ? Math.min(180, Math.round(Number(ep.estimatedDurationSec)))
+              : durationSec,
+          hookOptions: Array.isArray(ep.hookOptions)
+            ? ep.hookOptions
+                .filter((h): h is string => typeof h === 'string' && h.trim().length > 0)
+                .map((h) => h.trim().slice(0, 240))
+                .slice(0, 3)
+            : [],
+          fullScriptMarkdown: ep.fullScriptMarkdown.trim(),
+          caption: (ep.caption || '').trim().slice(0, 1600),
+          hashtags: Array.isArray(ep.hashtags)
+            ? ep.hashtags
+                .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+                .map((t) => (t.trim().startsWith('#') ? t.trim() : `#${t.trim()}`))
+                .slice(0, 10)
+            : [],
+        }))
+    : [];
+
+  if (normalizedEpisodes.length === 0) {
+    throw new GeminiApiError(
+      'Model tidak menghasilkan naskah Reels/TikTok yang valid. Silakan coba konversi ulang.',
+      502,
+      true
+    );
+  }
+
+  return {
+    sourceArticleTitle: params.articleTitle.trim(),
+    durationSec,
+    mode,
+    adaptationStrategy: (raw.adaptationStrategy || '').trim().slice(0, 420),
+    episodes: normalizedEpisodes,
+  };
+}
+
 
 
 

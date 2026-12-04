@@ -1292,3 +1292,27 @@ export interface PhotoPromptDirectorOutput {
   concepts: PhotoPromptConcept[];
 }
 
+export type ArticleToReelsDuration = 45 | 60 | 90;
+export type ArticleToReelsMode = 'single-core' | 'series-3-part';
+
+export interface ArticleToReelsEpisode {
+  partNumber: number;
+  partLabel: string;
+  title: string;
+  angleSummary: string;
+  estimatedDurationSec: number;
+  hookOptions: string[];
+  fullScriptMarkdown: string;
+  caption: string;
+  hashtags: string[];
+}
+
+export interface ArticleToReelsOutput {
+  sourceArticleTitle: string;
+  durationSec: ArticleToReelsDuration;
+  mode: ArticleToReelsMode;
+  adaptationStrategy: string;
+  episodes: ArticleToReelsEpisode[];
+}
+
+

@@ -1,4 +1,6 @@
 import type {
+  ArticleToReelsEpisode,
+  ArticleToReelsMode,
   CampaignKit,
   ContentQueueItem,
   EmailSequenceItem,
@@ -447,6 +449,46 @@ export function buildQueueItemFromSeo(
     status: 'Draft',
     scheduledFor: defaultScheduleSlot(48),
     revisionCount: meta.revisionCount ?? 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function buildQueueItemFromArticleReelsEpisode(
+  episode: ArticleToReelsEpisode,
+  meta: {
+    brandName: string;
+    sourceTitle: string;
+    mode: ArticleToReelsMode;
+    staggerIndex?: number;
+  }
+): ContentQueueItem {
+  const idx = meta.staggerIndex ?? 0;
+  const partPrefix =
+    meta.mode === 'series-3-part' ? `Part ${episode.partNumber}/3 · ` : '';
+  const bodySections = [episode.fullScriptMarkdown.trim()];
+  if (episode.caption.trim()) {
+    bodySections.push(`CAPTION REELS / TIKTOK:\n${episode.caption.trim()}`);
+  }
+  if (episode.hashtags.length > 0) {
+    bodySections.push(`HASHTAGS:\n${episode.hashtags.join(' ')}`);
+  }
+
+  return {
+    id: `q_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+    brandName: meta.brandName,
+    title: `${partPrefix}${episode.title}`,
+    agentSource: 'seo',
+    channel: 'Instagram Reels & TikTok',
+    contentType: `Script Reels/TikTok · ~${episode.estimatedDurationSec} dtk`,
+    body: bodySections.join('\n\n'),
+    metadataSummary: `Konversi Artikel SEO (${episode.partLabel}) · dari: ${meta.sourceTitle.slice(0, 34)}`,
+    status: 'Draft',
+    scheduledFor: defaultScheduleSlot(24 * (idx + 1)),
+    mediaType: 'video',
+    videoDurationSec: episode.estimatedDurationSec,
+    publishTargets: ['instagram_reels', 'tiktok'],
+    tiktokCaption: [episode.caption.trim(), episode.hashtags.join(' ')].filter(Boolean).join('\n\n').slice(0, 2200),
+    revisionCount: 0,
     updatedAt: new Date().toISOString(),
   };
 }

@@ -26,6 +26,7 @@ import {
   GeminiApiError,
   runAdsFromAnalysis,
   runAgentRevision,
+  runArticleToReelsConverter,
   runBrandBrainUrlIngest,
   runBrandDocumentIngest,
   runCampaignAnalyst,
@@ -52,6 +53,8 @@ import {
   type AbTestRecommendation,
   type AdObjective,
   type AgentKey,
+  type ArticleToReelsDuration,
+  type ArticleToReelsMode,
   type BrandBrain,
   type BrandKnowledgeDocCategory,
   type CampaignAnalysisOutput,
@@ -1050,6 +1053,58 @@ export function createApiApp(): Express {
       res.json({ data, model: AGENT_MODELS.seo });
     } catch (err) {
       sendAgentError(res, err, 'SEO Writer failed.');
+    }
+  });
+
+  app.post('/api/agents/article-to-reels', async (req: Request, res: Response) => {
+    try {
+      const {
+        brand,
+        articleTitle,
+        articleMarkdown,
+        seedKeyword,
+        durationSec,
+        mode,
+        customFocus,
+        language,
+      } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Profil Brand Brain aktif diperlukan.' });
+        return;
+      }
+      if (typeof articleMarkdown !== 'string' || articleMarkdown.trim().length < 80) {
+        res.status(400).json({
+          error: 'Isi Artikel Blog SEO minimal 80 karakter diperlukan untuk konversi ke Reels/TikTok.',
+        });
+        return;
+      }
+      const safeDuration: ArticleToReelsDuration =
+        Number(durationSec) === 45 ? 45 : Number(durationSec) === 90 ? 90 : 60;
+      const safeMode: ArticleToReelsMode =
+        mode === 'series-3-part' ? 'series-3-part' : 'single-core';
+      const safeTitle =
+        typeof articleTitle === 'string' && articleTitle.trim()
+          ? articleTitle.trim().slice(0, 180)
+          : typeof seedKeyword === 'string' && seedKeyword.trim()
+            ? seedKeyword.trim().slice(0, 180)
+            : brand.brandName;
+
+      const data = await runArticleToReelsConverter({
+        brand,
+        articleTitle: safeTitle,
+        articleMarkdown: articleMarkdown.trim().slice(0, 16_000),
+        seedKeyword: typeof seedKeyword === 'string' ? seedKeyword.trim().slice(0, 180) : undefined,
+        durationSec: safeDuration,
+        mode: safeMode,
+        customFocus:
+          typeof customFocus === 'string' && customFocus.trim()
+            ? customFocus.trim().slice(0, 320)
+            : undefined,
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal mengonversi Artikel Blog SEO ke Script Reels / TikTok.');
     }
   });
 

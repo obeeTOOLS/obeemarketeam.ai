@@ -3,6 +3,9 @@ import type {
   AbTestRecommendation,
   AdObjective,
   AgentKey,
+  ArticleToReelsDuration,
+  ArticleToReelsMode,
+  ArticleToReelsOutput,
   BlueprintPayload,
   BrandBrain,
   BrandDocumentIngestResult,
@@ -334,6 +337,19 @@ export function requestSeoArticle(params: {
   language: OutputLanguage;
 }) {
   return postJson<SeoContentOutput>('/api/agents/seo', params);
+}
+
+export function requestArticleToReels(params: {
+  brand: BrandBrain;
+  articleTitle: string;
+  articleMarkdown: string;
+  seedKeyword?: string;
+  durationSec: ArticleToReelsDuration;
+  mode: ArticleToReelsMode;
+  customFocus?: string;
+  language: OutputLanguage;
+}) {
+  return postJson<ArticleToReelsOutput>('/api/agents/article-to-reels', params);
 }
 
 export function requestCampaignAnalysis(params: {

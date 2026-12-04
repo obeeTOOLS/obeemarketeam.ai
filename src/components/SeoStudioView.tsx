@@ -9,12 +9,14 @@ import {
   MonitorPlay,
   Play,
   PlusCircle,
+  Scissors,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { requestAgentRevision, requestSeoArticle } from '../lib/apiClient';
 import { buildQueueItemFromSeo } from '../lib/exporters';
 import type {
+  ArticleToReelsOutput,
   BrandBrain,
   CampaignKit,
   ContentEvidenceAngle,
@@ -23,6 +25,7 @@ import type {
   SeoContentOutput,
   SeoOutputFormat,
 } from '../shared/marketingTypes';
+import { ArticleToReelsPanel } from './ArticleToReelsPanel';
 import {
   ContentEvidencePackCard,
   ContentSourceGroundingControl,
@@ -209,7 +212,12 @@ export function SeoStudioView({
   const [isRevising, setIsRevising] = useState(false);
   const [revisionError, setRevisionError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [teleprompterOpen, setTeleprompterOpen] = useState(false);
+  const [showReelsConverter, setShowReelsConverter] = useState(false);
+  const [convertedReels, setConvertedReels] = useState<ArticleToReelsOutput | null>(null);
+  const [teleprompterTarget, setTeleprompterTarget] = useState<
+    { kind: 'main' } | { kind: 'reels-episode'; episodeIndex: number } | null
+  >(null);
+  const reelsConverterRef = useRef<HTMLDivElement | null>(null);
 
   const selectedQueueItem = useMemo(
     () => (selectedQueueId ? queueItems.find((q) => q.id === selectedQueueId) ?? null : null),
@@ -240,6 +248,8 @@ export function SeoStudioView({
     setError(null);
     setRevisionError(null);
     setRevisionCount(0);
+    setConvertedReels(null);
+    setShowReelsConverter(false);
 
     if (latestCampaignWithSeo?.seoContent) {
       setResult(latestCampaignWithSeo.seoContent);
@@ -306,6 +316,8 @@ export function SeoStudioView({
         marketRegion: marketRegion.trim() || undefined,
       });
       setResult(res.data);
+      setConvertedReels(null);
+      setShowReelsConverter(false);
       setSyncedFromCampaignName(null);
       setRevisionCount(0);
       const formatLabel =
@@ -700,9 +712,29 @@ export function SeoStudioView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {resultFormat === 'blog-article' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowReelsConverter(true);
+                    window.requestAnimationFrame(() => {
+                      reelsConverterRef.current?.scrollIntoView({
+                        behavior: 'smooth',
+                        block: 'nearest',
+                      });
+                    });
+                  }}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg whitespace-nowrap"
+                >
+                  <Scissors className="w-3.5 h-3.5" />
+                  <span>
+                    {convertedReels ? 'Lihat Script Reels/TikTok' : 'Konversi ke Reels/TikTok'}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setTeleprompterOpen(true)}
+                onClick={() => setTeleprompterTarget({ kind: 'main' })}
                 className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E3A63] rounded-lg whitespace-nowrap"
               >
                 <MonitorPlay className="w-3.5 h-3.5 text-[#F59E3F]" />
@@ -744,6 +776,26 @@ export function SeoStudioView({
               </button>
             </div>
           </div>
+
+          {resultFormat === 'blog-article' && (showReelsConverter || convertedReels) && (
+            <div ref={reelsConverterRef}>
+              <ArticleToReelsPanel
+                activeBrand={activeBrand}
+                articleTitle={result.metaTags.titleTag || seedKeyword}
+                articleMarkdown={result.fullArticleMarkdown}
+                seedKeyword={result.seedKeyword || seedKeyword}
+                language={language}
+                convertedResult={convertedReels}
+                onConvertedResultChange={setConvertedReels}
+                onOpenEpisodeTeleprompter={(episodeIndex) =>
+                  setTeleprompterTarget({ kind: 'reels-episode', episodeIndex })
+                }
+                onAddQueueItems={onAddQueueItems}
+                onNotify={onNotify}
+                onClose={convertedReels ? undefined : () => setShowReelsConverter(false)}
+              />
+            </div>
+          )}
 
           {result.evidencePack && (
             <ContentEvidencePackCard evidencePack={result.evidencePack} />
@@ -823,24 +875,56 @@ export function SeoStudioView({
         </div>
       )}
 
-      {teleprompterOpen && result && (
-        <TeleprompterModal
-          title={result.metaTags.titleTag || seedKeyword}
-          subtitle={`${activeBrand.brandName} · ${
-            resultFormat === 'youtube-script'
-              ? 'Script YouTube'
-              : resultFormat === 'short-video-script'
-              ? 'Script Reels / Shorts'
-              : 'Artikel / Naskah Bicara'
-          }`}
-          scriptText={result.fullArticleMarkdown}
-          onSaveScript={(updatedScript) => {
-            setResult((prev) => (prev ? { ...prev, fullArticleMarkdown: updatedScript } : prev));
-            onNotify('Perubahan kata dari Teleprompter otomatis tersimpan ke naskah utama.');
-          }}
-          onClose={() => setTeleprompterOpen(false)}
-        />
-      )}
+      {teleprompterTarget && result && (() => {
+        if (
+          teleprompterTarget.kind === 'reels-episode' &&
+          convertedReels &&
+          convertedReels.episodes[teleprompterTarget.episodeIndex]
+        ) {
+          const epIdx = teleprompterTarget.episodeIndex;
+          const episode = convertedReels.episodes[epIdx];
+          return (
+            <TeleprompterModal
+              title={episode.title}
+              subtitle={`${activeBrand.brandName} · ${episode.partLabel} (~${episode.estimatedDurationSec} dtk)`}
+              scriptText={episode.fullScriptMarkdown}
+              onSaveScript={(updatedScript) => {
+                setConvertedReels((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        episodes: prev.episodes.map((ep, idx) =>
+                          idx === epIdx ? { ...ep, fullScriptMarkdown: updatedScript } : ep
+                        ),
+                      }
+                    : prev
+                );
+                onNotify('Perubahan kata dari Teleprompter tersimpan ke Script Reels/TikTok.');
+              }}
+              onClose={() => setTeleprompterTarget(null)}
+            />
+          );
+        }
+
+        return (
+          <TeleprompterModal
+            title={result.metaTags.titleTag || seedKeyword}
+            subtitle={`${activeBrand.brandName} · ${
+              resultFormat === 'youtube-script'
+                ? 'Script YouTube'
+                : resultFormat === 'short-video-script'
+                ? 'Script Reels / Shorts'
+                : 'Artikel / Naskah Bicara'
+            }`}
+            scriptText={result.fullArticleMarkdown}
+            onSaveScript={(updatedScript) => {
+              setResult((prev) => (prev ? { ...prev, fullArticleMarkdown: updatedScript } : prev));
+              onNotify('Perubahan kata dari Teleprompter otomatis tersimpan ke naskah utama.');
+            }}
+            onClose={() => setTeleprompterTarget(null)}
+          />
+        );
+      })()}
     </div>
   );
 }

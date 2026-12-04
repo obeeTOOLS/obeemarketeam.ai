@@ -1149,6 +1149,80 @@ export const photoPromptDirectorSchema: Schema = {
   required: ['artDirectionSummary', 'concepts'],
 };
 
+export const articleToReelsSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    adaptationStrategy: {
+      type: Type.STRING,
+      description:
+        '1-2 concise sentences explaining how the deep SEO article logic, evidence, and speaking style were distilled into the target short-form video duration.',
+    },
+    episodes: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          partNumber: {
+            type: Type.INTEGER,
+            description: '1 for single video, or 1, 2, 3 for 3-part series.',
+          },
+          partLabel: {
+            type: Type.STRING,
+            description:
+              'Short role label such as "Video Intisari" or "Part 1 — Akar Masalah & Sudut Pandang".',
+          },
+          title: {
+            type: Type.STRING,
+            description: 'Punchy, clear cover title / episode title for Reels & TikTok.',
+          },
+          angleSummary: {
+            type: Type.STRING,
+            description: '1 crisp sentence summarizing the deep takeaway of this episode.',
+          },
+          estimatedDurationSec: {
+            type: Type.INTEGER,
+            description: 'Realistic spoken duration in seconds (close to target 45, 60, or 90).',
+          },
+          hookOptions: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description:
+              'Exactly 3 spoken 0-3 second hook options: index 0 is the primary hook used in fullScriptMarkdown, indices 1 and 2 are sharp alternative spoken openings.',
+          },
+          fullScriptMarkdown: {
+            type: Type.STRING,
+            description:
+              'Complete, teleprompter-ready spoken script using [HOOK], [BODY], [CTA] section markers, short breathable spoken lines (one thought per line), and 2-4 visual cues like [TEKS LAYAR: ...] or [B-ROLL: ...]. Do NOT include alternative hooks or meta notes inside this field.',
+          },
+          caption: {
+            type: Type.STRING,
+            description:
+              'Concise, engaging Reels/TikTok caption summarizing the core value and inviting discussion.',
+          },
+          hashtags: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description: '5-8 relevant hashtags starting with #.',
+          },
+        },
+        required: [
+          'partNumber',
+          'partLabel',
+          'title',
+          'angleSummary',
+          'estimatedDurationSec',
+          'hookOptions',
+          'fullScriptMarkdown',
+          'caption',
+          'hashtags',
+        ],
+      },
+      description: 'Exactly 1 episode for single-core mode, or exactly 3 connected episodes for series-3-part mode.',
+    },
+  },
+  required: ['adaptationStrategy', 'episodes'],
+};
+
 export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   orchestrator: orchestratorBriefSchema,
   researcher: marketResearchSchema,
@@ -1157,5 +1231,6 @@ export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   seo: seoContentSchema,
   analyst: campaignAnalysisSchema,
 };
+
 
 
