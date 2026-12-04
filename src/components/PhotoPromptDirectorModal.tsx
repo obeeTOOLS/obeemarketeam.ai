@@ -213,11 +213,16 @@ export function PhotoPromptDirectorModal({
 
           {/* Controls Card */}
           <div className="p-4 bg-white border border-[#E6DFD5] rounded-xl space-y-4">
-            <div className="text-xs text-[#475569] bg-[#FAF6F0] px-3 py-2 rounded-lg border border-[#E6DFD5]">
-              <strong className="text-[#162A47]">Konteks Teks Poster:</strong>{' '}
-              <span>“{headline || activeBrand.brandName}”</span>
-              <span className="mx-1.5 text-[#94A3B8]">·</span>
-              <span className="font-mono text-[#1A7A62]">{aspectRatio}</span>
+            <div className="text-xs text-[#475569] bg-[#FAF6F0] px-3 py-2 rounded-lg border border-[#E6DFD5] flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <strong className="text-[#162A47]">Konteks Teks Poster:</strong>{' '}
+                <span>“{headline || activeBrand.brandName}”</span>
+                <span className="mx-1.5 text-[#94A3B8]">·</span>
+                <span className="font-mono text-[#1A7A62]">{aspectRatio}</span>
+              </div>
+              <span className="text-[11px] font-medium text-[#1A7A62]">
+                Default figur manusia: Karakter orang Indonesia
+              </span>
             </div>
 
             <div>

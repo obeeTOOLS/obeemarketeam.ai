@@ -2742,7 +2742,7 @@ function photoModeDirective(mode: PhotoPromptMode): string {
     case 'editorial-lifestyle':
       return [
         'MODE: EDITORIAL LIFESTYLE / CANDID HUMAN-FIRST PHOTOGRAPHY.',
-        'Craft authentic, natural documentary/editorial photography (35mm or 50mm lens, realistic daylight, natural candid human interaction or studio BTS vibe — zero glossy plastic AI look). If the brand language is Indonesian, reflect realistic Southeast Asian / Indonesian modern urban or artisan context where appropriate.',
+        'Craft authentic, natural documentary/editorial photography (35mm or 50mm lens, realistic daylight, natural candid human interaction or studio BTS vibe — zero glossy plastic AI look). Default to authentic contemporary Indonesian people and realistic modern Indonesian urban, cafe, creative studio, or artisan settings.',
       ].join(' ');
     case 'flatlay-minimal':
       return [
@@ -2806,15 +2806,16 @@ export async function runPhotoPromptDirector(params: {
     '1. NEVER put poster headlines, captions, logos, watermarks, or gibberish letters inside the generated photo. Every geminiPromptEn MUST explicitly end with: "Aspect ratio ' +
       aspectRatio +
       '. Photorealistic, shot on professional full-frame camera. Strictly NO text, NO typography, NO letters, NO watermark, NO logos." (except in product-staging where the uploaded product packaging itself remains intact).',
-    '2. Harmonize lighting, props, and surface tones subtly with the client Brand Visual Identity HEX palette (' +
+    '2. DEFAULT INDONESIAN HUMAN SUBJECTS (MANDATORY): Whenever ANY concept includes people, a model, founder, customer, team member, or human hands (in ANY mode, including both geminiPromptEn and geminiPromptId), ALWAYS explicitly describe authentic Indonesian people (e.g., "authentic Indonesian woman in her late 20s", "Indonesian creative entrepreneur in his early 30s", "Indonesian hands holding...", natural Indonesian facial features, warm Indonesian skin tones, contemporary Indonesian casual/smart-casual attire, and modern Indonesian studio/cafe/lifestyle setting). NEVER leave human descriptions generic like "a young woman" or "a business owner" because image models default to Western/European faces. Only use another nationality/ethnicity if the user explicitly asks for it in USER EXTRA ART DIRECTION REQUEST.',
+    '3. Harmonize lighting, props, and surface tones subtly with the client Brand Visual Identity HEX palette (' +
       `${visual.primaryColor}, ${visual.secondaryColor}, accent ${visual.accentColor}` +
       ') without looking artificially neon or oversaturated.',
-    '3. Make the 3 concepts genuinely distinct in angle/lighting/scene (e.g., Concept 1: Hero Clean Studio, Concept 2: Warm Natural Lifestyle/Contextual, Concept 3: Dramatic Editorial/Detail Close-Up).',
-    '4. Write artDirectionSummary, conceptTitle, moodAndComposition, and productAttachTip in ' +
+    '4. Make the 3 concepts genuinely distinct in angle/lighting/scene (e.g., Concept 1: Hero Clean Studio, Concept 2: Warm Natural Lifestyle/Contextual, Concept 3: Dramatic Editorial/Detail Close-Up).',
+    '5. Write artDirectionSummary, conceptTitle, moodAndComposition, and productAttachTip in ' +
       languageLabel(params.language) +
       '.',
-    '5. Write geminiPromptEn in crisp, natural, cinematic English (best accuracy in Gemini/Flow) AND geminiPromptId in natural Bahasa Indonesia.',
-    '6. Set recommendedCropFocus to strictly "top", "center", or "bottom" based on where the focal subject sits.',
+    '6. Write geminiPromptEn in crisp, natural, cinematic English (best accuracy in Gemini/Flow) AND geminiPromptId in natural Bahasa Indonesia.',
+    '7. Set recommendedCropFocus to strictly "top", "center", or "bottom" based on where the focal subject sits.',
   ].join('\n');
 
   const userPrompt = [
