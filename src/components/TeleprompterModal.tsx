@@ -1,4 +1,8 @@
 import {
+  AlignCenter,
+  AlignJustify,
+  AlignLeft,
+  AlignRight,
   Check,
   CheckSquare,
   ClipboardList,
@@ -28,11 +32,15 @@ interface TeleprompterModalProps {
   onClose: () => void;
 }
 
+type ScriptRole = 'hook' | 'body' | 'cta';
+type ScriptAlign = 'left' | 'center' | 'right' | 'justify';
+
 interface ParsedBlock {
   id: string;
   kind: 'heading' | 'cue' | 'spoken';
   text: string;
   tag?: string;
+  role: ScriptRole;
 }
 
 interface ShotListItem {
@@ -42,11 +50,65 @@ interface ShotListItem {
   description: string;
 }
 
+const TELEPROMPTER_SPEED_STORAGE_KEY = 'marketeam_teleprompter_speed_v1';
+const TELEPROMPTER_ALIGN_STORAGE_KEY = 'marketeam_teleprompter_align_v1';
+const DEFAULT_TELEPROMPTER_SPEED = 1.6;
+const MIN_TELEPROMPTER_SPEED = 0.4;
+const MAX_TELEPROMPTER_SPEED = 10.0;
+const SPEED_STEP = 0.2;
+
+function loadSavedSpeed(): number {
+  try {
+    const raw = window.localStorage.getItem(TELEPROMPTER_SPEED_STORAGE_KEY);
+    if (!raw) return DEFAULT_TELEPROMPTER_SPEED;
+    const parsed = Number.parseFloat(raw);
+    if (Number.isFinite(parsed) && parsed >= MIN_TELEPROMPTER_SPEED && parsed <= MAX_TELEPROMPTER_SPEED) {
+      return Number(parsed.toFixed(1));
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return DEFAULT_TELEPROMPTER_SPEED;
+}
+
+function loadSavedAlign(): ScriptAlign {
+  try {
+    const raw = window.localStorage.getItem(TELEPROMPTER_ALIGN_STORAGE_KEY);
+    if (raw === 'left' || raw === 'center' || raw === 'right' || raw === 'justify') {
+      return raw;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'left';
+}
+
 const CUE_LINE_REGEX =
-  /^\s*(?:\[(B-?ROLL|VISUAL|TEKS\s*LAYAR|ON-?SCREEN(?:\s*TEXT)?|AUDIO|SFX|MUSIC|KAMERA|CAMERA|SHOT|CUT(?:\s*TO)?|TRANSISI|TRANSITION|HOOK|CTA)\s*:?\s*([^\]]*)\]|(?:B-?ROLL|Visual|Teks\s*Layar|On-?Screen\s*Text|Arahan\s*Visual|Kamera|Shot|Audio|SFX)\s*:\s*(.+))$/i;
+  /^\s*(?:\[(B-?ROLL|VISUAL|TEKS\s*LAYAR|ON-?SCREEN(?:\s*TEXT)?|AUDIO|SFX|MUSIC|KAMERA|CAMERA|SHOT|CUT(?:\s*TO)?|TRANSISI|TRANSITION)\s*:?\s*([^\]]*)\]|(?:B-?ROLL|Visual|Teks\s*Layar|On-?Screen\s*Text|Arahan\s*Visual|Kamera|Shot|Audio|SFX)\s*:\s*(.+))$/i;
 
 const INLINE_CUE_REGEX =
   /(\[(?:B-?ROLL|VISUAL|TEKS\s*LAYAR|ON-?SCREEN(?:\s*TEXT)?|AUDIO|SFX|KAMERA|CAMERA|SHOT|CUT(?:\s*TO)?|TRANSISI|PAUSE|JEDA|EKSPRESI)[^\]]*\])/gi;
+
+const CTA_SECTION_REGEX =
+  /\b(cta|call[\s-]*to[\s-]*action|penutup|outro|closing|ajakan|tutup|aksi)\b/i;
+
+const HOOK_SECTION_REGEX =
+  /\b(hook|pembuka|opening|intro|teaser|0:00|0-3|0–3|0-5|0–5|3\s*detik)\b/i;
+
+const INLINE_CTA_HINT_REGEX =
+  /\b(komentar|komen|follow|subscribe|klik|link\s*(?:di\s*)?bio|save|simpan|share|bagikan|dm\b|hubungi|daftar|tulis\s*di\s*(?:kolom\s*)?komentar|yuk\s*(?:mulai|coba|cek))\b/i;
+
+const ROLE_BRACKET_PREFIX_REGEX =
+  /^\s*\[(HOOK|OPENING|PEMBUKA|INTRO|BODY|ISI|VALUE|NARASI|CTA|CALL[\s-]*TO[\s-]*ACTION|PENUTUP|OUTRO|CLOSING)\s*(?::\s*([^\]]*))?\]\s*(.*)$/i;
+
+const ROLE_COLON_PREFIX_REGEX =
+  /^\s*(?:\*\*)?(HOOK(?:\s*\([^)]*\))?|ANGLE\s+HOOK|OPENING(?:\s*3\s*DETIK)?|PEMBUKA|BODY(?:\s*\([^)]*\))?|ISI(?:\s*UTAMA)?|PRIMARY\s+TEXT|SCRIPT\s+LENGKAP(?:\s*\([^)]*\))?|CTA(?:\s*PENUTUP|\s*BUTTON|\s*\([^)]*\))?|PRIMARY\s+CTA|CALL[\s-]*TO[\s-]*ACTION|PENUTUP|OUTRO|CLOSING)(?:\*\*)?\s*:\s*(?:\*\*)?(.*)$/i;
+
+function detectRoleFromLabel(label: string): ScriptRole {
+  if (CTA_SECTION_REGEX.test(label)) return 'cta';
+  if (HOOK_SECTION_REGEX.test(label)) return 'hook';
+  return 'body';
+}
 
 function cleanSpokenMarkdown(raw: string): string {
   return raw
@@ -68,55 +130,15 @@ function parseScript(scriptText: string): {
   const blocks: ParsedBlock[] = [];
   const shotList: ShotListItem[] = [];
   let currentSection = 'Pembuka';
+  let currentRole: ScriptRole = 'body';
+  let hasExplicitHook = false;
+  let hasExplicitCta = false;
   let spokenWordCount = 0;
 
-  lines.forEach((rawLine, idx) => {
-    const trimmed = rawLine.trim();
-    if (!trimmed || /^---+$/.test(trimmed)) return;
-
-    // Heading / Chapter / Timestamp header
-    if (
-      /^#{1,4}\s+/.test(trimmed) ||
-      /^\*\*(?:Chapter|Bagian|Segmen|Scene|Beat|Hook|Intro|Outro|\d{1,2}:\d{2})/i.test(trimmed)
-    ) {
-      const cleanHeading = trimmed.replace(/^#{1,4}\s+/, '').replace(/\*\*/g, '').trim();
-      currentSection = cleanHeading;
-      blocks.push({
-        id: `b_${idx}`,
-        kind: 'heading',
-        text: cleanHeading,
-      });
-      return;
-    }
-
-    // Pure stage / B-Roll / Visual cue line
-    const cueMatch = trimmed.match(CUE_LINE_REGEX);
-    if (cueMatch) {
-      const tag = (cueMatch[1] || trimmed.split(':')[0] || 'VISUAL')
-        .replace(/^\[|\]$/g, '')
-        .trim()
-        .toUpperCase();
-      const desc = (cueMatch[2] || cueMatch[3] || trimmed).trim();
-      blocks.push({
-        id: `b_${idx}`,
-        kind: 'cue',
-        tag,
-        text: desc,
-      });
-      shotList.push({
-        id: `shot_${idx}`,
-        section: currentSection,
-        tag,
-        description: desc,
-      });
-      return;
-    }
-
-    // Spoken line (may still contain inline [B-ROLL: ...] cues)
-    const cleaned = cleanSpokenMarkdown(trimmed);
+  const pushSpokenBlock = (idx: number, rawSpoken: string, role: ScriptRole) => {
+    const cleaned = cleanSpokenMarkdown(rawSpoken);
     if (!cleaned) return;
 
-    // Collect any inline bracketed cues into the shot list as well
     const inlineMatches = cleaned.match(INLINE_CUE_REGEX);
     if (inlineMatches) {
       inlineMatches.forEach((m, mIdx) => {
@@ -142,8 +164,143 @@ function parseScript(scriptText: string): {
       id: `b_${idx}`,
       kind: 'spoken',
       text: cleaned,
+      role,
     });
+  };
+
+  lines.forEach((rawLine, idx) => {
+    const trimmed = rawLine.trim();
+    if (!trimmed || /^---+$/.test(trimmed)) return;
+
+    // Heading / Chapter / Timestamp header
+    if (
+      /^#{1,4}\s+/.test(trimmed) ||
+      /^\*\*(?:Chapter|Bagian|Segmen|Scene|Beat|Hook|Pembuka|Opening|Intro|Body|Isi|Poin|Solusi|CTA|Call\s*to\s*Action|Penutup|Outro|Closing|\d{1,2}:\d{2})[^*]*\*\*\s*:?$/i.test(
+        trimmed
+      )
+    ) {
+      const cleanHeading = trimmed
+        .replace(/^#{1,4}\s+/, '')
+        .replace(/\*\*/g, '')
+        .replace(/:\s*$/, '')
+        .trim();
+      const headingRole = detectRoleFromLabel(cleanHeading);
+      currentSection = cleanHeading;
+      currentRole = headingRole;
+      if (headingRole === 'hook') hasExplicitHook = true;
+      if (headingRole === 'cta') hasExplicitCta = true;
+      blocks.push({
+        id: `b_${idx}`,
+        kind: 'heading',
+        text: cleanHeading,
+        role: headingRole,
+      });
+      return;
+    }
+
+    // Role bracket prefix: [HOOK] ..., [HOOK: ...], [BODY] ..., [CTA] ...
+    const roleBracketMatch = trimmed.match(ROLE_BRACKET_PREFIX_REGEX);
+    if (roleBracketMatch) {
+      const rawTag = roleBracketMatch[1].trim();
+      const insideText = (roleBracketMatch[2] || '').trim();
+      const trailingText = (roleBracketMatch[3] || '').trim();
+      const role = detectRoleFromLabel(rawTag);
+      if (role === 'hook') hasExplicitHook = true;
+      if (role === 'cta') hasExplicitCta = true;
+
+      const combinedSpoken = [insideText, trailingText].filter(Boolean).join(' ').trim();
+      if (combinedSpoken) {
+        currentSection = rawTag.toUpperCase();
+        pushSpokenBlock(idx, combinedSpoken, role);
+        // After an inline [HOOK] line, subsequent unlabelled lines flow naturally into body
+        currentRole = role === 'hook' ? 'body' : role;
+      } else {
+        currentSection = rawTag.toUpperCase();
+        currentRole = role;
+        blocks.push({
+          id: `b_${idx}`,
+          kind: 'heading',
+          text: rawTag.toUpperCase(),
+          role,
+        });
+      }
+      return;
+    }
+
+    // Role colon prefix: HOOK: ..., BODY: ..., CTA: ..., OPENING: ..., PENUTUP: ...
+    const roleColonMatch = trimmed.match(ROLE_COLON_PREFIX_REGEX);
+    if (roleColonMatch) {
+      const rawLabel = roleColonMatch[1].trim();
+      const restText = (roleColonMatch[2] || '').trim();
+      const role = detectRoleFromLabel(rawLabel);
+      if (role === 'hook') hasExplicitHook = true;
+      if (role === 'cta') hasExplicitCta = true;
+
+      if (restText) {
+        currentSection = rawLabel;
+        pushSpokenBlock(idx, restText, role);
+        currentRole = role === 'hook' ? 'body' : role;
+      } else {
+        currentSection = rawLabel;
+        currentRole = role;
+        blocks.push({
+          id: `b_${idx}`,
+          kind: 'heading',
+          text: rawLabel,
+          role,
+        });
+      }
+      return;
+    }
+
+    // Pure stage / B-Roll / Visual cue line
+    const cueMatch = trimmed.match(CUE_LINE_REGEX);
+    if (cueMatch) {
+      const tag = (cueMatch[1] || trimmed.split(':')[0] || 'VISUAL')
+        .replace(/^\[|\]$/g, '')
+        .trim()
+        .toUpperCase();
+      const desc = (cueMatch[2] || cueMatch[3] || trimmed).trim();
+      blocks.push({
+        id: `b_${idx}`,
+        kind: 'cue',
+        tag,
+        text: desc,
+        role: currentRole,
+      });
+      shotList.push({
+        id: `shot_${idx}`,
+        section: currentSection,
+        tag,
+        description: desc,
+      });
+      return;
+    }
+
+    // Spoken line (may still contain inline [B-ROLL: ...] cues)
+    pushSpokenBlock(idx, trimmed, currentRole);
   });
+
+  // Smart fallback for plain scripts without explicit Hook / CTA markers
+  const spokenBlocks = blocks.filter((b) => b.kind === 'spoken');
+  if (!hasExplicitHook && !hasExplicitCta) {
+    if (spokenBlocks.length >= 3) {
+      spokenBlocks[0].role = 'hook';
+      spokenBlocks[spokenBlocks.length - 1].role = 'cta';
+    } else if (spokenBlocks.length === 2) {
+      spokenBlocks[0].role = 'hook';
+      spokenBlocks[1].role = 'cta';
+    }
+  } else if (hasExplicitHook && !hasExplicitCta && spokenBlocks.length >= 3) {
+    const lastSpoken = spokenBlocks[spokenBlocks.length - 1];
+    if (lastSpoken.role === 'body' && INLINE_CTA_HINT_REGEX.test(lastSpoken.text)) {
+      lastSpoken.role = 'cta';
+    }
+  } else if (!hasExplicitHook && hasExplicitCta && spokenBlocks.length >= 2) {
+    if (spokenBlocks[0].role === 'body') {
+      spokenBlocks[0].role = 'hook';
+    }
+  }
 
   return { blocks, shotList, spokenWordCount };
 }
@@ -183,7 +340,8 @@ export function TeleprompterModal({
   const [isPlaying, setIsPlaying] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [useCountdown, setUseCountdown] = useState(true);
-  const [speed, setSpeed] = useState(3.2); // 1.0 - 10.0
+  const [speed, setSpeed] = useState<number>(() => loadSavedSpeed()); // 0.4 - 10.0, default 1.6
+  const [textAlign, setTextAlign] = useState<ScriptAlign>(() => loadSavedAlign());
   const [fontSize, setFontSize] = useState(44); // 26 - 68 px
   const [widthMode, setWidthMode] = useState<'narrow' | 'medium' | 'wide'>('medium');
   const [isMirrored, setIsMirrored] = useState(false);
@@ -191,6 +349,22 @@ export function TeleprompterModal({
   const [progressPct, setProgressPct] = useState(0);
   const [checkedShots, setCheckedShots] = useState<Record<string, boolean>>({});
   const [copiedShotList, setCopiedShotList] = useState(false);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(TELEPROMPTER_SPEED_STORAGE_KEY, speed.toFixed(1));
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [speed]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(TELEPROMPTER_ALIGN_STORAGE_KEY, textAlign);
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [textAlign]);
 
   const originalScriptRef = useRef<string>(scriptText);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -380,10 +554,10 @@ export function TeleprompterModal({
         handleTogglePlay();
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setSpeed((s) => Math.min(10, Number((s + 0.5).toFixed(1))));
+        setSpeed((s) => Math.min(MAX_TELEPROMPTER_SPEED, Number((s + SPEED_STEP).toFixed(1))));
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setSpeed((s) => Math.max(1, Number((s - 0.5).toFixed(1))));
+        setSpeed((s) => Math.max(MIN_TELEPROMPTER_SPEED, Number((s - SPEED_STEP).toFixed(1))));
       } else if (e.key.toLowerCase() === 'r') {
         e.preventDefault();
         handleResetTop();
@@ -420,6 +594,22 @@ export function TeleprompterModal({
       : widthMode === 'wide'
       ? 'max-w-5xl'
       : 'max-w-3xl';
+
+  const spokenAlignClass =
+    textAlign === 'center'
+      ? 'text-center'
+      : textAlign === 'right'
+      ? 'text-right'
+      : textAlign === 'justify'
+      ? 'text-justify'
+      : 'text-left';
+
+  const structuralAlignClass =
+    textAlign === 'center'
+      ? 'text-center'
+      : textAlign === 'right'
+      ? 'text-right'
+      : 'text-left';
 
   const checkedCount = Object.values(checkedShots).filter(Boolean).length;
 
@@ -549,7 +739,9 @@ export function TeleprompterModal({
                 <span className="text-slate-400 hidden sm:inline">Speed</span>
                 <button
                   type="button"
-                  onClick={() => setSpeed((s) => Math.max(1, Number((s - 0.4).toFixed(1))))}
+                  onClick={() =>
+                    setSpeed((s) => Math.max(MIN_TELEPROMPTER_SPEED, Number((s - SPEED_STEP).toFixed(1))))
+                  }
                   aria-label="Kurangi kecepatan"
                   className="p-0.5 text-slate-300 hover:text-white"
                 >
@@ -560,7 +752,9 @@ export function TeleprompterModal({
                 </span>
                 <button
                   type="button"
-                  onClick={() => setSpeed((s) => Math.min(10, Number((s + 0.4).toFixed(1))))}
+                  onClick={() =>
+                    setSpeed((s) => Math.min(MAX_TELEPROMPTER_SPEED, Number((s + SPEED_STEP).toFixed(1))))
+                  }
                   aria-label="Tambah kecepatan"
                   className="p-0.5 text-slate-300 hover:text-white"
                 >
@@ -590,6 +784,36 @@ export function TeleprompterModal({
                 >
                   <Plus className="w-3.5 h-3.5" />
                 </button>
+              </div>
+
+              {/* Text Alignment Control */}
+              <div
+                role="group"
+                aria-label="Perataan teks naskah"
+                className="inline-flex items-center h-8 p-0.5 bg-white/5 border border-white/10 rounded-lg"
+              >
+                {(
+                  [
+                    { id: 'left', label: 'Rata Kiri', Icon: AlignLeft },
+                    { id: 'center', label: 'Rata Tengah', Icon: AlignCenter },
+                    { id: 'right', label: 'Rata Kanan', Icon: AlignRight },
+                    { id: 'justify', label: 'Rata Kiri-Kanan', Icon: AlignJustify },
+                  ] as const
+                ).map(({ id, label, Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setTextAlign(id)}
+                    title={label}
+                    aria-label={label}
+                    aria-pressed={textAlign === id}
+                    className={`p-1.5 rounded transition-colors ${
+                      textAlign === id ? 'bg-white/20 text-white' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                  </button>
+                ))}
               </div>
 
               {/* Width Selector */}
@@ -725,13 +949,13 @@ export function TeleprompterModal({
                 isMirrored ? '-scale-x-100' : ''
               }`}
             >
-              {blocks.map((block) => {
+              {blocks.map((block, index) => {
                 if (block.kind === 'cue') {
                   if (hideCues) return null;
                   return (
                     <div
                       key={block.id}
-                      className="px-4 py-2.5 rounded-xl bg-[#F59E3F]/10 border border-[#F59E3F]/35 text-[#F59E3F] font-mono text-sm sm:text-base leading-snug"
+                      className={`px-4 py-2.5 rounded-xl bg-[#F59E3F]/10 border border-[#F59E3F]/35 text-[#F59E3F] font-mono text-sm sm:text-base leading-snug ${structuralAlignClass}`}
                     >
                       <span className="font-bold mr-2">[{block.tag}]</span>
                       <span>{block.text}</span>
@@ -740,10 +964,16 @@ export function TeleprompterModal({
                 }
 
                 if (block.kind === 'heading') {
+                  const headingRoleClass =
+                    block.role === 'hook'
+                      ? 'border-[#FBBF24]/30 text-[#FBBF24]'
+                      : block.role === 'cta'
+                      ? 'border-[#34D399]/30 text-[#34D399]'
+                      : 'border-white/15 text-[#5EEAD4]';
                   return (
                     <div
                       key={block.id}
-                      className="pt-4 pb-1 border-b border-white/15 text-[#5EEAD4] font-mono font-bold text-base sm:text-lg tracking-wide uppercase"
+                      className={`pt-4 pb-1 border-b font-mono font-bold text-base sm:text-lg tracking-wide uppercase ${headingRoleClass} ${structuralAlignClass}`}
                     >
                       {block.text}
                     </div>
@@ -753,14 +983,43 @@ export function TeleprompterModal({
                 const rendered = renderSpokenWithInlineCues(block.text, hideCues);
                 if (typeof rendered === 'string' && !rendered) return null;
 
+                const prevBlock = index > 0 ? blocks[index - 1] : null;
+                const showRoleLabel =
+                  (!prevBlock || prevBlock.role !== block.role) &&
+                  !(prevBlock && prevBlock.kind === 'heading' && prevBlock.role === block.role);
+
+                const spokenColorClass =
+                  block.role === 'hook'
+                    ? 'text-[#FBBF24]'
+                    : block.role === 'cta'
+                    ? 'text-[#34D399]'
+                    : 'text-white';
+
+                const roleLabelMeta =
+                  block.role === 'hook'
+                    ? { label: 'HOOK', cls: 'text-[#FBBF24] border-[#FBBF24]/40 bg-[#FBBF24]/10' }
+                    : block.role === 'cta'
+                    ? { label: 'CTA', cls: 'text-[#34D399] border-[#34D399]/40 bg-[#34D399]/10' }
+                    : { label: 'BODY', cls: 'text-slate-300 border-white/20 bg-white/5' };
+
                 return (
-                  <p
-                    key={block.id}
-                    style={{ fontSize: `${fontSize}px`, lineHeight: 1.42 }}
-                    className="font-semibold text-white tracking-tight"
-                  >
-                    {rendered}
-                  </p>
+                  <div key={block.id} className="space-y-2">
+                    {showRoleLabel && (
+                      <div className={structuralAlignClass}>
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded border font-mono text-[11px] font-bold tracking-widest uppercase ${roleLabelMeta.cls}`}
+                        >
+                          {roleLabelMeta.label}
+                        </span>
+                      </div>
+                    )}
+                    <p
+                      style={{ fontSize: `${fontSize}px`, lineHeight: 1.42 }}
+                      className={`font-semibold tracking-tight ${spokenColorClass} ${spokenAlignClass}`}
+                    >
+                      {rendered}
+                    </p>
+                  </div>
                 );
               })}
 
@@ -770,10 +1029,23 @@ export function TeleprompterModal({
             </div>
           </div>
 
-          {/* Subtle Bottom Shortcuts Footer */}
+          {/* Subtle Bottom Shortcuts & Color Legend Footer */}
           <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-4">
-            <div className="px-3.5 py-1.5 rounded-full bg-[#0F1B2E]/90 border border-white/10 text-[11px] font-mono text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span>Klik layar / Spasi: Play-Jeda</span>
+            <div className="px-3.5 py-1.5 rounded-full bg-[#0F1B2E]/90 border border-white/10 text-[11px] font-mono text-slate-300 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-[#FBBF24]" />
+                <span className="text-[#FBBF24] font-semibold">Hook</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-white" />
+                <span className="text-white font-semibold">Body</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-[#34D399]" />
+                <span className="text-[#34D399] font-semibold">CTA</span>
+              </span>
+              <span className="text-slate-500">|</span>
+              <span>Klik / Spasi: Play-Jeda</span>
               <span>·</span>
               <span>↑/↓: Speed</span>
               <span>·</span>
@@ -832,7 +1104,9 @@ export function TeleprompterModal({
             </div>
 
             <div className="text-xs text-slate-400 bg-white/5 border border-white/10 rounded-lg px-3.5 py-2 leading-relaxed">
-              <strong className="text-[#F59E3F]">Tips Intonasi:</strong> Tekan Enter untuk membuat jeda napas antar kalimat. Tulis arahan adegan di dalam tanda kurung seperti{' '}
+              <strong className="text-[#F59E3F]">Tips Intonasi &amp; Warna:</strong> Tekan Enter untuk membuat jeda napas antar kalimat. Gunakan awalan{' '}
+              <code className="text-[#FBBF24]">[HOOK]</code>, <code className="text-white">[BODY]</code>, dan{' '}
+              <code className="text-[#34D399]">[CTA]</code> untuk mengatur warna teks otomatis. Tulis arahan adegan seperti{' '}
               <code className="text-[#5EEAD4]">[B-ROLL: tunjukkan hasil foto]</code> agar otomatis tampil sebagai badge &amp; masuk ke Shot List. Tekan{' '}
               <code className="text-white">Ctrl/Cmd + S</code> untuk langsung simpan &amp; baca lagi.
             </div>
