@@ -1347,5 +1347,32 @@ export interface BRollDirectorOutput {
   slots: BRollSlotItem[];
 }
 
+export type PhotoToVideoStyle =
+  | 'cinematic-camera'
+  | 'product-commercial'
+  | 'lifestyle-alive'
+  | 'motion-animation';
+
+export type PhotoToVideoAspectRatio = '9:16' | '16:9' | '1:1';
+
+export interface PhotoToVideoConcept {
+  conceptTitle: string;
+  motionStyleLabel: string;
+  durationSec: number;
+  whyItWorks: string;
+  flowPromptEn: string;
+  flowPromptId: string;
+  audioSfxIdea: string;
+  stabilityNote: string;
+}
+
+export interface PhotoToVideoPromptOutput {
+  photoAnalysis: string;
+  aspectRatio: PhotoToVideoAspectRatio;
+  style: PhotoToVideoStyle;
+  concepts: PhotoToVideoConcept[];
+}
+
+
 
 

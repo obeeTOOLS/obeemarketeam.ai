@@ -37,6 +37,9 @@ import type {
   PerformanceMemorySnippet,
   PhotoPromptDirectorOutput,
   PhotoPromptMode,
+  PhotoToVideoAspectRatio,
+  PhotoToVideoPromptOutput,
+  PhotoToVideoStyle,
   ReelsLeadCopyOutput,
   RepurposeTargetChannel,
   SeoContentOutput,
@@ -587,6 +590,18 @@ export function requestPhotoPrompts(params: {
   language: OutputLanguage;
 }) {
   return postJson<PhotoPromptDirectorOutput>('/api/agents/photo-prompts', params);
+}
+
+export function requestPhotoToVideoPrompts(params: {
+  imageDataUrl: string;
+  brand?: BrandBrain;
+  aspectRatio: PhotoToVideoAspectRatio;
+  style: PhotoToVideoStyle;
+  customDirection?: string;
+  contextNote?: string;
+  language: OutputLanguage;
+}) {
+  return postJson<PhotoToVideoPromptOutput>('/api/agents/photo-to-video-prompts', params);
 }
 
 

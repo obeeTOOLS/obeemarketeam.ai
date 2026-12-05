@@ -5,6 +5,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  Film,
   FolderOpen,
   ImagePlus,
   Layers,
@@ -34,6 +35,7 @@ import {
 } from '../lib/posterRenderer';
 import { MediaVaultModal } from './MediaVaultModal';
 import { PhotoPromptDirectorModal } from './PhotoPromptDirectorModal';
+import { PhotoToVideoPromptModal } from './PhotoToVideoPromptModal';
 import {
   getBrandVisualIdentity,
   type BrandBrain,
@@ -118,6 +120,7 @@ export function QueueVisualStudio({
   const [promptDirectorTarget, setPromptDirectorTarget] = useState<null | 'single' | 'carousel'>(
     null
   );
+  const [photoToVideoTarget, setPhotoToVideoTarget] = useState<null | 'single' | 'carousel'>(null);
 
   const [manualUrl, setManualUrl] = useState(item.imageUrl || '');
   const [isHosting, setIsHosting] = useState(false);
@@ -1099,6 +1102,14 @@ export function QueueVisualStudio({
                     <Sparkles className="w-3.5 h-3.5 text-[#E87D1E]" />
                     <span>Prompt Foto AI</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setPhotoToVideoTarget('single')}
+                    className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#162A47] bg-[#F2EAE0] hover:bg-[#E7DCCC] border border-[#162A47]/25 rounded-lg whitespace-nowrap shrink-0"
+                  >
+                    <Film className="w-3.5 h-3.5 text-[#1A7A62]" />
+                    <span>Foto → Video Flow</span>
+                  </button>
                   {bgPhotoSrc && (
                     <button
                       type="button"
@@ -1495,6 +1506,14 @@ export function QueueVisualStudio({
                         >
                           <Sparkles className="w-3 h-3 text-[#E87D1E]" />
                           <span>Prompt Foto AI</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPhotoToVideoTarget('carousel')}
+                          className="inline-flex items-center gap-1 h-7 px-2.5 text-xs font-semibold text-[#162A47] bg-[#F2EAE0] hover:bg-[#E7DCCC] border border-[#162A47]/25 rounded-md whitespace-nowrap shrink-0"
+                        >
+                          <Film className="w-3 h-3 text-[#1A7A62]" />
+                          <span>Foto → Video Flow</span>
                         </button>
                         {selectedSlide.photoDataUrl && (
                           <>
@@ -1964,6 +1983,28 @@ export function QueueVisualStudio({
             }}
             onNotify={onNotify}
             onClose={() => setPromptDirectorTarget(null)}
+          />
+        );
+      })()}
+
+      {photoToVideoTarget && (() => {
+        const isSingle = photoToVideoTarget === 'single';
+        const safeSlideIdx = Math.min(activeSlideIndex, Math.max(0, carouselSlides.length - 1));
+        const activeSlide = carouselSlides[safeSlideIdx];
+
+        return (
+          <PhotoToVideoPromptModal
+            activeBrand={activeBrand}
+            targetLabel={
+              isSingle
+                ? `Kartu Visual (${aspectRatio})`
+                : `Carousel Slide 0${safeSlideIdx + 1} (${carouselRatio})`
+            }
+            initialPhotoDataUrl={isSingle ? bgPhotoSrc : activeSlide?.photoDataUrl ?? null}
+            aspectRatio={isSingle ? aspectRatio : carouselRatio}
+            contextNote={isSingle ? headline : activeSlide?.headline || headline}
+            onNotify={onNotify}
+            onClose={() => setPhotoToVideoTarget(null)}
           />
         );
       })()}

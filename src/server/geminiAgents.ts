@@ -47,6 +47,10 @@ import {
   type PhotoPromptConcept,
   type PhotoPromptDirectorOutput,
   type PhotoPromptMode,
+  type PhotoToVideoAspectRatio,
+  type PhotoToVideoConcept,
+  type PhotoToVideoPromptOutput,
+  type PhotoToVideoStyle,
   type ReelsLeadCopyOutput,
   type RepurposeTargetChannel,
   type RepurposedAssetItem,
@@ -80,6 +84,7 @@ import {
   guardrailCheckSchema,
   organicRehookSchema,
   photoPromptDirectorSchema,
+  photoToVideoPromptSchema,
   reelsLeadCopySchema,
   visualIdentityExtractSchema,
   visualIdentityRecommendationsSchema,
@@ -3162,6 +3167,133 @@ export async function runBRollDirector(params: {
     slots: normalizedSlots,
   };
 }
+
+export async function runPhotoToVideoPromptDirector(params: {
+  image: { mimeType: string; base64Data: string };
+  brand?: BrandBrain;
+  aspectRatio: PhotoToVideoAspectRatio;
+  style: PhotoToVideoStyle;
+  customDirection?: string;
+  contextNote?: string;
+  language: OutputLanguage;
+}): Promise<PhotoToVideoPromptOutput> {
+  const aspectRatio: PhotoToVideoAspectRatio =
+    params.aspectRatio === '16:9' || params.aspectRatio === '1:1' ? params.aspectRatio : '9:16';
+  const style: PhotoToVideoStyle =
+    params.style === 'product-commercial' ||
+    params.style === 'lifestyle-alive' ||
+    params.style === 'motion-animation'
+      ? params.style
+      : 'cinematic-camera';
+
+  const styleDirective =
+    style === 'product-commercial'
+      ? 'MOTION STYLE: Product Commercial — refined slider/macro push-in, delicate studio specular light sweep, subtle steam/dust/water-droplet micro-motion where natural, keeping product shape, packaging, and label 100% locked and undeformed.'
+      : style === 'lifestyle-alive'
+      ? 'MOTION STYLE: Lifestyle & BTS Alive — natural handheld micro-movement, gentle breathing/blinking/subtle natural gesture if a person is present, warm ambient window light shift, authentic documentary feel.'
+      : style === 'motion-animation'
+      ? 'MOTION STYLE: Stylized Motion & Parallax Animation — layered foreground/background parallax separation, smooth zoom-out or reveal, subtle animated lighting/graphic energy suitable for stylized photos, posters, or illustrations.'
+      : 'MOTION STYLE: Cinematic Camera — controlled filmic dolly-in, gentle lateral pan, or subtle rack focus with shallow depth of field and realistic 24fps cinema lens feel.';
+
+  const ratioLabel =
+    aspectRatio === '16:9'
+      ? '16:9 widescreen'
+      : aspectRatio === '1:1'
+      ? '1:1 square'
+      : '9:16 vertical';
+
+  const systemInstruction = [
+    'You are an Elite AI Cinematographer & Google Flow (Veo) Image-to-Video ("Frames to Video") Prompt Engineer.',
+    'The user has uploaded ONE real photo and wants 3 distinct, ultra-reliable Image-to-Video prompts to copy-paste into Google Flow ("Frames to Video") using this photo as the starting frame.',
+    styleDirective,
+    'CRITICAL IMAGE-TO-VIDEO RULES:',
+    '1. OBSERVE FIRST, NEVER HALLUCINATE: Carefully inspect the actual uploaded photo—every motion cue MUST refer only to real objects, people, lighting, and depth layers visible in the photo. Never invent unrelated characters or objects.',
+    '2. ANTI-MORPHING & SUBJECT PRESERVATION: In Image-to-Video, overly wild camera spins or fast limb movements cause faces/hands/products to warp. Always specify controlled, physically plausible motion (slow dolly, gentle pan, subtle parallax, delicate ambient movement) and explicitly preserve the exact subject, face, clothing, and product packaging from the reference frame.',
+    '3. THREE DISTINCT VARIATIONS:',
+    '   - Concept 1 (Subtle & Safest): Minimal, ultra-clean camera drift + delicate ambient light/micro-motion. Highest stability, zero risk of distortion.',
+    '   - Concept 2 (Dynamic Cinematic): Richer purposeful camera movement + depth parallax + natural atmospheric motion for scroll-stopping Reels/TikTok energy.',
+    '   - Concept 3 (Creative Reveal / Focal Shift): Distinct framing reveal, subtle rack-focus, or stylized lighting/parallax transition that gives a fresh editorial feel.',
+    `4. Every flowPromptEn MUST be written in crisp, cinematic English optimized for Google Flow and end cleanly with: "Smooth 24fps natural motion, ${ratioLabel} framing, preserve exact subject, face, and details from the reference frame. Strictly NO added text, NO subtitles, NO watermarks."`,
+    '5. If people appear in the photo, preserve their authentic appearance (and if adding any subtle ambient context, keep natural Indonesian visual realism consistent with the frame).',
+    `6. Write photoAnalysis, conceptTitle, motionStyleLabel, whyItWorks, flowPromptId, audioSfxIdea, and stabilityNote in ${languageLabel(params.language)}.`,
+  ].join('\n');
+
+  const promptText = [
+    params.brand ? formatBrandBrainContext(params.brand) : '',
+    `TARGET VIDEO ASPECT RATIO: ${aspectRatio}`,
+    params.contextNote?.trim() ? `CONTENT CONTEXT: ${params.contextNote.trim()}` : '',
+    params.customDirection?.trim()
+      ? `USER CUSTOM MOTION REQUEST: ${params.customDirection.trim()}`
+      : '',
+    'Inspect the attached photo closely and generate 3 distinct, high-stability Google Flow Image-to-Video ("Frames to Video") prompts.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const raw = await generateStructuredJson<{
+    photoAnalysis: string;
+    concepts: PhotoToVideoConcept[];
+  }>({
+    agent: 'copywriter',
+    model: 'gemini-4-hydrogen',
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    primaryTimeoutMs: 32_000,
+    totalBudgetMs: 40_000,
+    systemInstruction,
+    contents: {
+      parts: [
+        {
+          inlineData: {
+            mimeType: params.image.mimeType,
+            data: params.image.base64Data,
+          },
+        },
+        { text: promptText },
+      ],
+    },
+    schema: photoToVideoPromptSchema,
+  });
+
+  const normalizedConcepts: PhotoToVideoConcept[] = Array.isArray(raw.concepts)
+    ? raw.concepts
+        .filter((c) => c && typeof c.flowPromptEn === 'string' && c.flowPromptEn.trim())
+        .slice(0, 3)
+        .map((c, idx) => ({
+          conceptTitle: (c.conceptTitle || `Konsep Gerak ${idx + 1}`).trim().slice(0, 110),
+          motionStyleLabel: (c.motionStyleLabel || 'Slow Cinematic Motion').trim().slice(0, 90),
+          durationSec:
+            Number.isFinite(Number(c.durationSec)) && Number(c.durationSec) >= 3
+              ? Math.min(12, Math.round(Number(c.durationSec)))
+              : 6,
+          whyItWorks: (c.whyItWorks || '').trim().slice(0, 260),
+          flowPromptEn: c.flowPromptEn.trim().slice(0, 1400),
+          flowPromptId: (c.flowPromptId || c.flowPromptEn).trim().slice(0, 1400),
+          audioSfxIdea: (c.audioSfxIdea || 'Subtle ambient room tone').trim().slice(0, 140),
+          stabilityNote: (
+            c.stabilityNote ||
+            'Unggah foto asli ini sebagai Start Frame di mode Frames to Video Google Flow.'
+          )
+            .trim()
+            .slice(0, 220),
+        }))
+    : [];
+
+  if (normalizedConcepts.length === 0) {
+    throw new GeminiApiError(
+      'Model belum menghasilkan prompt video untuk foto ini. Silakan coba analisis ulang.',
+      502,
+      true
+    );
+  }
+
+  return {
+    photoAnalysis: (raw.photoAnalysis || '').trim().slice(0, 420),
+    aspectRatio,
+    style,
+    concepts: normalizedConcepts,
+  };
+}
+
 
 
 

@@ -1321,6 +1321,77 @@ export const bRollDirectorSchema: Schema = {
   required: ['estimatedTotalDurationSec', 'pacingSummary', 'slots'],
 };
 
+export const photoToVideoPromptSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    photoAnalysis: {
+      type: Type.STRING,
+      description:
+        '1-2 concise sentences accurately summarizing what is visible in the uploaded photo (subject, framing, lighting, foreground/background details) so the user knows the motion prompts are grounded in the actual image.',
+    },
+    concepts: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          conceptTitle: {
+            type: Type.STRING,
+            description:
+              'Short, clear concept title (e.g., "Konsep 1 · Slow Dolly-In Halus & Aman").',
+          },
+          motionStyleLabel: {
+            type: Type.STRING,
+            description:
+              'Concise camera/animation label (e.g., "Slow Push-In · Micro Light Shift").',
+          },
+          durationSec: {
+            type: Type.INTEGER,
+            description: 'Ideal clip length in seconds (5 to 8 seconds for Google Flow).',
+          },
+          whyItWorks: {
+            type: Type.STRING,
+            description:
+              '1 crisp sentence explaining why this movement complements the exact composition of this photo without distorting the subject.',
+          },
+          flowPromptEn: {
+            type: Type.STRING,
+            description:
+              'Production-ready English Image-to-Video ("Frames to Video") prompt for Google Flow (Veo). Describes smooth camera movement, natural ambient/subject micro-motion, lighting dynamics, aspect ratio, and explicit preservation of the reference frame subject/product/face without inventing random text or watermarks.',
+          },
+          flowPromptId: {
+            type: Type.STRING,
+            description:
+              'Natural Bahasa Indonesia equivalent of flowPromptEn so the user can easily review every detail.',
+          },
+          audioSfxIdea: {
+            type: Type.STRING,
+            description:
+              'Subtle ambient audio or SFX suggestion for Google Flow / CapCut (e.g., "Warm cafe ambience + soft whoosh").',
+          },
+          stabilityNote: {
+            type: Type.STRING,
+            description:
+              'Brief practical tip for best results in Google Flow (e.g., "Pasang foto ini sebagai Start Frame di mode Frames to Video agar detail produk tetap utuh").',
+          },
+        },
+        required: [
+          'conceptTitle',
+          'motionStyleLabel',
+          'durationSec',
+          'whyItWorks',
+          'flowPromptEn',
+          'flowPromptId',
+          'audioSfxIdea',
+          'stabilityNote',
+        ],
+      },
+      description:
+        'Exactly 3 distinct motion concepts tailored specifically to the uploaded photo: (1) Subtle & Safe, (2) Dynamic Cinematic, (3) Creative Reveal / Parallax.',
+    },
+  },
+  required: ['photoAnalysis', 'concepts'],
+};
+
 export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   orchestrator: orchestratorBriefSchema,
   researcher: marketResearchSchema,
@@ -1329,6 +1400,7 @@ export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   seo: seoContentSchema,
   analyst: campaignAnalysisSchema,
 };
+
 
 
 

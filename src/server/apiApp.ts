@@ -43,6 +43,7 @@ import {
   runOrganicRehooksFromAnalysis,
   runPerformanceAds,
   runPhotoPromptDirector,
+  runPhotoToVideoPromptDirector,
   runReelsLeadCopyOptimizer,
   runSeoWriter,
   runVisualIdentityExtractFromImages,
@@ -70,6 +71,8 @@ import {
   type OutputLanguage,
   type PerformanceMemorySnippet,
   type PhotoPromptMode,
+  type PhotoToVideoAspectRatio,
+  type PhotoToVideoStyle,
   type RepurposeTargetChannel,
   type VideoPublishTarget,
 } from '../shared/marketingTypes.ts';
@@ -1799,6 +1802,83 @@ export function createApiApp(): Express {
       res.json({ data, model: 'gemini-4-hydrogen' });
     } catch (err) {
       sendAgentError(res, err, 'Gagal meracik prompt foto poster AI.');
+    }
+  });
+
+  app.post('/api/agents/photo-to-video-prompts', async (req: Request, res: Response) => {
+    try {
+      const {
+        imageDataUrl,
+        brand,
+        aspectRatio,
+        style,
+        customDirection,
+        contextNote,
+        language,
+      } = req.body ?? {};
+      if (typeof imageDataUrl !== 'string' || !imageDataUrl.trim()) {
+        res.status(400).json({ error: 'Unggah 1 foto terlebih dahulu untuk dianalisis.' });
+        return;
+      }
+
+      const match = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]+)$/i.exec(
+        imageDataUrl.trim()
+      );
+      if (!match) {
+        res.status(400).json({
+          error: 'Format foto tidak didukung. Gunakan PNG, JPEG, atau WebP.',
+        });
+        return;
+      }
+
+      const compactBase64 = match[2].replace(/\s+/g, '');
+      const buffer = Buffer.from(compactBase64, 'base64');
+      const maxPhotoBytes = 2.5 * 1024 * 1024; // Keep well below Vercel 4.5 MB limit
+      if (buffer.length === 0 || buffer.length > maxPhotoBytes) {
+        res.status(400).json({
+          error: 'Ukuran foto setelah kompresi maksimal 2.5 MB.',
+        });
+        return;
+      }
+
+      const detected = detectImageFormatFromMagicBytes(buffer);
+      if (!detected) {
+        res.status(400).json({
+          error: 'File gambar tidak valid (header PNG/JPEG/WebP tidak dikenali).',
+        });
+        return;
+      }
+
+      const safeRatio: PhotoToVideoAspectRatio =
+        aspectRatio === '16:9' || aspectRatio === '1:1' ? aspectRatio : '9:16';
+      const safeStyle: PhotoToVideoStyle =
+        style === 'product-commercial' ||
+        style === 'lifestyle-alive' ||
+        style === 'motion-animation'
+          ? style
+          : 'cinematic-camera';
+
+      const data = await runPhotoToVideoPromptDirector({
+        image: {
+          mimeType: detected.mimeType,
+          base64Data: compactBase64,
+        },
+        brand: isValidBrand(brand) ? brand : undefined,
+        aspectRatio: safeRatio,
+        style: safeStyle,
+        customDirection:
+          typeof customDirection === 'string' && customDirection.trim()
+            ? customDirection.trim().slice(0, 320)
+            : undefined,
+        contextNote:
+          typeof contextNote === 'string' && contextNote.trim()
+            ? contextNote.trim().slice(0, 320)
+            : undefined,
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal menganalisis foto menjadi prompt video Google Flow.');
     }
   });
 

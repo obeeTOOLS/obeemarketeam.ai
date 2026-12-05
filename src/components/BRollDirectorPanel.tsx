@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { requestBRollDirector } from '../lib/apiClient';
+import { PhotoToVideoPromptPanel } from './PhotoToVideoPromptPanel';
 import type {
   BRollAspectRatio,
   BRollDirectorOutput,
@@ -181,7 +182,8 @@ export function BRollDirectorPanel({
     ? '16:9'
     : '9:16';
 
-  const [inputMode, setInputMode] = useState<BRollInputMode>('script');
+  const [activeMode, setActiveMode] = useState<'script' | 'srt' | 'photo'>('script');
+  const inputMode: BRollInputMode = activeMode === 'srt' ? 'srt' : 'script';
   const [srtText, setSrtText] = useState('');
   const [srtFileName, setSrtFileName] = useState('');
   const [showSrtGuide, setShowSrtGuide] = useState(false);
@@ -316,68 +318,100 @@ export function BRollDirectorPanel({
           </a>
         </div>
 
+        {/* Mode Switcher: Script vs SRT vs Photo-to-Video */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+          <button
+            type="button"
+            disabled={isGenerating}
+            onClick={() => {
+              setActiveMode('script');
+              setError(null);
+            }}
+            className={`flex items-start gap-2.5 p-3 rounded-xl border text-left transition-colors ${
+              activeMode === 'script'
+                ? 'bg-[#1A7A62]/20 border-[#1A7A62] text-white'
+                : 'bg-[#0F1B2E] border-white/10 text-slate-300 hover:bg-white/10'
+            }`}
+          >
+            <FileText
+              className={`w-4 h-4 shrink-0 mt-0.5 ${
+                activeMode === 'script' ? 'text-[#5EEAD4]' : 'text-slate-400'
+              }`}
+            />
+            <div className="min-w-0">
+              <div className="text-xs font-bold">1. Dari Naskah Aktif</div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                Petakan detik dari ~{scriptWordCount} kata (~
+                {Math.max(15, Math.round((scriptWordCount / 130) * 60))} dtk) tanpa file tambahan.
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            disabled={isGenerating}
+            onClick={() => {
+              setActiveMode('srt');
+              setError(null);
+            }}
+            className={`flex items-start gap-2.5 p-3 rounded-xl border text-left transition-colors ${
+              activeMode === 'srt'
+                ? 'bg-[#E87D1E]/20 border-[#E87D1E] text-white'
+                : 'bg-[#0F1B2E] border-white/10 text-slate-300 hover:bg-white/10'
+            }`}
+          >
+            <Subtitles
+              className={`w-4 h-4 shrink-0 mt-0.5 ${
+                activeMode === 'srt' ? 'text-[#F59E3F]' : 'text-slate-400'
+              }`}
+            />
+            <div className="min-w-0">
+              <div className="text-xs font-bold">2. Impor .SRT CapCut</div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                Subtitle `.srt` (~5 KB) untuk titik detik presisi mengikuti hasil cut A-Roll.
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            disabled={isGenerating}
+            onClick={() => {
+              setActiveMode('photo');
+              setError(null);
+            }}
+            className={`flex items-start gap-2.5 p-3 rounded-xl border text-left transition-colors ${
+              activeMode === 'photo'
+                ? 'bg-[#1A7A62]/25 border-[#5EEAD4] text-white'
+                : 'bg-[#0F1B2E] border-white/10 text-slate-300 hover:bg-white/10'
+            }`}
+          >
+            <ImageIcon
+              className={`w-4 h-4 shrink-0 mt-0.5 ${
+                activeMode === 'photo' ? 'text-[#5EEAD4]' : 'text-slate-400'
+              }`}
+            />
+            <div className="min-w-0">
+              <div className="text-xs font-bold">3. Foto → Video Flow</div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                Upload 1 foto produk/BTS → AI rancang 3 prompt gerak Frames to Video.
+              </div>
+            </div>
+          </button>
+        </div>
+
+        {activeMode === 'photo' ? (
+          <PhotoToVideoPromptPanel
+            theme="dark"
+            brand={brand}
+            language={language}
+            defaultAspectRatio={aspectRatio}
+            contextNote={title}
+          />
+        ) : (
+          <>
         {/* Input Source & Config Card */}
         <div className="p-4 sm:p-5 rounded-2xl bg-[#0F1B2E] border border-white/10 space-y-4">
-          {/* Source Toggle: Active Script vs SRT Upload */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              disabled={isGenerating}
-              onClick={() => {
-                setInputMode('script');
-                setError(null);
-              }}
-              className={`flex items-start gap-2.5 p-3 rounded-xl border text-left transition-colors ${
-                inputMode === 'script'
-                  ? 'bg-[#1A7A62]/20 border-[#1A7A62] text-white'
-                  : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-              }`}
-            >
-              <FileText
-                className={`w-4 h-4 shrink-0 mt-0.5 ${
-                  inputMode === 'script' ? 'text-[#5EEAD4]' : 'text-slate-400'
-                }`}
-              />
-              <div className="min-w-0">
-                <div className="text-xs font-bold">
-                  1. Dari Naskah Teleprompter Aktif (Tercepat)
-                </div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
-                  Otomatis memetakan detik dari ~{scriptWordCount} kata bicara (~
-                  {Math.max(15, Math.round((scriptWordCount / 130) * 60))} dtk). Tidak perlu file tambahan.
-                </div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              disabled={isGenerating}
-              onClick={() => {
-                setInputMode('srt');
-                setError(null);
-              }}
-              className={`flex items-start gap-2.5 p-3 rounded-xl border text-left transition-colors ${
-                inputMode === 'srt'
-                  ? 'bg-[#E87D1E]/20 border-[#E87D1E] text-white'
-                  : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-              }`}
-            >
-              <Subtitles
-                className={`w-4 h-4 shrink-0 mt-0.5 ${
-                  inputMode === 'srt' ? 'text-[#F59E3F]' : 'text-slate-400'
-                }`}
-              />
-              <div className="min-w-0">
-                <div className="text-xs font-bold">
-                  2. Impor File .SRT CapCut / Descript (Timestamp Akurat)
-                </div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
-                  Unggah atau tempel file subtitle `.srt` (~5 KB) untuk titik detik yang persis mengikuti hasil cut A-Roll.
-                </div>
-              </div>
-            </button>
-          </div>
-
           {/* SRT Upload / Paste Area */}
           {inputMode === 'srt' && (
             <div className="space-y-2.5 p-3.5 rounded-xl bg-[#070C15] border border-white/10">
@@ -748,6 +782,8 @@ export function BRollDirectorPanel({
               })}
             </div>
           </div>
+        )}
+          </>
         )}
       </div>
     </div>
