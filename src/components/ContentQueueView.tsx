@@ -18,7 +18,7 @@ import {
   Loader2,
   MessageSquareText,
   MonitorPlay,
-  Pencil,
+  MoreVertical,
   Plus,
   RefreshCw,
   Repeat,
@@ -66,6 +66,7 @@ import { BulkAutoScheduleModal } from './BulkAutoScheduleModal';
 import { ContentCalendarPanel } from './ContentCalendarPanel';
 import { InstagramTagCollabPanel } from './InstagramTagCollabPanel';
 import { ProductionBriefModal } from './ProductionBriefModal';
+import { QueueActionMenu } from './QueueActionMenu';
 import { extractScheduledYmd, QueueCalendarGrid } from './QueueCalendarGrid';
 import { QueueVisualStudio } from './QueueVisualStudio';
 import { RepurposeModal } from './RepurposeModal';
@@ -194,6 +195,7 @@ export function ContentQueueView({
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const [bulkScheduleOpen, setBulkScheduleOpen] = useState(false);
   const [previewItemId, setPreviewItemId] = useState<string | null>(null);
+  const [actionMenuItemId, setActionMenuItemId] = useState<string | null>(null);
   const [teleprompterItem, setTeleprompterItem] = useState<ContentQueueItem | null>(null);
   const [teleprompterInitialTab, setTeleprompterInitialTab] =
     useState<TeleprompterStudioTab>('prompter');
@@ -2002,59 +2004,64 @@ export function ContentQueueView({
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-[#F7F3EC] border-b border-[#E6DFD5] text-[#475569]">
-                  <th className="py-3 pl-4 pr-1 w-9">
-                    <input
-                      type="checkbox"
-                      aria-label="Pilih semua konten pada tabel"
-                      checked={
-                        filteredItems.length > 0 &&
-                        filteredItems.every((it) => selectedBulkIds.includes(it.id))
+          <>
+            {/* Mobile & Tablet Vertical Card List (Zero Horizontal Scroll) */}
+            <div className="lg:hidden divide-y divide-[#E6DFD5]">
+              <div className="px-4 py-2.5 bg-[#F7F3EC] border-b border-[#E6DFD5] flex items-center justify-between gap-2 text-xs text-[#475569]">
+                <label className="inline-flex items-center gap-2 font-semibold cursor-pointer min-h-[36px]">
+                  <input
+                    type="checkbox"
+                    aria-label="Pilih semua konten"
+                    checked={
+                      filteredItems.length > 0 &&
+                      filteredItems.every((it) => selectedBulkIds.includes(it.id))
+                    }
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setSelectedBulkIds(filteredItems.map((it) => it.id));
+                      } else {
+                        setSelectedBulkIds([]);
+                        setConfirmBulkDelete(false);
                       }
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setSelectedBulkIds(filteredItems.map((it) => it.id));
-                        } else {
-                          setSelectedBulkIds([]);
-                          setConfirmBulkDelete(false);
-                        }
-                      }}
-                      className="w-4 h-4 accent-[#162A47] cursor-pointer align-middle"
-                    />
-                  </th>
-                  <th className="py-3 px-3 font-semibold">Judul, Metadata &amp; Guardrail</th>
-                  <th className="py-3 px-2.5 font-semibold whitespace-nowrap">Kanal</th>
-                  <th className="py-3 px-2.5 font-semibold whitespace-nowrap">Status</th>
-                  <th className="py-3 px-2.5 font-semibold whitespace-nowrap">Jadwal Tayang</th>
-                  <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E6DFD5]">
-                {filteredItems.map((item) => {
-                  const rowBrand =
-                    brands.find((b) => b.brandName.toLowerCase() === item.brandName.toLowerCase()) ??
-                    activeBrand;
-                  const instantAvoid = findMatchedAvoidWords(
-                    `${item.title}\n${item.body}`,
-                    rowBrand.toneOfVoice.avoidWords
-                  );
-                  const aiCheck = guardrailResults[item.id];
-                  const isBulkChecked = selectedBulkIds.includes(item.id);
-                  return (
-                    <tr
-                      key={item.id}
-                      className={`transition-colors hover:bg-[#FAF6F0]/80 ${
-                        selectedId === item.id
-                          ? 'bg-[#FEF3E7]/70'
-                          : isBulkChecked
-                            ? 'bg-[#EEF7F4]/60'
-                            : ''
-                      }`}
-                    >
-                      <td className="py-3 pl-4 pr-1 align-middle">
+                    }}
+                    className="w-4 h-4 accent-[#162A47] cursor-pointer"
+                  />
+                  <span>Pilih semua ({filteredItems.length})</span>
+                </label>
+                <span className="text-[11px] text-[#64748B]">Ketuk judul untuk edit</span>
+              </div>
+
+              {filteredItems.map((item) => {
+                const rowBrand =
+                  brands.find((b) => b.brandName.toLowerCase() === item.brandName.toLowerCase()) ??
+                  activeBrand;
+                const instantAvoid = findMatchedAvoidWords(
+                  `${item.title}\n${item.body}`,
+                  rowBrand.toneOfVoice.avoidWords
+                );
+                const aiCheck = guardrailResults[item.id];
+                const isBulkChecked = selectedBulkIds.includes(item.id);
+                const hasSafeThumb = Boolean(
+                  item.imageUrl &&
+                    (item.imageUrl.startsWith('https://') ||
+                      item.imageUrl.startsWith('http://') ||
+                      item.imageUrl.startsWith('/api/media/'))
+                );
+
+                return (
+                  <div
+                    key={`mobile-${item.id}`}
+                    className={`p-4 space-y-3 transition-colors ${
+                      selectedId === item.id
+                        ? 'bg-[#FEF3E7]/70'
+                        : isBulkChecked
+                          ? 'bg-[#EEF7F4]/60'
+                          : 'bg-white'
+                    }`}
+                  >
+                    {/* Card Top: Checkbox + Thumbnail + Title & Clean Metadata */}
+                    <div className="flex items-start gap-2.5">
+                      <label className="min-h-[36px] min-w-[28px] flex items-start pt-1 justify-center shrink-0 cursor-pointer">
                         <input
                           type="checkbox"
                           aria-label={`Pilih ${item.title}`}
@@ -2069,305 +2076,610 @@ export function ContentQueueView({
                               setSelectedBulkIds((prev) => prev.filter((id) => id !== item.id));
                             }
                           }}
-                          className="w-4 h-4 accent-[#162A47] cursor-pointer align-middle"
+                          className="w-4 h-4 accent-[#162A47] cursor-pointer"
                         />
-                      </td>
-                      <td className="py-3 px-3 min-w-[220px] max-w-[360px] xl:max-w-[460px] 2xl:max-w-[580px]">
-                        <button
-                          type="button"
-                          onClick={() => openItemEditor(item.id, false)}
-                          className="w-full text-left group flex items-start gap-2.5"
-                        >
-                          {item.imageUrl &&
-                            (item.imageUrl.startsWith('https://') ||
-                              item.imageUrl.startsWith('http://') ||
-                              item.imageUrl.startsWith('/api/media/')) && (
-                              <img
-                                src={item.imageUrl}
-                                alt=""
-                                referrerPolicy="no-referrer"
-                                className="w-9 h-9 rounded-md object-cover border border-[#E6DFD5] shrink-0 mt-0.5 bg-[#FAF6F0]"
-                              />
-                            )}
-                          <div className="min-w-0 flex-1">
-                            <div className="text-sm font-bold text-[#162A47] group-hover:text-[#D26D14] truncate">
-                              {item.title}
-                            </div>
-                            <div className="text-xs text-[#64748B] mt-0.5 truncate">
-                              {item.brandName} · {item.contentType} · Revisi {item.revisionCount}
-                              {item.approvalState && item.approvalState !== 'none' && (
-                                <>
-                                  {' '}
-                                  ·{' '}
-                                  <span
-                                    className={
-                                      item.approvalState === 'approved'
-                                        ? 'text-[#1A7A62] font-bold'
-                                        : item.approvalState === 'changes_requested'
-                                          ? 'text-[#DF5B42] font-bold'
-                                          : 'text-[#D26D14] font-semibold'
-                                    }
-                                  >
-                                    {item.approvalState === 'approved'
-                                      ? 'ACC Klien'
+                      </label>
+
+                      <button
+                        type="button"
+                        onClick={() => openItemEditor(item.id, false)}
+                        className="flex-1 min-w-0 text-left flex items-start gap-2.5"
+                      >
+                        {hasSafeThumb && item.imageUrl && (
+                          <img
+                            src={item.imageUrl}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="w-11 h-11 rounded-lg object-cover border border-[#E6DFD5] shrink-0 bg-[#FAF6F0]"
+                          />
+                        )}
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="text-sm font-bold text-[#162A47] leading-snug line-clamp-2">
+                            {item.title}
+                          </div>
+                          <div className="text-xs text-[#64748B] leading-relaxed">
+                            <span className="font-semibold text-[#162A47]">{item.channel}</span>
+                            {' · '}
+                            {item.brandName}
+                            {' · '}
+                            {item.contentType}
+                            {item.approvalState && item.approvalState !== 'none' && (
+                              <>
+                                {' · '}
+                                <span
+                                  className={
+                                    item.approvalState === 'approved'
+                                      ? 'text-[#1A7A62] font-bold'
                                       : item.approvalState === 'changes_requested'
-                                        ? 'Revisi Klien'
-                                        : 'Menunggu Review'}
-                                  </span>
-                                </>
-                              )}
-                              {item.status === 'Published' && (
-                                <>
-                                  {' '}
-                                  ·{' '}
-                                  <span className="text-[#1A7A62] font-bold">
-                                    Tayang{item.publishedAt ? ` ${formatShortDate(item.publishedAt)}` : ''}
-                                  </span>
-                                </>
-                              )}
-                              {item.videoUrl && (() => {
-                                const targets = resolveVideoPublishTargets(item);
-                                const targetLabel =
-                                  targets.includes('instagram_reels') && targets.includes('tiktok')
-                                    ? 'Reels + TikTok'
-                                    : targets.includes('tiktok')
-                                      ? 'TikTok'
-                                      : 'Reels';
-                                const dur = formatVideoDuration(item.videoDurationSec);
-                                return (
-                                  <>
-                                    {' '}
-                                    ·{' '}
-                                    <span className="text-[#D26D14] font-bold">
-                                      Video {targetLabel}
-                                      {dur ? ` (${dur})` : ''}
-                                    </span>
-                                  </>
-                                );
-                              })()}
-                              {item.imageUrl && (
-                                <>
-                                  {' '}
-                                  ·{' '}
-                                  <span className="text-[#1A7A62] font-semibold">
-                                    {item.videoUrl
-                                      ? `Cover (${item.imageAspectRatio || '9:16'})`
-                                      : item.carouselImageUrls && item.carouselImageUrls.length > 1
-                                        ? `Carousel (${item.carouselImageUrls.length} slide · ${item.imageAspectRatio || '4:5'})`
-                                        : `Visual (${item.imageAspectRatio || '1:1'})`}
-                                  </span>
-                                </>
-                              )}
-                              {item.leadCtaKeyword && (
-                                <>
-                                  {' '}
-                                  ·{' '}
-                                  <span className="text-[#162A47] font-semibold">
-                                    Lead: &quot;{item.leadCtaKeyword}&quot;
-                                  </span>
-                                </>
-                              )}
-                              {((item.instagramUserTags && item.instagramUserTags.length > 0) ||
-                                (item.instagramCollaborators && item.instagramCollaborators.length > 0)) && (
-                                <>
-                                  {' '}
-                                  ·{' '}
-                                  <span className="text-[#D26D14] font-semibold">
-                                    {[
-                                      item.instagramUserTags && item.instagramUserTags.length > 0
-                                        ? `${item.instagramUserTags.length} Tag`
-                                        : '',
-                                      item.instagramCollaborators && item.instagramCollaborators.length > 0
-                                        ? `${item.instagramCollaborators.length} Collab`
-                                        : '',
-                                    ]
-                                      .filter(Boolean)
-                                      .join(' · ')}
-                                  </span>
-                                </>
-                              )}
-                              {aiCheck && (
-                                <>
-                                  {' '}
-                                  ·{' '}
-                                  <span className={verdictStyle(aiCheck.verdict)}>
-                                    Guardrail: {aiCheck.verdict}
-                                  </span>
-                                </>
-                              )}
-                            </div>
-                            {instantAvoid.length > 0 && (
-                              <div className="inline-flex items-center gap-1 text-xs font-semibold text-[#DF5B42] mt-1">
-                                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                                <span>Kata pantangan terdeteksi: {instantAvoid.join(', ')}</span>
-                              </div>
+                                        ? 'text-[#DF5B42] font-bold'
+                                        : 'text-[#D26D14] font-semibold'
+                                  }
+                                >
+                                  {item.approvalState === 'approved'
+                                    ? 'ACC Klien'
+                                    : item.approvalState === 'changes_requested'
+                                      ? 'Revisi Klien'
+                                      : 'Menunggu Review'}
+                                </span>
+                              </>
+                            )}
+                            {item.imageUrl && (
+                              <>
+                                {' · '}
+                                <span className="text-[#1A7A62] font-semibold">
+                                  {item.videoUrl
+                                    ? `Cover (${item.imageAspectRatio || '9:16'})`
+                                    : item.carouselImageUrls && item.carouselImageUrls.length > 1
+                                      ? `Carousel ${item.carouselImageUrls.length} slide`
+                                      : `Visual (${item.imageAspectRatio || '1:1'})`}
+                                </span>
+                              </>
+                            )}
+                            {aiCheck && (
+                              <>
+                                {' · '}
+                                <span className={verdictStyle(aiCheck.verdict)}>
+                                  Guardrail: {aiCheck.verdict}
+                                </span>
+                              </>
                             )}
                           </div>
-                        </button>
-                      </td>
+                          {instantAvoid.length > 0 && (
+                            <div className="inline-flex items-center gap-1 text-xs font-semibold text-[#DF5B42]">
+                              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                              <span>Kata pantangan: {instantAvoid.join(', ')}</span>
+                            </div>
+                          )}
+                        </div>
+                      </button>
+                    </div>
 
-                      <td className="py-3 px-2.5 text-[#162A47] font-semibold whitespace-nowrap">
-                        {item.channel}
-                      </td>
+                    {/* Card Middle: Status + Schedule + Auto-Publish */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <select
+                        aria-label={`Status untuk ${item.title}`}
+                        disabled={!canEdit}
+                        value={item.status}
+                        onChange={(e) => {
+                          const nextStatus = e.target.value as QueueStatus;
+                          const now = new Date().toISOString();
+                          onUpdateItem({
+                            ...item,
+                            status: nextStatus,
+                            publishedAt:
+                              nextStatus === 'Published'
+                                ? item.publishedAt || now
+                                : item.publishedAt,
+                            updatedAt: now,
+                          });
+                        }}
+                        className={`h-10 w-full px-2.5 text-xs bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none disabled:opacity-65 ${statusTextClass(
+                          item.status
+                        )}`}
+                      >
+                        <option value="Draft">Status: Draft</option>
+                        <option value="In Production">Status: In Production</option>
+                        <option value="Approved">Status: Approved</option>
+                        <option value="Scheduled">Status: Scheduled</option>
+                        <option value="Published">Status: Published</option>
+                      </select>
 
-                      <td className="py-3 px-2.5 whitespace-nowrap">
-                        <select
-                          aria-label={`Status untuk ${item.title}`}
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <input
+                          type="datetime-local"
                           disabled={!canEdit}
-                          value={item.status}
+                          aria-label={`Jadwal untuk ${item.title}`}
+                          value={
+                            /^\d{4}-\d{2}-\d{2}$/.test(item.scheduledFor.trim())
+                              ? `${item.scheduledFor.trim()}T${normalizeScheduledTime(item.scheduledTime)}`
+                              : item.scheduledFor
+                          }
                           onChange={(e) => {
-                            const nextStatus = e.target.value as QueueStatus;
-                            const now = new Date().toISOString();
+                            const rawVal = e.target.value;
+                            const nextTime =
+                              extractScheduledTimeFromString(rawVal) ||
+                              item.scheduledTime ||
+                              '09:00';
                             onUpdateItem({
                               ...item,
-                              status: nextStatus,
-                              publishedAt:
-                                nextStatus === 'Published'
-                                  ? item.publishedAt || now
-                                  : item.publishedAt,
-                              updatedAt: now,
+                              scheduledFor: rawVal,
+                              scheduledTime: nextTime,
+                              autoPublishError: undefined,
+                              status:
+                                rawVal && item.status !== 'Published'
+                                  ? 'Scheduled'
+                                  : item.status,
+                              updatedAt: new Date().toISOString(),
                             });
                           }}
-                          className={`h-8 px-2 text-xs bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none disabled:opacity-65 disabled:cursor-not-allowed ${statusTextClass(
-                            item.status
-                          )}`}
-                        >
-                          <option value="Draft">Draft</option>
-                          <option value="In Production">In Production</option>
-                          <option value="Approved">Approved</option>
-                          <option value="Scheduled">Scheduled</option>
-                          <option value="Published">Published</option>
-                        </select>
-                      </td>
-
-                      <td className="py-3 px-2.5 whitespace-nowrap">
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="datetime-local"
-                            disabled={!canEdit}
-                            aria-label={`Jadwal untuk ${item.title}`}
-                            value={
-                              /^\d{4}-\d{2}-\d{2}$/.test(item.scheduledFor.trim())
-                                ? `${item.scheduledFor.trim()}T${normalizeScheduledTime(item.scheduledTime)}`
-                                : item.scheduledFor
-                            }
-                            onChange={(e) => {
-                              const rawVal = e.target.value;
-                              const nextTime = extractScheduledTimeFromString(rawVal) || item.scheduledTime || '09:00';
+                          className="h-10 flex-1 min-w-0 px-2 font-mono text-[11px] tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none disabled:opacity-65"
+                        />
+                        {canEdit && item.status !== 'Published' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextArmed = !item.autoPublishEnabled;
+                              const nextDate =
+                                extractScheduledYmd(item.scheduledFor) || getOffsetYmd(1);
+                              const nextTime = normalizeScheduledTime(
+                                item.scheduledTime ||
+                                  extractScheduledTimeFromString(item.scheduledFor) ||
+                                  '09:00'
+                              );
                               onUpdateItem({
                                 ...item,
-                                scheduledFor: rawVal,
+                                scheduledFor: item.scheduledFor || nextDate,
                                 scheduledTime: nextTime,
-                                autoPublishError: undefined,
                                 status:
-                                  rawVal && item.status !== 'Published'
+                                  nextArmed &&
+                                  (item.status === 'Draft' || item.status === 'In Production')
                                     ? 'Scheduled'
                                     : item.status,
+                                autoPublishEnabled: nextArmed,
+                                autoPublishError: undefined,
                                 updatedAt: new Date().toISOString(),
                               });
                             }}
-                            className="h-8 w-[166px] px-1.5 font-mono text-[11px] tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none disabled:opacity-65 disabled:cursor-not-allowed"
-                          />
-                          {canEdit && item.status !== 'Published' && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const nextArmed = !item.autoPublishEnabled;
-                                const nextDate =
-                                  extractScheduledYmd(item.scheduledFor) || getOffsetYmd(1);
-                                const nextTime = normalizeScheduledTime(
-                                  item.scheduledTime ||
-                                    extractScheduledTimeFromString(item.scheduledFor) ||
-                                    '09:00'
+                            aria-label="Aktifkan atau matikan Auto-Publish Terjadwal"
+                            className={`inline-flex items-center justify-center gap-1 h-10 px-2.5 text-xs font-bold rounded-lg border shrink-0 transition-colors ${
+                              item.autoPublishEnabled
+                                ? 'bg-[#E6F4F0] text-[#1A7A62] border-[#1A7A62]/40'
+                                : 'bg-white text-[#64748B] border-[#DDD4C7]'
+                            }`}
+                          >
+                            <CalendarClock className="w-4 h-4" />
+                            <span>{item.autoPublishEnabled ? 'Auto' : 'Auto'}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Card Bottom: 3 Primary Actions + "Lainnya" Drawer Trigger */}
+                    <div
+                      className={`grid gap-1.5 pt-1 ${
+                        canEdit ? 'grid-cols-4' : 'grid-cols-3'
+                      }`}
+                    >
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => openItemEditor(item.id, true)}
+                          className={`min-h-[40px] px-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
+                            item.imageUrl
+                              ? 'bg-[#E6F4F0] text-[#1A7A62] border-[#1A7A62]/35'
+                              : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7]'
+                          }`}
+                        >
+                          <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                          <span>Visual</span>
+                        </button>
+                      )}
+                      {canEdit && (
+                        <button
+                          type="button"
+                          disabled={sendingWebhookId === item.id}
+                          onClick={() => handleSendSingleWebhook(item)}
+                          className="min-h-[40px] px-2 rounded-lg border border-[#E87D1E]/40 bg-[#FFF7ED] text-[#D26D14] text-[11px] font-semibold flex items-center justify-center gap-1 whitespace-nowrap disabled:opacity-50 transition-colors"
+                        >
+                          {sendingWebhookId === item.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                          ) : (
+                            <Send className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          <span>Kirim</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setPreviewItemId(item.id)}
+                        className={`min-h-[40px] px-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
+                          item.approvalState === 'changes_requested'
+                            ? 'bg-[#FEF2F0] text-[#DF5B42] border-[#DF5B42]/35'
+                            : item.approvalState === 'approved'
+                              ? 'bg-[#E6F4F0] text-[#1A7A62] border-[#1A7A62]/35'
+                              : 'bg-white text-[#162A47] border-[#DDD4C7]'
+                        }`}
+                      >
+                        <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                        <span>Preview</span>
+                      </button>
+                      {!canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(item.body);
+                            setCopiedId(item.id);
+                            setTimeout(() => setCopiedId(null), 1500);
+                          }}
+                          className="min-h-[40px] px-2 rounded-lg border border-[#DDD4C7] bg-white text-[#162A47] text-[11px] font-semibold flex items-center justify-center gap-1 whitespace-nowrap"
+                        >
+                          {copiedId === item.id ? (
+                            <Check className="w-3.5 h-3.5 text-[#1A7A62] shrink-0" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          <span>{copiedId === item.id ? 'Disalin' : 'Salin'}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setActionMenuItemId(item.id)}
+                        aria-label={`Menu aksi lainnya untuk ${item.title}`}
+                        className="min-h-[40px] px-2 rounded-lg border border-[#162A47]/25 bg-[#162A47] text-white text-[11px] font-semibold flex items-center justify-center gap-1 whitespace-nowrap transition-colors active:bg-[#0E1C31]"
+                      >
+                        <MoreVertical className="w-3.5 h-3.5 shrink-0" />
+                        <span>Aksi</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Compact Table (3 Quick Icons + Overflow Menu — Never Clips Right) */}
+            <div className="hidden lg:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#F7F3EC] border-b border-[#E6DFD5] text-[#475569]">
+                    <th className="py-3 pl-4 pr-1 w-9">
+                      <input
+                        type="checkbox"
+                        aria-label="Pilih semua konten pada tabel"
+                        checked={
+                          filteredItems.length > 0 &&
+                          filteredItems.every((it) => selectedBulkIds.includes(it.id))
+                        }
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedBulkIds(filteredItems.map((it) => it.id));
+                          } else {
+                            setSelectedBulkIds([]);
+                            setConfirmBulkDelete(false);
+                          }
+                        }}
+                        className="w-4 h-4 accent-[#162A47] cursor-pointer align-middle"
+                      />
+                    </th>
+                    <th className="py-3 px-3 font-semibold">Judul, Metadata &amp; Guardrail</th>
+                    <th className="py-3 px-2.5 font-semibold whitespace-nowrap">Kanal</th>
+                    <th className="py-3 px-2.5 font-semibold whitespace-nowrap">Status</th>
+                    <th className="py-3 px-2.5 font-semibold whitespace-nowrap">Jadwal Tayang</th>
+                    <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E6DFD5]">
+                  {filteredItems.map((item) => {
+                    const rowBrand =
+                      brands.find(
+                        (b) => b.brandName.toLowerCase() === item.brandName.toLowerCase()
+                      ) ?? activeBrand;
+                    const instantAvoid = findMatchedAvoidWords(
+                      `${item.title}\n${item.body}`,
+                      rowBrand.toneOfVoice.avoidWords
+                    );
+                    const aiCheck = guardrailResults[item.id];
+                    const isBulkChecked = selectedBulkIds.includes(item.id);
+                    return (
+                      <tr
+                        key={item.id}
+                        className={`transition-colors hover:bg-[#FAF6F0]/80 ${
+                          selectedId === item.id
+                            ? 'bg-[#FEF3E7]/70'
+                            : isBulkChecked
+                              ? 'bg-[#EEF7F4]/60'
+                              : ''
+                        }`}
+                      >
+                        <td className="py-3 pl-4 pr-1 align-middle">
+                          <input
+                            type="checkbox"
+                            aria-label={`Pilih ${item.title}`}
+                            checked={isBulkChecked}
+                            onChange={(e) => {
+                              setConfirmBulkDelete(false);
+                              if (e.target.checked) {
+                                setSelectedBulkIds((prev) =>
+                                  prev.includes(item.id) ? prev : [...prev, item.id]
                                 );
+                              } else {
+                                setSelectedBulkIds((prev) => prev.filter((id) => id !== item.id));
+                              }
+                            }}
+                            className="w-4 h-4 accent-[#162A47] cursor-pointer align-middle"
+                          />
+                        </td>
+                        <td className="py-3 px-3 min-w-[220px] max-w-[380px] xl:max-w-[500px] 2xl:max-w-[620px]">
+                          <button
+                            type="button"
+                            onClick={() => openItemEditor(item.id, false)}
+                            className="w-full text-left group flex items-start gap-2.5"
+                          >
+                            {item.imageUrl &&
+                              (item.imageUrl.startsWith('https://') ||
+                                item.imageUrl.startsWith('http://') ||
+                                item.imageUrl.startsWith('/api/media/')) && (
+                                <img
+                                  src={item.imageUrl}
+                                  alt=""
+                                  referrerPolicy="no-referrer"
+                                  className="w-9 h-9 rounded-md object-cover border border-[#E6DFD5] shrink-0 mt-0.5 bg-[#FAF6F0]"
+                                />
+                              )}
+                            <div className="min-w-0 flex-1">
+                              <div className="text-sm font-bold text-[#162A47] group-hover:text-[#D26D14] truncate">
+                                {item.title}
+                              </div>
+                              <div className="text-xs text-[#64748B] mt-0.5 truncate">
+                                {item.brandName} · {item.contentType} · Revisi {item.revisionCount}
+                                {item.approvalState && item.approvalState !== 'none' && (
+                                  <>
+                                    {' '}
+                                    ·{' '}
+                                    <span
+                                      className={
+                                        item.approvalState === 'approved'
+                                          ? 'text-[#1A7A62] font-bold'
+                                          : item.approvalState === 'changes_requested'
+                                            ? 'text-[#DF5B42] font-bold'
+                                            : 'text-[#D26D14] font-semibold'
+                                      }
+                                    >
+                                      {item.approvalState === 'approved'
+                                        ? 'ACC Klien'
+                                        : item.approvalState === 'changes_requested'
+                                          ? 'Revisi Klien'
+                                          : 'Menunggu Review'}
+                                    </span>
+                                  </>
+                                )}
+                                {item.status === 'Published' && (
+                                  <>
+                                    {' '}
+                                    ·{' '}
+                                    <span className="text-[#1A7A62] font-bold">
+                                      Tayang
+                                      {item.publishedAt ? ` ${formatShortDate(item.publishedAt)}` : ''}
+                                    </span>
+                                  </>
+                                )}
+                                {item.videoUrl && (() => {
+                                  const targets = resolveVideoPublishTargets(item);
+                                  const targetLabel =
+                                    targets.includes('instagram_reels') &&
+                                    targets.includes('tiktok')
+                                      ? 'Reels + TikTok'
+                                      : targets.includes('tiktok')
+                                        ? 'TikTok'
+                                        : 'Reels';
+                                  const dur = formatVideoDuration(item.videoDurationSec);
+                                  return (
+                                    <>
+                                      {' '}
+                                      ·{' '}
+                                      <span className="text-[#D26D14] font-bold">
+                                        Video {targetLabel}
+                                        {dur ? ` (${dur})` : ''}
+                                      </span>
+                                    </>
+                                  );
+                                })()}
+                                {item.imageUrl && (
+                                  <>
+                                    {' '}
+                                    ·{' '}
+                                    <span className="text-[#1A7A62] font-semibold">
+                                      {item.videoUrl
+                                        ? `Cover (${item.imageAspectRatio || '9:16'})`
+                                        : item.carouselImageUrls &&
+                                            item.carouselImageUrls.length > 1
+                                          ? `Carousel (${item.carouselImageUrls.length} slide · ${item.imageAspectRatio || '4:5'})`
+                                          : `Visual (${item.imageAspectRatio || '1:1'})`}
+                                    </span>
+                                  </>
+                                )}
+                                {item.leadCtaKeyword && (
+                                  <>
+                                    {' '}
+                                    ·{' '}
+                                    <span className="text-[#162A47] font-semibold">
+                                      Lead: &quot;{item.leadCtaKeyword}&quot;
+                                    </span>
+                                  </>
+                                )}
+                                {((item.instagramUserTags && item.instagramUserTags.length > 0) ||
+                                  (item.instagramCollaborators &&
+                                    item.instagramCollaborators.length > 0)) && (
+                                  <>
+                                    {' '}
+                                    ·{' '}
+                                    <span className="text-[#D26D14] font-semibold">
+                                      {[
+                                        item.instagramUserTags && item.instagramUserTags.length > 0
+                                          ? `${item.instagramUserTags.length} Tag`
+                                          : '',
+                                        item.instagramCollaborators &&
+                                        item.instagramCollaborators.length > 0
+                                          ? `${item.instagramCollaborators.length} Collab`
+                                          : '',
+                                      ]
+                                        .filter(Boolean)
+                                        .join(' · ')}
+                                    </span>
+                                  </>
+                                )}
+                                {aiCheck && (
+                                  <>
+                                    {' '}
+                                    ·{' '}
+                                    <span className={verdictStyle(aiCheck.verdict)}>
+                                      Guardrail: {aiCheck.verdict}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                              {instantAvoid.length > 0 && (
+                                <div className="inline-flex items-center gap-1 text-xs font-semibold text-[#DF5B42] mt-1">
+                                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                                  <span>
+                                    Kata pantangan terdeteksi: {instantAvoid.join(', ')}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          </button>
+                        </td>
+
+                        <td className="py-3 px-2.5 text-[#162A47] font-semibold whitespace-nowrap">
+                          {item.channel}
+                        </td>
+
+                        <td className="py-3 px-2.5 whitespace-nowrap">
+                          <select
+                            aria-label={`Status untuk ${item.title}`}
+                            disabled={!canEdit}
+                            value={item.status}
+                            onChange={(e) => {
+                              const nextStatus = e.target.value as QueueStatus;
+                              const now = new Date().toISOString();
+                              onUpdateItem({
+                                ...item,
+                                status: nextStatus,
+                                publishedAt:
+                                  nextStatus === 'Published'
+                                    ? item.publishedAt || now
+                                    : item.publishedAt,
+                                updatedAt: now,
+                              });
+                            }}
+                            className={`h-8 px-2 text-xs bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none disabled:opacity-65 disabled:cursor-not-allowed ${statusTextClass(
+                              item.status
+                            )}`}
+                          >
+                            <option value="Draft">Draft</option>
+                            <option value="In Production">In Production</option>
+                            <option value="Approved">Approved</option>
+                            <option value="Scheduled">Scheduled</option>
+                            <option value="Published">Published</option>
+                          </select>
+                        </td>
+
+                        <td className="py-3 px-2.5 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="datetime-local"
+                              disabled={!canEdit}
+                              aria-label={`Jadwal untuk ${item.title}`}
+                              value={
+                                /^\d{4}-\d{2}-\d{2}$/.test(item.scheduledFor.trim())
+                                  ? `${item.scheduledFor.trim()}T${normalizeScheduledTime(item.scheduledTime)}`
+                                  : item.scheduledFor
+                              }
+                              onChange={(e) => {
+                                const rawVal = e.target.value;
+                                const nextTime =
+                                  extractScheduledTimeFromString(rawVal) ||
+                                  item.scheduledTime ||
+                                  '09:00';
                                 onUpdateItem({
                                   ...item,
-                                  scheduledFor: item.scheduledFor || nextDate,
+                                  scheduledFor: rawVal,
                                   scheduledTime: nextTime,
+                                  autoPublishError: undefined,
                                   status:
-                                    nextArmed &&
-                                    (item.status === 'Draft' || item.status === 'In Production')
+                                    rawVal && item.status !== 'Published'
                                       ? 'Scheduled'
                                       : item.status,
-                                  autoPublishEnabled: nextArmed,
-                                  autoPublishError: undefined,
                                   updatedAt: new Date().toISOString(),
                                 });
                               }}
-                              title={
-                                item.autoPublishEnabled
-                                  ? 'Auto-Publish Terjadwal AKTIF (klik untuk matikan)'
-                                  : 'Aktifkan Auto-Publish Terjadwal (WIB)'
-                              }
-                              className={`inline-flex items-center gap-1 h-8 px-2 text-[11px] font-bold rounded-md border transition-colors ${
-                                item.autoPublishEnabled
-                                  ? 'bg-[#E6F4F0] text-[#1A7A62] border-[#1A7A62]/40 hover:bg-[#D5ECE6]'
-                                  : 'bg-white text-[#94A3B8] border-[#E6DFD5] hover:text-[#162A47] hover:bg-[#FAF6F0]'
-                              }`}
-                            >
-                              <CalendarClock className="w-3.5 h-3.5" />
-                              {item.autoPublishEnabled && <span>Auto</span>}
-                            </button>
-                          )}
-                        </div>
-                      </td>
-
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center justify-end gap-0.5">
-                          <button
-                            type="button"
-                            onClick={() => setPreviewItemId(item.id)}
-                            title="Pratinjau HP & Review Klien"
-                            aria-label="Pratinjau tampilan HP dan review klien"
-                            className={`p-1.5 rounded-md transition-colors ${
-                              item.approvalState === 'changes_requested'
-                                ? 'text-[#DF5B42] bg-[#FEF2F0] hover:bg-[#FDE4DF]'
-                                : item.approvalState === 'approved'
-                                  ? 'text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6]'
-                                  : 'text-[#162A47] hover:bg-[#EEF7F4]'
-                            }`}
-                          >
-                            <Smartphone className="w-4 h-4" />
-                          </button>
-                          {canEdit && (
-                            <button
-                              type="button"
-                              onClick={() => handleTogglePublished(item)}
-                              title={
-                                item.status === 'Published'
-                                  ? 'Sudah Tayang (klik untuk kembalikan status)'
-                                  : 'Tandai Sudah Tayang (Published)'
-                              }
-                              aria-label={
-                                item.status === 'Published'
-                                  ? 'Batalkan status tayang'
-                                  : 'Tandai sudah tayang'
-                              }
-                              className={`p-1.5 rounded-md transition-colors ${
-                                item.status === 'Published'
-                                  ? 'text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6]'
-                                  : 'text-[#64748B] hover:text-[#1A7A62] hover:bg-[#E6F4F0]'
-                              }`}
-                            >
-                              <CheckCircle2 className="w-4 h-4" />
-                            </button>
-                          )}
-                          {canEdit && (
-                            <>
+                              className="h-8 w-[166px] px-1.5 font-mono text-[11px] tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none disabled:opacity-65 disabled:cursor-not-allowed"
+                            />
+                            {canEdit && item.status !== 'Published' && (
                               <button
                                 type="button"
-                                disabled={checkingGuardrailId === item.id}
-                                onClick={() => handleRunGuardrail(item)}
-                                title="Cek Brand & Ad Policy Guardrail"
-                                aria-label="Cek Brand dan Ad Policy Guardrail"
-                                className="p-1.5 text-[#1A7A62] hover:bg-[#E6F4F0] rounded-md"
+                                onClick={() => {
+                                  const nextArmed = !item.autoPublishEnabled;
+                                  const nextDate =
+                                    extractScheduledYmd(item.scheduledFor) || getOffsetYmd(1);
+                                  const nextTime = normalizeScheduledTime(
+                                    item.scheduledTime ||
+                                      extractScheduledTimeFromString(item.scheduledFor) ||
+                                      '09:00'
+                                  );
+                                  onUpdateItem({
+                                    ...item,
+                                    scheduledFor: item.scheduledFor || nextDate,
+                                    scheduledTime: nextTime,
+                                    status:
+                                      nextArmed &&
+                                      (item.status === 'Draft' || item.status === 'In Production')
+                                        ? 'Scheduled'
+                                        : item.status,
+                                    autoPublishEnabled: nextArmed,
+                                    autoPublishError: undefined,
+                                    updatedAt: new Date().toISOString(),
+                                  });
+                                }}
+                                title={
+                                  item.autoPublishEnabled
+                                    ? 'Auto-Publish Terjadwal AKTIF (klik untuk matikan)'
+                                    : 'Aktifkan Auto-Publish Terjadwal (WIB)'
+                                }
+                                className={`inline-flex items-center gap-1 h-8 px-2 text-[11px] font-bold rounded-md border transition-colors ${
+                                  item.autoPublishEnabled
+                                    ? 'bg-[#E6F4F0] text-[#1A7A62] border-[#1A7A62]/40 hover:bg-[#D5ECE6]'
+                                    : 'bg-white text-[#94A3B8] border-[#E6DFD5] hover:text-[#162A47] hover:bg-[#FAF6F0]'
+                                }`}
                               >
-                                {checkingGuardrailId === item.id ? (
-                                  <Loader2 className="w-4 h-4 animate-spin" />
-                                ) : (
-                                  <ShieldCheck className="w-4 h-4" />
-                                )}
+                                <CalendarClock className="w-3.5 h-3.5" />
+                                {item.autoPublishEnabled && <span>Auto</span>}
                               </button>
+                            )}
+                          </div>
+                        </td>
+
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-1">
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={() => openItemEditor(item.id, true)}
+                                title={
+                                  item.imageUrl
+                                    ? 'Edit Poster / Carousel Visual'
+                                    : 'Buka Visual Studio'
+                                }
+                                aria-label="Buka Visual Studio untuk konten ini"
+                                className={`p-1.5 rounded-md transition-colors ${
+                                  item.imageUrl
+                                    ? 'text-[#1A7A62] bg-[#E6F4F0]/70 hover:bg-[#D5ECE6]'
+                                    : 'text-[#475569] hover:text-[#D26D14] hover:bg-[#FEF3E7]'
+                                }`}
+                              >
+                                <ImageIcon className="w-4 h-4" />
+                              </button>
+                            )}
+                            {canEdit && (
                               <button
                                 type="button"
                                 disabled={sendingWebhookId === item.id}
@@ -2382,7 +2694,7 @@ export function ContentQueueView({
                                     : `Atur URL Webhook untuk ${item.brandName}`;
                                 })()}
                                 aria-label="Kirim item ke Webhook Auto-Publish"
-                                className="p-1.5 text-[#D26D14] hover:bg-[#FEF3E7] rounded-md"
+                                className="p-1.5 text-[#D26D14] hover:bg-[#FEF3E7] rounded-md transition-colors"
                               >
                                 {sendingWebhookId === item.id ? (
                                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -2390,94 +2702,40 @@ export function ContentQueueView({
                                   <Send className="w-4 h-4" />
                                 )}
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => setRepurposeItem(item)}
-                                title="Repurpose ke 4 Kanal (Carousel, Reels, LinkedIn, WA/Email)"
-                                aria-label="Repurpose konten ke multi-kanal AI"
-                                className="p-1.5 text-[#1A7A62] hover:bg-[#E6F4F0] rounded-md"
-                              >
-                                <Repeat className="w-4 h-4" />
-                              </button>
-                              {onSendToSeoStudio && (
-                                <button
-                                  type="button"
-                                  onClick={() => onSendToSeoStudio(item)}
-                                  title="Kembangkan ke Artikel SEO / Script Video YouTube"
-                                  aria-label="Kembangkan ke artikel atau script video di SEO Studio"
-                                  className="p-1.5 text-[#162A47] hover:text-[#D26D14] hover:bg-[#FEF3E7] rounded-md"
-                                >
-                                  <Clapperboard className="w-4 h-4" />
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => openItemEditor(item.id, true)}
-                                title={
-                                  item.imageUrl
-                                    ? 'Edit Poster / Visual'
-                                    : 'Buat / Lampirkan Visual Poster'
-                                }
-                                aria-label="Buat atau edit poster visual konten"
-                                className={`p-1.5 rounded-md ${
-                                  item.imageUrl
-                                    ? 'text-[#1A7A62] hover:bg-[#E6F4F0]'
-                                    : 'text-[#475569] hover:text-[#D26D14] hover:bg-[#FEF3E7]'
-                                }`}
-                              >
-                                <ImageIcon className="w-4 h-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => openItemEditor(item.id, false)}
-                                title="Edit Naskah & Visual"
-                                aria-label="Edit naskah dan visual konten"
-                                className="p-1.5 text-[#475569] hover:text-[#162A47] rounded-md hover:bg-[#F2EAE0]"
-                              >
-                                <Pencil className="w-4 h-4" />
-                              </button>
-                            </>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard?.writeText(item.body);
-                              setCopiedId(item.id);
-                              setTimeout(() => setCopiedId(null), 1500);
-                            }}
-                            title="Salin Teks Konten"
-                            aria-label="Salin teks konten"
-                            className="p-1.5 text-[#475569] hover:text-[#162A47] rounded-md hover:bg-[#F2EAE0]"
-                          >
-                            {copiedId === item.id ? (
-                              <Check className="w-4 h-4 text-[#1A7A62]" />
-                            ) : (
-                              <Copy className="w-4 h-4" />
                             )}
-                          </button>
-                          {canEdit && (
                             <button
                               type="button"
-                              onClick={() => {
-                                if (selectedId === item.id) setSelectedId(null);
-                                onDeleteItem(item.id);
-                                onNotify('Item dihapus dari Content Queue.');
-                              }}
-                              title="Hapus Item"
-                              aria-label="Hapus item"
-                              className="p-1.5 text-[#64748B] hover:text-[#DF5B42] rounded-md hover:bg-[#FEF2F0]"
+                              onClick={() => setPreviewItemId(item.id)}
+                              title="Pratinjau HP & Review Klien"
+                              aria-label="Pratinjau tampilan HP dan review klien"
+                              className={`p-1.5 rounded-md transition-colors ${
+                                item.approvalState === 'changes_requested'
+                                  ? 'text-[#DF5B42] bg-[#FEF2F0] hover:bg-[#FDE4DF]'
+                                  : item.approvalState === 'approved'
+                                    ? 'text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6]'
+                                    : 'text-[#162A47] hover:bg-[#EEF7F4]'
+                              }`}
                             >
-                              <Trash2 className="w-4 h-4" />
+                              <Smartphone className="w-4 h-4" />
                             </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                            <button
+                              type="button"
+                              onClick={() => setActionMenuItemId(item.id)}
+                              title="Aksi lainnya (Edit, Teleprompter, Repurpose, Guardrail, SEO, Hapus)"
+                              aria-label={`Buka semua aksi untuk ${item.title}`}
+                              className="inline-flex items-center justify-center p-1.5 text-[#162A47] bg-[#F7F3EC] hover:bg-[#EBE2D7] border border-[#DDD4C7] rounded-md transition-colors"
+                            >
+                              <MoreVertical className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
           </>
         )}
@@ -2598,6 +2856,51 @@ export function ContentQueueView({
               onNotify(`${updated.length} konten berhasil dijadwalkan otomatis (WIB)!`);
             }}
             onClose={() => setBulkScheduleOpen(false)}
+          />
+        );
+      })()}
+
+      {actionMenuItemId && (() => {
+        const menuItem = items.find((it) => it.id === actionMenuItemId);
+        if (!menuItem) return null;
+        const target = resolveWebhookTargetForBrand(undefined, menuItem.brandName);
+        const webhookLabel = target.url
+          ? `Kirim [${menuItem.brandName}] via ${target.provider}`
+          : `Atur URL Webhook untuk ${menuItem.brandName}`;
+
+        return (
+          <QueueActionMenu
+            item={menuItem}
+            canEdit={canEdit}
+            isCheckingGuardrail={checkingGuardrailId === menuItem.id}
+            isSendingWebhook={sendingWebhookId === menuItem.id}
+            isCopied={copiedId === menuItem.id}
+            webhookTargetLabel={webhookLabel}
+            hasSeoStudioHandler={Boolean(onSendToSeoStudio)}
+            onClose={() => setActionMenuItemId(null)}
+            onEdit={() => openItemEditor(menuItem.id, false)}
+            onOpenVisualStudio={() => openItemEditor(menuItem.id, true)}
+            onOpenPreview={() => setPreviewItemId(menuItem.id)}
+            onOpenTeleprompter={() => {
+              setTeleprompterInitialTab('prompter');
+              setTeleprompterItem(menuItem);
+            }}
+            onSendWebhook={() => handleSendSingleWebhook(menuItem)}
+            onRunGuardrail={() => handleRunGuardrail(menuItem)}
+            onRepurpose={() => setRepurposeItem(menuItem)}
+            onSendToSeoStudio={() => onSendToSeoStudio?.(menuItem)}
+            onTogglePublished={() => handleTogglePublished(menuItem)}
+            onCopyBody={() => {
+              navigator.clipboard?.writeText(menuItem.body);
+              setCopiedId(menuItem.id);
+              onNotify('Teks konten berhasil disalin ke clipboard.');
+              setTimeout(() => setCopiedId(null), 1500);
+            }}
+            onDelete={() => {
+              if (selectedId === menuItem.id) setSelectedId(null);
+              onDeleteItem(menuItem.id);
+              onNotify('Item dihapus dari Content Queue.');
+            }}
           />
         );
       })()}
