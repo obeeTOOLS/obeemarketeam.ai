@@ -1959,9 +1959,13 @@ export function QueueVisualStudio({
             headline={isSingle ? headline : activeSlide?.headline || headline}
             subcopy={isSingle ? subcopy : activeSlide?.body || subcopy}
             itemBody={item.body}
+            contentTitle={item.title}
             channel={item.channel}
             aspectRatio={modalAspectRatio}
             layoutContext={modalLayoutContext}
+            slideRole={isSingle ? 'single' : activeSlide?.role ?? 'content'}
+            slideIndex={isSingle ? undefined : safeSlideIdx}
+            slideTotal={isSingle ? undefined : carouselSlides.length}
             onUploadGeneratedPhoto={async (file, recommendedFocusY) => {
               if (file.size > 15 * 1024 * 1024) {
                 throw new Error('Ukuran file foto maksimal 15 MB.');

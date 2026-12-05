@@ -585,10 +585,14 @@ export function requestPhotoPrompts(params: {
   headline: string;
   subcopy?: string;
   itemBody?: string;
+  contentTitle?: string;
   channel: string;
   aspectRatio: ImageAspectRatio;
   mode: PhotoPromptMode;
   layoutContext?: string;
+  slideRole?: 'cover' | 'content' | 'cta' | 'single';
+  slideIndex?: number;
+  slideTotal?: number;
   customDirection?: string;
   characterAsset?: BrandCharacterAsset;
   language: OutputLanguage;

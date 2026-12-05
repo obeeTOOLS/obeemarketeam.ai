@@ -1789,10 +1789,14 @@ export function createApiApp(): Express {
         headline,
         subcopy,
         itemBody,
+        contentTitle,
         channel,
         aspectRatio,
         mode,
         layoutContext,
+        slideRole,
+        slideIndex,
+        slideTotal,
         customDirection,
         characterAsset,
         language,
@@ -1818,17 +1822,39 @@ export function createApiApp(): Express {
         mode === 'flatlay-minimal'
           ? mode
           : 'poster-background';
+      const safeSlideRole: 'cover' | 'content' | 'cta' | 'single' | undefined =
+        slideRole === 'cover' ||
+        slideRole === 'content' ||
+        slideRole === 'cta' ||
+        slideRole === 'single'
+          ? slideRole
+          : undefined;
+      const safeSlideIndex =
+        typeof slideIndex === 'number' && Number.isFinite(slideIndex) && slideIndex >= 0
+          ? Math.min(20, Math.floor(slideIndex))
+          : undefined;
+      const safeSlideTotal =
+        typeof slideTotal === 'number' && Number.isFinite(slideTotal) && slideTotal >= 1
+          ? Math.min(20, Math.floor(slideTotal))
+          : undefined;
 
       const data = await runPhotoPromptDirector({
         brand,
         headline: safeHeadline,
-        subcopy: typeof subcopy === 'string' ? subcopy.trim().slice(0, 320) : undefined,
+        subcopy: typeof subcopy === 'string' ? subcopy.trim().slice(0, 420) : undefined,
         itemBody: typeof itemBody === 'string' ? itemBody.trim().slice(0, 1500) : undefined,
+        contentTitle:
+          typeof contentTitle === 'string' && contentTitle.trim()
+            ? contentTitle.trim().slice(0, 180)
+            : undefined,
         channel: typeof channel === 'string' && channel.trim() ? channel.trim().slice(0, 60) : 'Instagram',
         aspectRatio: safeRatio,
         mode: safeMode,
         layoutContext:
           typeof layoutContext === 'string' ? layoutContext.trim().slice(0, 40) : undefined,
+        slideRole: safeSlideRole,
+        slideIndex: safeSlideIndex,
+        slideTotal: safeSlideTotal,
         customDirection:
           typeof customDirection === 'string' ? customDirection.trim().slice(0, 360) : undefined,
         characterAsset: sanitizeCharacterAsset(characterAsset),

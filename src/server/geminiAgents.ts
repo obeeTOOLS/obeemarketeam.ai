@@ -2809,15 +2809,40 @@ function buildCharacterDnaPromptBlock(character?: BrandCharacterAsset): string {
     .join('\n');
 }
 
+function slideRoleDirective(
+  slideRole?: 'cover' | 'content' | 'cta' | 'single',
+  slideIndex?: number,
+  slideTotal?: number
+): string {
+  const pos =
+    typeof slideIndex === 'number' && typeof slideTotal === 'number' && slideTotal > 1
+      ? ` (Slide ${slideIndex + 1} of ${slideTotal})`
+      : '';
+  if (slideRole === 'cover') {
+    return `SLIDE ROLE — CAROUSEL COVER${pos}: This is the scroll-stopping hook visual. Dramatize the core tension, promise, or bold contrast of the COVER HEADLINE in under 1 second using a strong visual hook, unmistakable niche props, or visual metaphor—never a bland generic stock office pose.`;
+  }
+  if (slideRole === 'cta') {
+    return `SLIDE ROLE — CLOSING / CTA SLIDE${pos}: Create a warm, high-trust closing scene that naturally invites action (consultation, DM, save, or collaboration)—such as a confident, welcoming Indonesian creative practitioner/studio scene, finished portfolio/product showcase, or warm hospitality moment aligned with the offer.`;
+  }
+  if (slideRole === 'content') {
+    return `SLIDE ROLE — CAROUSEL BODY POINT${pos}: Focus 90% on illustrating THIS SPECIFIC SLIDE'S HEADLINE & SUB-COPY—DO NOT repeat a generic Cover portrait. Translate this slide's single specific lesson/argument into tangible physical props, real craft action, or a visual metaphor unique to this point.`;
+  }
+  return `SLIDE ROLE — STANDALONE VISUAL POSTER: Deliver a complete, unmistakable visual story that communicates the main headline and offer immediately even before the viewer finishes reading the text.`;
+}
+
 export async function runPhotoPromptDirector(params: {
   brand: BrandBrain;
   headline: string;
   subcopy?: string;
   itemBody?: string;
+  contentTitle?: string;
   channel: string;
   aspectRatio: ImageAspectRatio;
   mode: PhotoPromptMode;
   layoutContext?: string;
+  slideRole?: 'cover' | 'content' | 'cta' | 'single';
+  slideIndex?: number;
+  slideTotal?: number;
   customDirection?: string;
   characterAsset?: BrandCharacterAsset;
   language: OutputLanguage;
@@ -2843,25 +2868,35 @@ export async function runPhotoPromptDirector(params: {
     : '';
 
   const systemInstruction = [
-    'You are an Award-Winning Commercial Photography Art Director & AI Image Prompt Engineer for Instagram & Social Media.',
-    'Your job is to craft 3 distinct, ultra-specific, copy-paste-ready photo generation prompts for Google Gemini App / Google Flow (Imagen / Nano Banana).',
+    'You are an Award-Winning Commercial Photography Art Director & Visual Storytelling Prompt Engineer for Instagram & Social Media.',
+    'Your job is to craft 3 distinct, ultra-specific, copy-paste-ready photo generation prompts for Google Gemini App / Google Flow (Imagen / Nano Banana) that genuinely TELL THE STORY of the active slide/post—never generic pretty stock filler.',
     photoModeDirective(mode),
     layoutSpaceDirective(params.layoutContext || 'poster-full', aspectRatio),
+    slideRoleDirective(params.slideRole, params.slideIndex, params.slideTotal),
     characterDirective,
-    'CRITICAL PROMPT ENGINEERING RULES:',
-    '1. NEVER put poster headlines, captions, logos, watermarks, or gibberish letters inside the generated photo. Every geminiPromptEn MUST explicitly end with: "Aspect ratio ' +
+    'CRITICAL PROMPT ENGINEERING & VISUAL RELEVANCE RULES:',
+    '0. ANTI-GENERIC STORYTELLING MANDATE (TOP PRIORITY):',
+    '   - STRICTLY AVOID generic filler scenes like "a person sitting at a desk staring vaguely at blank paper/laptop" with zero connection to the headline.',
+    '   - FIRST dissect the ACTIVE SLIDE HEADLINE and SUB-COPY to identify the exact core theme, tension, process, or outcome (e.g., "sistem feed yang menjual" -> physical grid of curated photo prints arranged in a clean 3x3 modular layout on a warm studio table, studio lighting & color swatch cards, real product props arranged with precision; "behind the scenes kurasi" -> hands comparing tactile photo prints, camera lens, palette cards; "kesalahan umum / masalah" -> subtle visual contrast between disorganized cluttered props vs structured intentional composition).',
+    '   - Translate abstract marketing/business concepts into TANGIBLE, PHOTOGRAPHABLE NON-TEXT VISUALS (props, hands-on craft, lighting gear, structured grid layouts of image prints, product objects, physical textures, human expressions & purposeful action)—NEVER rely on readable words/charts/UI text inside the image.',
+    '   - Treat ACTIVE SLIDE HEADLINE & SUB-COPY as the 90% primary visual brief; use FULL CONTENT CONTEXT only to understand the overarching topic so each carousel slide gets a genuinely distinct, content-accurate scene.',
+    '1. NEVER put poster headlines, captions, logos, watermarks, UI text, or gibberish letters inside the generated photo. Every geminiPromptEn MUST explicitly end with: "Aspect ratio ' +
       aspectRatio +
       '. Photorealistic, shot on professional full-frame camera. Strictly NO text, NO typography, NO letters, NO watermark, NO logos." (except in product-staging where the uploaded product packaging itself remains intact).',
-    '2. DEFAULT INDONESIAN HUMAN SUBJECTS (MANDATORY): Whenever ANY concept includes people, a model, founder, customer, team member, or human hands (in ANY mode, including both geminiPromptEn and geminiPromptId), ALWAYS explicitly describe authentic Indonesian people (e.g., "authentic Indonesian woman in her late 20s", "Indonesian creative entrepreneur in his early 30s", "Indonesian hands holding...", natural Indonesian facial features, warm Indonesian skin tones, contemporary Indonesian casual/smart-casual attire, and modern Indonesian studio/cafe/lifestyle setting). NEVER leave human descriptions generic like "a young woman" or "a business owner" because image models default to Western/European faces. Only use another nationality/ethnicity if the user explicitly asks for it in USER EXTRA ART DIRECTION REQUEST.',
+    '2. DEFAULT INDONESIAN HUMAN SUBJECTS (MANDATORY): Whenever ANY concept includes people, a model, founder, customer, team member, or human hands (in ANY mode, including both geminiPromptEn and geminiPromptId), ALWAYS explicitly describe authentic Indonesian people (e.g., "authentic Indonesian woman in her late 20s", "Indonesian creative entrepreneur in his early 30s", "Indonesian hands arranging...", natural Indonesian facial features, warm Indonesian skin tones, contemporary Indonesian casual/smart-casual attire, and modern Indonesian studio/cafe/lifestyle setting). NEVER leave human descriptions generic like "a young woman" or "a business owner" because image models default to Western/European faces. Only use another nationality/ethnicity if the user explicitly asks for it in USER EXTRA ART DIRECTION REQUEST.',
     '3. Harmonize lighting, props, and surface tones subtly with the client Brand Visual Identity HEX palette (' +
       `${visual.primaryColor}, ${visual.secondaryColor}, accent ${visual.accentColor}` +
       ') without looking artificially neon or oversaturated.',
-    '4. Make the 3 concepts genuinely distinct in angle/lighting/scene (e.g., Concept 1: Hero Clean Studio, Concept 2: Warm Natural Lifestyle/Contextual, Concept 3: Dramatic Editorial/Detail Close-Up).',
-    '5. Write artDirectionSummary, conceptTitle, moodAndComposition, and productAttachTip in ' +
+    '4. THREE GENUINELY DISTINCT STORYTELLING ARCHETYPES (DO NOT REPEAT THE SAME POSE 3 TIMES):',
+    '   - Concept 1 (Visual Metaphor / Conceptual Hook): A clever, unmistakable visual metaphor or symbolic tabletop/studio scene that immediately communicates the slide message even if the text overlay were hidden.',
+    '   - Concept 2 (Human Action + Niche Props): Authentic Indonesian practitioner/subject actively doing a concrete, recognizable task directly tied to this slide headline & sub-copy, surrounded by unmistakable niche props.',
+    '   - Concept 3 (Editorial Close-Up / Tactile Craft Detail): Tight macro/editorial angle highlighting hands, craft tools, product textures, or dramatic light/shadow contrast that reinforces the slide point while leaving clean negative space for typography.',
+    '5. In moodAndComposition, explicitly explain in 1–2 crisp sentences HOW the chosen scene & props directly represent this exact slide headline/message (plus where negative space sits for text readability).',
+    '6. Write artDirectionSummary, conceptTitle, moodAndComposition, and productAttachTip in ' +
       languageLabel(params.language) +
       '.',
-    '6. Write geminiPromptEn in crisp, natural, cinematic English (best accuracy in Gemini/Flow) AND geminiPromptId in natural Bahasa Indonesia.',
-    '7. Set recommendedCropFocus to strictly "top", "center", or "bottom" based on where the focal subject sits.',
+    '7. Write geminiPromptEn in crisp, natural, cinematic English (best accuracy in Gemini/Flow) AND geminiPromptId in natural Bahasa Indonesia.',
+    '8. Set recommendedCropFocus to strictly "top", "center", or "bottom" based on where the focal subject sits.',
   ]
     .filter(Boolean)
     .join('\n');
@@ -2871,13 +2906,23 @@ export async function runPhotoPromptDirector(params: {
     characterBlock,
     `BRAND VISUAL PALETTE: Primary ${visual.primaryColor}, Secondary ${visual.secondaryColor}, Accent ${visual.accentColor}, Layout ${visual.layoutStyle}, Font ${visual.fontStyle}.`,
     `TARGET PLATFORM / CHANNEL: ${params.channel}`,
-    `POSTER / SLIDE HEADLINE: ${params.headline}`,
-    params.subcopy ? `SUB-COPY / OFFER: ${params.subcopy}` : '',
-    params.itemBody ? `FULL COPY & VISUAL CUE CONTEXT:\n${params.itemBody.slice(0, 1200)}` : '',
+    params.contentTitle ? `OVERALL POST / CAROUSEL THEME: ${params.contentTitle}` : '',
+    params.slideRole
+      ? `ACTIVE SLIDE ROLE: ${params.slideRole.toUpperCase()}${
+          typeof params.slideIndex === 'number' && typeof params.slideTotal === 'number'
+            ? ` (Slide ${params.slideIndex + 1} of ${params.slideTotal})`
+            : ''
+        }`
+      : '',
+    `PRIMARY VISUAL BRIEF — ACTIVE SLIDE HEADLINE: ${params.headline}`,
+    params.subcopy ? `PRIMARY VISUAL BRIEF — ACTIVE SLIDE SUB-COPY / MESSAGE: ${params.subcopy}` : '',
+    params.itemBody
+      ? `BACKGROUND CONTENT CONTEXT (reference only; prioritize the ACTIVE SLIDE HEADLINE & SUB-COPY above):\n${params.itemBody.slice(0, 900)}`
+      : '',
     params.customDirection?.trim()
       ? `USER EXTRA ART DIRECTION REQUEST: ${params.customDirection.trim()}`
       : '',
-    'Generate 3 distinct, production-ready photo prompt concepts tailored for this exact poster/slide.',
+    'Generate 3 distinct, story-driven, non-generic photo prompt concepts that unmistakably represent the ACTIVE SLIDE HEADLINE & SUB-COPY.',
   ]
     .filter(Boolean)
     .join('\n\n');
