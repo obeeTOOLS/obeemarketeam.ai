@@ -5,6 +5,7 @@ import {
   AlignRight,
   Check,
   CheckSquare,
+  Clapperboard,
   ClipboardList,
   Copy,
   Eye,
@@ -23,11 +24,18 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { BrandBrain, OutputLanguage } from '../shared/marketingTypes';
+import { BRollDirectorPanel } from './BRollDirectorPanel';
+
+export type TeleprompterStudioTab = 'prompter' | 'edit' | 'shotlist' | 'broll';
 
 interface TeleprompterModalProps {
   title: string;
   subtitle?: string;
   scriptText: string;
+  brand?: BrandBrain;
+  language?: OutputLanguage;
+  initialTab?: TeleprompterStudioTab;
   onSaveScript?: (updatedScript: string) => void;
   onClose: () => void;
 }
@@ -330,10 +338,13 @@ export function TeleprompterModal({
   title,
   subtitle,
   scriptText,
+  brand,
+  language,
+  initialTab = 'prompter',
   onSaveScript,
   onClose,
 }: TeleprompterModalProps) {
-  const [activeMode, setActiveMode] = useState<'prompter' | 'edit' | 'shotlist'>('prompter');
+  const [activeMode, setActiveMode] = useState<TeleprompterStudioTab>(initialTab);
   const [liveScript, setLiveScript] = useState(scriptText);
   const [draftScript, setDraftScript] = useState(scriptText);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -544,6 +555,10 @@ export function TeleprompterModal({
         return;
       }
       if (e.key === 'Escape') {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (activeMode === 'broll' && (tag === 'INPUT' || tag === 'TEXTAREA')) {
+          return;
+        }
         e.preventDefault();
         onClose();
         return;
@@ -675,6 +690,27 @@ export function TeleprompterModal({
             >
               <ClipboardList className="w-3.5 h-3.5" />
               <span>Shot List ({shotList.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (activeMode === 'edit' && hasUnsavedChanges) {
+                  handleCommitEdits(false);
+                }
+                if (scrollContainerRef.current) {
+                  savedScrollPosRef.current = scrollContainerRef.current.scrollTop;
+                }
+                setIsPlaying(false);
+                setActiveMode('broll');
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                activeMode === 'broll'
+                  ? 'bg-[#E87D1E] text-white'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Clapperboard className="w-3.5 h-3.5" />
+              <span>B-Roll Flow</span>
             </button>
           </div>
 
@@ -1120,6 +1156,14 @@ export function TeleprompterModal({
             />
           </div>
         </div>
+      ) : activeMode === 'broll' ? (
+        <BRollDirectorPanel
+          title={title}
+          subtitle={subtitle}
+          scriptText={liveScript}
+          brand={brand}
+          language={language}
+        />
       ) : (
         /* Shot List & Filming Checklist Tab */
         <div className="flex-1 overflow-y-auto bg-[#0A1220] p-5 sm:p-8 select-text">

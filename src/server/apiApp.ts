@@ -27,6 +27,7 @@ import {
   runAdsFromAnalysis,
   runAgentRevision,
   runArticleToReelsConverter,
+  runBRollDirector,
   runBrandBrainUrlIngest,
   runBrandDocumentIngest,
   runCampaignAnalyst,
@@ -55,6 +56,9 @@ import {
   type AgentKey,
   type ArticleToReelsDuration,
   type ArticleToReelsMode,
+  type BRollAspectRatio,
+  type BRollInputMode,
+  type BRollVisualStyle,
   type BrandBrain,
   type BrandKnowledgeDocCategory,
   type CampaignAnalysisOutput,
@@ -1105,6 +1109,56 @@ export function createApiApp(): Express {
       res.json({ data, model: 'gemini-4-hydrogen' });
     } catch (err) {
       sendAgentError(res, err, 'Gagal mengonversi Artikel Blog SEO ke Script Reels / TikTok.');
+    }
+  });
+
+  app.post('/api/agents/broll-director', async (req: Request, res: Response) => {
+    try {
+      const {
+        brand,
+        title,
+        inputMode,
+        sourceText,
+        aspectRatio,
+        visualStyle,
+        customDirection,
+        language,
+      } = req.body ?? {};
+      if (typeof sourceText !== 'string' || sourceText.trim().length < 30) {
+        res.status(400).json({
+          error: 'Masukkan naskah script atau isi file .srt minimal 30 karakter untuk menyusun B-Roll.',
+        });
+        return;
+      }
+      const safeInputMode: BRollInputMode = inputMode === 'srt' ? 'srt' : 'script';
+      const safeAspectRatio: BRollAspectRatio = aspectRatio === '16:9' ? '16:9' : '9:16';
+      const safeVisualStyle: BRollVisualStyle =
+        visualStyle === 'clean-studio-commercial' || visualStyle === 'editorial-lifestyle'
+          ? visualStyle
+          : 'cinematic-documentary';
+      const safeTitle =
+        typeof title === 'string' && title.trim()
+          ? title.trim().slice(0, 180)
+          : isValidBrand(brand)
+            ? brand.brandName
+            : 'Video B-Roll Plan';
+
+      const data = await runBRollDirector({
+        brand: isValidBrand(brand) ? brand : undefined,
+        title: safeTitle,
+        inputMode: safeInputMode,
+        sourceText: sourceText.trim().slice(0, 18_000),
+        aspectRatio: safeAspectRatio,
+        visualStyle: safeVisualStyle,
+        customDirection:
+          typeof customDirection === 'string' && customDirection.trim()
+            ? customDirection.trim().slice(0, 320)
+            : undefined,
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal menyusun rencana B-Roll & prompt Google Flow.');
     }
   });
 

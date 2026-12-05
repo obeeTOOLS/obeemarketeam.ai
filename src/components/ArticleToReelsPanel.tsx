@@ -33,6 +33,7 @@ interface ArticleToReelsPanelProps {
   convertedResult: ArticleToReelsOutput | null;
   onConvertedResultChange: (next: ArticleToReelsOutput | null) => void;
   onOpenEpisodeTeleprompter: (episodeIndex: number) => void;
+  onOpenEpisodeBRoll?: (episodeIndex: number) => void;
   onAddQueueItems: (items: ContentQueueItem[]) => void;
   onNotify: (message: string) => void;
   onClose?: () => void;
@@ -118,6 +119,7 @@ export function ArticleToReelsPanel({
   convertedResult,
   onConvertedResultChange,
   onOpenEpisodeTeleprompter,
+  onOpenEpisodeBRoll,
   onAddQueueItems,
   onNotify,
   onClose,
@@ -469,6 +471,16 @@ export function ArticleToReelsPanel({
                     <MonitorPlay className="w-3.5 h-3.5 text-[#F59E3F]" />
                     <span>Buka Teleprompter</span>
                   </button>
+                  {onOpenEpisodeBRoll && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenEpisodeBRoll(activeEpisodeIdx)}
+                      className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg whitespace-nowrap"
+                    >
+                      <Film className="w-3.5 h-3.5" />
+                      <span>B-Roll Flow</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() =>

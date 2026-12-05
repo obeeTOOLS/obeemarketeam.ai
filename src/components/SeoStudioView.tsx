@@ -32,7 +32,7 @@ import {
   parseContentReferenceUrls,
 } from './ContentGroundingPanels';
 import { RefineBar } from './RefineBar';
-import { TeleprompterModal } from './TeleprompterModal';
+import { TeleprompterModal, type TeleprompterStudioTab } from './TeleprompterModal';
 
 interface SeoStudioViewProps {
   activeBrand: BrandBrain;
@@ -215,7 +215,9 @@ export function SeoStudioView({
   const [showReelsConverter, setShowReelsConverter] = useState(false);
   const [convertedReels, setConvertedReels] = useState<ArticleToReelsOutput | null>(null);
   const [teleprompterTarget, setTeleprompterTarget] = useState<
-    { kind: 'main' } | { kind: 'reels-episode'; episodeIndex: number } | null
+    | { kind: 'main'; initialTab?: TeleprompterStudioTab }
+    | { kind: 'reels-episode'; episodeIndex: number; initialTab?: TeleprompterStudioTab }
+    | null
   >(null);
   const reelsConverterRef = useRef<HTMLDivElement | null>(null);
 
@@ -732,9 +734,19 @@ export function SeoStudioView({
                   </span>
                 </button>
               )}
+              {resultFormat !== 'blog-article' && (
+                <button
+                  type="button"
+                  onClick={() => setTeleprompterTarget({ kind: 'main', initialTab: 'broll' })}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg whitespace-nowrap"
+                >
+                  <Clapperboard className="w-3.5 h-3.5" />
+                  <span>B-Roll Flow</span>
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setTeleprompterTarget({ kind: 'main' })}
+                onClick={() => setTeleprompterTarget({ kind: 'main', initialTab: 'prompter' })}
                 className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E3A63] rounded-lg whitespace-nowrap"
               >
                 <MonitorPlay className="w-3.5 h-3.5 text-[#F59E3F]" />
@@ -788,7 +800,18 @@ export function SeoStudioView({
                 convertedResult={convertedReels}
                 onConvertedResultChange={setConvertedReels}
                 onOpenEpisodeTeleprompter={(episodeIndex) =>
-                  setTeleprompterTarget({ kind: 'reels-episode', episodeIndex })
+                  setTeleprompterTarget({
+                    kind: 'reels-episode',
+                    episodeIndex,
+                    initialTab: 'prompter',
+                  })
+                }
+                onOpenEpisodeBRoll={(episodeIndex) =>
+                  setTeleprompterTarget({
+                    kind: 'reels-episode',
+                    episodeIndex,
+                    initialTab: 'broll',
+                  })
                 }
                 onAddQueueItems={onAddQueueItems}
                 onNotify={onNotify}
@@ -888,6 +911,9 @@ export function SeoStudioView({
               title={episode.title}
               subtitle={`${activeBrand.brandName} · ${episode.partLabel} (~${episode.estimatedDurationSec} dtk)`}
               scriptText={episode.fullScriptMarkdown}
+              brand={activeBrand}
+              language={language}
+              initialTab={teleprompterTarget.initialTab ?? 'prompter'}
               onSaveScript={(updatedScript) => {
                 setConvertedReels((prev) =>
                   prev
@@ -917,6 +943,9 @@ export function SeoStudioView({
                 : 'Artikel / Naskah Bicara'
             }`}
             scriptText={result.fullArticleMarkdown}
+            brand={activeBrand}
+            language={language}
+            initialTab={teleprompterTarget.initialTab ?? 'prompter'}
             onSaveScript={(updatedScript) => {
               setResult((prev) => (prev ? { ...prev, fullArticleMarkdown: updatedScript } : prev));
               onNotify('Perubahan kata dari Teleprompter otomatis tersimpan ke naskah utama.');

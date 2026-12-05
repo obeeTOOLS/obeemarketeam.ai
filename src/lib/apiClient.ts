@@ -6,6 +6,10 @@ import type {
   ArticleToReelsDuration,
   ArticleToReelsMode,
   ArticleToReelsOutput,
+  BRollAspectRatio,
+  BRollDirectorOutput,
+  BRollInputMode,
+  BRollVisualStyle,
   BlueprintPayload,
   BrandBrain,
   BrandDocumentIngestResult,
@@ -350,6 +354,19 @@ export function requestArticleToReels(params: {
   language: OutputLanguage;
 }) {
   return postJson<ArticleToReelsOutput>('/api/agents/article-to-reels', params);
+}
+
+export function requestBRollDirector(params: {
+  brand?: BrandBrain;
+  title: string;
+  inputMode: BRollInputMode;
+  sourceText: string;
+  aspectRatio: BRollAspectRatio;
+  visualStyle: BRollVisualStyle;
+  customDirection?: string;
+  language: OutputLanguage;
+}) {
+  return postJson<BRollDirectorOutput>('/api/agents/broll-director', params);
 }
 
 export function requestCampaignAnalysis(params: {

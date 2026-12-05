@@ -1315,4 +1315,37 @@ export interface ArticleToReelsOutput {
   episodes: ArticleToReelsEpisode[];
 }
 
+export type BRollInputMode = 'script' | 'srt';
+export type BRollVisualStyle =
+  | 'cinematic-documentary'
+  | 'clean-studio-commercial'
+  | 'editorial-lifestyle';
+export type BRollAspectRatio = '9:16' | '16:9';
+
+export interface BRollSlotItem {
+  clipId: string;
+  startTime: string;
+  endTime: string;
+  durationSec: number;
+  spokenAnchor: string;
+  visualIntent: string;
+  cameraMotion: string;
+  recommendedMode: 'text-to-video' | 'image-to-video';
+  flowTextToVideoPromptEn: string;
+  flowImageToVideoPromptEn: string;
+  flowPromptId: string;
+  onScreenText: string;
+  sfxSuggestion: string;
+}
+
+export interface BRollDirectorOutput {
+  inputMode: BRollInputMode;
+  aspectRatio: BRollAspectRatio;
+  visualStyle: BRollVisualStyle;
+  estimatedTotalDurationSec: number;
+  pacingSummary: string;
+  slots: BRollSlotItem[];
+}
+
+
 

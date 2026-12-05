@@ -11,6 +11,11 @@ import {
   type ArticleToReelsEpisode,
   type ArticleToReelsMode,
   type ArticleToReelsOutput,
+  type BRollAspectRatio,
+  type BRollDirectorOutput,
+  type BRollInputMode,
+  type BRollSlotItem,
+  type BRollVisualStyle,
   type BrandBrain,
   type BrandDocumentIngestResult,
   type BrandKnowledgeDocCategory,
@@ -64,6 +69,7 @@ import {
 import {
   AGENT_RESPONSE_SCHEMAS,
   articleToReelsSchema,
+  bRollDirectorSchema,
   brandBrainIngestSchema,
   brandDocumentIngestSchema,
   carouselSlidesSchema,
@@ -3017,6 +3023,146 @@ export async function runArticleToReelsConverter(params: {
     episodes: normalizedEpisodes,
   };
 }
+
+export async function runBRollDirector(params: {
+  brand?: BrandBrain;
+  title: string;
+  inputMode: BRollInputMode;
+  sourceText: string;
+  aspectRatio: BRollAspectRatio;
+  visualStyle: BRollVisualStyle;
+  customDirection?: string;
+  language: OutputLanguage;
+}): Promise<BRollDirectorOutput> {
+  const inputMode: BRollInputMode = params.inputMode === 'srt' ? 'srt' : 'script';
+  const aspectRatio: BRollAspectRatio = params.aspectRatio === '16:9' ? '16:9' : '9:16';
+  const visualStyle: BRollVisualStyle =
+    params.visualStyle === 'clean-studio-commercial' ||
+    params.visualStyle === 'editorial-lifestyle'
+      ? params.visualStyle
+      : 'cinematic-documentary';
+
+  const visual = params.brand ? getBrandVisualIdentity(params.brand) : DEFAULT_BRAND_VISUAL_IDENTITY;
+
+  const styleGuide =
+    visualStyle === 'clean-studio-commercial'
+      ? 'VISUAL STYLE: Clean Studio Commercial — crisp studio lighting, refined tabletop/product textures, controlled smooth dolly/slider movements, polished agency-grade aesthetic.'
+      : visualStyle === 'editorial-lifestyle'
+      ? 'VISUAL STYLE: Editorial Lifestyle — warm natural window light, cozy modern Indonesian workspace/cafe/home textures, shallow depth of field, authentic human everyday moments.'
+      : 'VISUAL STYLE: Cinematic Documentary — authentic behind-the-scenes practitioner atmosphere, dramatic natural contrast, purposeful handheld or slow push-in camera motion, grounded realism (never glossy stock-photo cheese).';
+
+  const ratioHint =
+    aspectRatio === '9:16'
+      ? 'Vertical 9:16 frame (Reels / TikTok / Shorts) — compose centrally with safe top/bottom margins for captions.'
+      : 'Widescreen 16:9 frame (YouTube) — cinematic horizontal framing with rule-of-thirds depth.';
+
+  const timingRule =
+    inputMode === 'srt'
+      ? 'TIMING SOURCE: EXACT CAPCUT/DESCRIPT .SRT SUBTITLE TIMESTAMPS. Read the real timestamps in the SRT input and anchor every B-roll startTime/endTime accurately onto the exact spoken lines where visual cut-aways maximize retention.'
+      : 'TIMING SOURCE: SPOKEN SCRIPT TEXT (calibrated to calm ~130 words/minute speaking pace). Estimate realistic MM:SS startTime and endTime intervals cleanly along the progression of the script.';
+
+  const systemInstruction = [
+    'You are an Award-Winning Short-Form Video Editor & Google Flow (Veo) AI Cinematography Director.',
+    'Your job is to plan strategic, high-retention B-Roll cut-aways to overlay on a talking-head A-Roll video, and craft ready-to-paste Google Flow prompts.',
+    styleGuide,
+    `TARGET ASPECT RATIO: ${ratioHint}`,
+    timingRule,
+    'CRITICAL EDITORIAL & GOOGLE FLOW RULES:',
+    '1. PACING DISCIPLINE: Plan 4 to 8 well-spaced B-roll slots (each 4–8 seconds long, ideal for Google Flow clip length). Do NOT cover 100% of the video—alternate A-Roll talking-head presence (for trust & eye contact) with purposeful B-Roll cut-aways every ~5–10 seconds when explaining abstract points, data, processes, or metaphors.',
+    '2. DEFAULT INDONESIAN HUMAN SUBJECTS (MANDATORY): Whenever ANY B-roll scene includes people, hands, founders, creators, or customers, ALWAYS explicitly describe authentic Indonesian people (e.g., "authentic Indonesian creative entrepreneur in his early 30s", "Indonesian woman working at a modern studio desk", "Indonesian hands sketching...") with natural Indonesian features, warm skin tones, contemporary Indonesian attire, and modern Indonesian settings. Never default to generic Western/European subjects unless explicitly requested in USER EXTRA DIRECTION.',
+    '3. DUAL GOOGLE FLOW PROMPTS PER SLOT:',
+    `   - flowTextToVideoPromptEn: Crisp, cinematic English prompt ready to copy-paste into Google Flow Text-to-Video. Include subject, motion/action, camera move, lighting, subtle brand color mood (${visual.primaryColor} / ${visual.accentColor}), and explicitly end with: "Vertical ${aspectRatio === '9:16' ? '9:16' : '16:9 widescreen'} cinematic video, smooth natural motion, photorealistic, shot on cinema lens. Strictly NO text, NO subtitles, NO watermark, NO logos."`,
+    '   - flowImageToVideoPromptEn: Crisp English motion-only prompt for Google Flow "Frames to Video" (when the creator uploads their own real product/studio photo as the first frame). Describe ONLY smooth camera motion (slow push-in, gentle pan, subtle parallax), ambient micro-motion (light shift, steam, subtle hand movement, bokeh drift), and keep the original subject/product 100% faithful without morphing.',
+    '4. Set recommendedMode to "image-to-video" whenever showing the brand’s real product/packaging/workspace is crucial, and "text-to-video" for conceptual/atmospheric/illustration B-roll.',
+    '5. Keep clipId strictly sequential: "BROLL_01", "BROLL_02", "BROLL_03", etc.',
+    '6. Keep onScreenText punchy (2–5 words max) so it pops cleanly in CapCut/Premiere.',
+    `7. Write pacingSummary, visualIntent, flowPromptId, onScreenText, and sfxSuggestion in ${languageLabel(params.language)}.`,
+  ].join('\n');
+
+  const userPrompt = [
+    params.brand ? formatBrandBrainContext(params.brand) : '',
+    `VIDEO TITLE: ${params.title}`,
+    `INPUT MODE: ${inputMode === 'srt' ? 'SRT Subtitle File with Timestamps' : 'Spoken Script Text'}`,
+    params.customDirection?.trim()
+      ? `USER EXTRA VISUAL DIRECTION: ${params.customDirection.trim()}`
+      : '',
+    `SOURCE CONTENT:\n${params.sourceText.slice(0, 16_000)}`,
+    'Generate a clean, practical B-Roll & Google Flow Director shot plan with exact timestamps and copy-paste prompts.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const raw = await generateStructuredJson<{
+    estimatedTotalDurationSec: number;
+    pacingSummary: string;
+    slots: BRollSlotItem[];
+  }>({
+    agent: 'seo',
+    model: 'gemini-4-hydrogen',
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    primaryTimeoutMs: 34_000,
+    totalBudgetMs: 42_000,
+    systemInstruction,
+    userPrompt,
+    schema: bRollDirectorSchema,
+  });
+
+  const normalizedSlots: BRollSlotItem[] = Array.isArray(raw.slots)
+    ? raw.slots
+        .filter((s) => s && typeof s.flowTextToVideoPromptEn === 'string' && s.flowTextToVideoPromptEn.trim())
+        .slice(0, 10)
+        .map((s, idx) => ({
+          clipId:
+            typeof s.clipId === 'string' && s.clipId.trim()
+              ? s.clipId.trim().slice(0, 24)
+              : `BROLL_${String(idx + 1).padStart(2, '0')}`,
+          startTime: (s.startTime || '00:05').trim().slice(0, 12),
+          endTime: (s.endTime || '00:10').trim().slice(0, 12),
+          durationSec:
+            Number.isFinite(Number(s.durationSec)) && Number(s.durationSec) >= 2
+              ? Math.min(15, Math.round(Number(s.durationSec)))
+              : 5,
+          spokenAnchor: (s.spokenAnchor || '').trim().slice(0, 220),
+          visualIntent: (s.visualIntent || '').trim().slice(0, 220),
+          cameraMotion: (s.cameraMotion || 'Slow Dolly-In').trim().slice(0, 100),
+          recommendedMode:
+            String(s.recommendedMode || '').toLowerCase() === 'image-to-video'
+              ? 'image-to-video'
+              : 'text-to-video',
+          flowTextToVideoPromptEn: s.flowTextToVideoPromptEn.trim().slice(0, 1200),
+          flowImageToVideoPromptEn: (
+            s.flowImageToVideoPromptEn ||
+            'Smooth slow dolly-in camera movement with gentle natural light shift and subtle atmospheric depth, keeping the original subject completely steady and sharp.'
+          )
+            .trim()
+            .slice(0, 900),
+          flowPromptId: (s.flowPromptId || s.visualIntent || '').trim().slice(0, 800),
+          onScreenText: (s.onScreenText || '').trim().slice(0, 80),
+          sfxSuggestion: (s.sfxSuggestion || 'Soft whoosh').trim().slice(0, 80),
+        }))
+    : [];
+
+  if (normalizedSlots.length === 0) {
+    throw new GeminiApiError(
+      'Model belum menghasilkan daftar slot B-Roll yang valid. Silakan coba lagi.',
+      502,
+      true
+    );
+  }
+
+  return {
+    inputMode,
+    aspectRatio,
+    visualStyle,
+    estimatedTotalDurationSec:
+      Number.isFinite(Number(raw.estimatedTotalDurationSec)) && Number(raw.estimatedTotalDurationSec) >= 10
+        ? Math.min(3600, Math.round(Number(raw.estimatedTotalDurationSec)))
+        : 60,
+    pacingSummary: (raw.pacingSummary || '').trim().slice(0, 420),
+    slots: normalizedSlots,
+  };
+}
+
 
 
 

@@ -70,7 +70,7 @@ import { extractScheduledYmd, QueueCalendarGrid } from './QueueCalendarGrid';
 import { QueueVisualStudio } from './QueueVisualStudio';
 import { RepurposeModal } from './RepurposeModal';
 import { SocialFeedPreviewModal } from './SocialFeedPreviewModal';
-import { TeleprompterModal } from './TeleprompterModal';
+import { TeleprompterModal, type TeleprompterStudioTab } from './TeleprompterModal';
 import { VideoReelsStudioPanel } from './VideoReelsStudioPanel';
 import { WebhookPublishPanel } from './WebhookPublishPanel';
 
@@ -195,6 +195,8 @@ export function ContentQueueView({
   const [bulkScheduleOpen, setBulkScheduleOpen] = useState(false);
   const [previewItemId, setPreviewItemId] = useState<string | null>(null);
   const [teleprompterItem, setTeleprompterItem] = useState<ContentQueueItem | null>(null);
+  const [teleprompterInitialTab, setTeleprompterInitialTab] =
+    useState<TeleprompterStudioTab>('prompter');
   const [repurposeItem, setRepurposeItem] = useState<ContentQueueItem | null>(null);
   const [briefModalOpen, setBriefModalOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -1507,11 +1509,25 @@ export function ContentQueueView({
                 )}
                 <button
                   type="button"
-                  onClick={() => setTeleprompterItem(selectedItem)}
+                  onClick={() => {
+                    setTeleprompterInitialTab('prompter');
+                    setTeleprompterItem(selectedItem);
+                  }}
                   className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#233D63] hover:bg-[#162A47] rounded-lg whitespace-nowrap"
                 >
                   <MonitorPlay className="w-3.5 h-3.5 text-[#5EEAD4]" />
                   <span>Teleprompter</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTeleprompterInitialTab('broll');
+                    setTeleprompterItem(selectedItem);
+                  }}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg whitespace-nowrap"
+                >
+                  <Clapperboard className="w-3.5 h-3.5" />
+                  <span>B-Roll Flow</span>
                 </button>
                 {canEdit && (
                   <button
@@ -2472,6 +2488,12 @@ export function ContentQueueView({
           title={teleprompterItem.title}
           subtitle={`${teleprompterItem.brandName} · ${teleprompterItem.channel}`}
           scriptText={teleprompterItem.body}
+          brand={
+            brands.find(
+              (b) => b.brandName.toLowerCase() === teleprompterItem.brandName.toLowerCase()
+            ) ?? activeBrand
+          }
+          initialTab={teleprompterInitialTab}
           onSaveScript={(updatedScript) => {
             const updated: ContentQueueItem = {
               ...teleprompterItem,

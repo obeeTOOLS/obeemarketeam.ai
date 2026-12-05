@@ -1223,6 +1223,104 @@ export const articleToReelsSchema: Schema = {
   required: ['adaptationStrategy', 'episodes'],
 };
 
+export const bRollDirectorSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    estimatedTotalDurationSec: {
+      type: Type.INTEGER,
+      description: 'Total estimated or parsed duration of the video in seconds.',
+    },
+    pacingSummary: {
+      type: Type.STRING,
+      description:
+        '1-2 concise sentences explaining the A-roll/B-roll visual rhythm and why these specific timestamps were chosen to maintain retention.',
+    },
+    slots: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          clipId: {
+            type: Type.STRING,
+            description: 'Sequential file identifier such as "BROLL_01", "BROLL_02", etc.',
+          },
+          startTime: {
+            type: Type.STRING,
+            description: 'Start timestamp in MM:SS format (e.g., "00:05").',
+          },
+          endTime: {
+            type: Type.STRING,
+            description: 'End timestamp in MM:SS format (e.g., "00:10").',
+          },
+          durationSec: {
+            type: Type.INTEGER,
+            description: 'Clip duration in seconds (typically 4 to 8 seconds for Google Flow).',
+          },
+          spokenAnchor: {
+            type: Type.STRING,
+            description:
+              'Short verbatim excerpt of the spoken sentence happening at this exact timestamp so the editor knows where to drop the B-roll.',
+          },
+          visualIntent: {
+            type: Type.STRING,
+            description:
+              'Short reason why B-roll enters here (e.g., visual proof, metaphor, breaking talking-head monotony).',
+          },
+          cameraMotion: {
+            type: Type.STRING,
+            description:
+              'Concise camera movement direction (e.g., "Slow Dolly-In · Shallow DOF", "Smooth Top-Down Pan", "Subtle Handheld Close-Up").',
+          },
+          recommendedMode: {
+            type: Type.STRING,
+            description:
+              'Strictly "text-to-video" (for atmospheric/metaphor B-roll) or "image-to-video" (when animating user real product/studio photo is safer).',
+          },
+          flowTextToVideoPromptEn: {
+            type: Type.STRING,
+            description:
+              'Production-ready English Text-to-Video prompt for Google Flow (Veo) with subject, action, Indonesian people/setting by default if humans appear, camera movement, natural lighting, aspect ratio, and strict NO text / NO watermark instruction.',
+          },
+          flowImageToVideoPromptEn: {
+            type: Type.STRING,
+            description:
+              'Production-ready English Image-to-Video (Frames to Video) motion prompt for Google Flow when user attaches their own real product/studio photo—focuses strictly on smooth camera motion, subtle ambient movement, and lighting without changing product shape.',
+          },
+          flowPromptId: {
+            type: Type.STRING,
+            description: 'Natural Bahasa Indonesia visual description equivalent to the Google Flow prompt.',
+          },
+          onScreenText: {
+            type: Type.STRING,
+            description: 'Punchy 2–5 word caption/headline overlay for CapCut/Premiere (or empty string if none).',
+          },
+          sfxSuggestion: {
+            type: Type.STRING,
+            description: 'Subtle sound design cue for CapCut/Premiere (e.g., "Soft whoosh", "Subtle pop", "Ambient room tone").',
+          },
+        },
+        required: [
+          'clipId',
+          'startTime',
+          'endTime',
+          'durationSec',
+          'spokenAnchor',
+          'visualIntent',
+          'cameraMotion',
+          'recommendedMode',
+          'flowTextToVideoPromptEn',
+          'flowImageToVideoPromptEn',
+          'flowPromptId',
+          'onScreenText',
+          'sfxSuggestion',
+        ],
+      },
+      description: '4 to 8 high-impact, well-spaced B-roll cut-away slots matching the video length.',
+    },
+  },
+  required: ['estimatedTotalDurationSec', 'pacingSummary', 'slots'],
+};
+
 export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   orchestrator: orchestratorBriefSchema,
   researcher: marketResearchSchema,
@@ -1231,6 +1329,7 @@ export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   seo: seoContentSchema,
   analyst: campaignAnalysisSchema,
 };
+
 
 
 

@@ -1683,6 +1683,8 @@ export function AnalystView({
             title={`Re-Hook: ${rehookResult.variations[teleprompterRehookIdx].variationName}`}
             subtitle={`${activeBrand.brandName} · ${rehookResult.targetPlatform || organicMetrics.platform}`}
             scriptText={rehookResult.variations[teleprompterRehookIdx].fullRevisedScript}
+            brand={activeBrand}
+            language={language}
             onSaveScript={(updatedText) => {
               setRehookResult((prev) => {
                 if (!prev) return prev;
