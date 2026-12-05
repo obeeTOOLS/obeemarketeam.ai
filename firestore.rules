@@ -235,6 +235,7 @@ service cloud.firestore {
           'brandMode',
           'personalProfile',
           'showcaseProjects',
+          'characterAssets',
           'knowledgeDocs',
           'industryNiche',
           'productDetails',
@@ -255,6 +256,7 @@ service cloud.firestore {
         && (!('brandMode' in data) || data.brandMode in ['business', 'personal'])
         && isOptionalMap(data, 'personalProfile')
         && isOptionalBoundedList(data, 'showcaseProjects', 25)
+        && isOptionalBoundedList(data, 'characterAssets', 8)
         && isOptionalBoundedList(data, 'knowledgeDocs', 10)
         && data.industryNiche is string && data.industryNiche.size() <= 300
         && data.productDetails is string && data.productDetails.size() <= 4000
@@ -692,6 +694,8 @@ service cloud.firestore {
                 'brandMode',
                 'personalProfile',
                 'showcaseProjects',
+                'characterAssets',
+                'knowledgeDocs',
                 'industryNiche',
                 'productDetails',
                 'usp',
@@ -703,11 +707,12 @@ service cloud.firestore {
                 'updatedAt'
               ])
             ) ||
-            // Tier 2: Editor can update Showcase Vault & Visual Identity notes
+            // Tier 2: Editor can update Showcase Vault, Character Assets & Visual Identity notes
             (
               isWorkspaceEditor(userId)
               && incoming().diff(existing()).affectedKeys().hasOnly([
                 'showcaseProjects',
+                'characterAssets',
                 'visualIdentity',
                 'updatedAt'
               ])

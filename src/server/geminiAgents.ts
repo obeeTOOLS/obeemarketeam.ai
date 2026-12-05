@@ -17,12 +17,14 @@ import {
   type BRollSlotItem,
   type BRollVisualStyle,
   type BrandBrain,
+  type BrandCharacterAsset,
   type BrandDocumentIngestResult,
   type BrandKnowledgeDocCategory,
   type BrandMode,
   type CampaignAnalysisOutput,
   type CampaignMetricsInput,
   type CarouselSlideDraft,
+  type CharacterDnaExtractResult,
   type ContentCalendarOutput,
   type ContentEvidenceAngle,
   type ContentEvidencePack,
@@ -77,6 +79,7 @@ import {
   brandBrainIngestSchema,
   brandDocumentIngestSchema,
   carouselSlidesSchema,
+  characterDnaExtractSchema,
   contentCalendarSchema,
   contentEvidencePackSchema,
   contentRepurposeSchema,
@@ -2786,6 +2789,26 @@ function layoutSpaceDirective(layoutContext: string, aspectRatio: ImageAspectRat
   return `ASPECT RATIO ${aspectRatio} (Single Poster Canvas): Compose with intentional uncluttered negative space (upper or lower third depending on the concept) so bold headline and CTA button sit cleanly without visual clutter.`;
 }
 
+function buildCharacterDnaPromptBlock(character?: BrandCharacterAsset): string {
+  if (!character || !character.dnaPromptEn?.trim()) return '';
+  return [
+    `LOCKED CHARACTER ASSET (MUST USE CONSISTENTLY WHENEVER A HUMAN SUBJECT APPEARS):`,
+    `- Character Name & Role: ${character.name}${character.roleLabel ? ` (${character.roleLabel})` : ''}`,
+    `- Exact Visual Identity DNA (EN): ${character.dnaPromptEn.trim()}`,
+    character.wardrobeSignature?.trim()
+      ? `- Wardrobe Signature: ${character.wardrobeSignature.trim()}`
+      : '',
+    character.antiDriftRules?.trim()
+      ? `- Anti-Drift Preservation Rules: ${character.antiDriftRules.trim()}`
+      : '',
+    character.referenceHint?.trim()
+      ? `- User Reference Photo Location: ${character.referenceHint.trim()}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
 export async function runPhotoPromptDirector(params: {
   brand: BrandBrain;
   headline: string;
@@ -2796,6 +2819,7 @@ export async function runPhotoPromptDirector(params: {
   mode: PhotoPromptMode;
   layoutContext?: string;
   customDirection?: string;
+  characterAsset?: BrandCharacterAsset;
   language: OutputLanguage;
 }): Promise<PhotoPromptDirectorOutput> {
   const visual = getBrandVisualIdentity(params.brand);
@@ -2813,11 +2837,17 @@ export async function runPhotoPromptDirector(params: {
       ? params.mode
       : 'poster-background';
 
+  const characterBlock = buildCharacterDnaPromptBlock(params.characterAsset);
+  const characterDirective = characterBlock
+    ? `CHARACTER CONSISTENCY LOCK ACTIVE (${params.characterAsset?.name}): Whenever a concept features a human subject (and make at least 2 of the 3 concepts feature this exact character clearly unless the mode is strictly flatlay), embed their EXACT Visual Identity DNA (EN), Wardrobe Signature, and Anti-Drift Rules naturally inside geminiPromptEn (and reflect the exact same look in geminiPromptId). Begin or anchor the prompt with "Featuring the exact same person from the attached reference photo: ..." and in productAttachTip explicitly remind the user to attach their reference photo of ${params.characterAsset?.name} in Gemini / Whisk / Google Flow so facial likeness stays 90%+ consistent.`
+    : '';
+
   const systemInstruction = [
     'You are an Award-Winning Commercial Photography Art Director & AI Image Prompt Engineer for Instagram & Social Media.',
     'Your job is to craft 3 distinct, ultra-specific, copy-paste-ready photo generation prompts for Google Gemini App / Google Flow (Imagen / Nano Banana).',
     photoModeDirective(mode),
     layoutSpaceDirective(params.layoutContext || 'poster-full', aspectRatio),
+    characterDirective,
     'CRITICAL PROMPT ENGINEERING RULES:',
     '1. NEVER put poster headlines, captions, logos, watermarks, or gibberish letters inside the generated photo. Every geminiPromptEn MUST explicitly end with: "Aspect ratio ' +
       aspectRatio +
@@ -2832,10 +2862,13 @@ export async function runPhotoPromptDirector(params: {
       '.',
     '6. Write geminiPromptEn in crisp, natural, cinematic English (best accuracy in Gemini/Flow) AND geminiPromptId in natural Bahasa Indonesia.',
     '7. Set recommendedCropFocus to strictly "top", "center", or "bottom" based on where the focal subject sits.',
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   const userPrompt = [
     formatBrandBrainContext(params.brand),
+    characterBlock,
     `BRAND VISUAL PALETTE: Primary ${visual.primaryColor}, Secondary ${visual.secondaryColor}, Accent ${visual.accentColor}, Layout ${visual.layoutStyle}, Font ${visual.fontStyle}.`,
     `TARGET PLATFORM / CHANNEL: ${params.channel}`,
     `POSTER / SLIDE HEADLINE: ${params.headline}`,
@@ -3037,6 +3070,7 @@ export async function runBRollDirector(params: {
   aspectRatio: BRollAspectRatio;
   visualStyle: BRollVisualStyle;
   customDirection?: string;
+  characterAsset?: BrandCharacterAsset;
   language: OutputLanguage;
 }): Promise<BRollDirectorOutput> {
   const inputMode: BRollInputMode = params.inputMode === 'srt' ? 'srt' : 'script';
@@ -3066,12 +3100,18 @@ export async function runBRollDirector(params: {
       ? 'TIMING SOURCE: EXACT CAPCUT/DESCRIPT .SRT SUBTITLE TIMESTAMPS. Read the real timestamps in the SRT input and anchor every B-roll startTime/endTime accurately onto the exact spoken lines where visual cut-aways maximize retention.'
       : 'TIMING SOURCE: SPOKEN SCRIPT TEXT (calibrated to calm ~130 words/minute speaking pace). Estimate realistic MM:SS startTime and endTime intervals cleanly along the progression of the script.';
 
+  const characterBlock = buildCharacterDnaPromptBlock(params.characterAsset);
+  const characterDirective = characterBlock
+    ? `CHARACTER CONSISTENCY LOCK ACTIVE (${params.characterAsset?.name}): Whenever ANY B-roll slot shows a person/host/creator/practitioner, cast THIS EXACT CHARACTER using their locked Visual Identity DNA (EN), Wardrobe Signature, and Anti-Drift Preservation Rules inside flowTextToVideoPromptEn (and reflect the same identity in flowPromptId). For close/medium shots showing their face clearly, prefer recommendedMode "image-to-video" and explicitly mention preserving the exact facial identity & wardrobe from the uploaded Google Flow Ingredients/Start Frame reference.`
+    : '';
+
   const systemInstruction = [
     'You are an Award-Winning Short-Form Video Editor & Google Flow (Veo) AI Cinematography Director.',
     'Your job is to plan strategic, high-retention B-Roll cut-aways to overlay on a talking-head A-Roll video, and craft ready-to-paste Google Flow prompts.',
     styleGuide,
     `TARGET ASPECT RATIO: ${ratioHint}`,
     timingRule,
+    characterDirective,
     'CRITICAL EDITORIAL & GOOGLE FLOW RULES:',
     '1. PACING DISCIPLINE: Plan 4 to 8 well-spaced B-roll slots (each 4–8 seconds long, ideal for Google Flow clip length). Do NOT cover 100% of the video—alternate A-Roll talking-head presence (for trust & eye contact) with purposeful B-Roll cut-aways every ~5–10 seconds when explaining abstract points, data, processes, or metaphors.',
     '2. DEFAULT INDONESIAN HUMAN SUBJECTS (MANDATORY): Whenever ANY B-roll scene includes people, hands, founders, creators, or customers, ALWAYS explicitly describe authentic Indonesian people (e.g., "authentic Indonesian creative entrepreneur in his early 30s", "Indonesian woman working at a modern studio desk", "Indonesian hands sketching...") with natural Indonesian features, warm skin tones, contemporary Indonesian attire, and modern Indonesian settings. Never default to generic Western/European subjects unless explicitly requested in USER EXTRA DIRECTION.',
@@ -3082,10 +3122,13 @@ export async function runBRollDirector(params: {
     '5. Keep clipId strictly sequential: "BROLL_01", "BROLL_02", "BROLL_03", etc.',
     '6. Keep onScreenText punchy (2–5 words max) so it pops cleanly in CapCut/Premiere.',
     `7. Write pacingSummary, visualIntent, flowPromptId, onScreenText, and sfxSuggestion in ${languageLabel(params.language)}.`,
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   const userPrompt = [
     params.brand ? formatBrandBrainContext(params.brand) : '',
+    characterBlock,
     `VIDEO TITLE: ${params.title}`,
     `INPUT MODE: ${inputMode === 'srt' ? 'SRT Subtitle File with Timestamps' : 'Spoken Script Text'}`,
     params.customDirection?.trim()
@@ -3175,6 +3218,7 @@ export async function runPhotoToVideoPromptDirector(params: {
   style: PhotoToVideoStyle;
   customDirection?: string;
   contextNote?: string;
+  characterAsset?: BrandCharacterAsset;
   language: OutputLanguage;
 }): Promise<PhotoToVideoPromptOutput> {
   const aspectRatio: PhotoToVideoAspectRatio =
@@ -3202,10 +3246,16 @@ export async function runPhotoToVideoPromptDirector(params: {
       ? '1:1 square'
       : '9:16 vertical';
 
+  const characterBlock = buildCharacterDnaPromptBlock(params.characterAsset);
+  const characterDirective = characterBlock
+    ? `CHARACTER IDENTITY LOCK ACTIVE (${params.characterAsset?.name}): The person in this frame (or referenced via Google Flow Ingredients) is locked to the character profile below. Every flowPromptEn MUST explicitly keep facial identity, hairline, glasses/accessories, skin tone, and wardrobe 100% locked with zero face morphing (avoid fast head turns or drastic camera orbit behind the face). Mention in stabilityNote how to combine this photo with Google Flow Frames to Video / Ingredients to Video for ${params.characterAsset?.name}.`
+    : '';
+
   const systemInstruction = [
     'You are an Elite AI Cinematographer & Google Flow (Veo) Image-to-Video ("Frames to Video") Prompt Engineer.',
     'The user has uploaded ONE real photo and wants 3 distinct, ultra-reliable Image-to-Video prompts to copy-paste into Google Flow ("Frames to Video") using this photo as the starting frame.',
     styleDirective,
+    characterDirective,
     'CRITICAL IMAGE-TO-VIDEO RULES:',
     '1. OBSERVE FIRST, NEVER HALLUCINATE: Carefully inspect the actual uploaded photo—every motion cue MUST refer only to real objects, people, lighting, and depth layers visible in the photo. Never invent unrelated characters or objects.',
     '2. ANTI-MORPHING & SUBJECT PRESERVATION: In Image-to-Video, overly wild camera spins or fast limb movements cause faces/hands/products to warp. Always specify controlled, physically plausible motion (slow dolly, gentle pan, subtle parallax, delicate ambient movement) and explicitly preserve the exact subject, face, clothing, and product packaging from the reference frame.',
@@ -3216,10 +3266,13 @@ export async function runPhotoToVideoPromptDirector(params: {
     `4. Every flowPromptEn MUST be written in crisp, cinematic English optimized for Google Flow and end cleanly with: "Smooth 24fps natural motion, ${ratioLabel} framing, preserve exact subject, face, and details from the reference frame. Strictly NO added text, NO subtitles, NO watermarks."`,
     '5. If people appear in the photo, preserve their authentic appearance (and if adding any subtle ambient context, keep natural Indonesian visual realism consistent with the frame).',
     `6. Write photoAnalysis, conceptTitle, motionStyleLabel, whyItWorks, flowPromptId, audioSfxIdea, and stabilityNote in ${languageLabel(params.language)}.`,
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   const promptText = [
     params.brand ? formatBrandBrainContext(params.brand) : '',
+    characterBlock,
     `TARGET VIDEO ASPECT RATIO: ${aspectRatio}`,
     params.contextNote?.trim() ? `CONTENT CONTEXT: ${params.contextNote.trim()}` : '',
     params.customDirection?.trim()
@@ -3291,6 +3344,79 @@ export async function runPhotoToVideoPromptDirector(params: {
     aspectRatio,
     style,
     concepts: normalizedConcepts,
+  };
+}
+
+export async function runCharacterDnaExtract(params: {
+  images: Array<{ mimeType: string; base64Data: string }>;
+  characterName: string;
+  roleLabel?: string;
+  brand?: BrandBrain;
+  language: OutputLanguage;
+}): Promise<CharacterDnaExtractResult> {
+  const systemInstruction = [
+    'You are an Expert AI Casting & Character Consistency Prompt Engineer for Google Gemini Imagen, Whisk, and Google Flow (Veo).',
+    'The user uploaded 1 to 3 reference photos of ONE real person (or brand mascot/character) so they can reproduce this exact person consistently across future AI photos and videos.',
+    'CRITICAL EXTRACTION RULES:',
+    '1. OBSERVE OBJECTIVE, STABLE VISUAL TRAITS ONLY: Examine ethnicity/nationality (be accurate — e.g., Indonesian / Southeast Asian features if seen), apparent age range, face shape, skin tone, hair length/part/color/texture, eyebrow shape, eye shape, nose bridge, jawline, facial hair (or clean-shaven), glasses/hijab/signature accessories, and general build.',
+    '2. IGNORE TEMPORARY BACKGROUND/POSE: Do NOT lock temporary backgrounds, awkward lighting, or camera angle into dnaPromptEn so this Character DNA works cleanly in any new studio, cafe, or outdoor scene.',
+    '3. WARDROBE SIGNATURE: Summarize the observed signature outfit aesthetic (or refine it slightly to harmonize with the brand palette if provided) into a repeatable wardrobe signature.',
+    '4. ANTI-DRIFT RULES: Write concrete facial-identity lock cues that prevent AI video/image models from drifting toward generic Western faces, changing age, or altering hair/glasses.',
+    '5. Respectful, accurate, neutral photographic description — never flattering exaggeration or stereotypes.',
+    `6. Write dnaSummaryId and flowIngredientTip in ${languageLabel(params.language)}; write dnaPromptEn, wardrobeSignature, and antiDriftRules in crisp, natural English.`,
+  ].join('\n');
+
+  const textParts = [
+    params.brand ? formatBrandBrainContext(params.brand) : '',
+    `CHARACTER NAME: ${params.characterName}`,
+    params.roleLabel?.trim() ? `ROLE / PERSONA IN CONTENT: ${params.roleLabel.trim()}` : '',
+    `UPLOADED REFERENCE PHOTOS COUNT: ${params.images.length}`,
+    'Analyze all attached reference photos of this single person and extract a reusable, high-consistency Character DNA Lock profile.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const raw = await generateStructuredJson<CharacterDnaExtractResult>({
+    agent: 'copywriter',
+    model: 'gemini-4-hydrogen',
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    primaryTimeoutMs: 32_000,
+    totalBudgetMs: 40_000,
+    systemInstruction,
+    contents: {
+      parts: [
+        ...params.images.slice(0, 3).map((img) => ({
+          inlineData: {
+            mimeType: img.mimeType,
+            data: img.base64Data,
+          },
+        })),
+        { text: textParts },
+      ],
+    },
+    schema: characterDnaExtractSchema,
+  });
+
+  const dnaPromptEn = (raw.dnaPromptEn || '').trim().slice(0, 1200);
+  if (!dnaPromptEn) {
+    throw new GeminiApiError(
+      'Model gagal mengekstrak deskripsi karakter dari foto. Pastikan wajah terlihat jelas dan coba lagi.',
+      502,
+      true
+    );
+  }
+
+  return {
+    dnaPromptEn,
+    dnaSummaryId: (raw.dnaSummaryId || '').trim().slice(0, 600),
+    wardrobeSignature: (raw.wardrobeSignature || '').trim().slice(0, 320),
+    antiDriftRules: (raw.antiDriftRules || '').trim().slice(0, 420),
+    flowIngredientTip: (
+      raw.flowIngredientTip ||
+      'Lampirkan 1–2 foto referensi asli karakter ini di mode Ingredients to Video Google Flow atau sebagai foto referensi di Gemini saat menempelkan prompt.'
+    )
+      .trim()
+      .slice(0, 360),
   };
 }
 

@@ -256,6 +256,28 @@ export interface ShowcaseProject {
   visualHook: string;
 }
 
+export interface BrandCharacterAsset {
+  id: string;
+  name: string;
+  roleLabel: string;
+  referenceHint?: string;
+  thumbnailDataUrl?: string;
+  dnaPromptEn: string;
+  dnaSummaryId: string;
+  wardrobeSignature: string;
+  antiDriftRules: string;
+  flowIngredientTip: string;
+  updatedAt: string;
+}
+
+export interface CharacterDnaExtractResult {
+  dnaPromptEn: string;
+  dnaSummaryId: string;
+  wardrobeSignature: string;
+  antiDriftRules: string;
+  flowIngredientTip: string;
+}
+
 export type BrandKnowledgeDocCategory =
   | 'company-profile'
   | 'brandbook'
@@ -319,6 +341,7 @@ export interface BrandBrain {
   brandMode?: BrandMode;
   personalProfile?: PersonalBrandProfile;
   showcaseProjects?: ShowcaseProject[];
+  characterAssets?: BrandCharacterAsset[];
   knowledgeDocs?: BrandKnowledgeDocument[];
   industryNiche: string;
   productDetails: string;

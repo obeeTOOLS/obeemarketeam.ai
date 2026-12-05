@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { requestBRollDirector } from '../lib/apiClient';
+import { CharacterAssetSelectorBar } from './CharacterAssetSelectorBar';
 import { PhotoToVideoPromptPanel } from './PhotoToVideoPromptPanel';
 import type {
   BRollAspectRatio,
@@ -190,12 +191,16 @@ export function BRollDirectorPanel({
   const [aspectRatio, setAspectRatio] = useState<BRollAspectRatio>(defaultRatio);
   const [visualStyle, setVisualStyle] = useState<BRollVisualStyle>('cinematic-documentary');
   const [customDirection, setCustomDirection] = useState('');
+  const [selectedCharacterId, setSelectedCharacterId] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [output, setOutput] = useState<BRollDirectorOutput | null>(null);
   const [cardTabs, setCardTabs] = useState<Record<string, CardPromptTab>>({});
   const [doneClips, setDoneClips] = useState<Record<string, boolean>>({});
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const selectedCharacter =
+    (brand?.characterAssets ?? []).find((c) => c.id === selectedCharacterId) ?? undefined;
 
   const srtFileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -254,6 +259,7 @@ export function BRollDirectorPanel({
         aspectRatio,
         visualStyle,
         customDirection: customDirection.trim() || undefined,
+        characterAsset: selectedCharacter,
         language: language ?? brand?.defaultLanguage ?? 'id',
       });
       setOutput(res.data);
@@ -533,6 +539,14 @@ export function BRollDirectorPanel({
               </div>
             </div>
           </div>
+
+          <CharacterAssetSelectorBar
+            characters={brand?.characterAssets}
+            selectedCharacterId={selectedCharacterId}
+            onSelectCharacterId={setSelectedCharacterId}
+            contextHint="broll"
+            theme="dark"
+          />
 
           {/* Extra Visual Direction + Generate Button */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">

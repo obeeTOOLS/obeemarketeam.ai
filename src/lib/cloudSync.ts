@@ -19,6 +19,7 @@ import {
   BRAND_BRAIN_PRESETS,
   type ApprovalState,
   type BrandBrain,
+  type BrandCharacterAsset,
   type CampaignKit,
   type ContentCalendarOutput,
   type ContentQueueItem,
@@ -128,6 +129,33 @@ function timestampToIso(value: unknown, fallbackIso?: string): string {
   return fallbackIso ?? new Date().toISOString();
 }
 
+const SAFE_CHAR_THUMB_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+
+function sanitizeCharacterAssetsForCloud(assets: BrandCharacterAsset[]): Record<string, unknown>[] {
+  return stripUndefinedDeep(
+    assets.slice(0, 8).map((c, idx) => {
+      const thumbRaw = typeof c.thumbnailDataUrl === 'string' ? c.thumbnailDataUrl.trim() : '';
+      const safeThumb =
+        thumbRaw.length > 0 && thumbRaw.length <= 60_000 && SAFE_CHAR_THUMB_RE.test(thumbRaw)
+          ? thumbRaw
+          : undefined;
+      return {
+        id: clampNonEmpty(c.id, 80, `char_${idx + 1}`),
+        name: clampNonEmpty(c.name, 80, 'Karakter'),
+        roleLabel: clampString(c.roleLabel, 80),
+        referenceHint: clampString(c.referenceHint, 160) || undefined,
+        thumbnailDataUrl: safeThumb,
+        dnaPromptEn: clampString(c.dnaPromptEn, 1200),
+        dnaSummaryId: clampString(c.dnaSummaryId, 600),
+        wardrobeSignature: clampString(c.wardrobeSignature, 320),
+        antiDriftRules: clampString(c.antiDriftRules, 420),
+        flowIngredientTip: clampString(c.flowIngredientTip, 360),
+        updatedAt: clampNonEmpty(c.updatedAt, 64, new Date().toISOString()),
+      };
+    })
+  );
+}
+
 function buildBrandPayload(
   brand: BrandBrain,
   uid: string,
@@ -178,6 +206,9 @@ function buildBrandPayload(
   }
   if (Array.isArray(brand.showcaseProjects)) {
     payload.showcaseProjects = stripUndefinedDeep(brand.showcaseProjects.slice(0, 25));
+  }
+  if (Array.isArray(brand.characterAssets)) {
+    payload.characterAssets = sanitizeCharacterAssetsForCloud(brand.characterAssets);
   }
   if (Array.isArray(brand.knowledgeDocs)) {
     payload.knowledgeDocs = stripUndefinedDeep(
@@ -844,6 +875,9 @@ export async function updateCloudBrandAsEditor(
   if (Array.isArray(brand.showcaseProjects)) {
     patch.showcaseProjects = stripUndefinedDeep(brand.showcaseProjects.slice(0, 25));
   }
+  if (Array.isArray(brand.characterAssets)) {
+    patch.characterAssets = sanitizeCharacterAssetsForCloud(brand.characterAssets);
+  }
   if (brand.visualIdentity) {
     const cleanVisual = { ...brand.visualIdentity };
     if (cleanVisual.logoDataUrl && cleanVisual.logoDataUrl.length > 350_000) {
@@ -1241,6 +1275,7 @@ export function subscribeCloudWorkspace(
             brandMode: d.brandMode === 'personal' ? 'personal' : 'business',
             personalProfile: d.personalProfile,
             showcaseProjects: Array.isArray(d.showcaseProjects) ? d.showcaseProjects : undefined,
+            characterAssets: Array.isArray(d.characterAssets) ? d.characterAssets : undefined,
             knowledgeDocs: Array.isArray(d.knowledgeDocs) ? d.knowledgeDocs : undefined,
             industryNiche: String(d.industryNiche || ''),
             productDetails: String(d.productDetails || ''),

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { requestPhotoToVideoPrompts } from '../lib/apiClient';
+import { CharacterAssetSelectorBar } from './CharacterAssetSelectorBar';
 import type {
   BrandBrain,
   OutputLanguage,
@@ -154,11 +155,15 @@ export function PhotoToVideoPromptPanel({
   const [style, setStyle] = useState<PhotoToVideoStyle>('cinematic-camera');
   const [aspectRatio, setAspectRatio] = useState<PhotoToVideoAspectRatio>(defaultAspectRatio);
   const [customDirection, setCustomDirection] = useState('');
+  const [selectedCharacterId, setSelectedCharacterId] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [output, setOutput] = useState<PhotoToVideoPromptOutput | null>(null);
   const [promptLangByIdx, setPromptLangByIdx] = useState<Record<number, 'en' | 'id'>>({});
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+
+  const selectedCharacter =
+    (brand?.characterAssets ?? []).find((c) => c.id === selectedCharacterId) ?? undefined;
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -249,6 +254,7 @@ export function PhotoToVideoPromptPanel({
         style,
         customDirection: customDirection.trim() || undefined,
         contextNote: contextNote?.trim() || undefined,
+        characterAsset: selectedCharacter,
         language: language ?? brand?.defaultLanguage ?? 'id',
       });
       setOutput(res.data);
@@ -469,6 +475,14 @@ export function PhotoToVideoPromptPanel({
             </div>
           </div>
         </div>
+
+        <CharacterAssetSelectorBar
+          characters={brand?.characterAssets}
+          selectedCharacterId={selectedCharacterId}
+          onSelectCharacterId={setSelectedCharacterId}
+          contextHint="photo-to-video"
+          theme={isDark ? 'dark' : 'light'}
+        />
 
         {/* Custom Motion Direction + Action Button */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">

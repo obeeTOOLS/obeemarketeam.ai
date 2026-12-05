@@ -12,12 +12,14 @@ import type {
   BRollVisualStyle,
   BlueprintPayload,
   BrandBrain,
+  BrandCharacterAsset,
   BrandDocumentIngestResult,
   BrandKnowledgeDocCategory,
   BrandMode,
   CampaignAnalysisOutput,
   CampaignMetricsInput,
   CarouselSlideDraft,
+  CharacterDnaExtractResult,
   ContentCalendarOutput,
   ContentEvidenceAngle,
   ContentQueueItem,
@@ -367,6 +369,7 @@ export function requestBRollDirector(params: {
   aspectRatio: BRollAspectRatio;
   visualStyle: BRollVisualStyle;
   customDirection?: string;
+  characterAsset?: BrandCharacterAsset;
   language: OutputLanguage;
 }) {
   return postJson<BRollDirectorOutput>('/api/agents/broll-director', params);
@@ -587,6 +590,7 @@ export function requestPhotoPrompts(params: {
   mode: PhotoPromptMode;
   layoutContext?: string;
   customDirection?: string;
+  characterAsset?: BrandCharacterAsset;
   language: OutputLanguage;
 }) {
   return postJson<PhotoPromptDirectorOutput>('/api/agents/photo-prompts', params);
@@ -599,9 +603,20 @@ export function requestPhotoToVideoPrompts(params: {
   style: PhotoToVideoStyle;
   customDirection?: string;
   contextNote?: string;
+  characterAsset?: BrandCharacterAsset;
   language: OutputLanguage;
 }) {
   return postJson<PhotoToVideoPromptOutput>('/api/agents/photo-to-video-prompts', params);
+}
+
+export function requestCharacterDnaExtract(params: {
+  images: string[];
+  characterName: string;
+  roleLabel?: string;
+  brand?: BrandBrain;
+  language: OutputLanguage;
+}) {
+  return postJson<CharacterDnaExtractResult>('/api/agents/character-dna', params);
 }
 
 

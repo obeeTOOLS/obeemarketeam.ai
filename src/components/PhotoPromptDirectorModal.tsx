@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { requestPhotoPrompts } from '../lib/apiClient';
+import { CharacterAssetSelectorBar } from './CharacterAssetSelectorBar';
 import {
   getBrandVisualIdentity,
   type BrandBrain,
@@ -82,6 +83,7 @@ export function PhotoPromptDirectorModal({
   const visual = getBrandVisualIdentity(activeBrand);
   const [mode, setMode] = useState<PhotoPromptMode>('poster-background');
   const [customDirection, setCustomDirection] = useState('');
+  const [selectedCharacterId, setSelectedCharacterId] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<PhotoPromptDirectorOutput | null>(null);
@@ -89,6 +91,9 @@ export function PhotoPromptDirectorModal({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [lastCopiedFocus, setLastCopiedFocus] = useState<number | undefined>(undefined);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+
+  const selectedCharacter =
+    (activeBrand.characterAssets ?? []).find((c) => c.id === selectedCharacterId) ?? undefined;
 
   async function handleGeneratePrompts() {
     if (isGenerating) return;
@@ -105,11 +110,16 @@ export function PhotoPromptDirectorModal({
         mode,
         layoutContext,
         customDirection: customDirection.trim() || undefined,
+        characterAsset: selectedCharacter,
         language: activeBrand.defaultLanguage,
       });
       setResult(res.data);
       setPromptLangByIdx({});
-      onNotify(`3 konsep prompt foto AI siap disalin untuk ${targetLabel}.`);
+      onNotify(
+        selectedCharacter
+          ? `3 konsep prompt foto AI (Karakter terkunci: ${selectedCharacter.name}) siap disalin.`
+          : `3 konsep prompt foto AI siap disalin untuk ${targetLabel}.`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal meracik prompt foto AI.');
     } finally {
@@ -255,6 +265,14 @@ export function PhotoPromptDirectorModal({
                 })}
               </div>
             </div>
+
+            <CharacterAssetSelectorBar
+              characters={activeBrand.characterAssets}
+              selectedCharacterId={selectedCharacterId}
+              onSelectCharacterId={setSelectedCharacterId}
+              contextHint="photo"
+              theme="light"
+            />
 
             <div>
               <label

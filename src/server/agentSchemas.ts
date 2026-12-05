@@ -1392,6 +1392,44 @@ export const photoToVideoPromptSchema: Schema = {
   required: ['photoAnalysis', 'concepts'],
 };
 
+export const characterDnaExtractSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    dnaPromptEn: {
+      type: Type.STRING,
+      description:
+        'A dense, hyper-specific English visual identity paragraph (70-110 words) ready to paste verbatim into Gemini Imagen / Google Flow (Veo) to lock this exact person across scenes: ethnicity/nationality, apparent age range, face shape, skin tone, hair cut/part/texture/color, eyebrow/eye/nose/jawline traits, facial hair or glasses/accessories if present, and build. Exclude temporary background details.',
+    },
+    dnaSummaryId: {
+      type: Type.STRING,
+      description:
+        'Ringkasan ciri fisik & karakter yang mudah dibaca dalam Bahasa Indonesia (2-3 kalimat) agar pengguna bisa mengecek apakah hasil pembacaan foto sudah akurat.',
+    },
+    wardrobeSignature: {
+      type: Type.STRING,
+      description:
+        'Signature clothing style & color palette observed or best suited for visual continuity across scenes (English, 15-35 words, e.g., "minimalist warm espresso-brown overshirt over crisp off-white crew tee, subtle silver wristwatch").',
+    },
+    antiDriftRules: {
+      type: Type.STRING,
+      description:
+        'Short English negative/preservation cues to prevent AI face morphing or drift (e.g., "strictly maintain exact facial proportions, eyebrow shape, hairstyle, skin tone, and glasses from reference; no Westernized face drift, no age shift, no sudden hairstyle changes").',
+    },
+    flowIngredientTip: {
+      type: Type.STRING,
+      description:
+        '1-2 kalimat panduan praktis dalam Bahasa Indonesia tentang cara terbaik melampirkan foto referensi karakter ini di Google Flow (mode Ingredients to Video / Frames to Video) atau Gemini Image agar kemiripan maksimal.',
+    },
+  },
+  required: [
+    'dnaPromptEn',
+    'dnaSummaryId',
+    'wardrobeSignature',
+    'antiDriftRules',
+    'flowIngredientTip',
+  ],
+};
+
 export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   orchestrator: orchestratorBriefSchema,
   researcher: marketResearchSchema,

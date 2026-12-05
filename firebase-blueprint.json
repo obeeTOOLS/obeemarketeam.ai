@@ -82,6 +82,9 @@
         "showcaseProjects": {
           "type": "array"
         },
+        "characterAssets": {
+          "type": "array"
+        },
         "knowledgeDocs": {
           "type": "array"
         },

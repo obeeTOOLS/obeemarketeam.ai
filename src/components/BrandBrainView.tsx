@@ -39,6 +39,7 @@ import {
   isPersonalBrand,
   sanitizeHexColor,
   type BrandBrain,
+  type BrandCharacterAsset,
   type BrandDocumentIngestResult,
   type BrandKnowledgeDocument,
   type BrandMode,
@@ -52,6 +53,7 @@ import {
   type VisualIdentityRecommendationsResult,
   type VisualLayoutStyle,
 } from '../shared/marketingTypes';
+import { BrandCharacterAssetsSection } from './BrandCharacterAssetsSection';
 import {
   BrandDocumentIngestPanel,
   BrandKnowledgeBaseSection,
@@ -306,6 +308,9 @@ export function BrandBrainView({
   const [showcaseProjects, setShowcaseProjects] = useState<ShowcaseProject[]>(
     () => activeBrand.showcaseProjects ?? []
   );
+  const [characterAssets, setCharacterAssets] = useState<BrandCharacterAsset[]>(
+    () => activeBrand.characterAssets ?? []
+  );
   const [knowledgeDocs, setKnowledgeDocs] = useState<BrandKnowledgeDocument[]>(
     () => activeBrand.knowledgeDocs ?? []
   );
@@ -376,6 +381,7 @@ export function BrandBrainView({
     setDefaultLanguage(activeBrand.defaultLanguage);
     setVisualIdentity(getBrandVisualIdentity(activeBrand));
     setShowcaseProjects(activeBrand.showcaseProjects ?? []);
+    setCharacterAssets(activeBrand.characterAssets ?? []);
     setKnowledgeDocs(activeBrand.knowledgeDocs ?? []);
     setNewProjectName('');
     setNewProjectClient('');
@@ -466,9 +472,31 @@ export function BrandBrainView({
         watermarkHandle: visualIdentity.watermarkHandle?.trim().slice(0, 48) || undefined,
       },
       showcaseProjects: showcaseProjects.length > 0 ? showcaseProjects : undefined,
+      characterAssets: characterAssets.length > 0 ? characterAssets : undefined,
       knowledgeDocs: knowledgeDocs.length > 0 ? knowledgeDocs : undefined,
       updatedAt: new Date().toISOString(),
     };
+  }
+
+  function handleChangeCharacterAssets(next: BrandCharacterAsset[], autoPersist = false) {
+    setCharacterAssets(next);
+    if (!autoPersist || isViewer) return;
+    const nowIso = new Date().toISOString();
+    const draft = buildDraftBrand();
+    const updated: BrandBrain = isOwner
+      ? {
+          ...draft,
+          characterAssets: next.length > 0 ? next : undefined,
+          updatedAt: nowIso,
+        }
+      : {
+          ...activeBrand,
+          showcaseProjects: draft.showcaseProjects,
+          characterAssets: next.length > 0 ? next : undefined,
+          visualIdentity: draft.visualIdentity,
+          updatedAt: nowIso,
+        };
+    onSaveBrand(updated);
   }
 
   function handleSave(e: FormEvent) {
@@ -483,6 +511,7 @@ export function BrandBrainView({
       : {
           ...activeBrand,
           showcaseProjects: draft.showcaseProjects,
+          characterAssets: draft.characterAssets,
           visualIdentity: draft.visualIdentity,
           updatedAt: draft.updatedAt,
         };
@@ -491,7 +520,7 @@ export function BrandBrainView({
     onNotify(
       isOwner
         ? `Brand Brain${updated.brandMode === 'personal' ? ' (Mode Personal Brand)' : ''} "${updated.brandName}" disimpan dan aktif untuk semua agen & poster.`
-        : `Showcase Vault & Visual Identity untuk "${updated.brandName}" berhasil disimpan.`
+        : `Showcase Vault, Karakter & Visual Identity untuk "${updated.brandName}" berhasil disimpan.`
     );
     setTimeout(() => setJustSaved(false), 2500);
   }
@@ -545,6 +574,7 @@ export function BrandBrainView({
     setDefaultLanguage(preset.defaultLanguage);
     setVisualIdentity(getBrandVisualIdentity(preset));
     setShowcaseProjects(preset.showcaseProjects ?? []);
+    setCharacterAssets(preset.characterAssets ?? []);
     setKnowledgeDocs(preset.knowledgeDocs ?? []);
     setIngestResultBanner(null);
     onNotify(`Template "${preset.brandName}" dimuat ke form. Klik Simpan Brand Brain untuk menerapkan.`);
@@ -1064,6 +1094,7 @@ export function BrandBrainView({
         defaultLanguage: safeLang,
         visualIdentity: nextVisualIdentity,
         showcaseProjects: shouldOverwrite ? activeBrand.showcaseProjects : undefined,
+        characterAssets: shouldOverwrite ? activeBrand.characterAssets : undefined,
         knowledgeDocs: shouldOverwrite ? activeBrand.knowledgeDocs : undefined,
         updatedAt: new Date().toISOString(),
       };
@@ -2062,6 +2093,16 @@ export function BrandBrainView({
               )}
             </div>
             </fieldset>
+
+            {/* Character Assets: Consistent Human / Talent Identity Lock (Optional) */}
+            <BrandCharacterAssetsSection
+              brand={buildDraftBrand()}
+              characters={characterAssets}
+              language={defaultLanguage}
+              disabled={isViewer}
+              onChangeCharacters={handleChangeCharacterAssets}
+              onNotify={onNotify}
+            />
           </div>
 
           {/* Section 2 */}

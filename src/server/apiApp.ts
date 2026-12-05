@@ -32,6 +32,7 @@ import {
   runBrandDocumentIngest,
   runCampaignAnalyst,
   runCarouselCopyOptimizer,
+  runCharacterDnaExtract,
   runContentCalendarGenerator,
   runContentCopywriter,
   runContentRepurposer,
@@ -61,6 +62,7 @@ import {
   type BRollInputMode,
   type BRollVisualStyle,
   type BrandBrain,
+  type BrandCharacterAsset,
   type BrandKnowledgeDocCategory,
   type CampaignAnalysisOutput,
   type CampaignMetricsInput,
@@ -1115,6 +1117,35 @@ export function createApiApp(): Express {
     }
   });
 
+  function sanitizeCharacterAsset(raw: unknown): BrandCharacterAsset | undefined {
+    if (!raw || typeof raw !== 'object') return undefined;
+    const obj = raw as Record<string, unknown>;
+    const dnaPromptEn = typeof obj.dnaPromptEn === 'string' ? obj.dnaPromptEn.trim().slice(0, 1200) : '';
+    const name = typeof obj.name === 'string' ? obj.name.trim().slice(0, 80) : '';
+    if (!dnaPromptEn || !name) return undefined;
+    return {
+      id: typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim().slice(0, 80) : 'char_active',
+      name,
+      roleLabel: typeof obj.roleLabel === 'string' ? obj.roleLabel.trim().slice(0, 80) : '',
+      referenceHint:
+        typeof obj.referenceHint === 'string' && obj.referenceHint.trim()
+          ? obj.referenceHint.trim().slice(0, 160)
+          : undefined,
+      dnaPromptEn,
+      dnaSummaryId: typeof obj.dnaSummaryId === 'string' ? obj.dnaSummaryId.trim().slice(0, 600) : '',
+      wardrobeSignature:
+        typeof obj.wardrobeSignature === 'string' ? obj.wardrobeSignature.trim().slice(0, 320) : '',
+      antiDriftRules:
+        typeof obj.antiDriftRules === 'string' ? obj.antiDriftRules.trim().slice(0, 420) : '',
+      flowIngredientTip:
+        typeof obj.flowIngredientTip === 'string' ? obj.flowIngredientTip.trim().slice(0, 360) : '',
+      updatedAt:
+        typeof obj.updatedAt === 'string' && obj.updatedAt.trim()
+          ? obj.updatedAt.trim().slice(0, 64)
+          : new Date().toISOString(),
+    };
+  }
+
   app.post('/api/agents/broll-director', async (req: Request, res: Response) => {
     try {
       const {
@@ -1125,6 +1156,7 @@ export function createApiApp(): Express {
         aspectRatio,
         visualStyle,
         customDirection,
+        characterAsset,
         language,
       } = req.body ?? {};
       if (typeof sourceText !== 'string' || sourceText.trim().length < 30) {
@@ -1157,6 +1189,7 @@ export function createApiApp(): Express {
           typeof customDirection === 'string' && customDirection.trim()
             ? customDirection.trim().slice(0, 320)
             : undefined,
+        characterAsset: sanitizeCharacterAsset(characterAsset),
         language: normalizeLanguage(language),
       });
       res.json({ data, model: 'gemini-4-hydrogen' });
@@ -1761,6 +1794,7 @@ export function createApiApp(): Express {
         mode,
         layoutContext,
         customDirection,
+        characterAsset,
         language,
       } = req.body ?? {};
       if (!isValidBrand(brand)) {
@@ -1797,6 +1831,7 @@ export function createApiApp(): Express {
           typeof layoutContext === 'string' ? layoutContext.trim().slice(0, 40) : undefined,
         customDirection:
           typeof customDirection === 'string' ? customDirection.trim().slice(0, 360) : undefined,
+        characterAsset: sanitizeCharacterAsset(characterAsset),
         language: normalizeLanguage(language),
       });
       res.json({ data, model: 'gemini-4-hydrogen' });
@@ -1814,6 +1849,7 @@ export function createApiApp(): Express {
         style,
         customDirection,
         contextNote,
+        characterAsset,
         language,
       } = req.body ?? {};
       if (typeof imageDataUrl !== 'string' || !imageDataUrl.trim()) {
@@ -1874,11 +1910,74 @@ export function createApiApp(): Express {
           typeof contextNote === 'string' && contextNote.trim()
             ? contextNote.trim().slice(0, 320)
             : undefined,
+        characterAsset: sanitizeCharacterAsset(characterAsset),
         language: normalizeLanguage(language),
       });
       res.json({ data, model: 'gemini-4-hydrogen' });
     } catch (err) {
       sendAgentError(res, err, 'Gagal menganalisis foto menjadi prompt video Google Flow.');
+    }
+  });
+
+  app.post('/api/agents/character-dna', async (req: Request, res: Response) => {
+    try {
+      const { images, characterName, roleLabel, brand, language } = req.body ?? {};
+      if (typeof characterName !== 'string' || !characterName.trim()) {
+        res.status(400).json({ error: 'Masukkan nama karakter terlebih dahulu.' });
+        return;
+      }
+      if (!Array.isArray(images) || images.length === 0 || images.length > 3) {
+        res.status(400).json({ error: 'Unggah 1 sampai 3 foto wajah karakter untuk dianalisis.' });
+        return;
+      }
+
+      const parsedImages: Array<{ mimeType: string; base64Data: string }> = [];
+      const maxPerImageBytes = 1.5 * 1024 * 1024;
+      for (const rawImg of images) {
+        if (typeof rawImg !== 'string' || !rawImg.trim()) {
+          res.status(400).json({ error: 'Salah satu foto referensi tidak valid.' });
+          return;
+        }
+        const match = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]+)$/i.exec(
+          rawImg.trim()
+        );
+        if (!match) {
+          res.status(400).json({
+            error: 'Format foto tidak didukung. Gunakan PNG, JPEG, atau WebP.',
+          });
+          return;
+        }
+        const compactBase64 = match[2].replace(/\s+/g, '');
+        const buffer = Buffer.from(compactBase64, 'base64');
+        if (buffer.length === 0 || buffer.length > maxPerImageBytes) {
+          res.status(400).json({
+            error: 'Ukuran setiap foto setelah kompresi maksimal 1.5 MB.',
+          });
+          return;
+        }
+        const detected = detectImageFormatFromMagicBytes(buffer);
+        if (!detected) {
+          res.status(400).json({
+            error: 'File gambar tidak valid (header PNG/JPEG/WebP tidak dikenali).',
+          });
+          return;
+        }
+        parsedImages.push({
+          mimeType: detected.mimeType,
+          base64Data: compactBase64,
+        });
+      }
+
+      const data = await runCharacterDnaExtract({
+        images: parsedImages,
+        characterName: characterName.trim().slice(0, 80),
+        roleLabel: typeof roleLabel === 'string' ? roleLabel.trim().slice(0, 80) : undefined,
+        brand: isValidBrand(brand) ? brand : undefined,
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal mengekstrak Character DNA dari foto referensi.');
     }
   });
 
