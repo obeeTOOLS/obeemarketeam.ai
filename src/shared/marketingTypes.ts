@@ -152,6 +152,19 @@ export const BRAND_VISUAL_PRESETS: BrandVisualPreset[] = [
     },
   },
   {
+    id: 'feedkreatif-editorial',
+    name: 'FeedKreatif Editorial',
+    description: 'Majalah Hangat · Studio Kreatif & Brand Lokal',
+    identity: {
+      primaryColor: '#F5EFE8',
+      secondaryColor: '#EBE2D7',
+      accentColor: '#3C1F20',
+      textColor: '#1E2426',
+      fontStyle: 'editorial-serif',
+      layoutStyle: 'editorial-card',
+    },
+  },
+  {
     id: 'bold-coral-promo',
     name: 'Bold Coral Promo',
     description: 'Flash Sale, F&B & Retail',

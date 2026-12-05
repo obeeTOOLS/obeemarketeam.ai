@@ -66,6 +66,11 @@ interface BrandBrainViewProps {
     campaigns: number;
     queue: number;
   };
+  feedKreatifStarterReady?: {
+    hasBrand: boolean;
+    missingCarouselCount: number;
+  };
+  onInstallFeedKreatifStarterKit?: (openQueueAfter?: boolean) => void;
   onSelectBrand: (id: string) => void;
   onSaveBrand: (updated: BrandBrain) => void;
   onCreateBrand: (brand: BrandBrain) => void;
@@ -247,6 +252,8 @@ export function BrandBrainView({
   activeBrand,
   workspaceRole = 'owner',
   workspaceCounts,
+  feedKreatifStarterReady,
+  onInstallFeedKreatifStarterKit,
   onSelectBrand,
   onSaveBrand,
   onCreateBrand,
@@ -1159,6 +1166,49 @@ export function BrandBrainView({
             )}
           </div>
         </div>
+
+        {isOwner &&
+          onInstallFeedKreatifStarterKit &&
+          feedKreatifStarterReady &&
+          (!feedKreatifStarterReady.hasBrand ||
+            feedKreatifStarterReady.missingCarouselCount > 0) && (
+            <div className="px-6 py-4 bg-[#F5EFE8] border-b border-[#DDD4C7] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold text-[#3C1F20] uppercase tracking-wide">
+                    Starter Kit Siap Pakai · FeedKreatif Editorial Studio
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#A2C0C0]" title="#A2C0C0" />
+                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#D3A3A3]" title="#D3A3A3" />
+                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#F3BE8B]" title="#F3BE8B" />
+                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#3C1F20]" title="#3C1F20" />
+                  </span>
+                </div>
+                <p className="text-xs text-[#475569] leading-relaxed">
+                  Pasang langsung profil <strong>Brand Brain FeedKreatif</strong> (palet editorial, 5 Pillars, katalog layanan &amp; studi kasus dari PDF) beserta{' '}
+                  <strong>3 Draft Carousel Pinned (4:5)</strong> ke Content Queue agar siap di-render &amp; disambungkan ke Webhook Auto-Publish.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onInstallFeedKreatifStarterKit(false)}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-bold text-white bg-[#3C1F20] hover:bg-[#2A1516] rounded-lg whitespace-nowrap transition-colors"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#F3BE8B]" />
+                  <span>Pasang Brand + 3 Carousel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onInstallFeedKreatifStarterKit(true)}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#3C1F20] bg-white hover:bg-[#EBE2D7] border border-[#3C1F20]/30 rounded-lg whitespace-nowrap transition-colors"
+                >
+                  <span>Pasang &amp; Buka Content Queue →</span>
+                </button>
+              </div>
+            </div>
+          )}
 
         {!isOwner && (
           <div className="px-6 py-3 bg-[#FFFBEB] border-b border-[#FDE68A] text-xs text-[#92400E] leading-relaxed">

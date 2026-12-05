@@ -33,6 +33,12 @@ import {
   type LocalWorkspaceBundle,
 } from './lib/cloudSync';
 import { exportJsonFile } from './lib/exporters';
+import {
+  buildFeedKreatifBrandBrain,
+  buildFeedKreatifStarterCarousels,
+  FEEDKREATIF_BRAND_ID,
+  FEEDKREATIF_STARTER_QUEUE_IDS,
+} from './lib/feedKreatifStarterKit';
 import { auth } from './lib/firebase';
 import {
   acceptWorkspaceInvite,
@@ -788,6 +794,54 @@ export default function App() {
     });
   }
 
+  function handleInstallFeedKreatifStarterKit(openQueueAfter = false) {
+    if (!guardCanEdit(true)) return;
+
+    const existingBrand = brands.find((b) => b.id === FEEDKREATIF_BRAND_ID);
+    const starterBrand = existingBrand ?? buildFeedKreatifBrandBrain();
+    const existingIds = new Set(queueItems.map((q) => q.id));
+    const missingItems = buildFeedKreatifStarterCarousels().filter(
+      (item) => !existingIds.has(item.id)
+    );
+
+    if (!existingBrand) {
+      setBrands((prev) => [starterBrand, ...prev]);
+    }
+    setActiveBrandId(starterBrand.id);
+    pendingCloudActiveBrandRef.current = starterBrand.id;
+
+    if (missingItems.length > 0) {
+      setQueueItems((prev) => [...missingItems, ...prev]);
+    }
+
+    runImmediateCloudWrite(async (uid) => {
+      if (!existingBrand) {
+        await upsertCloudBrand(uid, starterBrand);
+      }
+      await saveCloudWorkspaceMeta(uid, {
+        activeBrandId: starterBrand.id,
+        workspaceName: ownWorkspaceName,
+        webhookProfiles: latestBundleRef.current.webhookProfiles,
+        webhookLogs: latestBundleRef.current.webhookLogs,
+      });
+      if (missingItems.length > 0) {
+        await upsertCloudQueueItems(uid, missingItems);
+      }
+    });
+
+    if (openQueueAfter) {
+      setActiveTab('queue');
+    }
+
+    notify(
+      !existingBrand && missingItems.length > 0
+        ? `Starter Kit FeedKreatif aktif! Brand Brain + ${missingItems.length} Carousel Pinned 4:5 sudah masuk Content Queue.`
+        : missingItems.length > 0
+        ? `${missingItems.length} Carousel Pinned 4:5 FeedKreatif ditambahkan ke Content Queue.`
+        : 'Brand Brain FeedKreatif sudah aktif di workspace ini.'
+    );
+  }
+
   function handleDeleteBrand(id: string) {
     if (!guardCanEdit(true)) return;
     let nextActiveId = activeBrandId;
@@ -1370,6 +1424,13 @@ export default function App() {
               campaigns: campaigns.length,
               queue: queueItems.length,
             }}
+            feedKreatifStarterReady={{
+              hasBrand: brands.some((b) => b.id === FEEDKREATIF_BRAND_ID),
+              missingCarouselCount: FEEDKREATIF_STARTER_QUEUE_IDS.filter(
+                (id) => !queueItems.some((q) => q.id === id)
+              ).length,
+            }}
+            onInstallFeedKreatifStarterKit={handleInstallFeedKreatifStarterKit}
             onSelectBrand={(id) => handleSelectBrand(id, false)}
             onSaveBrand={handleSaveBrand}
             onCreateBrand={handleCreateBrand}
