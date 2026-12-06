@@ -831,6 +831,7 @@ export type CarouselTextPosition = 'top' | 'center' | 'bottom';
 export type CarouselTextAlign = 'left' | 'center';
 export type CarouselOverlayTone = 'brand-accent' | 'brand-light' | 'dark-cinematic' | 'custom';
 export type CarouselOverlayIntensity = 'soft' | 'medium' | 'strong';
+export type CarouselFontScale = 'compact' | 'normal' | 'large' | 'xlarge';
 
 export interface CarouselSlideDraft {
   id: string;
@@ -846,6 +847,7 @@ export interface CarouselSlideDraft {
   overlayTone?: CarouselOverlayTone;
   overlayCustomColor?: string;
   overlayIntensity?: CarouselOverlayIntensity;
+  fontScale?: CarouselFontScale;
 }
 
 export interface InstagramUserTag {

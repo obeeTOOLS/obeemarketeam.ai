@@ -42,6 +42,7 @@ import {
   getVisualFontOption,
   VISUAL_FONT_OPTIONS,
   type BrandBrain,
+  type CarouselFontScale,
   type CarouselOverlayIntensity,
   type CarouselOverlayTone,
   type CarouselPhotoLayout,
@@ -418,6 +419,7 @@ export function QueueVisualStudio({
         overlayTone: prev[idx]?.overlayTone,
         overlayCustomColor: prev[idx]?.overlayCustomColor,
         overlayIntensity: prev[idx]?.overlayIntensity,
+        fontScale: prev[idx]?.fontScale,
       }));
     });
     setActiveSlideIndex(0);
@@ -439,12 +441,29 @@ export function QueueVisualStudio({
         | 'overlayTone'
         | 'overlayCustomColor'
         | 'overlayIntensity'
+        | 'fontScale'
       >
     >
   ) {
     setCarouselSlides((prev) =>
       prev.map((s, i) => (i === idx ? { ...s, ...patch } : s))
     );
+  }
+
+  function handleApplyFontScaleToAllSlides(scale: CarouselFontScale) {
+    const labelMap: Record<CarouselFontScale, string> = {
+      compact: 'Ringkas',
+      normal: 'Standar',
+      large: 'Besar',
+      xlarge: 'Ekstra',
+    };
+    setCarouselSlides((prev) =>
+      prev.map((s) => ({
+        ...s,
+        fontScale: scale,
+      }))
+    );
+    onNotify(`Ukuran teks "${labelMap[scale]}" diterapkan ke seluruh slide carousel.`);
   }
 
   function handleAutoVarySlideTextPositions() {
@@ -579,6 +598,7 @@ export function QueueVisualStudio({
             overlayTone: prev[idx]?.overlayTone,
             overlayCustomColor: prev[idx]?.overlayCustomColor,
             overlayIntensity: prev[idx]?.overlayIntensity,
+            fontScale: prev[idx]?.fontScale,
           }))
         );
         setActiveSlideIndex(0);
@@ -1462,6 +1482,7 @@ export function QueueVisualStudio({
                         overlayTone: prev[i]?.overlayTone,
                         overlayCustomColor: prev[i]?.overlayCustomColor,
                         overlayIntensity: prev[i]?.overlayIntensity,
+                        fontScale: prev[i]?.fontScale,
                       }));
                     });
                     setActiveSlideIndex(0);
@@ -1822,25 +1843,100 @@ export function QueueVisualStudio({
                     )}
                   </div>
 
-                  {/* Per-Slide Text Position & Alignment Controls */}
-                  <div className="p-3 bg-[#FAF6F0]/70 border border-[#E6DFD5] rounded-lg flex flex-wrap items-center justify-between gap-2.5 text-xs">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <div className="flex items-center gap-1">
-                        <span className="text-[#475569] font-semibold">Posisi Teks:</span>
+                  {/* Per-Slide Text Position, Alignment & Proportional Font Scale Controls */}
+                  <div className="p-3 bg-[#FAF6F0]/70 border border-[#E6DFD5] rounded-lg space-y-2.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <div className="flex items-center gap-1">
+                          <span className="text-[#475569] font-semibold">Posisi Teks:</span>
+                          {(
+                            [
+                              { id: 'top', label: 'Atas' },
+                              { id: 'center', label: 'Tengah' },
+                              { id: 'bottom', label: 'Bawah' },
+                            ] as Array<{ id: CarouselTextPosition; label: string }>
+                          ).map((pos) => {
+                            const active = (selectedSlide.textPosition ?? 'center') === pos.id;
+                            return (
+                              <button
+                                key={pos.id}
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateCarouselSlide(safeIdx, { textPosition: pos.id })
+                                }
+                                className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                                  active
+                                    ? 'bg-[#162A47] text-white border-[#162A47]'
+                                    : 'bg-white text-[#475569] border-[#DDD4C7] hover:text-[#162A47]'
+                                }`}
+                              >
+                                {pos.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="flex items-center gap-1">
+                          <span className="text-[#475569] font-semibold">Rata:</span>
+                          {(
+                            [
+                              { id: 'left', label: 'Kiri' },
+                              { id: 'center', label: 'Tengah' },
+                            ] as Array<{ id: CarouselTextAlign; label: string }>
+                          ).map((al) => {
+                            const defaultAlign: CarouselTextAlign =
+                              layoutStyle === 'minimal-frame' || selectedSlide.role === 'cta'
+                                ? 'center'
+                                : 'left';
+                            const active = (selectedSlide.textAlign ?? defaultAlign) === al.id;
+                            return (
+                              <button
+                                key={al.id}
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateCarouselSlide(safeIdx, { textAlign: al.id })
+                                }
+                                className={`h-7 px-2 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                                  active
+                                    ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
+                                    : 'bg-white text-[#475569] border-[#DDD4C7] hover:text-[#162A47]'
+                                }`}
+                              >
+                                {al.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleAutoVarySlideTextPositions}
+                        className="h-7 px-2.5 text-[11px] font-semibold text-[#B45309] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/40 rounded-md whitespace-nowrap shrink-0"
+                      >
+                        Variasi Otomatis Semua Slide
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E6DFD5]/80">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="text-[#475569] font-semibold mr-0.5">Ukuran Teks:</span>
                         {(
                           [
-                            { id: 'top', label: 'Atas' },
-                            { id: 'center', label: 'Tengah' },
-                            { id: 'bottom', label: 'Bawah' },
-                          ] as Array<{ id: CarouselTextPosition; label: string }>
-                        ).map((pos) => {
-                          const active = (selectedSlide.textPosition ?? 'center') === pos.id;
+                            { id: 'compact', label: 'Ringkas' },
+                            { id: 'normal', label: 'Standar' },
+                            { id: 'large', label: 'Besar' },
+                            { id: 'xlarge', label: 'Ekstra' },
+                          ] as Array<{ id: CarouselFontScale; label: string }>
+                        ).map((sz) => {
+                          const currentScale: CarouselFontScale = selectedSlide.fontScale ?? 'normal';
+                          const active = currentScale === sz.id;
                           return (
                             <button
-                              key={pos.id}
+                              key={sz.id}
                               type="button"
                               onClick={() =>
-                                handleUpdateCarouselSlide(safeIdx, { textPosition: pos.id })
+                                handleUpdateCarouselSlide(safeIdx, { fontScale: sz.id })
                               }
                               className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
                                 active
@@ -1848,52 +1944,22 @@ export function QueueVisualStudio({
                                   : 'bg-white text-[#475569] border-[#DDD4C7] hover:text-[#162A47]'
                               }`}
                             >
-                              {pos.label}
+                              {sz.label}
                             </button>
                           );
                         })}
                       </div>
 
-                      <div className="flex items-center gap-1">
-                        <span className="text-[#475569] font-semibold">Rata:</span>
-                        {(
-                          [
-                            { id: 'left', label: 'Kiri' },
-                            { id: 'center', label: 'Tengah' },
-                          ] as Array<{ id: CarouselTextAlign; label: string }>
-                        ).map((al) => {
-                          const defaultAlign: CarouselTextAlign =
-                            layoutStyle === 'minimal-frame' || selectedSlide.role === 'cta'
-                              ? 'center'
-                              : 'left';
-                          const active = (selectedSlide.textAlign ?? defaultAlign) === al.id;
-                          return (
-                            <button
-                              key={al.id}
-                              type="button"
-                              onClick={() =>
-                                handleUpdateCarouselSlide(safeIdx, { textAlign: al.id })
-                              }
-                              className={`h-7 px-2 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
-                                active
-                                  ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
-                                  : 'bg-white text-[#475569] border-[#DDD4C7] hover:text-[#162A47]'
-                              }`}
-                            >
-                              {al.label}
-                            </button>
-                          );
-                        })}
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleApplyFontScaleToAllSlides(selectedSlide.fontScale ?? 'normal')
+                        }
+                        className="h-7 px-2.5 text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-md whitespace-nowrap shrink-0"
+                      >
+                        Terapkan Ukuran ke Semua Slide
+                      </button>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={handleAutoVarySlideTextPositions}
-                      className="h-7 px-2.5 text-[11px] font-semibold text-[#B45309] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/40 rounded-md whitespace-nowrap shrink-0"
-                    >
-                      Variasi Otomatis Semua Slide
-                    </button>
                   </div>
 
                   <div>

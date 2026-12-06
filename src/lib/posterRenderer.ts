@@ -4,6 +4,7 @@ import {
   getVisualFontOption,
   sanitizeHexColor,
   type BrandBrain,
+  type CarouselFontScale,
   type CarouselOverlayIntensity,
   type CarouselOverlayTone,
   type CarouselSlideDraft,
@@ -1472,6 +1473,22 @@ export function renderCarouselSlideOnCanvas(
     };
   };
 
+  const getFontScaleMultipliers = (
+    scale?: CarouselFontScale
+  ): { headline: number; body: number; kicker: number; minHeadlineMul: number; extraCompactLine: number } => {
+    if (scale === 'compact') {
+      return { headline: 0.85, body: 0.88, kicker: 0.9, minHeadlineMul: 0.85, extraCompactLine: 1 };
+    }
+    if (scale === 'large') {
+      return { headline: 1.15, body: 1.12, kicker: 1.08, minHeadlineMul: 1.06, extraCompactLine: 0 };
+    }
+    if (scale === 'xlarge') {
+      return { headline: 1.28, body: 1.18, kicker: 1.12, minHeadlineMul: 1.12, extraCompactLine: 0 };
+    }
+    return { headline: 1, body: 1, kicker: 1, minHeadlineMul: 1, extraCompactLine: 0 };
+  };
+
+  const scaleMul = getFontScaleMultipliers(slide.fontScale);
   const safeTopY = headerY + 84;
   const safeBottomY = footerY - 40;
 
@@ -1483,19 +1500,22 @@ export function renderCarouselSlideOnCanvas(
     const textX = isCentered ? width / 2 : padX;
     const maxTextW = isCentered ? contentWidth * 0.94 : contentWidth;
 
+    const baseSplitHeadline = isCover ? 50 : aspectRatio === '1:1' ? 40 : 44;
     const fitted = computeFittedHeadline(
       renderedHeadline,
       maxTextW,
-      isCover ? 50 : aspectRatio === '1:1' ? 40 : 44,
-      30,
-      4
+      Math.round(baseSplitHeadline * scaleMul.headline),
+      Math.round(30 * scaleMul.minHeadlineMul),
+      4 + scaleMul.extraCompactLine
     );
-    const bodySize = aspectRatio === '1:1' ? 24 : 27;
+    const kickerSize = Math.round(20 * scaleMul.kicker);
+    const kickerGap = Math.round(kickerSize * 1.68);
+    const bodySize = Math.round((aspectRatio === '1:1' ? 24 : 27) * scaleMul.body);
     const bodyLH = Math.round(bodySize * 1.42);
     ctx.font = `500 ${bodySize}px ${bodyFont}`;
-    const bodyLines = bodyRaw ? wrapTextLines(ctx, bodyRaw, maxTextW, 4) : [];
+    const bodyLines = bodyRaw ? wrapTextLines(ctx, bodyRaw, maxTextW, 4 + scaleMul.extraCompactLine) : [];
     const textBlockH =
-      34 +
+      kickerGap +
       fitted.lines.length * fitted.lineHeight +
       16 +
       6 +
@@ -1505,9 +1525,9 @@ export function renderCarouselSlideOnCanvas(
     let kickerY: number;
 
     if (textPosition === 'top') {
-      // Text on TOP, crisp photo card anchored below!
-      photoY = Math.max(headerY + 70 + textBlockH + 26, footerY - 30 - photoH);
-      const topZoneH = Math.max(textBlockH, photoY - 24 - safeTopY);
+      // Text on TOP, crisp photo card anchored cleanly above footer!
+      photoY = footerY - 30 - photoH;
+      const topZoneH = Math.max(0, photoY - 24 - safeTopY);
       kickerY = safeTopY + Math.max(0, Math.round((topZoneH - textBlockH) / 2));
     } else {
       // Photo on TOP, text below (centered or anchored to bottom)
@@ -1529,37 +1549,47 @@ export function renderCarouselSlideOnCanvas(
     drawRoundedRect(ctx, padX, photoY, contentWidth, photoH, photoRadius);
     ctx.stroke();
 
-    ctx.font = `700 20px "JetBrains Mono", monospace`;
+    ctx.font = `700 ${kickerSize}px "JetBrains Mono", monospace`;
     ctx.fillStyle = palette.accent;
     ctx.textAlign = isCentered ? 'center' : 'left';
     ctx.fillText(kickerText, textX, kickerY);
 
     ctx.font = `${headingWeight} ${fitted.size}px ${headingFont}`;
     ctx.fillStyle = effectiveTitleColor;
-    const headlineStartY = kickerY + 34;
-    fitted.lines.forEach((line, idx) => {
+    const headlineStartY = kickerY + kickerGap;
+    const maxHeadlineBottom = textPosition === 'top' ? photoY - 22 : footerY - 30;
+    const maxHeadlineLines = Math.max(
+      1,
+      Math.min(fitted.lines.length, Math.floor((maxHeadlineBottom - headlineStartY) / fitted.lineHeight) || 1)
+    );
+    const drawnHeadlineLines = fitted.lines.slice(0, maxHeadlineLines);
+    drawnHeadlineLines.forEach((line, idx) => {
       ctx.fillText(line, textX, headlineStartY + idx * fitted.lineHeight);
     });
 
-    const dividerY = headlineStartY + fitted.lines.length * fitted.lineHeight + 16;
-    ctx.fillStyle = palette.accent;
-    if (isCentered) {
-      drawRoundedRect(ctx, width / 2 - 40, dividerY, 80, 6, 3);
-    } else {
-      drawRoundedRect(ctx, padX, dividerY, 80, 6, 3);
+    const dividerY = headlineStartY + drawnHeadlineLines.length * fitted.lineHeight + 16;
+    if (dividerY + 8 < maxHeadlineBottom) {
+      ctx.fillStyle = palette.accent;
+      if (isCentered) {
+        drawRoundedRect(ctx, width / 2 - 40, dividerY, 80, 6, 3);
+      } else {
+        drawRoundedRect(ctx, padX, dividerY, 80, 6, 3);
+      }
+      ctx.fill();
     }
-    ctx.fill();
 
     if (bodyLines.length > 0) {
       const bodyStartY = dividerY + 22;
       const maxBottomLimit = textPosition === 'top' ? photoY - 18 : footerY - 26;
       const availableH = Math.max(0, maxBottomLimit - bodyStartY);
-      const allowedLines = Math.max(1, Math.min(bodyLines.length, Math.floor(availableH / bodyLH)));
-      ctx.font = `500 ${bodySize}px ${bodyFont}`;
-      ctx.fillStyle = effectiveBodyColor;
-      bodyLines.slice(0, allowedLines).forEach((line, idx) => {
-        ctx.fillText(line, textX, bodyStartY + idx * bodyLH);
-      });
+      const allowedLines = Math.min(bodyLines.length, Math.floor(availableH / bodyLH));
+      if (allowedLines > 0) {
+        ctx.font = `500 ${bodySize}px ${bodyFont}`;
+        ctx.fillStyle = effectiveBodyColor;
+        bodyLines.slice(0, allowedLines).forEach((line, idx) => {
+          ctx.fillText(line, textX, bodyStartY + idx * bodyLH);
+        });
+      }
     }
   } else if (isFullBgPhoto) {
     // FULL-BLEED CINEMATIC PHOTO LAYOUT: Text block dynamically placed at top, center, or bottom
@@ -1567,19 +1597,22 @@ export function renderCarouselSlideOnCanvas(
     const textX = isCentered ? width / 2 : padX;
     const maxTextW = isCentered ? contentWidth * 0.92 : contentWidth;
 
+    const baseFullHeadline = isCover ? 60 : isCta ? 54 : 50;
     const fitted = computeFittedHeadline(
       renderedHeadline,
       maxTextW,
-      isCover ? 60 : isCta ? 54 : 50,
-      36,
-      4
+      Math.round(baseFullHeadline * scaleMul.headline),
+      Math.round(36 * scaleMul.minHeadlineMul),
+      4 + scaleMul.extraCompactLine
     );
-    const bodySize = aspectRatio === '1:1' ? 27 : 30;
+    const kickerSize = Math.round(22 * scaleMul.kicker);
+    const kickerGap = Math.round(kickerSize * 1.72);
+    const bodySize = Math.round((aspectRatio === '1:1' ? 27 : 30) * scaleMul.body);
     const bodyLH = Math.round(bodySize * 1.44);
     ctx.font = `500 ${bodySize}px ${bodyFont}`;
-    const bodyLines = bodyRaw ? wrapTextLines(ctx, bodyRaw, maxTextW, 4) : [];
+    const bodyLines = bodyRaw ? wrapTextLines(ctx, bodyRaw, maxTextW, 4 + scaleMul.extraCompactLine) : [];
     const textBlockH =
-      38 +
+      kickerGap +
       fitted.lines.length * fitted.lineHeight +
       20 +
       6 +
@@ -1592,14 +1625,14 @@ export function renderCarouselSlideOnCanvas(
         ? Math.max(safeTopY, safeBottomY - textBlockH)
         : Math.max(safeTopY, Math.round(safeTopY + (safeBottomY - safeTopY - textBlockH) / 2));
 
-    ctx.font = `700 22px "JetBrains Mono", monospace`;
+    ctx.font = `700 ${kickerSize}px "JetBrains Mono", monospace`;
     ctx.fillStyle = effectiveAccentColor;
     ctx.textAlign = isCentered ? 'center' : 'left';
     ctx.fillText(kickerText, textX, kickerY);
 
     ctx.font = `${headingWeight} ${fitted.size}px ${headingFont}`;
     ctx.fillStyle = effectiveTitleColor;
-    const headlineStartY = kickerY + 38;
+    const headlineStartY = kickerY + kickerGap;
     fitted.lines.forEach((line, idx) => {
       ctx.fillText(line, textX, headlineStartY + idx * fitted.lineHeight);
     });
@@ -1616,12 +1649,14 @@ export function renderCarouselSlideOnCanvas(
     if (bodyLines.length > 0) {
       const bodyStartY = dividerY + 26;
       const availableH = Math.max(0, footerY - 30 - bodyStartY);
-      const maxLines = Math.max(1, Math.min(bodyLines.length, Math.floor(availableH / bodyLH)));
-      ctx.font = `500 ${bodySize}px ${bodyFont}`;
-      ctx.fillStyle = effectiveBodyColor;
-      bodyLines.slice(0, maxLines).forEach((line, idx) => {
-        ctx.fillText(line, textX, bodyStartY + idx * bodyLH);
-      });
+      const maxLines = Math.min(bodyLines.length, Math.floor(availableH / bodyLH));
+      if (maxLines > 0) {
+        ctx.font = `500 ${bodySize}px ${bodyFont}`;
+        ctx.fillStyle = effectiveBodyColor;
+        bodyLines.slice(0, maxLines).forEach((line, idx) => {
+          ctx.fillText(line, textX, bodyStartY + idx * bodyLH);
+        });
+      }
     }
   } else {
     // PURE EDITORIAL TYPOGRAPHY LAYOUT (no photo) — respects top / center / bottom textPosition
@@ -1629,19 +1664,24 @@ export function renderCarouselSlideOnCanvas(
     const textX = isCentered ? width / 2 : padX;
     const maxTextW = isCentered ? contentWidth * 0.9 : contentWidth;
 
+    const baseTypoHeadline = isCover ? 70 : isCta ? 62 : 56;
     const fitted = computeFittedHeadline(
       renderedHeadline,
       maxTextW,
-      isCover ? 70 : isCta ? 62 : 56,
-      38,
-      4
+      Math.round(baseTypoHeadline * scaleMul.headline),
+      Math.round(38 * scaleMul.minHeadlineMul),
+      4 + scaleMul.extraCompactLine
     );
-    const bodySize = isCover ? 31 : 33;
+    const kickerSize = Math.round(22 * scaleMul.kicker);
+    const kickerGap = Math.round(kickerSize * 1.95);
+    const bodySize = Math.round((isCover ? 31 : 33) * scaleMul.body);
     const bodyLH = Math.round(bodySize * 1.46);
     ctx.font = `500 ${bodySize}px ${bodyFont}`;
-    const bodyLines = bodyRaw ? wrapTextLines(ctx, bodyRaw, maxTextW, isCover ? 4 : 6) : [];
+    const bodyLines = bodyRaw
+      ? wrapTextLines(ctx, bodyRaw, maxTextW, (isCover ? 4 : 6) + scaleMul.extraCompactLine)
+      : [];
     const textBlockH =
-      44 +
+      kickerGap +
       fitted.lines.length * fitted.lineHeight +
       24 +
       7 +
@@ -1662,14 +1702,14 @@ export function renderCarouselSlideOnCanvas(
       ctx.fillText(`0${slideIndex}`, textX, Math.max(safeTopY - 14, kickerY - 96));
     }
 
-    ctx.font = `700 22px "JetBrains Mono", monospace`;
+    ctx.font = `700 ${kickerSize}px "JetBrains Mono", monospace`;
     ctx.fillStyle = palette.accent;
     ctx.textAlign = isCentered ? 'center' : 'left';
     ctx.fillText(kickerText, textX, kickerY);
 
     ctx.font = `${headingWeight} ${fitted.size}px ${headingFont}`;
     ctx.fillStyle = effectiveTitleColor;
-    const headlineStartY = kickerY + 44;
+    const headlineStartY = kickerY + kickerGap;
     fitted.lines.forEach((line, idx) => {
       ctx.fillText(line, textX, headlineStartY + idx * fitted.lineHeight);
     });
@@ -1686,12 +1726,14 @@ export function renderCarouselSlideOnCanvas(
     if (bodyLines.length > 0) {
       const bodyStartY = dividerY + 32;
       const availableH = Math.max(0, footerY - 30 - bodyStartY);
-      const allowedLines = Math.max(1, Math.min(bodyLines.length, Math.floor(availableH / bodyLH)));
-      ctx.font = `500 ${bodySize}px ${bodyFont}`;
-      ctx.fillStyle = effectiveBodyColor;
-      bodyLines.slice(0, allowedLines).forEach((line, idx) => {
-        ctx.fillText(line, textX, bodyStartY + idx * bodyLH);
-      });
+      const allowedLines = Math.min(bodyLines.length, Math.floor(availableH / bodyLH));
+      if (allowedLines > 0) {
+        ctx.font = `500 ${bodySize}px ${bodyFont}`;
+        ctx.fillStyle = effectiveBodyColor;
+        bodyLines.slice(0, allowedLines).forEach((line, idx) => {
+          ctx.fillText(line, textX, bodyStartY + idx * bodyLH);
+        });
+      }
     }
   }
 
