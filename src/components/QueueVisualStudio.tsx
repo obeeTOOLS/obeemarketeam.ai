@@ -31,6 +31,7 @@ import {
   REELS_SAFE_ZONE_METRICS,
   renderCarouselSlideOnCanvas,
   renderPosterOnCanvas,
+  resolveCarouselOverlayColor,
   suggestRatioForChannel,
 } from '../lib/posterRenderer';
 import { MediaVaultModal } from './MediaVaultModal';
@@ -38,7 +39,11 @@ import { PhotoPromptDirectorModal } from './PhotoPromptDirectorModal';
 import { PhotoToVideoPromptModal } from './PhotoToVideoPromptModal';
 import {
   getBrandVisualIdentity,
+  getVisualFontOption,
+  VISUAL_FONT_OPTIONS,
   type BrandBrain,
+  type CarouselOverlayIntensity,
+  type CarouselOverlayTone,
   type CarouselPhotoLayout,
   type CarouselSlideDraft,
   type CarouselTextAlign,
@@ -53,6 +58,7 @@ import {
 interface QueueVisualStudioProps {
   activeBrand: BrandBrain;
   item: ContentQueueItem;
+  onUpdateBrandFontStyle?: (fontStyle: VisualFontStyle) => void;
   onAttachVisual: (imageUrl: string, aspectRatio: ImageAspectRatio) => void;
   onAttachCarousel?: (
     coverUrl: string,
@@ -78,6 +84,7 @@ function isSafeImageSrc(url: string | undefined): boolean {
 export function QueueVisualStudio({
   activeBrand,
   item,
+  onUpdateBrandFontStyle,
   onAttachVisual,
   onAttachCarousel,
   onRemoveVisual,
@@ -132,6 +139,26 @@ export function QueueVisualStudio({
   const logoImgRef = useRef<HTMLImageElement | null>(null);
   const [photoLoadedTick, setPhotoLoadedTick] = useState(0);
   const [logoLoadedTick, setLogoLoadedTick] = useState(0);
+  const [fontLoadedTick, setFontLoadedTick] = useState(0);
+
+  // Ensure selected Google Font is loaded before Canvas renders
+  useEffect(() => {
+    let active = true;
+    const spec = getVisualFontOption(fontStyle).canvasLoadSpec;
+    if (typeof document !== 'undefined' && document.fonts?.load) {
+      document.fonts
+        .load(spec)
+        .then(() => {
+          if (active) setFontLoadedTick((t) => t + 1);
+        })
+        .catch(() => {
+          // ignore font loader errors
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [fontStyle]);
 
   // Sync defaults when user selects another queue item or updates client visual guideline
   useEffect(() => {
@@ -217,6 +244,7 @@ export function QueueVisualStudio({
     item.channel,
     photoLoadedTick,
     logoLoadedTick,
+    fontLoadedTick,
     reelsSafeZone,
   ]);
 
@@ -262,6 +290,7 @@ export function QueueVisualStudio({
     activeBrand,
     brandVisual,
     logoLoadedTick,
+    fontLoadedTick,
   ]);
 
   function resizePhotoFileToDataUrl(file: File, maxDim = 1600): Promise<string> {
@@ -386,6 +415,9 @@ export function QueueVisualStudio({
         photoFocusY: prev[idx]?.photoFocusY,
         textPosition: prev[idx]?.textPosition,
         textAlign: prev[idx]?.textAlign,
+        overlayTone: prev[idx]?.overlayTone,
+        overlayCustomColor: prev[idx]?.overlayCustomColor,
+        overlayIntensity: prev[idx]?.overlayIntensity,
       }));
     });
     setActiveSlideIndex(0);
@@ -404,6 +436,9 @@ export function QueueVisualStudio({
         | 'photoFocusY'
         | 'textPosition'
         | 'textAlign'
+        | 'overlayTone'
+        | 'overlayCustomColor'
+        | 'overlayIntensity'
       >
     >
   ) {
@@ -498,9 +533,24 @@ export function QueueVisualStudio({
         photoDataUrl: sourceSlide.photoDataUrl,
         photoLayout: sourceSlide.photoLayout ?? 'split-top',
         photoFocusY: sourceSlide.photoFocusY ?? 35,
+        overlayTone: sourceSlide.overlayTone,
+        overlayCustomColor: sourceSlide.overlayCustomColor,
+        overlayIntensity: sourceSlide.overlayIntensity,
       }))
     );
-    onNotify('Foto & gaya tampilan berhasil diterapkan ke seluruh slide carousel.');
+    onNotify('Foto, gaya tampilan & gradasi berhasil diterapkan ke seluruh slide carousel.');
+  }
+
+  function handleApplyOverlayToAllSlides(sourceSlide: CarouselSlideDraft) {
+    setCarouselSlides((prev) =>
+      prev.map((s) => ({
+        ...s,
+        overlayTone: sourceSlide.overlayTone ?? 'brand-accent',
+        overlayCustomColor: sourceSlide.overlayCustomColor,
+        overlayIntensity: sourceSlide.overlayIntensity ?? 'medium',
+      }))
+    );
+    onNotify('Warna & kepekatan gradasi diterapkan seragam ke seluruh slide carousel.');
   }
 
   async function handleOptimizeCarouselCopyWithAi() {
@@ -526,6 +576,9 @@ export function QueueVisualStudio({
             photoFocusY: prev[idx]?.photoFocusY,
             textPosition: prev[idx]?.textPosition,
             textAlign: prev[idx]?.textAlign,
+            overlayTone: prev[idx]?.overlayTone,
+            overlayCustomColor: prev[idx]?.overlayCustomColor,
+            overlayIntensity: prev[idx]?.overlayIntensity,
           }))
         );
         setActiveSlideIndex(0);
@@ -1013,9 +1066,11 @@ export function QueueVisualStudio({
                     onChange={(e) => setFontStyle(e.target.value as VisualFontStyle)}
                     className="w-full h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
                   >
-                    <option value="modern-sans">Modern Clean Sans</option>
-                    <option value="editorial-serif">Editorial Serif</option>
-                    <option value="bold-promo">Bold Promo (Kapital)</option>
+                    {VISUAL_FONT_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -1322,6 +1377,36 @@ export function QueueVisualStudio({
                     <option value="bold-split">Bold Split</option>
                   </select>
                 </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-semibold text-[#475569]">Font:</span>
+                  <select
+                    aria-label="Jenis font carousel"
+                    value={fontStyle}
+                    onChange={(e) => setFontStyle(e.target.value as VisualFontStyle)}
+                    className="h-7 px-2 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] rounded-md"
+                  >
+                    {VISUAL_FONT_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.shortLabel}
+                      </option>
+                    ))}
+                  </select>
+                  {onUpdateBrandFontStyle && fontStyle !== brandVisual.fontStyle && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUpdateBrandFontStyle(fontStyle);
+                        onNotify(
+                          `Font "${getVisualFontOption(fontStyle).shortLabel}" disimpan sebagai default Brand Brain ${activeBrand.brandName}.`
+                        );
+                      }}
+                      className="h-7 px-2 text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] border border-[#1A7A62]/30 rounded-md whitespace-nowrap"
+                    >
+                      Jadikan Default Brand
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -1374,6 +1459,9 @@ export function QueueVisualStudio({
                         photoFocusY: prev[i]?.photoFocusY,
                         textPosition: prev[i]?.textPosition,
                         textAlign: prev[i]?.textAlign,
+                        overlayTone: prev[i]?.overlayTone,
+                        overlayCustomColor: prev[i]?.overlayCustomColor,
+                        overlayIntensity: prev[i]?.overlayIntensity,
                       }));
                     });
                     setActiveSlideIndex(0);
@@ -1539,62 +1627,193 @@ export function QueueVisualStudio({
                     </div>
 
                     {selectedSlide.photoDataUrl ? (
-                      <div className="flex flex-wrap items-center justify-between gap-3 pt-1.5 border-t border-[#E6DFD5] text-xs">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[#475569] font-semibold">Gaya Foto:</span>
-                          {(
-                            [
-                              { id: 'split-top', label: 'Foto Jernih (Split)' },
-                              { id: 'full-bg', label: 'Latar Penuh (Sinematik)' },
-                            ] as Array<{ id: CarouselPhotoLayout; label: string }>
-                          ).map((opt) => {
-                            const active = (selectedSlide.photoLayout ?? 'split-top') === opt.id;
-                            return (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                onClick={() =>
-                                  handleUpdateCarouselSlide(safeIdx, { photoLayout: opt.id })
-                                }
-                                className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors ${
-                                  active
-                                    ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
-                                    : 'bg-white text-[#162A47] border-[#DDD4C7]'
-                                }`}
-                              >
-                                {opt.label}
-                              </button>
-                            );
-                          })}
+                      <div className="space-y-2.5 pt-2 border-t border-[#E6DFD5] text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[#475569] font-semibold">Gaya Foto:</span>
+                            {(
+                              [
+                                { id: 'split-top', label: 'Foto Jernih (Split)' },
+                                { id: 'full-bg', label: 'Latar Penuh (Sinematik)' },
+                              ] as Array<{ id: CarouselPhotoLayout; label: string }>
+                            ).map((opt) => {
+                              const active = (selectedSlide.photoLayout ?? 'split-top') === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateCarouselSlide(safeIdx, { photoLayout: opt.id })
+                                  }
+                                  className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors ${
+                                    active
+                                      ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
+                                      : 'bg-white text-[#162A47] border-[#DDD4C7]'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <div className="flex items-center gap-1">
+                            <span className="text-[#475569] font-semibold">Fokus Crop:</span>
+                            {[
+                              { val: 15, label: 'Atas' },
+                              { val: 45, label: 'Tengah' },
+                              { val: 82, label: 'Bawah' },
+                            ].map((pos) => {
+                              const currentFocus = selectedSlide.photoFocusY ?? 35;
+                              const active = Math.abs(currentFocus - pos.val) <= 18;
+                              return (
+                                <button
+                                  key={pos.label}
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateCarouselSlide(safeIdx, { photoFocusY: pos.val })
+                                  }
+                                  className={`h-7 px-2 text-[11px] font-semibold rounded-md border transition-colors ${
+                                    active
+                                      ? 'bg-[#162A47] text-white border-[#162A47]'
+                                      : 'bg-white text-[#475569] border-[#DDD4C7]'
+                                  }`}
+                                >
+                                  {pos.label}
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
 
-                        <div className="flex items-center gap-1">
-                          <span className="text-[#475569] font-semibold">Fokus Crop:</span>
-                          {[
-                            { val: 15, label: 'Atas' },
-                            { val: 45, label: 'Tengah' },
-                            { val: 82, label: 'Bawah' },
-                          ].map((pos) => {
-                            const currentFocus = selectedSlide.photoFocusY ?? 35;
-                            const active = Math.abs(currentFocus - pos.val) <= 18;
-                            return (
-                              <button
-                                key={pos.label}
-                                type="button"
-                                onClick={() =>
-                                  handleUpdateCarouselSlide(safeIdx, { photoFocusY: pos.val })
-                                }
-                                className={`h-7 px-2 text-[11px] font-semibold rounded-md border transition-colors ${
-                                  active
-                                    ? 'bg-[#162A47] text-white border-[#162A47]'
-                                    : 'bg-white text-[#475569] border-[#DDD4C7]'
-                                }`}
-                              >
-                                {pos.label}
-                              </button>
-                            );
-                          })}
-                        </div>
+                        {/* Brand-Aware Gradient Overlay Controls for Latar Penuh (Sinematik) */}
+                        {(selectedSlide.photoLayout ?? 'split-top') === 'full-bg' && (() => {
+                          const currentTone: CarouselOverlayTone =
+                            selectedSlide.overlayTone ?? 'brand-accent';
+                          const currentIntensity: CarouselOverlayIntensity =
+                            selectedSlide.overlayIntensity ?? 'medium';
+                          const resolvedBrandAccentHex = resolveCarouselOverlayColor(
+                            activeBrand,
+                            'brand-accent'
+                          );
+                          const resolvedBrandLightHex = resolveCarouselOverlayColor(
+                            activeBrand,
+                            'brand-light'
+                          );
+                          const activeCustomHex =
+                            selectedSlide.overlayCustomColor || resolvedBrandAccentHex;
+
+                          return (
+                            <div className="p-2.5 bg-white border border-[#E6DFD5] rounded-lg space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[#475569] font-semibold">
+                                    Warna Gradasi:
+                                  </span>
+                                  {(
+                                    [
+                                      {
+                                        id: 'brand-accent',
+                                        label: `Aksen Brand (${resolvedBrandAccentHex})`,
+                                      },
+                                      {
+                                        id: 'brand-light',
+                                        label: `Terang Brand (${resolvedBrandLightHex})`,
+                                      },
+                                      { id: 'dark-cinematic', label: 'Gelap Netral' },
+                                      { id: 'custom', label: 'Custom' },
+                                    ] as Array<{ id: CarouselOverlayTone; label: string }>
+                                  ).map((toneOpt) => {
+                                    const active = currentTone === toneOpt.id;
+                                    return (
+                                      <button
+                                        key={toneOpt.id}
+                                        type="button"
+                                        onClick={() =>
+                                          handleUpdateCarouselSlide(safeIdx, {
+                                            overlayTone: toneOpt.id,
+                                            overlayCustomColor:
+                                              toneOpt.id === 'custom'
+                                                ? activeCustomHex
+                                                : selectedSlide.overlayCustomColor,
+                                          })
+                                        }
+                                        className={`h-7 px-2 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                                          active
+                                            ? 'bg-[#162A47] text-white border-[#162A47]'
+                                            : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
+                                        }`}
+                                      >
+                                        {toneOpt.label}
+                                      </button>
+                                    );
+                                  })}
+
+                                  {currentTone === 'custom' && (
+                                    <label className="inline-flex items-center gap-1.5 h-7 px-2 bg-[#FAF6F0] border border-[#DDD4C7] rounded-md cursor-pointer">
+                                      <input
+                                        type="color"
+                                        aria-label="Pilih warna gradasi custom"
+                                        value={activeCustomHex}
+                                        onChange={(e) =>
+                                          handleUpdateCarouselSlide(safeIdx, {
+                                            overlayTone: 'custom',
+                                            overlayCustomColor: e.target.value.toUpperCase(),
+                                          })
+                                        }
+                                        className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer p-0"
+                                      />
+                                      <span className="font-mono text-[11px] text-[#162A47]">
+                                        {activeCustomHex}
+                                      </span>
+                                    </label>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#F0EAE0]">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-[#475569] font-semibold">Kepekatan:</span>
+                                  {(
+                                    [
+                                      { id: 'soft', label: 'Tipis' },
+                                      { id: 'medium', label: 'Sedang' },
+                                      { id: 'strong', label: 'Pekat' },
+                                    ] as Array<{ id: CarouselOverlayIntensity; label: string }>
+                                  ).map((lvl) => {
+                                    const active = currentIntensity === lvl.id;
+                                    return (
+                                      <button
+                                        key={lvl.id}
+                                        type="button"
+                                        onClick={() =>
+                                          handleUpdateCarouselSlide(safeIdx, {
+                                            overlayIntensity: lvl.id,
+                                          })
+                                        }
+                                        className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors ${
+                                          active
+                                            ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
+                                            : 'bg-white text-[#475569] border-[#DDD4C7]'
+                                        }`}
+                                      >
+                                        {lvl.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleApplyOverlayToAllSlides(selectedSlide)}
+                                  className="h-7 px-2.5 text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-md whitespace-nowrap"
+                                >
+                                  Terapkan Gradasi ke Semua Slide
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </div>
                     ) : (
                       <p className="text-[11px] text-[#64748B]">

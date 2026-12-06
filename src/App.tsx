@@ -1473,6 +1473,7 @@ export default function App() {
             brands={brands}
             activeBrand={activeBrand}
             onSelectBrand={(id) => handleSelectBrand(id, false)}
+            onSaveBrand={handleSaveBrand}
             campaigns={campaigns}
             items={queueItems}
             workspaceRole={activeWorkspaceRole}

@@ -36,8 +36,10 @@ import {
   DEFAULT_PERSONAL_BRAND_PROFILE,
   getBrandVisualIdentity,
   getPersonalBrandProfile,
+  getVisualFontOption,
   isPersonalBrand,
   sanitizeHexColor,
+  VISUAL_FONT_OPTIONS,
   type BrandBrain,
   type BrandCharacterAsset,
   type BrandDocumentIngestResult,
@@ -238,9 +240,7 @@ function resizeReferenceScreenshotFile(file: File): Promise<string> {
 }
 
 function labelFontStyle(style: VisualFontStyle): string {
-  if (style === 'editorial-serif') return 'Editorial Serif';
-  if (style === 'bold-promo') return 'Bold Promo';
-  return 'Modern Sans';
+  return getVisualFontOption(style).shortLabel;
 }
 
 function labelLayoutStyle(style: VisualLayoutStyle): string {
@@ -2692,11 +2692,11 @@ export function BrandBrainView({
                       }
                       className="w-full h-10 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
                     >
-                      <option value="modern-sans">Modern Clean Sans (SaaS, Edukasi, Umum)</option>
-                      <option value="editorial-serif">
-                        Editorial Serif (Botani, Skincare, Premium)
-                      </option>
-                      <option value="bold-promo">Bold Promo Tegas (Diskon, Retail, F&amp;B)</option>
+                      {VISUAL_FONT_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
 
@@ -2834,10 +2834,7 @@ export function BrandBrainView({
                   const pCtaText = getPreviewContrastText(pAccent);
                   const isMinimal = visualIdentity.layoutStyle === 'minimal-frame';
                   const isBoldSplit = visualIdentity.layoutStyle === 'bold-split';
-                  const headingFontFamily =
-                    visualIdentity.fontStyle === 'editorial-serif'
-                      ? '"Playfair Display", Georgia, serif'
-                      : '"Plus Jakarta Sans", system-ui, sans-serif';
+                  const headingFontFamily = getVisualFontOption(visualIdentity.fontStyle).headingFamily;
 
                   return (
                     <div
@@ -2925,7 +2922,10 @@ export function BrandBrainView({
                         >
                           <div
                             className={`text-lg leading-tight font-bold ${
-                              visualIdentity.fontStyle === 'bold-promo' ? 'uppercase tracking-tight' : ''
+                              visualIdentity.fontStyle === 'bold-promo' ||
+                              visualIdentity.fontStyle === 'cinema-condensed'
+                                ? 'uppercase tracking-tight'
+                                : ''
                             }`}
                             style={{ fontFamily: headingFontFamily }}
                           >

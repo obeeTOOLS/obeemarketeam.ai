@@ -38,7 +38,98 @@ export type AgentKey =
 
 export type StepStatus = 'idle' | 'running' | 'done' | 'error';
 
-export type VisualFontStyle = 'modern-sans' | 'editorial-serif' | 'bold-promo';
+export type VisualFontStyle =
+  | 'modern-sans'
+  | 'editorial-serif'
+  | 'editorial-soft'
+  | 'bold-promo'
+  | 'tech-modern'
+  | 'cinema-condensed';
+
+export interface VisualFontOption {
+  id: VisualFontStyle;
+  label: string;
+  shortLabel: string;
+  description: string;
+  headingFamily: string;
+  bodyFamily: string;
+  canvasLoadSpec: string;
+}
+
+export const VISUAL_FONT_OPTIONS: VisualFontOption[] = [
+  {
+    id: 'editorial-serif',
+    label: 'Editorial Klasik (Playfair Display)',
+    shortLabel: 'Playfair (Editorial)',
+    description: 'Elegan, majalah, personal brand & studio kreatif',
+    headingFamily: '"Playfair Display", Georgia, serif',
+    bodyFamily: '"Plus Jakarta Sans", system-ui, sans-serif',
+    canvasLoadSpec: '700 48px "Playfair Display"',
+  },
+  {
+    id: 'editorial-soft',
+    label: 'Editorial Hangat (Lora Serif)',
+    shortLabel: 'Lora (Hangat)',
+    description: 'Serif modern lebih lembut, nyaman untuk slide storytelling',
+    headingFamily: '"Lora", Georgia, serif',
+    bodyFamily: '"Public Sans", system-ui, sans-serif',
+    canvasLoadSpec: '700 48px "Lora"',
+  },
+  {
+    id: 'modern-sans',
+    label: 'Modern Clean (Plus Jakarta Sans)',
+    shortLabel: 'Jakarta Sans (Clean)',
+    description: 'Bersih, rapi & serbaguna untuk SaaS, edukasi, B2B',
+    headingFamily: '"Plus Jakarta Sans", system-ui, sans-serif',
+    bodyFamily: '"Public Sans", system-ui, sans-serif',
+    canvasLoadSpec: '800 48px "Plus Jakarta Sans"',
+  },
+  {
+    id: 'bold-promo',
+    label: 'Bold Impact (Montserrat ExtraBold)',
+    shortLabel: 'Montserrat (Bold)',
+    description: 'Tegas kapital untuk promo, retail, F&B & hook kuat',
+    headingFamily: '"Montserrat", "Plus Jakarta Sans", system-ui, sans-serif',
+    bodyFamily: '"Plus Jakarta Sans", system-ui, sans-serif',
+    canvasLoadSpec: '800 48px "Montserrat"',
+  },
+  {
+    id: 'tech-modern',
+    label: 'Tech Modern (Space Grotesk)',
+    shortLabel: 'Space Grotesk (Tech)',
+    description: 'Kontemporer & tegas untuk AI, desain & kreator digital',
+    headingFamily: '"Space Grotesk", "Plus Jakarta Sans", system-ui, sans-serif',
+    bodyFamily: '"Plus Jakarta Sans", system-ui, sans-serif',
+    canvasLoadSpec: '700 48px "Space Grotesk"',
+  },
+  {
+    id: 'cinema-condensed',
+    label: 'Poster Sinematik (Oswald Condensed)',
+    shortLabel: 'Oswald (Poster)',
+    description: 'Tegak condensed untuk Cover Hook ala majalah & film',
+    headingFamily: '"Oswald", "Plus Jakarta Sans", system-ui, sans-serif',
+    bodyFamily: '"Public Sans", system-ui, sans-serif',
+    canvasLoadSpec: '700 48px "Oswald"',
+  },
+];
+
+export function isValidVisualFontStyle(val: unknown): val is VisualFontStyle {
+  return (
+    val === 'modern-sans' ||
+    val === 'editorial-serif' ||
+    val === 'editorial-soft' ||
+    val === 'bold-promo' ||
+    val === 'tech-modern' ||
+    val === 'cinema-condensed'
+  );
+}
+
+export function getVisualFontOption(fontStyle: VisualFontStyle): VisualFontOption {
+  return (
+    VISUAL_FONT_OPTIONS.find((opt) => opt.id === fontStyle) ??
+    VISUAL_FONT_OPTIONS.find((opt) => opt.id === 'modern-sans')!
+  );
+}
 
 export type VisualLayoutStyle = 'editorial-card' | 'minimal-frame' | 'bold-split';
 
@@ -197,12 +288,9 @@ export function sanitizeLogoDataUrl(value: string | undefined): string | undefin
 
 export function getBrandVisualIdentity(brand?: BrandBrain): BrandVisualIdentity {
   const raw = brand?.visualIdentity;
-  const fontStyle: VisualFontStyle =
-    raw?.fontStyle === 'editorial-serif' ||
-    raw?.fontStyle === 'bold-promo' ||
-    raw?.fontStyle === 'modern-sans'
-      ? raw.fontStyle
-      : DEFAULT_BRAND_VISUAL_IDENTITY.fontStyle;
+  const fontStyle: VisualFontStyle = isValidVisualFontStyle(raw?.fontStyle)
+    ? raw.fontStyle
+    : DEFAULT_BRAND_VISUAL_IDENTITY.fontStyle;
   const layoutStyle: VisualLayoutStyle =
     raw?.layoutStyle === 'minimal-frame' ||
     raw?.layoutStyle === 'bold-split' ||
@@ -741,6 +829,8 @@ export interface OrganicRehookOutput {
 export type CarouselPhotoLayout = 'split-top' | 'full-bg';
 export type CarouselTextPosition = 'top' | 'center' | 'bottom';
 export type CarouselTextAlign = 'left' | 'center';
+export type CarouselOverlayTone = 'brand-accent' | 'brand-light' | 'dark-cinematic' | 'custom';
+export type CarouselOverlayIntensity = 'soft' | 'medium' | 'strong';
 
 export interface CarouselSlideDraft {
   id: string;
@@ -753,6 +843,9 @@ export interface CarouselSlideDraft {
   photoFocusY?: number;
   textPosition?: CarouselTextPosition;
   textAlign?: CarouselTextAlign;
+  overlayTone?: CarouselOverlayTone;
+  overlayCustomColor?: string;
+  overlayIntensity?: CarouselOverlayIntensity;
 }
 
 export interface InstagramUserTag {

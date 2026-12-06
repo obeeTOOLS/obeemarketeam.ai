@@ -15,6 +15,7 @@ import {
 import { useRef, useState, type ChangeEvent } from 'react';
 import { requestBrandDocumentIngest } from '../lib/apiClient';
 import {
+  getVisualFontOption,
   sanitizeHexColor,
   type BrandBrain,
   type BrandDocumentIngestResult,
@@ -36,9 +37,7 @@ function categoryLabel(category: BrandKnowledgeDocCategory): string {
 }
 
 function fontLabel(style: VisualFontStyle): string {
-  if (style === 'editorial-serif') return 'Editorial Serif';
-  if (style === 'bold-promo') return 'Bold Promo';
-  return 'Modern Sans';
+  return getVisualFontOption(style).shortLabel;
 }
 
 function layoutLabel(style: VisualLayoutStyle): string {

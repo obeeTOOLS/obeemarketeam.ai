@@ -45,6 +45,7 @@ import {
   extractScheduledTimeFromString,
   formatScheduledCountdown,
   formatVideoDuration,
+  getBrandVisualIdentity,
   normalizeScheduledTime,
   resolveVideoPublishTargets,
   type ApprovalState,
@@ -79,6 +80,7 @@ interface ContentQueueViewProps {
   brands: BrandBrain[];
   activeBrand: BrandBrain;
   onSelectBrand: (id: string) => void;
+  onSaveBrand?: (brand: BrandBrain) => void;
   campaigns: CampaignKit[];
   items: ContentQueueItem[];
   workspaceRole?: WorkspaceRole;
@@ -157,6 +159,7 @@ export function ContentQueueView({
   brands,
   activeBrand,
   onSelectBrand,
+  onSaveBrand,
   campaigns,
   items,
   workspaceRole = 'owner',
@@ -1946,6 +1949,21 @@ export function ContentQueueView({
             <QueueVisualStudio
               activeBrand={selectedItemBrand}
               item={selectedItem}
+              onUpdateBrandFontStyle={
+                onSaveBrand && !isViewer
+                  ? (nextFontStyle) => {
+                      const currentVisual = getBrandVisualIdentity(selectedItemBrand);
+                      onSaveBrand({
+                        ...selectedItemBrand,
+                        visualIdentity: {
+                          ...currentVisual,
+                          fontStyle: nextFontStyle,
+                        },
+                        updatedAt: new Date().toISOString(),
+                      });
+                    }
+                  : undefined
+              }
               onAttachVisual={(imageUrl, imageAspectRatio) =>
                 onUpdateItem({
                   ...selectedItem,
