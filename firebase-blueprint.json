@@ -715,6 +715,19 @@
           "type": "string",
           "maxLength": 300
         },
+        "activeScriptId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Currently open script/topic ID from the filming playlist."
+        },
+        "playlistItems": {
+          "type": "array",
+          "description": "Bounded list (max 30) of lightweight shooting-ready topic summaries ({ id, title, subtitle, status }) for remote topic switching."
+        },
+        "recordedIds": {
+          "type": "array",
+          "description": "Bounded list (max 30) of script IDs marked as take-completed during the current filming session."
+        },
         "active": {
           "type": "boolean"
         },
@@ -776,12 +789,14 @@
             "toggle_mirror",
             "toggle_cues",
             "toggle_countdown",
-            "toggle_focus"
+            "toggle_focus",
+            "switch_script",
+            "toggle_recorded"
           ]
         },
         "commandValue": {
           "type": "string",
-          "maxLength": 64
+          "maxLength": 128
         },
         "createdAt": {
           "type": "string",
@@ -796,6 +811,9 @@
         "id",
         "ownerId",
         "scriptTitle",
+        "activeScriptId",
+        "playlistItems",
+        "recordedIds",
         "active",
         "isPlaying",
         "countdown",

@@ -2759,31 +2759,51 @@ export function ContentQueueView({
         )}
       </section>
 
-      {teleprompterItem && (
-        <TeleprompterModal
-          title={teleprompterItem.title}
-          subtitle={`${teleprompterItem.brandName} · ${teleprompterItem.channel}`}
-          scriptText={teleprompterItem.body}
-          brand={
-            brands.find(
-              (b) => b.brandName.toLowerCase() === teleprompterItem.brandName.toLowerCase()
-            ) ?? activeBrand
-          }
-          initialTab={teleprompterInitialTab}
-          onSaveScript={(updatedScript) => {
-            const updated: ContentQueueItem = {
-              ...teleprompterItem,
-              body: updatedScript,
-              revisionCount: teleprompterItem.revisionCount + 1,
-              updatedAt: new Date().toISOString(),
-            };
-            onUpdateItem(updated);
-            setTeleprompterItem(updated);
-            onNotify('Perubahan naskah dari Teleprompter otomatis tersimpan ke Content Queue.');
-          }}
-          onClose={() => setTeleprompterItem(null)}
-        />
-      )}
+      {teleprompterItem && (() => {
+        const baseList = filteredItems.some((it) => it.id === teleprompterItem.id)
+          ? filteredItems
+          : [teleprompterItem, ...filteredItems];
+        const teleprompterPlaylist = baseList.slice(0, 30).map((it) => ({
+          id: it.id,
+          title: it.title,
+          subtitle: `${it.brandName} · ${it.channel}`,
+          status: it.status,
+        }));
+
+        return (
+          <TeleprompterModal
+            title={teleprompterItem.title}
+            subtitle={`${teleprompterItem.brandName} · ${teleprompterItem.channel}`}
+            scriptText={teleprompterItem.body}
+            brand={
+              brands.find(
+                (b) => b.brandName.toLowerCase() === teleprompterItem.brandName.toLowerCase()
+              ) ?? activeBrand
+            }
+            initialTab={teleprompterInitialTab}
+            activeScriptId={teleprompterItem.id}
+            playlistItems={teleprompterPlaylist}
+            onSelectPlaylistItem={(nextId) => {
+              const found = items.find((it) => it.id === nextId);
+              if (found) {
+                setTeleprompterItem(found);
+              }
+            }}
+            onSaveScript={(updatedScript) => {
+              const updated: ContentQueueItem = {
+                ...teleprompterItem,
+                body: updatedScript,
+                revisionCount: teleprompterItem.revisionCount + 1,
+                updatedAt: new Date().toISOString(),
+              };
+              onUpdateItem(updated);
+              setTeleprompterItem(updated);
+              onNotify('Perubahan naskah dari Teleprompter otomatis tersimpan ke Content Queue.');
+            }}
+            onClose={() => setTeleprompterItem(null)}
+          />
+        );
+      })()}
 
       {repurposeItem && (
         <RepurposeModal

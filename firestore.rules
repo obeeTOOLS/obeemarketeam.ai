@@ -508,6 +508,9 @@ service cloud.firestore {
           'id',
           'ownerId',
           'scriptTitle',
+          'activeScriptId',
+          'playlistItems',
+          'recordedIds',
           'active',
           'isPlaying',
           'countdown',
@@ -531,6 +534,9 @@ service cloud.firestore {
           'id',
           'ownerId',
           'scriptTitle',
+          'activeScriptId',
+          'playlistItems',
+          'recordedIds',
           'active',
           'isPlaying',
           'countdown',
@@ -555,6 +561,13 @@ service cloud.firestore {
         && isValidId(data.ownerId)
         && data.ownerId == userId
         && data.scriptTitle is string && data.scriptTitle.size() <= 300
+        && data.activeScriptId is string && data.activeScriptId.size() <= 128
+        && data.playlistItems is list
+        && data.playlistItems.size() <= 30
+        && (data.playlistItems.size() == 0 || data.playlistItems[0] is map)
+        && data.recordedIds is list
+        && data.recordedIds.size() <= 30
+        && (data.recordedIds.size() == 0 || (data.recordedIds[0] is string && data.recordedIds[0].size() <= 128))
         && data.active is bool
         && data.isPlaying is bool
         && data.countdown is number && data.countdown >= -1 && data.countdown <= 10
@@ -583,9 +596,11 @@ service cloud.firestore {
           'toggle_mirror',
           'toggle_cues',
           'toggle_countdown',
-          'toggle_focus'
+          'toggle_focus',
+          'switch_script',
+          'toggle_recorded'
         ]
-        && data.commandValue is string && data.commandValue.size() <= 64
+        && data.commandValue is string && data.commandValue.size() <= 128
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -1042,9 +1057,12 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && workspaceExists(userId)
           && (
-            // Action 1: Host Tablet State Sync (play/pause, speed, font, align, focus, throttled progress)
+            // Action 1: Host Tablet State Sync (play/pause, speed, font, align, focus, playlist, recordedIds, throttled progress)
             incoming().diff(existing()).affectedKeys().hasOnly([
               'scriptTitle',
+              'activeScriptId',
+              'playlistItems',
+              'recordedIds',
               'active',
               'isPlaying',
               'countdown',

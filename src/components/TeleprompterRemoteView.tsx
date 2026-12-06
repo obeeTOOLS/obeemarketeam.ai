@@ -5,10 +5,15 @@ import {
   AlignRight,
   ArrowDown,
   ArrowUp,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Circle,
   Eye,
   EyeOff,
   FlipHorizontal2,
   Link2,
+  ListVideo,
   Loader2,
   LogIn,
   Maximize2,
@@ -25,7 +30,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   connectRemoteController,
   extractShortCode,
@@ -58,6 +63,8 @@ const MIN_FONT = 26;
 const MAX_FONT = 68;
 const FONT_STEP = 4;
 
+const SHOOTING_READY_STATUSES = new Set(['In Production', 'Approved', 'Scheduled']);
+
 function triggerHaptic(ms = 14) {
   try {
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
@@ -66,6 +73,14 @@ function triggerHaptic(ms = 14) {
   } catch {
     // ignore unsupported vibration API
   }
+}
+
+function getStatusBadgeStyle(status: string): string {
+  if (status === 'Approved') return 'bg-[#1A7A62]/25 text-[#5EEAD4] border-[#1A7A62]/50';
+  if (status === 'In Production') return 'bg-[#E87D1E]/25 text-[#FBBF24] border-[#E87D1E]/50';
+  if (status === 'Scheduled') return 'bg-[#2563EB]/25 text-[#93C5FD] border-[#2563EB]/50';
+  if (status === 'Published') return 'bg-white/10 text-slate-300 border-white/15';
+  return 'bg-white/5 text-slate-400 border-white/10';
 }
 
 export function TeleprompterRemoteView({
@@ -89,6 +104,8 @@ export function TeleprompterRemoteView({
   const [manualInput, setManualInput] = useState('');
   const [discoveredSessions, setDiscoveredSessions] = useState<TeleprompterRemoteSession[]>([]);
   const [loadingDiscovery, setLoadingDiscovery] = useState(false);
+  const [playlistOpen, setPlaylistOpen] = useState(false);
+  const [playlistFilter, setPlaylistFilter] = useState<'ready' | 'all'>('all');
 
   const handshakeDoneRef = useRef<string | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
@@ -165,6 +182,27 @@ export function TeleprompterRemoteView({
     return () => unsubscribe();
   }, [isSignedIn, isVerified, target]);
 
+  const recordedSet = useMemo(
+    () => new Set(session?.recordedIds ?? []),
+    [session?.recordedIds]
+  );
+
+  const readyCount = useMemo(
+    () =>
+      (session?.playlistItems ?? []).filter((item) =>
+        SHOOTING_READY_STATUSES.has(item.status)
+      ).length,
+    [session?.playlistItems]
+  );
+
+  const visiblePlaylistItems = useMemo(() => {
+    const all = session?.playlistItems ?? [];
+    if (playlistFilter === 'all' || readyCount === 0) return all;
+    return all.filter(
+      (item) => SHOOTING_READY_STATUSES.has(item.status) || item.id === session?.activeScriptId
+    );
+  }, [session?.playlistItems, session?.activeScriptId, playlistFilter, readyCount]);
+
   function flashFeedback(label: string) {
     setFeedbackLabel(label);
     if (feedbackTimerRef.current !== null) {
@@ -172,7 +210,7 @@ export function TeleprompterRemoteView({
     }
     feedbackTimerRef.current = window.setTimeout(() => {
       setFeedbackLabel(null);
-    }, 1100);
+    }, 1300);
   }
 
   async function dispatchCommand(
@@ -321,7 +359,7 @@ export function TeleprompterRemoteView({
               <div className="space-y-1">
                 <div className="font-bold text-white">Sesi Remote di Tablet Telah Ditutup</div>
                 <p className="text-slate-300 leading-relaxed">
-                  Scan QR baru dari tombol <strong>Remote</strong> di Teleprompter Tablet, atau pilih sesi aktif di bawah ini.
+                  Scan QR baru dari tombol <strong>Remote HP</strong> di Teleprompter Tablet, atau pilih sesi aktif di bawah ini.
                 </p>
               </div>
             </div>
@@ -333,7 +371,6 @@ export function TeleprompterRemoteView({
             </div>
           )}
 
-          {/* Active sessions auto-discovered in same account */}
           <section className="bg-[#0F1B2E] border border-white/10 rounded-2xl p-4 space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300">
@@ -383,12 +420,11 @@ export function TeleprompterRemoteView({
             ) : (
               <p className="text-xs text-slate-400 leading-relaxed py-2">
                 Belum ada sesi Remote aktif. Di Tablet, buka Teleprompter lalu klik tombol{' '}
-                <strong className="text-white">Remote</strong>.
+                <strong className="text-white">Remote HP</strong>.
               </p>
             )}
           </section>
 
-          {/* Manual code / link connect */}
           <form
             onSubmit={handleManualConnect}
             className="bg-[#0F1B2E] border border-white/10 rounded-2xl p-4 space-y-3"
@@ -435,10 +471,23 @@ export function TeleprompterRemoteView({
     );
   }
 
-  // Screen 4: LIVE 1-THUMB ANTI-GLARE REMOTE CONTROLLER
+  // Screen 4: LIVE 1-THUMB ANTI-GLARE REMOTE CONTROLLER + BATCH FILMING PLAYLIST
   const isCountingDown = session.countdown >= 0;
   const currentSpeed = Number(session.speed.toFixed(1));
   const currentFont = Math.round(session.fontSize);
+
+  const navList = visiblePlaylistItems.length > 0 ? visiblePlaylistItems : session.playlistItems;
+  const hasPlaylist = session.playlistItems.length > 1;
+  const currentIndex = navList.findIndex((item) => item.id === session.activeScriptId);
+  const prevItem = currentIndex > 0 ? navList[currentIndex - 1] : null;
+  const nextItem =
+    currentIndex >= 0 && currentIndex < navList.length - 1 ? navList[currentIndex + 1] : null;
+  const isCurrentRecorded = Boolean(
+    session.activeScriptId && recordedSet.has(session.activeScriptId)
+  );
+  const recordedCountInPlaylist = session.playlistItems.filter((it) =>
+    recordedSet.has(it.id)
+  ).length;
 
   return (
     <div className="min-h-dvh bg-[#070C15] text-white flex flex-col select-none">
@@ -448,8 +497,13 @@ export function TeleprompterRemoteView({
           <div className="min-w-0 flex items-center gap-2.5">
             <span className="w-2.5 h-2.5 rounded-full bg-[#34D399] shrink-0 animate-pulse" />
             <div className="min-w-0">
-              <div className="text-xs font-bold text-white truncate">
-                {session.scriptTitle || 'Teleprompter Tablet'}
+              <div className="text-xs font-bold text-white truncate flex items-center gap-1.5">
+                <span className="truncate">{session.scriptTitle || 'Teleprompter Tablet'}</span>
+                {isCurrentRecorded && (
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#1A7A62]/30 text-[#5EEAD4] border border-[#1A7A62]/50 shrink-0">
+                    ✓ Take
+                  </span>
+                )}
               </div>
               <div className="text-[11px] font-mono text-slate-400 flex items-center gap-2">
                 <span className="text-[#5EEAD4]">Terhubung · {extractShortCode(session.id)}</span>
@@ -480,8 +534,94 @@ export function TeleprompterRemoteView({
       </header>
 
       {/* Main 1-Thumb Studio Controller Surface */}
-      <main className="flex-1 w-full max-w-md mx-auto px-4 py-4 flex flex-col justify-between gap-4">
-        <div className="space-y-4">
+      <main className="flex-1 w-full max-w-md mx-auto px-4 py-3.5 flex flex-col justify-between gap-3.5">
+        <div className="space-y-3.5">
+          {/* Batch Filming Topic Switcher Bar (Instant Topic Switching Without Re-Scanning QR) */}
+          {hasPlaylist && (
+            <div className="bg-[#0F1B2E] border border-white/10 rounded-xl p-2 flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={!prevItem}
+                aria-label="Topik sebelumnya"
+                onClick={() => {
+                  if (!prevItem) return;
+                  void dispatchCommand(
+                    'switch_script',
+                    `Pindah ke: ${prevItem.title}`,
+                    prevItem.id
+                  );
+                }}
+                className="w-10 h-10 rounded-lg bg-white/10 hover:bg-white/15 disabled:opacity-35 active:scale-95 flex items-center justify-center text-white shrink-0 transition-all"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPlaylistOpen(true)}
+                className="flex-1 min-w-0 h-10 px-2.5 rounded-lg bg-[#070C15] hover:bg-[#132238] border border-white/10 flex items-center justify-between gap-2 text-left transition-colors"
+              >
+                <div className="min-w-0 flex items-center gap-2">
+                  <ListVideo className="w-4 h-4 text-[#F59E3F] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold text-white truncate">
+                      Topik {currentIndex >= 0 ? currentIndex + 1 : 1} / {navList.length}
+                      {recordedCountInPlaylist > 0 && (
+                        <span className="text-[#5EEAD4] font-mono font-normal ml-1.5">
+                          ({recordedCountInPlaylist} ✓)
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-slate-400 truncate">
+                      Ketuk untuk pilih topik lain
+                    </div>
+                  </div>
+                </div>
+                <span className="text-[10px] font-mono font-bold text-[#F59E3F] shrink-0">
+                  DAFTAR
+                </span>
+              </button>
+
+              <button
+                type="button"
+                aria-label={isCurrentRecorded ? 'Batalkan tanda selesai rekam' : 'Tandai selesai rekam'}
+                title={isCurrentRecorded ? 'Sudah direkam' : 'Tandai selesai take'}
+                onClick={() => {
+                  if (!session.activeScriptId) return;
+                  void dispatchCommand(
+                    'toggle_recorded',
+                    isCurrentRecorded ? 'Tanda take dibatalkan' : 'Ditandai selesai take ✓',
+                    session.activeScriptId
+                  );
+                }}
+                className={`w-10 h-10 rounded-lg border active:scale-95 flex items-center justify-center shrink-0 transition-all ${
+                  isCurrentRecorded
+                    ? 'bg-[#1A7A62]/30 border-[#1A7A62] text-[#5EEAD4]'
+                    : 'bg-white/5 border-white/10 text-slate-400 hover:text-white'
+                }`}
+              >
+                <CheckCircle2 className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                disabled={!nextItem}
+                aria-label="Topik berikutnya"
+                onClick={() => {
+                  if (!nextItem) return;
+                  void dispatchCommand(
+                    'switch_script',
+                    `Pindah ke: ${nextItem.title}`,
+                    nextItem.id
+                  );
+                }}
+                className="w-10 h-10 rounded-lg bg-white/10 hover:bg-white/15 disabled:opacity-35 active:scale-95 flex items-center justify-center text-white shrink-0 transition-all"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </div>
+          )}
+
           {/* Primary Huge Play / Pause / Countdown Cancel Button */}
           <button
             type="button"
@@ -562,7 +702,6 @@ export function TeleprompterRemoteView({
 
           {/* Speed & Font Size Tactile Steppers */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {/* Speed */}
             <div className="bg-[#0F1B2E] border border-white/10 rounded-xl p-3 flex items-center justify-between gap-2">
               <button
                 type="button"
@@ -596,7 +735,6 @@ export function TeleprompterRemoteView({
               </button>
             </div>
 
-            {/* Font Size */}
             <div className="bg-[#0F1B2E] border border-white/10 rounded-xl p-3 flex items-center justify-between gap-2">
               <button
                 type="button"
@@ -748,7 +886,7 @@ export function TeleprompterRemoteView({
           {errorMsg ? (
             <span className="text-xs text-[#FCA5A5]">{errorMsg}</span>
           ) : feedbackLabel ? (
-            <span className="text-xs font-mono font-semibold text-[#5EEAD4]">
+            <span className="text-xs font-mono font-semibold text-[#5EEAD4] truncate max-w-full">
               ✓ {feedbackLabel}
             </span>
           ) : (
@@ -758,6 +896,162 @@ export function TeleprompterRemoteView({
           )}
         </footer>
       </main>
+
+      {/* Batch Filming Playlist Drawer Modal */}
+      {playlistOpen && hasPlaylist && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pilih Topik Syuting"
+          onClick={() => setPlaylistOpen(false)}
+          className="fixed inset-0 z-50 bg-[#04070D]/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-3"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[82dvh] bg-[#0F1B2E] border border-white/15 rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+          >
+            <div className="px-4 py-3.5 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+              <div>
+                <h2 className="text-sm font-bold text-white">Daftar Topik Syuting</h2>
+                <p className="text-[11px] font-mono text-slate-400">
+                  {recordedCountInPlaylist} / {session.playlistItems.length} selesai take · Tanpa putus koneksi
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPlaylistOpen(false)}
+                aria-label="Tutup daftar topik"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Filter Toggle: Siap Syuting vs Semua */}
+            {readyCount > 0 && readyCount < session.playlistItems.length && (
+              <div className="px-4 py-2.5 border-b border-white/10 flex items-center gap-2 shrink-0 bg-[#0A1322]">
+                <button
+                  type="button"
+                  onClick={() => setPlaylistFilter('all')}
+                  className={`flex-1 h-8 rounded-lg text-xs font-bold transition-colors ${
+                    playlistFilter === 'all'
+                      ? 'bg-[#E87D1E] text-white'
+                      : 'bg-white/5 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Semua Antrean ({session.playlistItems.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPlaylistFilter('ready')}
+                  className={`flex-1 h-8 rounded-lg text-xs font-bold transition-colors ${
+                    playlistFilter === 'ready'
+                      ? 'bg-[#1A7A62] text-white'
+                      : 'bg-white/5 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Siap Syuting ({readyCount})
+                </button>
+              </div>
+            )}
+
+            <div className="flex-1 overflow-y-auto p-3 space-y-2">
+              {navList.map((item, idx) => {
+                const isActive = item.id === session.activeScriptId;
+                const isDone = recordedSet.has(item.id);
+                return (
+                  <div
+                    key={item.id}
+                    className={`rounded-xl border transition-colors flex items-center gap-2 p-2.5 ${
+                      isActive
+                        ? 'bg-[#E87D1E]/15 border-[#E87D1E]'
+                        : isDone
+                        ? 'bg-[#1A7A62]/10 border-[#1A7A62]/40'
+                        : 'bg-[#070C15] border-white/10'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPlaylistOpen(false);
+                        if (!isActive) {
+                          void dispatchCommand(
+                            'switch_script',
+                            `Pindah ke: ${item.title}`,
+                            item.id
+                          );
+                        }
+                      }}
+                      className="flex-1 min-w-0 text-left flex items-start gap-2.5"
+                    >
+                      <span
+                        className={`w-6 h-6 rounded-md text-[11px] font-mono font-bold flex items-center justify-center shrink-0 mt-0.5 ${
+                          isActive
+                            ? 'bg-[#E87D1E] text-white'
+                            : isDone
+                            ? 'bg-[#1A7A62] text-white'
+                            : 'bg-white/10 text-slate-300'
+                        }`}
+                      >
+                        {String(idx + 1).padStart(2, '0')}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-white leading-snug line-clamp-2">
+                          {item.title}
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          {item.status && (
+                            <span
+                              className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${getStatusBadgeStyle(
+                                item.status
+                              )}`}
+                            >
+                              {item.status}
+                            </span>
+                          )}
+                          {item.subtitle && (
+                            <span className="text-[10px] text-slate-400 truncate max-w-[160px]">
+                              {item.subtitle}
+                            </span>
+                          )}
+                          {isActive && (
+                            <span className="text-[10px] font-mono font-bold text-[#FBBF24]">
+                              · Tampil di Tablet
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label={isDone ? 'Batalkan selesai take' : 'Tandai selesai take'}
+                      onClick={() =>
+                        void dispatchCommand(
+                          'toggle_recorded',
+                          isDone ? 'Tanda take dibatalkan' : `Selesai take: ${item.title}`,
+                          item.id
+                        )
+                      }
+                      className={`p-2 rounded-lg shrink-0 transition-colors ${
+                        isDone
+                          ? 'text-[#5EEAD4] bg-[#1A7A62]/25'
+                          : 'text-slate-500 hover:text-slate-200 bg-white/5'
+                      }`}
+                    >
+                      {isDone ? (
+                        <CheckCircle2 className="w-4 h-4" />
+                      ) : (
+                        <Circle className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

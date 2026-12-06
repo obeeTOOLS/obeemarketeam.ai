@@ -29,10 +29,22 @@ export type TeleprompterRemoteCommandType =
   | 'toggle_mirror'
   | 'toggle_cues'
   | 'toggle_countdown'
-  | 'toggle_focus';
+  | 'toggle_focus'
+  | 'switch_script'
+  | 'toggle_recorded';
+
+export interface TeleprompterPlaylistSummary {
+  id: string;
+  title: string;
+  subtitle: string;
+  status: string;
+}
 
 export interface TeleprompterRemoteHostState {
   scriptTitle: string;
+  activeScriptId: string;
+  playlistItems: TeleprompterPlaylistSummary[];
+  recordedIds: string[];
   isPlaying: boolean;
   countdown: number | null;
   speed: number;
@@ -49,6 +61,9 @@ export interface TeleprompterRemoteSession {
   id: string;
   ownerId: string;
   scriptTitle: string;
+  activeScriptId: string;
+  playlistItems: TeleprompterPlaylistSummary[];
+  recordedIds: string[];
   active: boolean;
   isPlaying: boolean;
   countdown: number; // -1 means inactive
@@ -103,10 +118,37 @@ function normalizeCommandType(value: unknown): TeleprompterRemoteCommandType {
     'toggle_cues',
     'toggle_countdown',
     'toggle_focus',
+    'switch_script',
+    'toggle_recorded',
   ];
   return allowed.includes(value as TeleprompterRemoteCommandType)
     ? (value as TeleprompterRemoteCommandType)
     : 'none';
+}
+
+function sanitizePlaylistItems(items: TeleprompterPlaylistSummary[] | undefined): TeleprompterPlaylistSummary[] {
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter((item) => item && typeof item.id === 'string' && item.id.trim().length > 0)
+    .slice(0, 30)
+    .map((item) => ({
+      id: item.id.trim().slice(0, 128),
+      title: String(item.title ?? '').trim().slice(0, 140),
+      subtitle: String(item.subtitle ?? '').trim().slice(0, 100),
+      status: String(item.status ?? '').trim().slice(0, 32),
+    }));
+}
+
+function sanitizeRecordedIds(ids: string[] | undefined): string[] {
+  if (!Array.isArray(ids)) return [];
+  const unique = new Set<string>();
+  for (const id of ids) {
+    if (typeof id === 'string' && id.trim().length > 0) {
+      unique.add(id.trim().slice(0, 128));
+      if (unique.size >= 30) break;
+    }
+  }
+  return Array.from(unique);
 }
 
 export function isValidRemoteId(id: string): boolean {
@@ -166,7 +208,6 @@ export function parseRemoteManualInput(
   const trimmed = rawInput.trim();
   if (!trimmed) return null;
 
-  // Full URL or query string pasted
   if (trimmed.includes('remoteWorkspace=') || trimmed.includes('remoteSession=')) {
     try {
       const parsedUrl = trimmed.startsWith('http')
@@ -179,7 +220,6 @@ export function parseRemoteManualInput(
     }
   }
 
-  // 6-character code or rmt_XXXXXX
   const cleanCode = trimmed.replace(/\s+/g, '').replace(/^rmt_/i, '').toUpperCase();
   const sessionId = `rmt_${cleanCode}`;
   if (cleanCode.length >= 4 && isValidRemoteId(sessionId) && isValidRemoteId(fallbackWorkspaceId)) {
@@ -215,10 +255,30 @@ function detectRemoteDeviceLabel(): string {
 
 function mapSnapshotData(id: string, raw: Record<string, unknown>): TeleprompterRemoteSession {
   const updatedAtField = raw.updatedAt as { toMillis?: () => number } | undefined;
+  const rawPlaylist = Array.isArray(raw.playlistItems) ? raw.playlistItems : [];
+  const playlistItems: TeleprompterPlaylistSummary[] = rawPlaylist
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+    .slice(0, 30)
+    .map((entry) => ({
+      id: String(entry.id ?? ''),
+      title: String(entry.title ?? ''),
+      subtitle: String(entry.subtitle ?? ''),
+      status: String(entry.status ?? ''),
+    }))
+    .filter((entry) => entry.id.length > 0);
+
+  const rawRecorded = Array.isArray(raw.recordedIds) ? raw.recordedIds : [];
+  const recordedIds = rawRecorded
+    .filter((entry): entry is string => typeof entry === 'string' && entry.length > 0)
+    .slice(0, 30);
+
   return {
     id,
     ownerId: String(raw.ownerId ?? ''),
     scriptTitle: String(raw.scriptTitle ?? ''),
+    activeScriptId: String(raw.activeScriptId ?? ''),
+    playlistItems,
+    recordedIds,
     active: Boolean(raw.active),
     isPlaying: Boolean(raw.isPlaying),
     countdown: typeof raw.countdown === 'number' ? raw.countdown : -1,
@@ -252,6 +312,9 @@ export async function createRemoteSession(
       id: sessionId,
       ownerId: workspaceId,
       scriptTitle: initialHostState.scriptTitle.trim().slice(0, 300),
+      activeScriptId: initialHostState.activeScriptId.trim().slice(0, 128),
+      playlistItems: sanitizePlaylistItems(initialHostState.playlistItems),
+      recordedIds: sanitizeRecordedIds(initialHostState.recordedIds),
       active: true,
       isPlaying: Boolean(initialHostState.isPlaying),
       countdown:
@@ -295,6 +358,9 @@ export async function updateRemoteHostState(
   try {
     await updateDoc(ref, {
       scriptTitle: hostState.scriptTitle.trim().slice(0, 300),
+      activeScriptId: hostState.activeScriptId.trim().slice(0, 128),
+      playlistItems: sanitizePlaylistItems(hostState.playlistItems),
+      recordedIds: sanitizeRecordedIds(hostState.recordedIds),
       active: true,
       isPlaying: Boolean(hostState.isPlaying),
       countdown:
@@ -350,7 +416,7 @@ export async function sendRemoteCommand(
       remoteDeviceLabel: detectRemoteDeviceLabel().slice(0, 80),
       commandId,
       commandType,
-      commandValue: String(commandValue).slice(0, 64),
+      commandValue: String(commandValue).slice(0, 128),
       updatedAt: serverTimestamp(),
     });
   } catch (err) {

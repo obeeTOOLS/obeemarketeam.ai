@@ -5,7 +5,10 @@ import {
   AlignRight,
   AudioLines,
   Check,
+  CheckCircle2,
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   Clapperboard,
   ClipboardList,
   Copy,
@@ -40,6 +43,7 @@ import {
   resolveActiveWorkspaceIdForUser,
   subscribeRemoteSession,
   updateRemoteHostState,
+  type TeleprompterPlaylistSummary,
   type TeleprompterRemoteSession,
 } from '../lib/teleprompterRemote';
 import type { BrandBrain, OutputLanguage } from '../shared/marketingTypes';
@@ -56,6 +60,9 @@ interface TeleprompterModalProps {
   language?: OutputLanguage;
   initialTab?: TeleprompterStudioTab;
   workspaceId?: string | null;
+  activeScriptId?: string;
+  playlistItems?: TeleprompterPlaylistSummary[];
+  onSelectPlaylistItem?: (scriptId: string) => void;
   onSaveScript?: (updatedScript: string) => void;
   onClose: () => void;
 }
@@ -362,6 +369,9 @@ export function TeleprompterModal({
   language,
   initialTab = 'prompter',
   workspaceId,
+  activeScriptId = '',
+  playlistItems = [],
+  onSelectPlaylistItem,
   onSaveScript,
   onClose,
 }: TeleprompterModalProps) {
@@ -382,6 +392,8 @@ export function TeleprompterModal({
   const [progressPct, setProgressPct] = useState(0);
   const [checkedShots, setCheckedShots] = useState<Record<string, boolean>>({});
   const [copiedShotList, setCopiedShotList] = useState(false);
+  const [recordedIds, setRecordedIds] = useState<string[]>([]);
+  const [topicSwitchToast, setTopicSwitchToast] = useState<string | null>(null);
 
   // Cross-Device Phone Remote Control State
   const [remoteModalOpen, setRemoteModalOpen] = useState(false);
@@ -405,7 +417,9 @@ export function TeleprompterModal({
   const lastSyncedProgressRef = useRef<number>(-1);
   const lastProgressSyncAtRef = useRef<number>(0);
   const discreteSyncTimerRef = useRef<number | null>(null);
+  const topicToastTimerRef = useRef<number | null>(null);
   const remoteActionHandlerRef = useRef<(session: TeleprompterRemoteSession) => void>(() => {});
+  const prevScriptIdRef = useRef<string>(activeScriptId);
 
   useEffect(() => {
     try {
@@ -432,6 +446,29 @@ export function TeleprompterModal({
     setLiveScript(scriptText);
     setDraftScript(scriptText);
   }, [scriptText]);
+
+  // Auto-reset scroll & playback smoothly when switching to another topic in batch filming
+  useEffect(() => {
+    if (!activeScriptId || activeScriptId === prevScriptIdRef.current) return;
+    prevScriptIdRef.current = activeScriptId;
+    originalScriptRef.current = scriptText;
+    setIsPlaying(false);
+    setCountdown(null);
+    setCheckedShots({});
+    savedScrollPosRef.current = 0;
+    floatScrollRef.current = 0;
+    setProgressPct(0);
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTo({ top: 0, behavior: 'auto' });
+    }
+    setTopicSwitchToast(title);
+    if (topicToastTimerRef.current !== null) {
+      window.clearTimeout(topicToastTimerRef.current);
+    }
+    topicToastTimerRef.current = window.setTimeout(() => {
+      setTopicSwitchToast(null);
+    }, 2200);
+  }, [activeScriptId, scriptText, title]);
 
   const activeScriptForMetrics = activeMode === 'edit' ? draftScript : liveScript;
   const { blocks, shotList, spokenWordCount } = useMemo(
@@ -677,6 +714,24 @@ export function TeleprompterModal({
         setFocusMode((f) => !f);
         setRemoteModalOpen(false);
         break;
+      case 'switch_script': {
+        const targetId = incoming.commandValue.trim();
+        if (targetId && onSelectPlaylistItem) {
+          onSelectPlaylistItem(targetId);
+        }
+        break;
+      }
+      case 'toggle_recorded': {
+        const targetId = incoming.commandValue.trim() || activeScriptId;
+        if (targetId) {
+          setRecordedIds((prev) =>
+            prev.includes(targetId)
+              ? prev.filter((id) => id !== targetId)
+              : [...prev, targetId].slice(0, 30)
+          );
+        }
+        break;
+      }
       default:
         break;
     }
@@ -697,6 +752,9 @@ export function TeleprompterModal({
     try {
       const created = await createRemoteSession(resolvedWorkspaceId, {
         scriptTitle: title,
+        activeScriptId,
+        playlistItems,
+        recordedIds,
         isPlaying,
         countdown,
         speed,
@@ -786,6 +844,9 @@ export function TeleprompterModal({
       lastProgressSyncAtRef.current = Date.now();
       void updateRemoteHostState(remoteSessionInfo.workspaceId, remoteSessionInfo.sessionId, {
         scriptTitle: title,
+        activeScriptId,
+        playlistItems,
+        recordedIds,
         isPlaying,
         countdown,
         speed,
@@ -808,6 +869,9 @@ export function TeleprompterModal({
   }, [
     remoteSessionInfo,
     title,
+    activeScriptId,
+    playlistItems,
+    recordedIds,
     isPlaying,
     countdown,
     speed,
@@ -829,6 +893,9 @@ export function TeleprompterModal({
     lastProgressSyncAtRef.current = now;
     void updateRemoteHostState(remoteSessionInfo.workspaceId, remoteSessionInfo.sessionId, {
       scriptTitle: title,
+      activeScriptId,
+      playlistItems,
+      recordedIds,
       isPlaying,
       countdown,
       speed,
@@ -846,6 +913,9 @@ export function TeleprompterModal({
     remoteSessionInfo,
     progressPct,
     title,
+    activeScriptId,
+    playlistItems,
+    recordedIds,
     isPlaying,
     countdown,
     speed,
@@ -1134,6 +1204,62 @@ export function TeleprompterModal({
                 )}
               </button>
 
+              {/* Compact Tablet Playlist Switcher (when multiple topics in queue) */}
+              {playlistItems.length > 1 && onSelectPlaylistItem && (() => {
+                const curIdx = playlistItems.findIndex((it) => it.id === activeScriptId);
+                const prevTopic = curIdx > 0 ? playlistItems[curIdx - 1] : null;
+                const nextTopic =
+                  curIdx >= 0 && curIdx < playlistItems.length - 1
+                    ? playlistItems[curIdx + 1]
+                    : null;
+                const isDone = Boolean(activeScriptId && recordedIds.includes(activeScriptId));
+                return (
+                  <div className="inline-flex items-center gap-1 h-8 px-1.5 bg-white/5 border border-white/10 rounded-lg text-xs">
+                    <button
+                      type="button"
+                      disabled={!prevTopic}
+                      onClick={() => prevTopic && onSelectPlaylistItem(prevTopic.id)}
+                      title={prevTopic ? `Topik sebelumnya: ${prevTopic.title}` : 'Topik pertama'}
+                      aria-label="Topik sebelumnya"
+                      className="p-0.5 text-slate-300 hover:text-white disabled:opacity-30"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="font-mono font-bold text-[#FBBF24] px-1 tabular-nums">
+                      {curIdx >= 0 ? curIdx + 1 : 1}/{playlistItems.length}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!nextTopic}
+                      onClick={() => nextTopic && onSelectPlaylistItem(nextTopic.id)}
+                      title={nextTopic ? `Topik berikutnya: ${nextTopic.title}` : 'Topik terakhir'}
+                      aria-label="Topik berikutnya"
+                      className="p-0.5 text-slate-300 hover:text-white disabled:opacity-30"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                    {activeScriptId && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRecordedIds((prev) =>
+                            prev.includes(activeScriptId)
+                              ? prev.filter((id) => id !== activeScriptId)
+                              : [...prev, activeScriptId].slice(0, 30)
+                          )
+                        }
+                        title={isDone ? 'Sudah ditandai selesai take' : 'Tandai topik ini selesai take'}
+                        className={`p-0.5 rounded transition-colors ${
+                          isDone ? 'text-[#5EEAD4]' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
+
               <button
                 type="button"
                 onClick={handleResetTop}
@@ -1376,6 +1502,14 @@ export function TeleprompterModal({
                   <Minimize2 className="w-3.5 h-3.5" />
                   <span>Keluar Fokus</span>
                 </button>
+              </div>
+            )}
+
+            {/* Brief Topic Switch Confirmation Banner (especially useful in Focus Mode) */}
+            {topicSwitchToast && (
+              <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 max-w-md px-4 py-2 rounded-xl bg-[#0F1B2E]/95 border border-[#E87D1E]/60 shadow-lg flex items-center gap-2 text-xs text-white">
+                <ListVideo className="w-4 h-4 text-[#F59E3F] shrink-0" />
+                <span className="truncate font-bold">{topicSwitchToast}</span>
               </div>
             )}
 
