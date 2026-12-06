@@ -2903,6 +2903,10 @@ export function ContentQueueView({
               setTeleprompterInitialTab('prompter');
               setTeleprompterItem(menuItem);
             }}
+            onOpenVoiceover={() => {
+              setTeleprompterInitialTab('voiceover');
+              setTeleprompterItem(menuItem);
+            }}
             onSendWebhook={() => handleSendSingleWebhook(menuItem)}
             onRunGuardrail={() => handleRunGuardrail(menuItem)}
             onRepurpose={() => setRepurposeItem(menuItem)}

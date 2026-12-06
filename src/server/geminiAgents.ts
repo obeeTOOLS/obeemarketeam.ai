@@ -64,6 +64,12 @@ import {
   type VisualIdentityExtractResult,
   type VisualIdentityRecommendationsResult,
   type VisualLayoutStyle,
+  type VoiceoverDialogueTurn,
+  type VoiceoverGenerateResult,
+  type VoiceoverMode,
+  type VoiceoverStylePreset,
+  type VoiceoverVoiceName,
+  VOICEOVER_STYLE_PRESETS,
 } from '../shared/marketingTypes.ts';
 import {
   AGENT_MODELS,
@@ -94,6 +100,7 @@ import {
 } from './agentSchemas.ts';
 
 let cachedAiClient: GoogleGenAI | null = null;
+let cachedTtsAiClient: GoogleGenAI | null = null;
 
 function getAiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -113,6 +120,28 @@ function getAiClient(): GoogleGenAI {
     });
   }
   return cachedAiClient;
+}
+
+// speechMetadata and speechConfig require v1beta (@google/genai 3.x defaults to v1).
+function getTtsAiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error(
+      'GEMINI_API_KEY is not configured. Please check your API key in Settings > Secrets.'
+    );
+  }
+  if (!cachedTtsAiClient) {
+    cachedTtsAiClient = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return cachedTtsAiClient;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -3464,6 +3493,201 @@ export async function runCharacterDnaExtract(params: {
       .slice(0, 360),
   };
 }
+
+export async function runTextToAudioVoiceover(params: {
+  mode: VoiceoverMode;
+  text?: string;
+  voiceName: VoiceoverVoiceName;
+  secondaryVoiceName?: VoiceoverVoiceName;
+  speakerAName?: string;
+  speakerBName?: string;
+  dialogueTurns?: VoiceoverDialogueTurn[];
+  stylePreset: VoiceoverStylePreset;
+  customStyleDirection?: string;
+  brand?: BrandBrain;
+  language?: OutputLanguage;
+}): Promise<VoiceoverGenerateResult> {
+  const ttsAi = getTtsAiClient();
+  const preset =
+    VOICEOVER_STYLE_PRESETS.find((p) => p.id === params.stylePreset) ?? VOICEOVER_STYLE_PRESETS[0];
+
+  const langHint =
+    params.language === 'en'
+      ? 'Speak in natural fluent English.'
+      : 'Speak naturally in fluent, clear Bahasa Indonesia (accent natural Indonesian).';
+
+  const brandToneHint =
+    params.stylePreset === 'brand-voice' && params.brand?.toneOfVoice?.style
+      ? `Match this brand voice character: ${params.brand.toneOfVoice.style.slice(0, 180)}.`
+      : '';
+
+  const customHint = params.customStyleDirection?.trim()
+    ? `Additional delivery direction: ${params.customStyleDirection.trim().slice(0, 220)}.`
+    : '';
+
+  const composedStyle = [preset.styleDirectionEn, brandToneHint, customHint, langHint]
+    .filter(Boolean)
+    .join(' ');
+
+  const isDual = params.mode === 'dual';
+  const modelName = isDual ? 'gemini-3.8-flash-tts' : 'gemini-3.8-flash-lite-tts';
+
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      let response;
+      let voiceSummary: string;
+
+      if (isDual) {
+        const speakerA = (params.speakerAName || 'Host').trim().replace(/[:\r\n]/g, '').slice(0, 28) || 'Host';
+        let speakerB = (params.speakerBName || 'Partner').trim().replace(/[:\r\n]/g, '').slice(0, 28) || 'Partner';
+        if (speakerB.toLowerCase() === speakerA.toLowerCase()) {
+          speakerB = `${speakerB} 2`;
+        }
+        const voiceA = params.voiceName;
+        const voiceB = params.secondaryVoiceName || (voiceA === 'Kore' ? 'Puck' : 'Kore');
+        const turns = (params.dialogueTurns ?? [])
+          .map((t) => ({
+            speaker: t.speaker === 'B' ? 'B' : 'A',
+            text: t.text.trim(),
+          }))
+          .filter((t) => t.text.length > 0);
+
+        if (turns.length < 2) {
+          throw new GeminiApiError(
+            'Mode 2 Pembicara membutuhkan minimal 2 baris dialog.',
+            400,
+            false
+          );
+        }
+
+        const parts = turns.map((turn) => {
+          const speakerLabel = turn.speaker === 'A' ? speakerA : speakerB;
+          const roleStyle =
+            turn.speaker === 'A'
+              ? `${composedStyle} Lead host role.`
+              : `${composedStyle} Conversational co-host / guest role responding naturally.`;
+          return {
+            text: `${speakerLabel}: ${turn.text}`,
+            speechMetadata: {
+              speaker: speakerLabel,
+              style: roleStyle,
+            },
+          };
+        });
+
+        response = await ttsAi.models.generateContent({
+          model: modelName,
+          contents: [{ role: 'user', parts }],
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              multiSpeakerVoiceConfig: {
+                speakerVoiceConfigs: [
+                  {
+                    speaker: speakerA,
+                    voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceA } },
+                  },
+                  {
+                    speaker: speakerB,
+                    voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceB } },
+                  },
+                ],
+              },
+            },
+          },
+        });
+        voiceSummary = `${speakerA} (${voiceA}) & ${speakerB} (${voiceB}) · ${preset.label}`;
+      } else {
+        const spokenText = (params.text || '').trim();
+        if (spokenText.length < 3) {
+          throw new GeminiApiError('Masukkan teks narasi minimal 3 karakter.', 400, false);
+        }
+
+        response = await ttsAi.models.generateContent({
+          model: modelName,
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: spokenText,
+                  speechMetadata: {
+                    style: composedStyle,
+                  },
+                },
+              ],
+            },
+          ],
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: params.voiceName },
+              },
+            },
+          },
+        });
+        voiceSummary = `${params.voiceName} · ${preset.label}`;
+      }
+
+      const candidateParts = response.candidates?.[0]?.content?.parts ?? [];
+      const audioPart = candidateParts.find((p) => p.inlineData?.data);
+      const base64Audio = audioPart?.inlineData?.data;
+
+      if (!base64Audio) {
+        throw new GeminiApiError(
+          'Model audio tidak mengembalikan data suara. Coba persingkat sedikit naskah atau ulangi beberapa saat lagi.',
+          502,
+          true
+        );
+      }
+
+      const wavBuffer = Buffer.from(base64Audio, 'base64');
+      // Unary Gemini 3.8 TTS default: 24kHz, mono, 16-bit PCM WAV (48,000 bytes/sec after 44-byte RIFF header)
+      const pcmBytes = Math.max(0, wavBuffer.length - 44);
+      const estimatedDurationSec = Math.max(1, Math.round(pcmBytes / 48000));
+
+      return {
+        audioBase64: base64Audio,
+        mimeType: 'audio/wav',
+        modelUsed: modelName,
+        voiceSummary,
+        estimatedDurationSec,
+        byteLength: wavBuffer.length,
+      };
+    } catch (err) {
+      lastErr = err;
+      if (err instanceof GeminiApiError && !err.retryable) {
+        throw err;
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      const isTransient = /\b(429|500|502|503|504|unavailable|overloaded|timeout)\b/i.test(msg);
+      if (attempt === 0 && isTransient) {
+        await sleep(900);
+        continue;
+      }
+      if (err instanceof GeminiApiError) throw err;
+      const status = /\b400\b|INVALID_ARGUMENT/i.test(msg)
+        ? 400
+        : /\b403\b|PERMISSION_DENIED/i.test(msg)
+          ? 403
+          : /\b429\b|RESOURCE_EXHAUSTED/i.test(msg)
+            ? 429
+            : 502;
+      throw new GeminiApiError(
+        `Gagal menghasilkan audio voiceover: ${msg.slice(0, 260)}`,
+        status,
+        isTransient
+      );
+    }
+  }
+
+  throw lastErr instanceof Error
+    ? lastErr
+    : new GeminiApiError('Gagal menghasilkan audio voiceover.', 502, true);
+}
+
 
 
 

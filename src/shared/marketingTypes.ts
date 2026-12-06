@@ -1504,6 +1504,123 @@ export interface PhotoToVideoPromptOutput {
   concepts: PhotoToVideoConcept[];
 }
 
+export type VoiceoverVoiceName = 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir';
+export type VoiceoverMode = 'single' | 'dual';
+export type VoiceoverStylePreset =
+  | 'brand-voice'
+  | 'reels-energetic'
+  | 'warm-educator'
+  | 'luxury-pro'
+  | 'storytelling-casual'
+  | 'podcast-host';
+
+export interface VoiceoverVoiceOption {
+  id: VoiceoverVoiceName;
+  label: string;
+  genderLabel: 'Wanita' | 'Pria';
+  character: string;
+  bestFor: string;
+}
+
+export const VOICEOVER_VOICES: VoiceoverVoiceOption[] = [
+  {
+    id: 'Kore',
+    label: 'Kore',
+    genderLabel: 'Wanita',
+    character: 'Jernih, hangat & natural',
+    bestFor: 'Edukasi, skincare, kuliner, lifestyle',
+  },
+  {
+    id: 'Zephyr',
+    label: 'Zephyr',
+    genderLabel: 'Wanita',
+    character: 'Ceria, modern & lincah',
+    bestFor: 'Hook Reels/TikTok, promo & storytelling',
+  },
+  {
+    id: 'Puck',
+    label: 'Puck',
+    genderLabel: 'Pria',
+    character: 'Energik, ramah & ekspresif',
+    bestFor: 'Konten viral, podcast santai, host',
+  },
+  {
+    id: 'Charon',
+    label: 'Charon',
+    genderLabel: 'Pria',
+    character: 'Tenang, dalam & berwibawa',
+    bestFor: 'Brand korporat, B2B, dokumenter, properti',
+  },
+  {
+    id: 'Fenrir',
+    label: 'Fenrir',
+    genderLabel: 'Pria',
+    character: 'Tegas, percaya diri & persuasif',
+    bestFor: 'Iklan performa, CTA kuat, manifesto brand',
+  },
+];
+
+export interface VoiceoverStyleOption {
+  id: VoiceoverStylePreset;
+  label: string;
+  description: string;
+  styleDirectionEn: string;
+}
+
+export const VOICEOVER_STYLE_PRESETS: VoiceoverStyleOption[] = [
+  {
+    id: 'brand-voice',
+    label: 'Ikuti Tone Brand Brain',
+    description: 'Menyesuaikan karakter suara dengan gaya bahasa brand aktif',
+    styleDirectionEn: 'Natural, articulate, brand-authentic commercial voiceover with clear diction',
+  },
+  {
+    id: 'reels-energetic',
+    label: 'Energik Reels / TikTok',
+    description: 'Tempo cepat, hook tajam, bersemangat & memancing perhatian',
+    styleDirectionEn: 'Upbeat, energetic social media creator voiceover with punchy hook pacing and bright enthusiasm',
+  },
+  {
+    id: 'warm-educator',
+    label: 'Hangat & Edukatif',
+    description: 'Ramah, jelas, enak diikuti seperti mentor atau teman terpercaya',
+    styleDirectionEn: 'Warm, reassuring, friendly educator tone with clear articulation and natural pauses',
+  },
+  {
+    id: 'luxury-pro',
+    label: 'Profesional & Elegan',
+    description: 'Tenang, rapi, berkelas untuk brand premium atau B2B',
+    styleDirectionEn: 'Composed, sophisticated, confident executive narrator with smooth measured pacing',
+  },
+  {
+    id: 'storytelling-casual',
+    label: 'Santai Storytelling',
+    description: 'Ngobrol natural seperti curhat atau cerita pengalaman nyata',
+    styleDirectionEn: 'Conversational, relatable everyday storyteller speaking warmly like a close friend',
+  },
+  {
+    id: 'podcast-host',
+    label: 'Host Podcast / Diskusi',
+    description: 'Dinamis, ekspresif, cocok untuk dialog 2 pembicara',
+    styleDirectionEn: 'Engaging, lively podcast host with natural conversational rhythm and expressive reactions',
+  },
+];
+
+export interface VoiceoverDialogueTurn {
+  speaker: 'A' | 'B';
+  text: string;
+}
+
+export interface VoiceoverGenerateResult {
+  audioBase64: string;
+  mimeType: 'audio/wav';
+  modelUsed: string;
+  voiceSummary: string;
+  estimatedDurationSec: number;
+  byteLength: number;
+}
+
+
 
 
 

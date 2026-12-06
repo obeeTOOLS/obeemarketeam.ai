@@ -3,6 +3,7 @@ import {
   AlignJustify,
   AlignLeft,
   AlignRight,
+  AudioLines,
   Check,
   CheckSquare,
   Clapperboard,
@@ -26,8 +27,9 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BrandBrain, OutputLanguage } from '../shared/marketingTypes';
 import { BRollDirectorPanel } from './BRollDirectorPanel';
+import { VoiceoverStudioPanel } from './VoiceoverStudioPanel';
 
-export type TeleprompterStudioTab = 'prompter' | 'edit' | 'shotlist' | 'broll';
+export type TeleprompterStudioTab = 'prompter' | 'edit' | 'shotlist' | 'broll' | 'voiceover';
 
 interface TeleprompterModalProps {
   title: string;
@@ -637,8 +639,8 @@ export function TeleprompterModal({
     >
       {/* Top Studio Control Bar */}
       <header className="bg-[#0F1B2E] border-b border-white/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="inline-flex p-0.5 bg-[#070C15] border border-white/10 rounded-lg shrink-0">
+        <div className="flex items-center gap-3 min-w-0 max-w-full">
+          <div className="inline-flex p-0.5 bg-[#070C15] border border-white/10 rounded-lg max-w-full overflow-x-auto">
             <button
               type="button"
               onClick={() => {
@@ -711,6 +713,27 @@ export function TeleprompterModal({
             >
               <Clapperboard className="w-3.5 h-3.5" />
               <span>B-Roll Flow</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (activeMode === 'edit' && hasUnsavedChanges) {
+                  handleCommitEdits(false);
+                }
+                if (scrollContainerRef.current) {
+                  savedScrollPosRef.current = scrollContainerRef.current.scrollTop;
+                }
+                setIsPlaying(false);
+                setActiveMode('voiceover');
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                activeMode === 'voiceover'
+                  ? 'bg-[#1A7A62] text-white'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <AudioLines className="w-3.5 h-3.5" />
+              <span>Voiceover AI</span>
             </button>
           </div>
 
@@ -1158,6 +1181,14 @@ export function TeleprompterModal({
         </div>
       ) : activeMode === 'broll' ? (
         <BRollDirectorPanel
+          title={title}
+          subtitle={subtitle}
+          scriptText={liveScript}
+          brand={brand}
+          language={language}
+        />
+      ) : activeMode === 'voiceover' ? (
+        <VoiceoverStudioPanel
           title={title}
           subtitle={subtitle}
           scriptText={liveScript}

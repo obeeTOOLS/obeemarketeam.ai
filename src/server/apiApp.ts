@@ -47,6 +47,7 @@ import {
   runPhotoToVideoPromptDirector,
   runReelsLeadCopyOptimizer,
   runSeoWriter,
+  runTextToAudioVoiceover,
   runVisualIdentityExtractFromImages,
   runVisualIdentityRecommendations,
 } from './geminiAgents.ts';
@@ -77,6 +78,10 @@ import {
   type PhotoToVideoStyle,
   type RepurposeTargetChannel,
   type VideoPublishTarget,
+  type VoiceoverDialogueTurn,
+  type VoiceoverMode,
+  type VoiceoverStylePreset,
+  type VoiceoverVoiceName,
 } from '../shared/marketingTypes.ts';
 
 const VALID_AGENTS: AgentKey[] = [
@@ -1195,6 +1200,125 @@ export function createApiApp(): Express {
       res.json({ data, model: 'gemini-4-hydrogen' });
     } catch (err) {
       sendAgentError(res, err, 'Gagal menyusun rencana B-Roll & prompt Google Flow.');
+    }
+  });
+
+  app.post('/api/agents/text-to-audio', async (req: Request, res: Response) => {
+    try {
+      const {
+        mode,
+        text,
+        voiceName,
+        secondaryVoiceName,
+        speakerAName,
+        speakerBName,
+        dialogueTurns,
+        stylePreset,
+        customStyleDirection,
+        brand,
+        language,
+      } = req.body ?? {};
+
+      const ALLOWED_VOICES = new Set<VoiceoverVoiceName>([
+        'Kore',
+        'Zephyr',
+        'Puck',
+        'Charon',
+        'Fenrir',
+      ]);
+      const ALLOWED_STYLES = new Set<VoiceoverStylePreset>([
+        'brand-voice',
+        'reels-energetic',
+        'warm-educator',
+        'luxury-pro',
+        'storytelling-casual',
+        'podcast-host',
+      ]);
+
+      const safeMode: VoiceoverMode = mode === 'dual' ? 'dual' : 'single';
+      const safeVoice: VoiceoverVoiceName = ALLOWED_VOICES.has(voiceName) ? voiceName : 'Kore';
+      const safeSecondaryVoice: VoiceoverVoiceName = ALLOWED_VOICES.has(secondaryVoiceName)
+        ? secondaryVoiceName
+        : safeVoice === 'Kore'
+          ? 'Puck'
+          : 'Kore';
+      const safeStyle: VoiceoverStylePreset = ALLOWED_STYLES.has(stylePreset)
+        ? stylePreset
+        : 'brand-voice';
+
+      let safeText: string | undefined;
+      let safeTurns: VoiceoverDialogueTurn[] | undefined;
+
+      if (safeMode === 'dual') {
+        if (!Array.isArray(dialogueTurns) || dialogueTurns.length < 2) {
+          res.status(400).json({
+            error: 'Mode 2 Pembicara memerlukan minimal 2 giliran dialog yang terisi.',
+          });
+          return;
+        }
+        safeTurns = dialogueTurns
+          .slice(0, 24)
+          .map((turn): VoiceoverDialogueTurn | null => {
+            if (!turn || typeof turn !== 'object') return null;
+            const rec = turn as Record<string, unknown>;
+            const t = typeof rec.text === 'string' ? rec.text.trim().slice(0, 600) : '';
+            if (!t) return null;
+            return {
+              speaker: rec.speaker === 'B' ? 'B' : 'A',
+              text: t,
+            };
+          })
+          .filter((x): x is VoiceoverDialogueTurn => x !== null);
+
+        if (safeTurns.length < 2) {
+          res.status(400).json({
+            error: 'Minimal 2 baris dialog harus diisi untuk mode 2 Pembicara.',
+          });
+          return;
+        }
+        const totalChars = safeTurns.reduce((sum, t) => sum + t.text.length, 0);
+        if (totalChars > 4500) {
+          res.status(400).json({
+            error: 'Total panjang dialog maksimal 4.500 karakter per sesi audio.',
+          });
+          return;
+        }
+      } else {
+        if (typeof text !== 'string' || text.trim().length < 3) {
+          res.status(400).json({
+            error: 'Masukkan teks narasi minimal 3 karakter untuk diubah menjadi audio.',
+          });
+          return;
+        }
+        safeText = text.trim().slice(0, 4500);
+      }
+
+      const data = await runTextToAudioVoiceover({
+        mode: safeMode,
+        text: safeText,
+        voiceName: safeVoice,
+        secondaryVoiceName: safeSecondaryVoice,
+        speakerAName:
+          typeof speakerAName === 'string' && speakerAName.trim()
+            ? speakerAName.trim().slice(0, 28)
+            : 'Host',
+        speakerBName:
+          typeof speakerBName === 'string' && speakerBName.trim()
+            ? speakerBName.trim().slice(0, 28)
+            : 'Partner',
+        dialogueTurns: safeTurns,
+        stylePreset: safeStyle,
+        customStyleDirection:
+          typeof customStyleDirection === 'string' && customStyleDirection.trim()
+            ? customStyleDirection.trim().slice(0, 220)
+            : undefined,
+        brand: isValidBrand(brand) ? brand : undefined,
+        language: normalizeLanguage(language),
+      });
+
+      res.json({ data, model: data.modelUsed });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal menghasilkan audio voiceover dari teks.');
     }
   });
 

@@ -51,6 +51,11 @@ import type {
   UrlIngestResult,
   VisualIdentityExtractResult,
   VisualIdentityRecommendationsResult,
+  VoiceoverDialogueTurn,
+  VoiceoverGenerateResult,
+  VoiceoverMode,
+  VoiceoverStylePreset,
+  VoiceoverVoiceName,
   WebhookAuthHeader,
   WebhookProvider,
   WebhookPublishResult,
@@ -622,6 +627,23 @@ export function requestCharacterDnaExtract(params: {
 }) {
   return postJson<CharacterDnaExtractResult>('/api/agents/character-dna', params);
 }
+
+export function requestTextToAudioVoiceover(params: {
+  mode: VoiceoverMode;
+  text?: string;
+  voiceName: VoiceoverVoiceName;
+  secondaryVoiceName?: VoiceoverVoiceName;
+  speakerAName?: string;
+  speakerBName?: string;
+  dialogueTurns?: VoiceoverDialogueTurn[];
+  stylePreset: VoiceoverStylePreset;
+  customStyleDirection?: string;
+  brand?: BrandBrain;
+  language?: OutputLanguage;
+}) {
+  return postJson<VoiceoverGenerateResult>('/api/agents/text-to-audio', params);
+}
+
 
 
 
