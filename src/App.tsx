@@ -9,9 +9,14 @@ import { GuideView } from './components/GuideView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SeoStudioView } from './components/SeoStudioView';
 import { TeamWorkspaceModal } from './components/TeamWorkspaceModal';
+import { TeleprompterRemoteView } from './components/TeleprompterRemoteView';
 import { TopNav, type CloudSyncStatus, type WorkspaceTab } from './components/TopNav';
 import { useAutoPublishScheduler } from './hooks/useAutoPublishScheduler';
 import { useAutoRotateSupport } from './hooks/useAutoRotateSupport';
+import {
+  parseRemoteParamsFromSearch,
+  type ParsedRemoteTarget,
+} from './lib/teleprompterRemote';
 import {
   clearKnownCloudTimestamps,
   deleteCloudBrand,
@@ -172,6 +177,23 @@ export default function App() {
   });
   const [incomingLoaded, setIncomingLoaded] = useState(false);
   const [teamModalOpen, setTeamModalOpen] = useState(false);
+  const [remoteTarget, setRemoteTarget] = useState<ParsedRemoteTarget | null>(() => {
+    try {
+      return parseRemoteParamsFromSearch(window.location.search);
+    } catch {
+      return null;
+    }
+  });
+  const [remoteRouteActive, setRemoteRouteActive] = useState<boolean>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return Boolean(
+        parseRemoteParamsFromSearch(window.location.search) || params.get('remote') === '1'
+      );
+    } catch {
+      return false;
+    }
+  });
 
   const cloudIdentity = resolveUserIdentity(cloudUser);
   const mergedIncomingMemberships = (() => {
@@ -1292,6 +1314,34 @@ export default function App() {
 
     notify(
       `Workspace dipulihkan: ${snapshot.brands.length} Brand, ${snapshot.queue.length} Queue, dan ${Object.keys(snapshot.calendarsByBrand).length} Kalender 30 Hari aktif!`
+    );
+  }
+
+  if (remoteRouteActive) {
+    return (
+      <TeleprompterRemoteView
+        initialTarget={remoteTarget}
+        isSignedIn={Boolean(cloudUser)}
+        isVerified={cloudIdentity.isVerified}
+        userEmail={cloudIdentity.email}
+        defaultWorkspaceId={effectiveWorkspaceId || cloudUser?.uid || null}
+        isAuthBusy={isCloudBusy}
+        onSignIn={() => void handleCloudSignIn()}
+        onSignInRedirect={() => void handleCloudSignInRedirect()}
+        onExitRemote={() => {
+          setRemoteRouteActive(false);
+          setRemoteTarget(null);
+          try {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('remoteWorkspace');
+            url.searchParams.delete('remoteSession');
+            url.searchParams.delete('remote');
+            window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+          } catch {
+            // ignore history errors
+          }
+        }}
+      />
     );
   }
 

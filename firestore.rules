@@ -503,6 +503,93 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidTeleprompterRemote(data, userId, sessionId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'scriptTitle',
+          'active',
+          'isPlaying',
+          'countdown',
+          'speed',
+          'fontSize',
+          'textAlign',
+          'isMirrored',
+          'hideCues',
+          'useCountdown',
+          'focusMode',
+          'progressPct',
+          'remoteConnected',
+          'remoteDeviceLabel',
+          'commandId',
+          'commandType',
+          'commandValue',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'scriptTitle',
+          'active',
+          'isPlaying',
+          'countdown',
+          'speed',
+          'fontSize',
+          'textAlign',
+          'isMirrored',
+          'hideCues',
+          'useCountdown',
+          'focusMode',
+          'progressPct',
+          'remoteConnected',
+          'remoteDeviceLabel',
+          'commandId',
+          'commandType',
+          'commandValue',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == sessionId
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.scriptTitle is string && data.scriptTitle.size() <= 300
+        && data.active is bool
+        && data.isPlaying is bool
+        && data.countdown is number && data.countdown >= -1 && data.countdown <= 10
+        && data.speed is number && data.speed >= 0.4 && data.speed <= 10.0
+        && data.fontSize is number && data.fontSize >= 26 && data.fontSize <= 68
+        && data.textAlign in ['left', 'center', 'right', 'justify']
+        && data.isMirrored is bool
+        && data.hideCues is bool
+        && data.useCountdown is bool
+        && data.focusMode is bool
+        && data.progressPct is number && data.progressPct >= 0 && data.progressPct <= 100
+        && data.remoteConnected is bool
+        && data.remoteDeviceLabel is string && data.remoteDeviceLabel.size() <= 80
+        && data.commandId is string && data.commandId.size() <= 64
+        && data.commandType in [
+          'none',
+          'toggle_play',
+          'play',
+          'pause',
+          'reset_top',
+          'nudge_up',
+          'nudge_down',
+          'set_speed',
+          'set_font',
+          'set_align',
+          'toggle_mirror',
+          'toggle_cues',
+          'toggle_countdown',
+          'toggle_focus'
+        ]
+        && data.commandValue is string && data.commandValue.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Top-Level PII-Isolated Workspace Memberships & Invites ---
     match /workspaceMemberships/{membershipId} {
       allow get: if isVerifiedUser()
@@ -930,6 +1017,69 @@ service cloud.firestore {
           ]);
         allow delete: if canEditWorkspace(userId)
           && isValidId(reportId)
+          && existing().ownerId == userId
+          && workspaceExists(userId);
+      }
+
+      // --- Subcollection: Real-Time Teleprompter Remote Sessions ---
+      match /teleprompterRemotes/{sessionId} {
+        allow get: if canReadWorkspace(userId) && isValidId(sessionId) && existing().ownerId == userId;
+        allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
+        allow create: if canEditWorkspace(userId)
+          && isValidId(sessionId)
+          && isValidTeleprompterRemote(incoming(), userId, sessionId)
+          && incoming().active == true
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && workspaceExistsOrCreated(userId);
+        allow update: if canEditWorkspace(userId)
+          && isValidId(sessionId)
+          && isValidTeleprompterRemote(incoming(), userId, sessionId)
+          && existing().active == true
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && workspaceExists(userId)
+          && (
+            // Action 1: Host Tablet State Sync (play/pause, speed, font, align, focus, throttled progress)
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'scriptTitle',
+              'active',
+              'isPlaying',
+              'countdown',
+              'speed',
+              'fontSize',
+              'textAlign',
+              'isMirrored',
+              'hideCues',
+              'useCountdown',
+              'focusMode',
+              'progressPct',
+              'updatedAt'
+            ]) ||
+            // Action 2: Phone Remote Command Dispatch & Connection Handshake
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'remoteConnected',
+              'remoteDeviceLabel',
+              'commandId',
+              'commandType',
+              'commandValue',
+              'updatedAt'
+            ]) ||
+            // Action 3: Host Close Session (terminal lock active = false)
+            (
+              incoming().active == false
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'active',
+                'isPlaying',
+                'countdown',
+                'updatedAt'
+              ])
+            )
+          );
+        allow delete: if canEditWorkspace(userId)
+          && isValidId(sessionId)
           && existing().ownerId == userId
           && workspaceExists(userId);
       }

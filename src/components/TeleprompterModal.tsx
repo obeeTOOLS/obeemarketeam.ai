@@ -13,18 +13,35 @@ import {
   EyeOff,
   FlipHorizontal2,
   ListVideo,
+  Loader2,
+  Maximize2,
+  Minimize2,
   Minus,
   Pause,
   Pencil,
   Play,
   Plus,
+  QrCode,
+  Radio,
   RotateCcw,
   Save,
+  Smartphone,
   Square,
   Timer,
+  Unplug,
   X,
 } from 'lucide-react';
+import QRCode from 'qrcode';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { auth } from '../lib/firebase';
+import {
+  closeRemoteSession,
+  createRemoteSession,
+  resolveActiveWorkspaceIdForUser,
+  subscribeRemoteSession,
+  updateRemoteHostState,
+  type TeleprompterRemoteSession,
+} from '../lib/teleprompterRemote';
 import type { BrandBrain, OutputLanguage } from '../shared/marketingTypes';
 import { BRollDirectorPanel } from './BRollDirectorPanel';
 import { VoiceoverStudioPanel } from './VoiceoverStudioPanel';
@@ -38,6 +55,7 @@ interface TeleprompterModalProps {
   brand?: BrandBrain;
   language?: OutputLanguage;
   initialTab?: TeleprompterStudioTab;
+  workspaceId?: string | null;
   onSaveScript?: (updatedScript: string) => void;
   onClose: () => void;
 }
@@ -343,6 +361,7 @@ export function TeleprompterModal({
   brand,
   language,
   initialTab = 'prompter',
+  workspaceId,
   onSaveScript,
   onClose,
 }: TeleprompterModalProps) {
@@ -359,9 +378,34 @@ export function TeleprompterModal({
   const [widthMode, setWidthMode] = useState<'narrow' | 'medium' | 'wide'>('medium');
   const [isMirrored, setIsMirrored] = useState(false);
   const [hideCues, setHideCues] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
   const [progressPct, setProgressPct] = useState(0);
   const [checkedShots, setCheckedShots] = useState<Record<string, boolean>>({});
   const [copiedShotList, setCopiedShotList] = useState(false);
+
+  // Cross-Device Phone Remote Control State
+  const [remoteModalOpen, setRemoteModalOpen] = useState(false);
+  const [remoteSessionInfo, setRemoteSessionInfo] = useState<{
+    workspaceId: string;
+    sessionId: string;
+    shortCode: string;
+    shareUrl: string;
+  } | null>(null);
+  const [remoteQrDataUrl, setRemoteQrDataUrl] = useState<string | null>(null);
+  const [remoteCreating, setRemoteCreating] = useState(false);
+  const [remoteError, setRemoteError] = useState<string | null>(null);
+  const [remoteConnected, setRemoteConnected] = useState(false);
+  const [remoteDeviceLabel, setRemoteDeviceLabel] = useState('');
+  const [copiedRemoteUrl, setCopiedRemoteUrl] = useState(false);
+
+  const resolvedWorkspaceId =
+    workspaceId || resolveActiveWorkspaceIdForUser(auth.currentUser?.uid);
+  const activeRemoteRef = useRef<{ workspaceId: string; sessionId: string } | null>(null);
+  const lastProcessedCommandIdRef = useRef<string>('');
+  const lastSyncedProgressRef = useRef<number>(-1);
+  const lastProgressSyncAtRef = useRef<number>(0);
+  const discreteSyncTimerRef = useRef<number | null>(null);
+  const remoteActionHandlerRef = useRef<(session: TeleprompterRemoteSession) => void>(() => {});
 
   useEffect(() => {
     try {
@@ -541,7 +585,290 @@ export function TeleprompterModal({
     }
   }
 
-  // Keyboard shortcuts for hands-free filming (Space, Arrows, R, M, Esc) + Ctrl/Cmd+S in Edit mode
+  function handleNudgeScroll(deltaPx: number) {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+    const nextTop = Math.min(maxScroll, Math.max(0, container.scrollTop + deltaPx));
+    container.scrollTo({ top: nextTop, behavior: 'smooth' });
+    floatScrollRef.current = nextTop;
+    if (maxScroll > 0) {
+      setProgressPct(Math.round((nextTop / maxScroll) * 100));
+    }
+  }
+
+  // Keep latest remote command handler ref synchronized with live React state
+  remoteActionHandlerRef.current = (incoming: TeleprompterRemoteSession) => {
+    setRemoteConnected(incoming.remoteConnected);
+    setRemoteDeviceLabel(incoming.remoteDeviceLabel || '');
+
+    if (
+      !incoming.commandId ||
+      incoming.commandType === 'none' ||
+      incoming.commandId === lastProcessedCommandIdRef.current
+    ) {
+      return;
+    }
+    lastProcessedCommandIdRef.current = incoming.commandId;
+
+    if (activeMode !== 'prompter') {
+      setActiveMode('prompter');
+    }
+
+    switch (incoming.commandType) {
+      case 'toggle_play':
+        handleTogglePlay();
+        break;
+      case 'play':
+        if (!isPlaying && countdown === null) {
+          if (useCountdown) setCountdown(3);
+          else setIsPlaying(true);
+        }
+        break;
+      case 'pause':
+        setCountdown(null);
+        setIsPlaying(false);
+        break;
+      case 'reset_top':
+        handleResetTop();
+        break;
+      case 'nudge_up':
+        handleNudgeScroll(-180);
+        break;
+      case 'nudge_down':
+        handleNudgeScroll(180);
+        break;
+      case 'set_speed': {
+        const parsed = Number.parseFloat(incoming.commandValue);
+        if (Number.isFinite(parsed)) {
+          setSpeed(
+            Math.min(
+              MAX_TELEPROMPTER_SPEED,
+              Math.max(MIN_TELEPROMPTER_SPEED, Number(parsed.toFixed(1)))
+            )
+          );
+        }
+        break;
+      }
+      case 'set_font': {
+        const parsed = Number.parseInt(incoming.commandValue, 10);
+        if (Number.isFinite(parsed)) {
+          setFontSize(Math.min(68, Math.max(26, parsed)));
+        }
+        break;
+      }
+      case 'set_align': {
+        const v = incoming.commandValue;
+        if (v === 'left' || v === 'center' || v === 'right' || v === 'justify') {
+          setTextAlign(v);
+        }
+        break;
+      }
+      case 'toggle_mirror':
+        setIsMirrored((m) => !m);
+        break;
+      case 'toggle_cues':
+        setHideCues((v) => !v);
+        break;
+      case 'toggle_countdown':
+        setUseCountdown((c) => !c);
+        break;
+      case 'toggle_focus':
+        setFocusMode((f) => !f);
+        setRemoteModalOpen(false);
+        break;
+      default:
+        break;
+    }
+  };
+
+  async function handleOpenRemotePairing() {
+    setRemoteModalOpen(true);
+    setRemoteError(null);
+    if (remoteSessionInfo) return;
+    if (!resolvedWorkspaceId || !auth.currentUser) {
+      setRemoteError(
+        'Masuk ke Cloud Sync (akun Google) di bilah atas terlebih dahulu agar HP & Tablet dapat terhubung real-time.'
+      );
+      return;
+    }
+
+    setRemoteCreating(true);
+    try {
+      const created = await createRemoteSession(resolvedWorkspaceId, {
+        scriptTitle: title,
+        isPlaying,
+        countdown,
+        speed,
+        fontSize,
+        textAlign,
+        isMirrored,
+        hideCues,
+        useCountdown,
+        focusMode,
+        progressPct,
+      });
+      const info = {
+        workspaceId: resolvedWorkspaceId,
+        sessionId: created.sessionId,
+        shortCode: created.shortCode,
+        shareUrl: created.shareUrl,
+      };
+      activeRemoteRef.current = {
+        workspaceId: info.workspaceId,
+        sessionId: info.sessionId,
+      };
+      lastProcessedCommandIdRef.current = '';
+      lastSyncedProgressRef.current = progressPct;
+      lastProgressSyncAtRef.current = Date.now();
+      setRemoteSessionInfo(info);
+
+      try {
+        const qrUrl = await QRCode.toDataURL(info.shareUrl, {
+          width: 240,
+          margin: 2,
+          color: { dark: '#070C15', light: '#FFFFFF' },
+        });
+        setRemoteQrDataUrl(qrUrl);
+      } catch {
+        setRemoteQrDataUrl(null);
+      }
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err ?? '');
+      if (raw.includes('permission-denied')) {
+        setRemoteError(
+          'Akses Remote ditolak. Pastikan Anda masuk dengan akun Google terverifikasi dan Cloud Sync sudah aktif.'
+        );
+      } else {
+        setRemoteError('Gagal membuat sesi Remote. Pastikan perangkat online lalu coba lagi.');
+      }
+    } finally {
+      setRemoteCreating(false);
+    }
+  }
+
+  async function handleDisconnectRemote() {
+    const active = activeRemoteRef.current;
+    activeRemoteRef.current = null;
+    setRemoteSessionInfo(null);
+    setRemoteQrDataUrl(null);
+    setRemoteConnected(false);
+    setRemoteDeviceLabel('');
+    setRemoteError(null);
+    setRemoteModalOpen(false);
+    if (active) {
+      await closeRemoteSession(active.workspaceId, active.sessionId);
+    }
+  }
+
+  // Subscribe to incoming commands from Phone Remote
+  useEffect(() => {
+    if (!remoteSessionInfo) return;
+    const unsubscribe = subscribeRemoteSession(
+      remoteSessionInfo.workspaceId,
+      remoteSessionInfo.sessionId,
+      (incoming) => {
+        if (!incoming || !incoming.active) return;
+        remoteActionHandlerRef.current(incoming);
+      }
+    );
+    return () => unsubscribe();
+  }, [remoteSessionInfo]);
+
+  // Push discrete Host state changes to Phone Remote (short 80ms coalesce)
+  useEffect(() => {
+    if (!remoteSessionInfo) return;
+    if (discreteSyncTimerRef.current !== null) {
+      window.clearTimeout(discreteSyncTimerRef.current);
+    }
+    discreteSyncTimerRef.current = window.setTimeout(() => {
+      lastSyncedProgressRef.current = progressPct;
+      lastProgressSyncAtRef.current = Date.now();
+      void updateRemoteHostState(remoteSessionInfo.workspaceId, remoteSessionInfo.sessionId, {
+        scriptTitle: title,
+        isPlaying,
+        countdown,
+        speed,
+        fontSize,
+        textAlign,
+        isMirrored,
+        hideCues,
+        useCountdown,
+        focusMode,
+        progressPct,
+      }).catch(() => {
+        // Non-blocking transient network error
+      });
+    }, 80);
+    return () => {
+      if (discreteSyncTimerRef.current !== null) {
+        window.clearTimeout(discreteSyncTimerRef.current);
+      }
+    };
+  }, [
+    remoteSessionInfo,
+    title,
+    isPlaying,
+    countdown,
+    speed,
+    fontSize,
+    textAlign,
+    isMirrored,
+    hideCues,
+    useCountdown,
+    focusMode,
+  ]);
+
+  // Throttled progress sync (max once per 2.5s and only on >=3% delta) to save Firestore quota
+  useEffect(() => {
+    if (!remoteSessionInfo) return;
+    const now = Date.now();
+    const delta = Math.abs(progressPct - lastSyncedProgressRef.current);
+    if (delta < 3 || now - lastProgressSyncAtRef.current < 2500) return;
+    lastSyncedProgressRef.current = progressPct;
+    lastProgressSyncAtRef.current = now;
+    void updateRemoteHostState(remoteSessionInfo.workspaceId, remoteSessionInfo.sessionId, {
+      scriptTitle: title,
+      isPlaying,
+      countdown,
+      speed,
+      fontSize,
+      textAlign,
+      isMirrored,
+      hideCues,
+      useCountdown,
+      focusMode,
+      progressPct,
+    }).catch(() => {
+      // Non-blocking
+    });
+  }, [
+    remoteSessionInfo,
+    progressPct,
+    title,
+    isPlaying,
+    countdown,
+    speed,
+    fontSize,
+    textAlign,
+    isMirrored,
+    hideCues,
+    useCountdown,
+    focusMode,
+  ]);
+
+  // Clean up active Firestore remote session when Teleprompter closes
+  useEffect(() => {
+    return () => {
+      if (activeRemoteRef.current) {
+        const { workspaceId: wsId, sessionId: sId } = activeRemoteRef.current;
+        activeRemoteRef.current = null;
+        void closeRemoteSession(wsId, sId);
+      }
+    };
+  }, []);
+
+  // Keyboard & Bluetooth Presenter Clicker shortcuts (Space, Enter, MediaPlayPause, PageUp/Down, Arrows, Home, R, F, M, Esc)
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (activeMode === 'edit') {
@@ -557,6 +884,16 @@ export function TeleprompterModal({
         return;
       }
       if (e.key === 'Escape') {
+        if (remoteModalOpen) {
+          e.preventDefault();
+          setRemoteModalOpen(false);
+          return;
+        }
+        if (focusMode) {
+          e.preventDefault();
+          setFocusMode(false);
+          return;
+        }
         const tag = (e.target as HTMLElement | null)?.tagName;
         if (activeMode === 'broll' && (tag === 'INPUT' || tag === 'TEXTAREA')) {
           return;
@@ -565,22 +902,35 @@ export function TeleprompterModal({
         onClose();
         return;
       }
-      if (activeMode !== 'prompter') return;
-      if (e.code === 'Space') {
+      if (activeMode !== 'prompter' || remoteModalOpen) return;
+
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+      if (e.code === 'Space' || e.key === 'Enter' || e.key === 'MediaPlayPause') {
         e.preventDefault();
         handleTogglePlay();
+      } else if (e.key === 'PageUp' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handleNudgeScroll(-180);
+      } else if (e.key === 'PageDown' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleNudgeScroll(180);
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         setSpeed((s) => Math.min(MAX_TELEPROMPTER_SPEED, Number((s + SPEED_STEP).toFixed(1))));
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
         setSpeed((s) => Math.max(MIN_TELEPROMPTER_SPEED, Number((s - SPEED_STEP).toFixed(1))));
-      } else if (e.key.toLowerCase() === 'r') {
+      } else if (e.key === 'Home' || e.key.toLowerCase() === 'r') {
         e.preventDefault();
         handleResetTop();
       } else if (e.key.toLowerCase() === 'm') {
         e.preventDefault();
         setIsMirrored((m) => !m);
+      } else if (e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setFocusMode((f) => !f);
       }
     }
     window.addEventListener('keydown', onKeyDown);
@@ -637,7 +987,8 @@ export function TeleprompterModal({
       aria-label={`Teleprompter: ${title}`}
       className="fixed inset-0 z-[100] bg-[#070C15] text-white flex flex-col select-none"
     >
-      {/* Top Studio Control Bar */}
+      {/* Top Studio Control Bar (Hidden in Focus Mode for pure camera-lens reading space) */}
+      {!(activeMode === 'prompter' && focusMode) && (
       <header className="bg-[#0F1B2E] border-b border-white/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0 max-w-full">
           <div className="inline-flex p-0.5 bg-[#070C15] border border-white/10 rounded-lg max-w-full overflow-x-auto">
@@ -941,6 +1292,38 @@ export function TeleprompterModal({
                 <Timer className="w-3.5 h-3.5" />
                 <span>3s</span>
               </button>
+
+              {/* Focus Mode (Clean Fullscreen Reading) */}
+              <button
+                type="button"
+                onClick={() => setFocusMode(true)}
+                title="Mode Fokus — sembunyikan bilah kontrol agar layar 100% bersih untuk syuting (F)"
+                className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold rounded-lg border bg-white/5 text-slate-200 border-white/10 hover:bg-white/15 hover:text-white transition-colors whitespace-nowrap"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Fokus</span>
+              </button>
+
+              {/* Cross-Device Phone Remote Pairing Button */}
+              <button
+                type="button"
+                onClick={() => void handleOpenRemotePairing()}
+                title="Kendalikan Teleprompter dari HP Anda via QR Code (tanpa beranjak dari kursi)"
+                className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap ${
+                  remoteConnected
+                    ? 'bg-[#1A7A62]/30 text-[#5EEAD4] border-[#1A7A62]'
+                    : remoteSessionInfo
+                    ? 'bg-[#E87D1E]/25 text-[#FBBF24] border-[#E87D1E]'
+                    : 'bg-white/10 text-white border-white/15 hover:bg-white/20'
+                }`}
+              >
+                {remoteConnected ? (
+                  <span className="w-2 h-2 rounded-full bg-[#34D399] animate-pulse" />
+                ) : (
+                  <Smartphone className="w-3.5 h-3.5" />
+                )}
+                <span>{remoteConnected ? 'Remote Aktif' : 'Remote HP'}</span>
+              </button>
             </>
           )}
 
@@ -955,6 +1338,7 @@ export function TeleprompterModal({
           </button>
         </div>
       </header>
+      )}
 
       {/* Progress Line */}
       {activeMode === 'prompter' && (
@@ -968,129 +1352,166 @@ export function TeleprompterModal({
 
       {/* Body Area */}
       {activeMode === 'prompter' ? (
-        <div className="relative flex-1 overflow-hidden">
-          {/* Eye-Line Reading Focus Guide (Right near webcam/phone lens height ~28% from top) */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-[26%] z-10 flex items-center justify-between px-3 sm:px-6"
-          >
-            <div className="w-3 h-3 rotate-45 border-t-2 border-r-2 border-[#E87D1E]" />
-            <div className="flex-1 mx-3 border-t border-dashed border-[#E87D1E]/35" />
-            <div className="w-3 h-3 rotate-45 border-b-2 border-l-2 border-[#E87D1E]" />
-          </div>
-
-          {/* Countdown Overlay */}
-          {countdown !== null && (
-            <div className="absolute inset-0 z-20 bg-[#070C15]/80 flex flex-col items-center justify-center gap-2 pointer-events-none">
-              <div className="text-8xl sm:text-9xl font-black font-mono text-[#E87D1E] tabular-nums">
-                {countdown}
+        <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+          <div className="relative flex-1 min-h-0 overflow-hidden">
+            {/* Subtle Floating Controls ONLY in Focus Mode */}
+            {focusMode && (
+              <div className="absolute top-3 right-3 z-30 flex items-center gap-2">
+                {remoteConnected && (
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenRemotePairing()}
+                    className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[#0F1B2E]/80 hover:bg-[#0F1B2E] border border-[#1A7A62]/60 text-[11px] font-mono font-semibold text-[#5EEAD4] transition-colors"
+                  >
+                    <span className="w-2 h-2 rounded-full bg-[#34D399] animate-pulse" />
+                    <span>Remote</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setFocusMode(false)}
+                  title="Tampilkan kembali bilah kontrol (F / Esc)"
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#0F1B2E]/75 hover:bg-[#0F1B2E] border border-white/15 text-xs font-semibold text-slate-200 hover:text-white transition-colors"
+                >
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  <span>Keluar Fokus</span>
+                </button>
               </div>
-              <p className="text-sm text-slate-300 font-medium">
-                Lihat lurus ke lensa kamera...
-              </p>
-            </div>
-          )}
+            )}
 
-          {/* Scrolling Script Container */}
-          <div
-            ref={scrollContainerRef}
-            onClick={handleTogglePlay}
-            onScroll={() => {
-              const el = scrollContainerRef.current;
-              if (!el) return;
-              const maxScroll = Math.max(1, el.scrollHeight - el.clientHeight);
-              setProgressPct(Math.round((el.scrollTop / maxScroll) * 100));
-            }}
-            className="h-full overflow-y-auto px-5 sm:px-10 cursor-pointer"
-          >
+            {/* Top & Bottom Soft Fade Masks for Clean Text Entry/Exit */}
             <div
-              className={`${maxWidthClass} mx-auto pt-[26vh] pb-[65vh] space-y-6 transition-transform ${
-                isMirrored ? '-scale-x-100' : ''
-              }`}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-8 z-10 bg-gradient-to-b from-[#070C15] to-transparent"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-10 z-10 bg-gradient-to-t from-[#070C15] to-transparent"
+            />
+
+            {/* Eye-Line Reading Focus Guide (Right near webcam/phone lens height ~24% from top) */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-[24%] z-10 flex items-center justify-between px-3 sm:px-6"
             >
-              {blocks.map((block, index) => {
-                if (block.kind === 'cue') {
-                  if (hideCues) return null;
-                  return (
-                    <div
-                      key={block.id}
-                      className={`px-4 py-2.5 rounded-xl bg-[#F59E3F]/10 border border-[#F59E3F]/35 text-[#F59E3F] font-mono text-sm sm:text-base leading-snug ${structuralAlignClass}`}
-                    >
-                      <span className="font-bold mr-2">[{block.tag}]</span>
-                      <span>{block.text}</span>
-                    </div>
-                  );
-                }
+              <div className="w-3 h-3 rotate-45 border-t-2 border-r-2 border-[#E87D1E]" />
+              <div className="flex-1 mx-3 border-t border-dashed border-[#E87D1E]/35" />
+              <div className="w-3 h-3 rotate-45 border-b-2 border-l-2 border-[#E87D1E]" />
+            </div>
 
-                if (block.kind === 'heading') {
-                  const headingRoleClass =
-                    block.role === 'hook'
-                      ? 'border-[#FBBF24]/30 text-[#FBBF24]'
-                      : block.role === 'cta'
-                      ? 'border-[#34D399]/30 text-[#34D399]'
-                      : 'border-white/15 text-[#5EEAD4]';
-                  return (
-                    <div
-                      key={block.id}
-                      className={`pt-4 pb-1 border-b font-mono font-bold text-base sm:text-lg tracking-wide uppercase ${headingRoleClass} ${structuralAlignClass}`}
-                    >
-                      {block.text}
-                    </div>
-                  );
-                }
+            {/* Countdown Overlay */}
+            {countdown !== null && (
+              <div className="absolute inset-0 z-20 bg-[#070C15]/80 flex flex-col items-center justify-center gap-2 pointer-events-none">
+                <div className="text-8xl sm:text-9xl font-black font-mono text-[#E87D1E] tabular-nums">
+                  {countdown}
+                </div>
+                <p className="text-sm text-slate-300 font-medium">
+                  Lihat lurus ke lensa kamera...
+                </p>
+              </div>
+            )}
 
-                const rendered = renderSpokenWithInlineCues(block.text, hideCues);
-                if (typeof rendered === 'string' && !rendered) return null;
-
-                const prevBlock = index > 0 ? blocks[index - 1] : null;
-                const showRoleLabel =
-                  (!prevBlock || prevBlock.role !== block.role) &&
-                  !(prevBlock && prevBlock.kind === 'heading' && prevBlock.role === block.role);
-
-                const spokenColorClass =
-                  block.role === 'hook'
-                    ? 'text-[#FBBF24]'
-                    : block.role === 'cta'
-                    ? 'text-[#34D399]'
-                    : 'text-white';
-
-                const roleLabelMeta =
-                  block.role === 'hook'
-                    ? { label: 'HOOK', cls: 'text-[#FBBF24] border-[#FBBF24]/40 bg-[#FBBF24]/10' }
-                    : block.role === 'cta'
-                    ? { label: 'CTA', cls: 'text-[#34D399] border-[#34D399]/40 bg-[#34D399]/10' }
-                    : { label: 'BODY', cls: 'text-slate-300 border-white/20 bg-white/5' };
-
-                return (
-                  <div key={block.id} className="space-y-2">
-                    {showRoleLabel && (
-                      <div className={structuralAlignClass}>
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded border font-mono text-[11px] font-bold tracking-widest uppercase ${roleLabelMeta.cls}`}
-                        >
-                          {roleLabelMeta.label}
-                        </span>
+            {/* Scrolling Script Container */}
+            <div
+              ref={scrollContainerRef}
+              onClick={handleTogglePlay}
+              onScroll={() => {
+                const el = scrollContainerRef.current;
+                if (!el) return;
+                const maxScroll = Math.max(1, el.scrollHeight - el.clientHeight);
+                setProgressPct(Math.round((el.scrollTop / maxScroll) * 100));
+              }}
+              className="h-full overflow-y-auto px-5 sm:px-10 cursor-pointer"
+            >
+              <div
+                className={`${maxWidthClass} mx-auto pt-[24vh] pb-[68vh] space-y-6 transition-transform ${
+                  isMirrored ? '-scale-x-100' : ''
+                }`}
+              >
+                {blocks.map((block, index) => {
+                  if (block.kind === 'cue') {
+                    if (hideCues) return null;
+                    return (
+                      <div
+                        key={block.id}
+                        className={`px-4 py-2.5 rounded-xl bg-[#F59E3F]/10 border border-[#F59E3F]/35 text-[#F59E3F] font-mono text-sm sm:text-base leading-snug ${structuralAlignClass}`}
+                      >
+                        <span className="font-bold mr-2">[{block.tag}]</span>
+                        <span>{block.text}</span>
                       </div>
-                    )}
-                    <p
-                      style={{ fontSize: `${fontSize}px`, lineHeight: 1.42 }}
-                      className={`font-semibold tracking-tight ${spokenColorClass} ${spokenAlignClass}`}
-                    >
-                      {rendered}
-                    </p>
-                  </div>
-                );
-              })}
+                    );
+                  }
 
-              <div className="pt-12 text-center font-mono text-xs text-slate-500 uppercase tracking-widest">
-                — Akhir Naskah —
+                  if (block.kind === 'heading') {
+                    const headingRoleClass =
+                      block.role === 'hook'
+                        ? 'border-[#FBBF24]/30 text-[#FBBF24]'
+                        : block.role === 'cta'
+                        ? 'border-[#34D399]/30 text-[#34D399]'
+                        : 'border-white/15 text-[#5EEAD4]';
+                    return (
+                      <div
+                        key={block.id}
+                        className={`pt-4 pb-1 border-b font-mono font-bold text-base sm:text-lg tracking-wide uppercase ${headingRoleClass} ${structuralAlignClass}`}
+                      >
+                        {block.text}
+                      </div>
+                    );
+                  }
+
+                  const rendered = renderSpokenWithInlineCues(block.text, hideCues);
+                  if (typeof rendered === 'string' && !rendered) return null;
+
+                  const prevBlock = index > 0 ? blocks[index - 1] : null;
+                  const showRoleLabel =
+                    (!prevBlock || prevBlock.role !== block.role) &&
+                    !(prevBlock && prevBlock.kind === 'heading' && prevBlock.role === block.role);
+
+                  const spokenColorClass =
+                    block.role === 'hook'
+                      ? 'text-[#FBBF24]'
+                      : block.role === 'cta'
+                      ? 'text-[#34D399]'
+                      : 'text-white';
+
+                  const roleLabelMeta =
+                    block.role === 'hook'
+                      ? { label: 'HOOK', cls: 'text-[#FBBF24] border-[#FBBF24]/40 bg-[#FBBF24]/10' }
+                      : block.role === 'cta'
+                      ? { label: 'CTA', cls: 'text-[#34D399] border-[#34D399]/40 bg-[#34D399]/10' }
+                      : { label: 'BODY', cls: 'text-slate-300 border-white/20 bg-white/5' };
+
+                  return (
+                    <div key={block.id} className="space-y-2">
+                      {showRoleLabel && (
+                        <div className={structuralAlignClass}>
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded border font-mono text-[11px] font-bold tracking-widest uppercase ${roleLabelMeta.cls}`}
+                          >
+                            {roleLabelMeta.label}
+                          </span>
+                        </div>
+                      )}
+                      <p
+                        style={{ fontSize: `${fontSize}px`, lineHeight: 1.42 }}
+                        className={`font-semibold tracking-tight ${spokenColorClass} ${spokenAlignClass}`}
+                      >
+                        {rendered}
+                      </p>
+                    </div>
+                  );
+                })}
+
+                <div className="pt-12 text-center font-mono text-xs text-slate-500 uppercase tracking-widest">
+                  — Akhir Naskah —
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Subtle Bottom Shortcuts & Color Legend Footer */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-4">
-            <div className="px-3.5 py-1.5 rounded-full bg-[#0F1B2E]/90 border border-white/10 text-[11px] font-mono text-slate-300 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+          {/* Dedicated Non-Overlapping Bottom Legend & Shortcut Bar (Hidden in Focus Mode) */}
+          {!focusMode && (
+            <footer className="shrink-0 bg-[#0F1B2E] border-t border-white/10 px-4 py-1.5 text-[11px] font-mono text-slate-300 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-[#FBBF24]" />
                 <span className="text-[#FBBF24] font-semibold">Hook</span>
@@ -1103,18 +1524,18 @@ export function TeleprompterModal({
                 <span className="w-2 h-2 rounded-full bg-[#34D399]" />
                 <span className="text-[#34D399] font-semibold">CTA</span>
               </span>
-              <span className="text-slate-500">|</span>
-              <span>Klik / Spasi: Play-Jeda</span>
+              <span className="text-slate-600">|</span>
+              <span>Spasi / Clicker: Play-Jeda</span>
+              <span className="hidden md:inline">·</span>
+              <span className="hidden md:inline">PgUp/PgDn: Mundur/Maju</span>
+              <span className="hidden sm:inline">·</span>
+              <span className="hidden sm:inline">↑/↓: Speed</span>
               <span>·</span>
-              <span>↑/↓: Speed</span>
+              <span>F: Fokus</span>
               <span>·</span>
-              <span>R: Awal</span>
-              <span>·</span>
-              <span>M: Mirror</span>
-              <span>·</span>
-              <span>Progres: {progressPct}%</span>
-            </div>
-          </div>
+              <span className="tabular-nums text-white font-semibold">Progres: {progressPct}%</span>
+            </footer>
+          )}
         </div>
       ) : activeMode === 'edit' ? (
         /* Inline Dark-Studio Script Editor (Auto-Syncs Back to Main Script) */
@@ -1282,6 +1703,164 @@ export function TeleprompterModal({
                 })}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Cross-Device Phone Remote Pairing Modal */}
+      {remoteModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Remote Teleprompter HP"
+          onClick={() => setRemoteModalOpen(false)}
+          className="fixed inset-0 z-[120] bg-[#04070D]/80 backdrop-blur-sm flex items-center justify-center p-4 select-text"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-[#0F1B2E] border border-white/15 rounded-2xl shadow-2xl overflow-hidden text-white"
+          >
+            <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-[#E87D1E]/20 border border-[#E87D1E]/45 flex items-center justify-center text-[#F59E3F]">
+                  <QrCode className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-white">Remote HP Teleprompter</h2>
+                  <p className="text-[11px] text-slate-400">
+                    Kendalikan Play, Speed, Font &amp; Fokus dari kursi syuting
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRemoteModalOpen(false)}
+                aria-label="Tutup jendela remote"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              {remoteCreating ? (
+                <div className="py-10 flex flex-col items-center justify-center gap-3 text-slate-300">
+                  <Loader2 className="w-7 h-7 text-[#E87D1E] animate-spin" />
+                  <span className="text-xs font-medium">Menyiapkan koneksi Remote real-time...</span>
+                </div>
+              ) : remoteError ? (
+                <div className="space-y-3">
+                  <div className="p-3.5 rounded-xl bg-[#DF5B42]/15 border border-[#DF5B42]/45 text-xs text-[#FCA5A5] leading-relaxed">
+                    {remoteError}
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 text-xs text-slate-300 space-y-1.5">
+                    <div className="font-bold text-white">Tetap Bisa Pakai Clicker Bluetooth!</div>
+                    <p className="text-slate-400 leading-relaxed">
+                      Presenter clicker / keyboard Bluetooth langsung aktif tanpa login: Spasi/Enter (Play-Jeda), PageUp/PageDown (Mundur/Maju), ↑/↓ (Speed), F (Mode Fokus).
+                    </p>
+                  </div>
+                </div>
+              ) : remoteSessionInfo ? (
+                <>
+                  {/* Connection Status Bar */}
+                  <div
+                    className={`px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 ${
+                      remoteConnected
+                        ? 'bg-[#1A7A62]/20 border-[#1A7A62]/50 text-[#5EEAD4]'
+                        : 'bg-white/5 border-white/10 text-slate-300'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      {remoteConnected ? (
+                        <span className="w-2 h-2 rounded-full bg-[#34D399] animate-pulse" />
+                      ) : (
+                        <Radio className="w-3.5 h-3.5 text-[#F59E3F]" />
+                      )}
+                      <span>
+                        {remoteConnected
+                          ? `Terhubung: ${remoteDeviceLabel || 'HP Remote'}`
+                          : 'Scan QR dengan kamera HP Anda'}
+                      </span>
+                    </span>
+                    <span className="font-mono text-[11px] tracking-wider text-white bg-white/10 px-2 py-0.5 rounded">
+                      {remoteSessionInfo.shortCode}
+                    </span>
+                  </div>
+
+                  {/* Crisp High-Contrast QR Code Card */}
+                  <div className="flex flex-col items-center gap-3 py-2">
+                    {remoteQrDataUrl ? (
+                      <div className="p-3 bg-white rounded-2xl shadow-lg">
+                        <img
+                          src={remoteQrDataUrl}
+                          alt={`QR Code Remote Teleprompter ${remoteSessionInfo.shortCode}`}
+                          className="w-48 h-48 block"
+                        />
+                      </div>
+                    ) : (
+                      <div className="w-48 h-48 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-xs text-slate-400 text-center px-4">
+                        Gunakan tombol Salin Link di bawah untuk membuka di HP
+                      </div>
+                    )}
+                    <p className="text-[11px] text-slate-400 text-center max-w-xs leading-relaxed">
+                      Buka kamera HP → arahkan ke QR di atas. Pastikan HP login dengan akun Google yang sama dengan Tablet ini.
+                    </p>
+                  </div>
+
+                  {/* Action Buttons */}
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(remoteSessionInfo.shareUrl);
+                          setCopiedRemoteUrl(true);
+                          window.setTimeout(() => setCopiedRemoteUrl(false), 1800);
+                        }}
+                        className="h-10 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5"
+                      >
+                        {copiedRemoteUrl ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-[#5EEAD4]" />
+                            <span>Link Disalin</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>Salin Link</span>
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRemoteModalOpen(false);
+                          setFocusMode(true);
+                        }}
+                        className="h-10 px-3 rounded-xl bg-[#1A7A62] hover:bg-[#14634F] text-xs font-bold text-white inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Maximize2 className="w-3.5 h-3.5" />
+                        <span>Siap Syuting</span>
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleDisconnectRemote()}
+                      className="w-full h-9 rounded-xl bg-white/5 hover:bg-[#DF5B42]/20 border border-white/10 hover:border-[#DF5B42]/50 text-xs font-medium text-slate-300 hover:text-[#FCA5A5] inline-flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <Unplug className="w-3.5 h-3.5" />
+                      <span>Putuskan Sesi Remote</span>
+                    </button>
+                  </div>
+
+                  <div className="pt-2 border-t border-white/10 text-[11px] text-slate-400 flex items-center justify-between gap-2">
+                    <span>Juga mendukung Clicker Bluetooth (Spasi · PgUp/PgDn · ↑/↓)</span>
+                  </div>
+                </>
+              ) : null}
+            </div>
           </div>
         </div>
       )}

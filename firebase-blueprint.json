@@ -693,6 +693,128 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "TeleprompterRemoteSessionDoc": {
+      "title": "TeleprompterRemoteSessionDoc",
+      "description": "Real-time cross-device remote control session allowing a phone or second device to control the tablet Teleprompter without touching the rig.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "scriptTitle": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "isPlaying": {
+          "type": "boolean"
+        },
+        "countdown": {
+          "type": "number"
+        },
+        "speed": {
+          "type": "number"
+        },
+        "fontSize": {
+          "type": "number"
+        },
+        "textAlign": {
+          "type": "string",
+          "enum": ["left", "center", "right", "justify"]
+        },
+        "isMirrored": {
+          "type": "boolean"
+        },
+        "hideCues": {
+          "type": "boolean"
+        },
+        "useCountdown": {
+          "type": "boolean"
+        },
+        "focusMode": {
+          "type": "boolean"
+        },
+        "progressPct": {
+          "type": "number"
+        },
+        "remoteConnected": {
+          "type": "boolean"
+        },
+        "remoteDeviceLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "commandId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "commandType": {
+          "type": "string",
+          "enum": [
+            "none",
+            "toggle_play",
+            "play",
+            "pause",
+            "reset_top",
+            "nudge_up",
+            "nudge_down",
+            "set_speed",
+            "set_font",
+            "set_align",
+            "toggle_mirror",
+            "toggle_cues",
+            "toggle_countdown",
+            "toggle_focus"
+          ]
+        },
+        "commandValue": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "scriptTitle",
+        "active",
+        "isPlaying",
+        "countdown",
+        "speed",
+        "fontSize",
+        "textAlign",
+        "isMirrored",
+        "hideCues",
+        "useCountdown",
+        "focusMode",
+        "progressPct",
+        "remoteConnected",
+        "remoteDeviceLabel",
+        "commandId",
+        "commandType",
+        "commandValue",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -723,6 +845,10 @@
     "/workspaces/{userId}/performanceReports/{reportId}": {
       "schema": { "$ref": "#/entities/PerformanceReportDoc" },
       "description": "Cloud-synced Post-Publish Lab and Paid Ads audit reports owned by userId and collaborated on by active editors."
+    },
+    "/workspaces/{userId}/teleprompterRemotes/{sessionId}": {
+      "schema": { "$ref": "#/entities/TeleprompterRemoteSessionDoc" },
+      "description": "Real-time cross-device Teleprompter Remote sessions owned by userId and controllable by workspace owner or active editors."
     },
     "/workspaceMemberships/{membershipId}": {
       "schema": { "$ref": "#/entities/WorkspaceMembershipDoc" },
