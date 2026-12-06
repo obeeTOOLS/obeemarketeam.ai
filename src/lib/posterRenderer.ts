@@ -13,6 +13,7 @@ import {
   type VisualCardTheme,
   type VisualFontStyle,
   type VisualLayoutStyle,
+  type VisualTextTone,
 } from '../shared/marketingTypes';
 
 export interface ResolvedCardPalette {
@@ -316,6 +317,95 @@ function drawContainedLogo(
   return { drawW, drawH };
 }
 
+export function resolveOverlayOpacityPercent(
+  opacity?: number,
+  intensity?: CarouselOverlayIntensity
+): number {
+  if (typeof opacity === 'number' && Number.isFinite(opacity)) {
+    return Math.round(Math.max(0, Math.min(100, opacity)));
+  }
+  if (intensity === 'soft') return 35;
+  if (intensity === 'strong') return 95;
+  return 65;
+}
+
+interface PhotoOverlayTextColors {
+  useDarkText: boolean;
+  titleColor: string;
+  bodyColor: string;
+  lineColor: string;
+  badgeBg: string;
+  badgeText: string;
+  accentColor: string;
+  ctaBg: string;
+  ctaText: string;
+}
+
+function resolvePhotoOverlayTextColors(params: {
+  activeBrand: BrandBrain;
+  palette: ResolvedCardPalette;
+  scrimHex: string;
+  textTone?: VisualTextTone;
+}): PhotoOverlayTextColors {
+  const { activeBrand, palette, scrimHex, textTone = 'auto' } = params;
+  const brandVisual = getBrandVisualIdentity(activeBrand);
+  const scrimIsLight = getRelativeLuminance(scrimHex) > 0.56;
+  const darkBrandInk =
+    getRelativeLuminance(brandVisual.textColor) < 0.35 ? brandVisual.textColor : '#162A47';
+  const accentLum = getRelativeLuminance(palette.accent);
+
+  const useDarkText =
+    textTone === 'dark'
+      ? true
+      : textTone === 'light'
+        ? false
+        : textTone === 'brand-accent'
+          ? accentLum < 0.45
+          : scrimIsLight;
+
+  const titleColor =
+    textTone === 'brand-accent' ? palette.accent : useDarkText ? darkBrandInk : '#FFFFFF';
+  const bodyColor = useDarkText
+    ? withAlpha(darkBrandInk, 0.86)
+    : 'rgba(255, 255, 255, 0.92)';
+  const lineColor = useDarkText
+    ? withAlpha(darkBrandInk, 0.24)
+    : 'rgba(255, 255, 255, 0.28)';
+  const badgeBg = useDarkText
+    ? 'rgba(255, 255, 255, 0.80)'
+    : withAlpha(scrimHex, 0.68);
+  const badgeText = useDarkText ? darkBrandInk : '#FFFFFF';
+
+  const accentColor =
+    !useDarkText && accentLum < 0.38
+      ? getRelativeLuminance(brandVisual.primaryColor) > 0.65
+        ? brandVisual.primaryColor
+        : '#F2C6A0'
+      : useDarkText && accentLum > 0.68
+        ? darkBrandInk
+        : palette.accent;
+
+  const ctaBg =
+    !useDarkText && accentLum < 0.35
+      ? getRelativeLuminance(brandVisual.primaryColor) > 0.65
+        ? brandVisual.primaryColor
+        : '#F2C6A0'
+      : palette.ctaBg;
+  const ctaText = getContrastTextColor(ctaBg);
+
+  return {
+    useDarkText,
+    titleColor,
+    bodyColor,
+    lineColor,
+    badgeBg,
+    badgeText,
+    accentColor,
+    ctaBg,
+    ctaText,
+  };
+}
+
 export interface RenderPosterOptions {
   activeBrand: BrandBrain;
   aspectRatio: ImageAspectRatio;
@@ -330,6 +420,10 @@ export interface RenderPosterOptions {
   bgImg?: HTMLImageElement | null;
   logoImg?: HTMLImageElement | null;
   reelsSafeZone?: boolean;
+  bgOverlayTone?: CarouselOverlayTone;
+  bgOverlayCustomColor?: string;
+  bgOverlayOpacity?: number;
+  bgTextTone?: VisualTextTone;
 }
 
 export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderPosterOptions): void {
@@ -350,6 +444,10 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
     bgImg = null,
     logoImg = null,
     reelsSafeZone = aspectRatio === '9:16',
+    bgOverlayTone = 'dark-cinematic',
+    bgOverlayCustomColor,
+    bgOverlayOpacity = 65,
+    bgTextTone = 'auto',
   } = options;
 
   const brandVisual = getBrandVisualIdentity(activeBrand);
@@ -366,8 +464,30 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
   const isWide = aspectRatio === '16:9';
   const isTall = aspectRatio === '9:16';
 
-  const titleColor = hasPhoto ? '#FFFFFF' : palette.titleColor;
-  const bodyColor = hasPhoto ? '#E2E8F0' : palette.bodyColor;
+  const posterScrimHex = resolveCarouselOverlayColor(
+    activeBrand,
+    bgOverlayTone,
+    bgOverlayCustomColor
+  );
+  const posterOpacityPct = resolveOverlayOpacityPercent(bgOverlayOpacity);
+  const photoColors = resolvePhotoOverlayTextColors({
+    activeBrand,
+    palette,
+    scrimHex: posterScrimHex,
+    textTone: bgTextTone,
+  });
+
+  const titleColor = hasPhoto ? photoColors.titleColor : palette.titleColor;
+  const bodyColor = hasPhoto ? photoColors.bodyColor : palette.bodyColor;
+  const posterAccentColor = hasPhoto ? photoColors.accentColor : palette.accent;
+  const posterBadgeBg = hasPhoto ? photoColors.badgeBg : palette.badgeBg;
+  const posterBadgeText = hasPhoto ? photoColors.badgeText : palette.badgeText;
+  const posterFrameStroke = hasPhoto
+    ? photoColors.useDarkText
+      ? photoColors.lineColor
+      : 'rgba(255,255,255,0.42)'
+    : withAlpha(palette.accent, 0.55);
+
   const headingFont = getHeadingFontFamily(fontStyle);
   const headingWeight = getHeadingWeight(fontStyle);
   const renderedHeadline = shouldUppercaseHeadline(fontStyle)
@@ -388,7 +508,7 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
 
-  // 2. Optional uploaded product/background photo (object-fit cover + legible dark scrim)
+  // 2. Optional uploaded product/background photo (object-fit cover + adjustable 0–100% gradient scrim)
   if (bgImg) {
     const scale = Math.max(width / (bgImg.width || 1), height / (bgImg.height || 1));
     const drawW = bgImg.width * scale;
@@ -397,20 +517,25 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
     const offsetY = (height - drawH) / 2;
     ctx.drawImage(bgImg, offsetX, offsetY, drawW, drawH);
 
-    const scrim = ctx.createLinearGradient(0, 0, 0, height);
-    if (isTall && reelsSafeZone) {
-      // Keep top subject breathing, deepen center safe-zone band for ultra-legible Reels cover text
-      scrim.addColorStop(0, 'rgba(12, 20, 34, 0.34)');
-      scrim.addColorStop(0.24, 'rgba(12, 20, 34, 0.68)');
-      scrim.addColorStop(0.74, 'rgba(12, 20, 34, 0.78)');
-      scrim.addColorStop(1, 'rgba(10, 16, 28, 0.88)');
-    } else {
-      scrim.addColorStop(0, 'rgba(15, 24, 38, 0.48)');
-      scrim.addColorStop(0.5, 'rgba(15, 24, 38, 0.72)');
-      scrim.addColorStop(1, 'rgba(12, 20, 32, 0.90)');
+    if (posterOpacityPct > 0) {
+      const strength = posterOpacityPct / 65;
+      const stopAlpha = (base: number) =>
+        Math.max(0, Math.min(0.97, Number((base * strength).toFixed(3))));
+      const scrim = ctx.createLinearGradient(0, 0, 0, height);
+      if (isTall && reelsSafeZone) {
+        // Keep top subject breathing, deepen center safe-zone band for legible Reels cover text
+        scrim.addColorStop(0, withAlpha(posterScrimHex, stopAlpha(0.32)));
+        scrim.addColorStop(0.24, withAlpha(posterScrimHex, stopAlpha(0.64)));
+        scrim.addColorStop(0.74, withAlpha(posterScrimHex, stopAlpha(0.74)));
+        scrim.addColorStop(1, withAlpha(posterScrimHex, stopAlpha(0.86)));
+      } else {
+        scrim.addColorStop(0, withAlpha(posterScrimHex, stopAlpha(0.42)));
+        scrim.addColorStop(0.5, withAlpha(posterScrimHex, stopAlpha(0.68)));
+        scrim.addColorStop(1, withAlpha(posterScrimHex, stopAlpha(0.88)));
+      }
+      ctx.fillStyle = scrim;
+      ctx.fillRect(0, 0, width, height);
     }
-    ctx.fillStyle = scrim;
-    ctx.fillRect(0, 0, width, height);
   }
 
   const padX = Math.round(width * 0.085);
@@ -447,7 +572,7 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
 
     // Optional decorative frame strictly wrapping the safe-zone cover card
     if (isMinimal) {
-      ctx.strokeStyle = hasPhoto ? 'rgba(255,255,255,0.44)' : withAlpha(palette.accent, 0.55);
+      ctx.strokeStyle = posterFrameStroke;
       ctx.lineWidth = 3;
       drawRoundedRect(ctx, safeLeft - 24, safeTop - 22, safeW + 48, safeH + 44, 24);
       ctx.stroke();
@@ -510,10 +635,10 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
         ctx.font = `700 19px "JetBrains Mono", monospace`;
         const bw = Math.min(textW, ctx.measureText(badgeLabel).width + 32);
         const bh = 38;
-        ctx.fillStyle = hasPhoto ? withAlpha(palette.accent, 0.36) : palette.badgeBg;
+        ctx.fillStyle = posterBadgeBg;
         drawRoundedRect(ctx, centerX - bw / 2, cursorY, bw, bh, 999);
         ctx.fill();
-        ctx.fillStyle = hasPhoto ? '#FFFFFF' : palette.badgeText;
+        ctx.fillStyle = posterBadgeText;
         ctx.textBaseline = 'middle';
         ctx.fillText(badgeLabel, centerX, cursorY + bh / 2);
         ctx.textBaseline = 'top';
@@ -533,7 +658,7 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
         ctx.textBaseline = 'top';
         cursorY += logoH + 22;
       } else {
-        ctx.fillStyle = palette.accent;
+        ctx.fillStyle = posterAccentColor;
         ctx.fillRect(textLeft, cursorY, 56, 7);
         ctx.font = `700 26px "Plus Jakarta Sans", system-ui, sans-serif`;
         ctx.fillStyle = titleColor;
@@ -545,10 +670,10 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
         ctx.font = `700 20px "JetBrains Mono", monospace`;
         const bw = Math.min(textW, ctx.measureText(badgeLabel).width + 32);
         const bh = 40;
-        ctx.fillStyle = hasPhoto ? withAlpha(palette.accent, 0.36) : palette.badgeBg;
+        ctx.fillStyle = posterBadgeBg;
         drawRoundedRect(ctx, textLeft, cursorY, bw, bh, 10);
         ctx.fill();
-        ctx.fillStyle = hasPhoto ? '#FFFFFF' : palette.badgeText;
+        ctx.fillStyle = posterBadgeText;
         ctx.textBaseline = 'middle';
         ctx.fillText(badgeLabel, textLeft + 16, cursorY + bh / 2);
         ctx.textBaseline = 'top';
@@ -649,7 +774,7 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
 
   if (layoutStyle === 'minimal-frame') {
     const frameInset = Math.round(Math.min(width, height) * 0.055);
-    ctx.strokeStyle = hasPhoto ? 'rgba(255,255,255,0.42)' : withAlpha(palette.accent, 0.55);
+    ctx.strokeStyle = posterFrameStroke;
     ctx.lineWidth = 3;
     drawRoundedRect(
       ctx,
@@ -680,7 +805,7 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
 
     if (badgeLabel) {
       ctx.font = `600 ${isWide ? 16 : 20}px "JetBrains Mono", monospace`;
-      ctx.fillStyle = hasPhoto ? '#FDE2C4' : palette.accent;
+      ctx.fillStyle = posterAccentColor;
       ctx.fillText(badgeLabel, centerX, cursorY);
     }
 
@@ -857,10 +982,10 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
       const bh = isWide ? 38 : 44;
       const bx = width - padX - bw;
       const by = padY + 12;
-      ctx.fillStyle = hasPhoto ? withAlpha(palette.accent, 0.34) : palette.badgeBg;
+      ctx.fillStyle = posterBadgeBg;
       drawRoundedRect(ctx, bx, by, bw, bh, 10);
       ctx.fill();
-      ctx.fillStyle = hasPhoto ? '#FFFFFF' : palette.badgeText;
+      ctx.fillStyle = posterBadgeText;
       ctx.fillText(badgeLabel, bx + 17, by + (isWide ? 9 : 11));
     }
 
@@ -1258,60 +1383,28 @@ export function renderCarouselSlideOnCanvas(
     `@${activeBrand.brandName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'brand'}`;
   const slideCounter = `${String(slideIndex + 1).padStart(2, '0')} / ${String(totalSlides).padStart(2, '0')}`;
 
-  // Adaptive Brand-Aware Overlay Scrim & Auto-Contrast Text Colors
+  // Adaptive Brand-Aware Overlay Scrim (0–100% Opacity) & Text Tone Colors
   const overlayTone: CarouselOverlayTone = slide.overlayTone ?? 'brand-accent';
-  const overlayIntensity: CarouselOverlayIntensity = slide.overlayIntensity ?? 'medium';
+  const overlayOpacityPct = resolveOverlayOpacityPercent(
+    slide.overlayOpacity,
+    slide.overlayIntensity
+  );
   const scrimHex = resolveCarouselOverlayColor(activeBrand, overlayTone, slide.overlayCustomColor);
-  const scrimIsLight = getRelativeLuminance(scrimHex) > 0.56;
-  const darkBrandInk =
-    getRelativeLuminance(brandVisual.textColor) < 0.35 ? brandVisual.textColor : '#162A47';
+  const photoColors = resolvePhotoOverlayTextColors({
+    activeBrand,
+    palette,
+    scrimHex,
+    textTone: slide.textTone ?? 'auto',
+  });
 
-  const effectiveTitleColor = isFullBgPhoto
-    ? scrimIsLight
-      ? darkBrandInk
-      : '#FFFFFF'
-    : palette.titleColor;
-  const effectiveBodyColor = isFullBgPhoto
-    ? scrimIsLight
-      ? withAlpha(darkBrandInk, 0.84)
-      : 'rgba(255, 255, 255, 0.90)'
-    : palette.bodyColor;
-  const effectiveLineColor = isFullBgPhoto
-    ? scrimIsLight
-      ? withAlpha(darkBrandInk, 0.22)
-      : 'rgba(255, 255, 255, 0.24)'
-    : palette.lineColor;
-  const effectiveBadgeBg = isFullBgPhoto
-    ? scrimIsLight
-      ? withAlpha(darkBrandInk, 0.12)
-      : withAlpha(scrimHex, 0.68)
-    : palette.badgeBg;
-  const effectiveBadgeText = isFullBgPhoto
-    ? scrimIsLight
-      ? darkBrandInk
-      : '#FFFFFF'
-    : palette.badgeText;
-
-  // Ensure kicker / progress bar / accent divider stay high-contrast against the chosen overlay color
-  const accentLum = getRelativeLuminance(palette.accent);
-  const effectiveAccentColor = isFullBgPhoto
-    ? !scrimIsLight && accentLum < 0.38
-      ? getRelativeLuminance(brandVisual.primaryColor) > 0.65
-        ? brandVisual.primaryColor
-        : '#F2C6A0'
-      : scrimIsLight && accentLum > 0.68
-        ? darkBrandInk
-        : palette.accent
-    : palette.accent;
-
-  const effectiveCtaBg = isFullBgPhoto
-    ? !scrimIsLight && accentLum < 0.35
-      ? getRelativeLuminance(brandVisual.primaryColor) > 0.65
-        ? brandVisual.primaryColor
-        : '#F2C6A0'
-      : palette.ctaBg
-    : palette.ctaBg;
-  const effectiveCtaText = getContrastTextColor(effectiveCtaBg);
+  const effectiveTitleColor = isFullBgPhoto ? photoColors.titleColor : palette.titleColor;
+  const effectiveBodyColor = isFullBgPhoto ? photoColors.bodyColor : palette.bodyColor;
+  const effectiveLineColor = isFullBgPhoto ? photoColors.lineColor : palette.lineColor;
+  const effectiveBadgeBg = isFullBgPhoto ? photoColors.badgeBg : palette.badgeBg;
+  const effectiveBadgeText = isFullBgPhoto ? photoColors.badgeText : palette.badgeText;
+  const effectiveAccentColor = isFullBgPhoto ? photoColors.accentColor : palette.accent;
+  const effectiveCtaBg = isFullBgPhoto ? photoColors.ctaBg : palette.ctaBg;
+  const effectiveCtaText = isFullBgPhoto ? photoColors.ctaText : getContrastTextColor(palette.ctaBg);
 
   // 1. Background gradient
   const grad = ctx.createLinearGradient(0, 0, width, height);
@@ -1325,35 +1418,35 @@ export function renderCarouselSlideOnCanvas(
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
 
-  // 2. Full-bleed background photo + brand-aware directional gradient scrim (adapts to textPosition & intensity)
+  // 2. Full-bleed background photo + adjustable 0–100% brand-aware gradient scrim
   if (isFullBgPhoto && slidePhotoImg) {
     drawCoverImageInBox(ctx, slidePhotoImg, 0, 0, width, height, 0, photoFocusY);
 
-    const intensityFactor =
-      overlayIntensity === 'soft' ? 0.78 : overlayIntensity === 'strong' ? 1.16 : 1.0;
-    const lightBoost = scrimIsLight ? 0.06 : 0;
-    const stopAlpha = (base: number) =>
-      Math.max(0.08, Math.min(0.97, Number((base * intensityFactor + lightBoost).toFixed(3))));
+    if (overlayOpacityPct > 0) {
+      const strength = overlayOpacityPct / 65;
+      const stopAlpha = (base: number) =>
+        Math.max(0, Math.min(0.97, Number((base * strength).toFixed(3))));
 
-    const scrim = ctx.createLinearGradient(0, 0, 0, height);
-    if (textPosition === 'top') {
-      scrim.addColorStop(0, withAlpha(scrimHex, stopAlpha(0.88)));
-      scrim.addColorStop(0.45, withAlpha(scrimHex, stopAlpha(0.70)));
-      scrim.addColorStop(0.74, withAlpha(scrimHex, stopAlpha(0.22)));
-      scrim.addColorStop(1, withAlpha(scrimHex, stopAlpha(0.56)));
-    } else if (textPosition === 'bottom') {
-      scrim.addColorStop(0, withAlpha(scrimHex, stopAlpha(0.36)));
-      scrim.addColorStop(0.36, withAlpha(scrimHex, stopAlpha(0.14)));
-      scrim.addColorStop(0.62, withAlpha(scrimHex, stopAlpha(0.72)));
-      scrim.addColorStop(1, withAlpha(scrimHex, stopAlpha(0.94)));
-    } else {
-      scrim.addColorStop(0, withAlpha(scrimHex, stopAlpha(0.46)));
-      scrim.addColorStop(0.32, withAlpha(scrimHex, stopAlpha(0.60)));
-      scrim.addColorStop(0.68, withAlpha(scrimHex, stopAlpha(0.72)));
-      scrim.addColorStop(1, withAlpha(scrimHex, stopAlpha(0.88)));
+      const scrim = ctx.createLinearGradient(0, 0, 0, height);
+      if (textPosition === 'top') {
+        scrim.addColorStop(0, withAlpha(scrimHex, stopAlpha(0.86)));
+        scrim.addColorStop(0.45, withAlpha(scrimHex, stopAlpha(0.66)));
+        scrim.addColorStop(0.74, withAlpha(scrimHex, stopAlpha(0.18)));
+        scrim.addColorStop(1, withAlpha(scrimHex, stopAlpha(0.48)));
+      } else if (textPosition === 'bottom') {
+        scrim.addColorStop(0, withAlpha(scrimHex, stopAlpha(0.30)));
+        scrim.addColorStop(0.36, withAlpha(scrimHex, stopAlpha(0.10)));
+        scrim.addColorStop(0.62, withAlpha(scrimHex, stopAlpha(0.68)));
+        scrim.addColorStop(1, withAlpha(scrimHex, stopAlpha(0.92)));
+      } else {
+        scrim.addColorStop(0, withAlpha(scrimHex, stopAlpha(0.40)));
+        scrim.addColorStop(0.32, withAlpha(scrimHex, stopAlpha(0.56)));
+        scrim.addColorStop(0.68, withAlpha(scrimHex, stopAlpha(0.68)));
+        scrim.addColorStop(1, withAlpha(scrimHex, stopAlpha(0.84)));
+      }
+      ctx.fillStyle = scrim;
+      ctx.fillRect(0, 0, width, height);
     }
-    ctx.fillStyle = scrim;
-    ctx.fillRect(0, 0, width, height);
   } else {
     // Subtle decorative geometry tied to brand accent
     ctx.save();

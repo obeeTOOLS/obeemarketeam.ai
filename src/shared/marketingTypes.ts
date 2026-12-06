@@ -832,6 +832,7 @@ export type CarouselTextAlign = 'left' | 'center';
 export type CarouselOverlayTone = 'brand-accent' | 'brand-light' | 'dark-cinematic' | 'custom';
 export type CarouselOverlayIntensity = 'soft' | 'medium' | 'strong';
 export type CarouselFontScale = 'compact' | 'normal' | 'large' | 'xlarge';
+export type VisualTextTone = 'auto' | 'light' | 'dark' | 'brand-accent';
 
 export interface CarouselSlideDraft {
   id: string;
@@ -847,6 +848,8 @@ export interface CarouselSlideDraft {
   overlayTone?: CarouselOverlayTone;
   overlayCustomColor?: string;
   overlayIntensity?: CarouselOverlayIntensity;
+  overlayOpacity?: number;
+  textTone?: VisualTextTone;
   fontScale?: CarouselFontScale;
 }
 
