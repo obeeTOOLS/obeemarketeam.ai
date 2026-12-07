@@ -489,6 +489,29 @@ export function ContentQueueView({
     return ['All', ...Array.from(set)];
   }, [items]);
 
+  const channelCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    items.forEach((item) => {
+      map[item.channel] = (map[item.channel] ?? 0) + 1;
+    });
+    return map;
+  }, [items]);
+
+  const hasActiveTableFilter =
+    statusFilter !== 'All' ||
+    channelFilter !== 'All' ||
+    brandFilter !== 'All' ||
+    dateHorizon !== 'all' ||
+    searchQuery.trim().length > 0;
+
+  function handleResetTableFilters() {
+    setStatusFilter('All');
+    setChannelFilter('All');
+    setBrandFilter('All');
+    setDateHorizon('all');
+    setSearchQuery('');
+  }
+
   const queueBrandNames = useMemo(() => {
     const set = new Set<string>();
     brands.forEach((b) => set.add(b.brandName));
@@ -2043,45 +2066,115 @@ export function ContentQueueView({
             onRescheduleItem={handleRescheduleItem}
             onAddForDate={(dateYmd) => handleAddManualItem(dateYmd)}
           />
-        ) : filteredItems.length === 0 ? (
+        ) : items.length === 0 ? (
           <div className="p-12 text-center space-y-2">
             <div className="w-10 h-1.5 rounded-full bg-[#E87D1E] mx-auto mb-3" aria-hidden="true" />
             <h2 className="text-base font-bold text-[#162A47]">
-              {items.length === 0 ? 'Content Queue Masih Kosong' : 'Tidak Ada Item yang Cocok'}
+              Content Queue Masih Kosong
             </h2>
             <p className="text-sm text-[#475569] max-w-md mx-auto">
-              {items.length === 0
-                ? 'Jalankan One-Click Campaign Generator, SEO Studio, atau Closed-Loop Analyst lalu klik "Ke Queue", atau buat entri manual di atas.'
-                : 'Coba ubah filter status, tanggal, kanal, atau kata kunci pencarian Anda.'}
+              Jalankan One-Click Campaign Generator, SEO Studio, Buat dari Berita, atau buat entri manual di atas.
             </p>
           </div>
         ) : (
           <>
             {/* Mobile & Tablet Vertical Card List (Zero Horizontal Scroll) */}
             <div className="lg:hidden divide-y divide-[#E6DFD5]">
-              <div className="px-4 py-2.5 bg-[#F7F3EC] border-b border-[#E6DFD5] flex items-center justify-between gap-2 text-xs text-[#475569]">
-                <label className="inline-flex items-center gap-2 font-semibold cursor-pointer min-h-[36px]">
-                  <input
-                    type="checkbox"
-                    aria-label="Pilih semua konten"
-                    checked={
-                      filteredItems.length > 0 &&
-                      filteredItems.every((it) => selectedBulkIds.includes(it.id))
-                    }
-                    onChange={(e) => {
-                      if (e.target.checked) {
-                        setSelectedBulkIds(filteredItems.map((it) => it.id));
-                      } else {
-                        setSelectedBulkIds([]);
-                        setConfirmBulkDelete(false);
+              <div className="px-4 py-2.5 bg-[#F7F3EC] border-b border-[#E6DFD5] space-y-2 text-xs text-[#475569]">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-2 font-semibold cursor-pointer min-h-[32px]">
+                    <input
+                      type="checkbox"
+                      aria-label="Pilih semua konten"
+                      checked={
+                        filteredItems.length > 0 &&
+                        filteredItems.every((it) => selectedBulkIds.includes(it.id))
                       }
-                    }}
-                    className="w-4 h-4 accent-[#162A47] cursor-pointer"
-                  />
-                  <span>Pilih semua ({filteredItems.length})</span>
-                </label>
-                <span className="text-[11px] text-[#64748B]">Ketuk judul untuk edit</span>
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedBulkIds(filteredItems.map((it) => it.id));
+                        } else {
+                          setSelectedBulkIds([]);
+                          setConfirmBulkDelete(false);
+                        }
+                      }}
+                      className="w-4 h-4 accent-[#162A47] cursor-pointer"
+                    />
+                    <span>
+                      Pilih semua ({filteredItems.length}
+                      {hasActiveTableFilter ? `/${items.length}` : ''})
+                    </span>
+                  </label>
+                  {hasActiveTableFilter ? (
+                    <button
+                      type="button"
+                      onClick={handleResetTableFilters}
+                      className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold text-[#DF5B42] bg-white border border-[#F5C6BD] rounded-md"
+                    >
+                      <X className="w-3 h-3" />
+                      <span>Reset Filter</span>
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-[#64748B]">Ketuk judul untuk edit</span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={channelFilter}
+                    onChange={(e) => setChannelFilter(e.target.value)}
+                    aria-label="Filter kanal pada daftar konten"
+                    className={`h-8 px-2 text-[11px] font-semibold rounded-md border focus:outline-none focus:border-[#E87D1E] ${
+                      channelFilter !== 'All'
+                        ? 'bg-[#162A47] text-white border-[#162A47]'
+                        : 'bg-white text-[#162A47] border-[#D8CFC2]'
+                    }`}
+                  >
+                    {channels.map((ch) => (
+                      <option key={ch} value={ch} className="bg-white text-[#162A47]">
+                        {ch === 'All'
+                          ? `Kanal: Semua (${items.length})`
+                          : `${ch} (${channelCounts[ch] ?? 0})`}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value as StatusFilterOption)}
+                    aria-label="Filter status pada daftar konten"
+                    className={`h-8 px-2 text-[11px] font-semibold rounded-md border focus:outline-none focus:border-[#E87D1E] ${
+                      statusFilter !== 'All'
+                        ? statusFilter === 'Published'
+                          ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
+                          : 'bg-[#E87D1E] text-white border-[#E87D1E]'
+                        : 'bg-white text-[#162A47] border-[#D8CFC2]'
+                    }`}
+                  >
+                    {STATUS_FILTERS.map((st) => (
+                      <option key={st.id} value={st.id} className="bg-white text-[#162A47]">
+                        Status: {st.label} ({counts[st.id]})
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
+
+              {filteredItems.length === 0 && (
+                <div className="p-8 text-center space-y-2.5 bg-white">
+                  <p className="text-sm font-semibold text-[#162A47]">
+                    Tidak ada konten yang cocok dengan filter ini.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleResetTableFilters}
+                    className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#223C62] rounded-lg"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Tampilkan Semua ({items.length})</span>
+                  </button>
+                </div>
+              )}
 
               {filteredItems.map((item) => {
                 const rowBrand =
@@ -2412,14 +2505,101 @@ export function ContentQueueView({
                         className="w-4 h-4 accent-[#162A47] cursor-pointer align-middle"
                       />
                     </th>
-                    <th className="py-3 px-3 font-semibold">Judul, Metadata &amp; Guardrail</th>
-                    <th className="py-3 px-2.5 font-semibold whitespace-nowrap">Kanal</th>
-                    <th className="py-3 px-2.5 font-semibold whitespace-nowrap">Status</th>
-                    <th className="py-3 px-2.5 font-semibold whitespace-nowrap">Jadwal Tayang</th>
-                    <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">Aksi</th>
+                    <th className="py-2.5 px-3 font-semibold">
+                      <div className="inline-flex items-center gap-2">
+                        <span>Judul, Metadata &amp; Guardrail</span>
+                        {hasActiveTableFilter && (
+                          <span className="font-mono text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] px-1.5 py-0.5 rounded tabular-nums">
+                            {filteredItems.length}/{items.length}
+                          </span>
+                        )}
+                      </div>
+                    </th>
+                    <th className="py-2.5 px-2.5 font-semibold whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        <span>Kanal</span>
+                        <select
+                          value={channelFilter}
+                          onChange={(e) => setChannelFilter(e.target.value)}
+                          aria-label="Filter tabel berdasarkan kanal"
+                          className={`h-7 max-w-[170px] px-2 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer focus:outline-none focus:border-[#E87D1E] ${
+                            channelFilter !== 'All'
+                              ? 'bg-[#162A47] text-white border-[#162A47]'
+                              : 'bg-white text-[#162A47] border-[#D8CFC2] hover:border-[#B8AC9B]'
+                          }`}
+                        >
+                          {channels.map((ch) => (
+                            <option key={ch} value={ch} className="bg-white text-[#162A47]">
+                              {ch === 'All'
+                                ? `Semua (${items.length})`
+                                : `${ch} (${channelCounts[ch] ?? 0})`}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </th>
+                    <th className="py-2.5 px-2.5 font-semibold whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        <span>Status</span>
+                        <select
+                          value={statusFilter}
+                          onChange={(e) => setStatusFilter(e.target.value as StatusFilterOption)}
+                          aria-label="Filter tabel berdasarkan status"
+                          className={`h-7 max-w-[165px] px-2 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer focus:outline-none focus:border-[#E87D1E] ${
+                            statusFilter !== 'All'
+                              ? statusFilter === 'Published'
+                                ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
+                                : 'bg-[#E87D1E] text-white border-[#E87D1E]'
+                              : 'bg-white text-[#162A47] border-[#D8CFC2] hover:border-[#B8AC9B]'
+                          }`}
+                        >
+                          {STATUS_FILTERS.map((st) => (
+                            <option key={st.id} value={st.id} className="bg-white text-[#162A47]">
+                              {st.label} ({counts[st.id]})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </th>
+                    <th className="py-2.5 px-2.5 font-semibold whitespace-nowrap">Jadwal Tayang</th>
+                    <th className="py-2.5 px-4 font-semibold text-right whitespace-nowrap">
+                      {hasActiveTableFilter ? (
+                        <button
+                          type="button"
+                          onClick={handleResetTableFilters}
+                          className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold text-[#DF5B42] bg-white hover:bg-[#FEF2F0] border border-[#F5C6BD] rounded-md transition-colors"
+                          title="Reset semua filter tabel"
+                        >
+                          <X className="w-3 h-3" />
+                          <span>Reset</span>
+                        </button>
+                      ) : (
+                        <span>Aksi</span>
+                      )}
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E6DFD5]">
+                  {filteredItems.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="py-10 px-6 text-center bg-white">
+                        <p className="text-sm font-semibold text-[#162A47]">
+                          Tidak ada konten yang cocok dengan kombinasi filter saat ini.
+                        </p>
+                        <p className="text-xs text-[#64748B] mt-1">
+                          Ubah dropdown <strong>Kanal</strong> / <strong>Status</strong> di atas, atau reset untuk melihat semua konten.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleResetTableFilters}
+                          className="mt-3 inline-flex items-center gap-1.5 h-8 px-3.5 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#223C62] rounded-lg"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          <span>Reset Semua Filter ({items.length})</span>
+                        </button>
+                      </td>
+                    </tr>
+                  )}
                   {filteredItems.map((item) => {
                     const rowBrand =
                       brands.find(
