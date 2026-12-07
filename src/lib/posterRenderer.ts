@@ -1098,13 +1098,106 @@ export async function generateAndUploadAutoPoster(
   };
 }
 
+const DANGLING_END_WORDS = new Set([
+  'yang',
+  'dan',
+  'atau',
+  'di',
+  'ke',
+  'dari',
+  'untuk',
+  'buat',
+  'sebagai',
+  'karena',
+  'dengan',
+  'agar',
+  'biar',
+  'supaya',
+  'sesama',
+  'jadi',
+  'jadilah',
+  'pada',
+  'oleh',
+  'bahwa',
+  'saat',
+  'ketika',
+  'adalah',
+  'ialah',
+  'yaitu',
+  'yakni',
+  'serta',
+  'namun',
+  'tetapi',
+  'tapi',
+  'mulai',
+  'and',
+  'or',
+  'to',
+  'for',
+  'with',
+  'as',
+  'in',
+  'on',
+  'of',
+  'the',
+  'a',
+  'an',
+  'because',
+  'that',
+]);
+
+function stripDanglingTailWords(text: string): string {
+  const words = text.replace(/[,;:\-–—]+$/, '').trim().split(/\s+/);
+  while (words.length > 3) {
+    const last = words[words.length - 1].toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (DANGLING_END_WORDS.has(last)) {
+      words.pop();
+    } else {
+      break;
+    }
+  }
+  return words.join(' ').replace(/[,;:\-–—]+$/, '').trim();
+}
+
 function trimAtWordBoundary(raw: string, maxChars: number): string {
   const clean = raw.replace(/\s+/g, ' ').trim();
   if (clean.length <= maxChars) return clean;
   const sliced = clean.slice(0, maxChars);
   const lastSpace = sliced.lastIndexOf(' ');
   const candidate = lastSpace > Math.floor(maxChars * 0.55) ? sliced.slice(0, lastSpace) : sliced;
-  return candidate.replace(/[,;:\-–—]+$/, '').trim();
+  return stripDanglingTailWords(candidate);
+}
+
+function trimAtSentenceOrClause(raw: string, maxChars: number): string {
+  const clean = raw.replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  if (clean.length <= maxChars) return clean;
+
+  // Prefer keeping 1-2 complete sentences that fit cleanly within maxChars
+  const sentences = clean
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (sentences.length > 1) {
+    let acc = '';
+    for (const sentence of sentences) {
+      const next = acc ? `${acc} ${sentence}` : sentence;
+      if (next.length <= maxChars) {
+        acc = next;
+      } else {
+        break;
+      }
+    }
+    if (acc.length >= Math.min(36, Math.floor(maxChars * 0.42))) {
+      return acc;
+    }
+  }
+
+  // Fallback: trim cleanly at clause/word boundary without dangling conjunctions
+  const trimmed = trimAtWordBoundary(clean, maxChars - 1);
+  if (!trimmed) return clean.slice(0, maxChars).trim();
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
 function cleanSlideSentence(raw: string): string {
@@ -1177,18 +1270,27 @@ export function buildCarouselSlidesFromItem(
     'Simpan catatan ini agar mudah dibuka kembali saat mulai produksi.',
   ];
 
-  const pool = candidateChunks.length > 0 ? candidateChunks : fallbackPoints;
+  const cleanCoverHeadline = cleanSlideSentence(copy.headline);
   const cleanCoverSub = cleanSlideSentence(
     copy.subcopy || `Ringkasan praktis dari ${brand.brandName}`
   );
+  const coverBodyNormalized = trimAtSentenceOrClause(cleanCoverSub, 145);
+  const coverBodyKey = coverBodyNormalized.toLowerCase().slice(0, 48);
+
+  const dedupedChunks = candidateChunks.filter((chunk) => {
+    const lower = chunk.toLowerCase();
+    if (coverBodyKey.length >= 24 && lower.startsWith(coverBodyKey)) return false;
+    return true;
+  });
+  const pool = dedupedChunks.length > 0 ? dedupedChunks : candidateChunks.length > 0 ? candidateChunks : fallbackPoints;
 
   const slides: CarouselSlideDraft[] = [
     {
       id: 'slide-cover',
       role: 'cover',
       kicker: item.channel.toUpperCase(),
-      headline: trimAtWordBoundary(cleanSlideSentence(copy.headline), 78),
-      body: trimAtWordBoundary(cleanCoverSub, 130),
+      headline: trimAtWordBoundary(cleanCoverHeadline, 78),
+      body: coverBodyNormalized,
     },
   ];
 
@@ -1220,9 +1322,9 @@ export function buildCarouselSlidesFromItem(
 
     if (!slideHeadline) {
       const words = chunk.split(/\s+/);
-      if (words.length > 9) {
-        slideHeadline = words.slice(0, 7).join(' ');
-        slideBody = words.slice(7).join(' ');
+      if (words.length > 10) {
+        slideHeadline = stripDanglingTailWords(words.slice(0, 7).join(' '));
+        slideBody = chunk;
       } else {
         slideHeadline = `Poin Utama #${i + 1}`;
         slideBody = chunk;
@@ -1234,24 +1336,25 @@ export function buildCarouselSlidesFromItem(
       role: 'content',
       kicker: `POIN 0${i + 1}`,
       headline: trimAtWordBoundary(slideHeadline, 72),
-      body: trimAtWordBoundary(slideBody || chunk, 190),
+      body: trimAtSentenceOrClause(slideBody || chunk, 175),
     });
   }
 
   const cleanCtaHeadline = cleanSlideSentence(copy.cta || 'Simpan Postingan Ini Sekarang');
   const personalSignOff = brand.personalProfile?.signatureSignOff?.trim();
+  const defaultClosingBody =
+    'Simpan catatan ini sebagai referensi lapangan, atau bagikan ke rekan yang sedang membutuhkannya.';
   const closingBody =
-    personalSignOff ||
-    (cleanCtaHeadline && cleanCtaHeadline.length > 18
-      ? cleanCtaHeadline
-      : 'Simpan carousel ini sebagai referensi, atau bagikan ke rekan tim yang sedang membutuhkannya.');
+    personalSignOff && personalSignOff.toLowerCase() !== cleanCtaHeadline.toLowerCase()
+      ? personalSignOff
+      : defaultClosingBody;
 
   slides.push({
     id: 'slide-cta',
     role: 'cta',
     kicker: 'SIMPAN & DISKUSI',
     headline: trimAtWordBoundary(cleanCtaHeadline || 'Simpan Postingan Ini Sekarang', 68),
-    body: trimAtWordBoundary(cleanSlideSentence(closingBody), 165),
+    body: trimAtSentenceOrClause(cleanSlideSentence(closingBody), 160),
   });
 
   return slides;

@@ -24,6 +24,9 @@ import {
   type CampaignAnalysisOutput,
   type CampaignMetricsInput,
   type CarouselSlideDraft,
+  type CarouselSlideSubtitleItem,
+  type CarouselSlideSubtitlesOutput,
+  type CarouselSubtitleMode,
   type CharacterDnaExtractResult,
   type ContentCalendarOutput,
   type ContentEvidenceAngle,
@@ -88,6 +91,7 @@ import {
   brandBrainIngestSchema,
   brandDocumentIngestSchema,
   carouselSlidesSchema,
+  carouselSlideSubtitlesSchema,
   characterDnaExtractSchema,
   contentCalendarSchema,
   contentEvidencePackSchema,
@@ -2255,6 +2259,180 @@ export async function runCarouselCopyOptimizer(params: {
     });
 
   return { slides: normalized };
+}
+
+export async function runCarouselSubtitleGenerator(params: {
+  brand: BrandBrain;
+  itemTitle: string;
+  itemChannel: string;
+  itemBody: string;
+  slides: Array<{
+    index: number;
+    role: CarouselSlideDraft['role'];
+    kicker: string;
+    headline: string;
+    body: string;
+  }>;
+  targetSlideIndices: number[];
+  mode: CarouselSubtitleMode;
+  language: OutputLanguage;
+}): Promise<CarouselSlideSubtitlesOutput> {
+  const mode: CarouselSubtitleMode =
+    params.mode === 'practitioner' ? 'practitioner' : 'research';
+  const personalMode = isPersonalBrand(params.brand);
+  const validIndices = Array.from(
+    new Set(
+      params.targetSlideIndices
+        .map((n) => Math.round(n))
+        .filter((n) => Number.isInteger(n) && n >= 0 && n < params.slides.length)
+    )
+  ).sort((a, b) => a - b);
+
+  if (validIndices.length === 0) {
+    return { mode, subtitles: [], sources: [], groundingUsed: false };
+  }
+
+  const targetSlides = validIndices.map((idx) => params.slides[idx]);
+  const langName = languageLabel(params.language);
+  const yearNow = new Date().getFullYear();
+
+  // Step 1: When mode === 'research', run Google Search grounding to gather verifiable facts/references
+  let groundedText = '';
+  let groundedSources: GroundingSource[] = [];
+  if (mode === 'research') {
+    const region =
+      params.brand.targetAudience?.demographics?.trim() ||
+      (params.language === 'id' ? 'Indonesia' : 'Global');
+    const headlineList = targetSlides
+      .map((s) => `- Slide ${s.index + 1} (${s.role.toUpperCase()}): "${s.headline}"`)
+      .join('\n');
+
+    try {
+      const researchResult = await invokeGroundedGeneration({
+        tool: 'googleSearch',
+        totalBudgetMs: 12_000,
+        contents: [
+          `Find real, verifiable facts, practitioner insights, industry benchmarks, or credible references (prioritize ${yearNow - 1}-${yearNow}, region: ${region}) relevant to this carousel topic and specific slide headlines:`,
+          `BRAND / NICHE: ${params.brand.brandName} (${params.brand.industryNiche})`,
+          `CAROUSEL TOPIC: ${params.itemTitle}`,
+          `TARGET SLIDE HEADLINES:\n${headlineList}`,
+          'CRITICAL FACTUALITY RULES:',
+          '- Report ONLY verifiable facts, documented practices, or real observations found in search results.',
+          '- NEVER fabricate statistics, survey percentages, or fake studies. If exact numbers are not available in results, summarize verified real-world mechanisms, standards, or documented practitioner principles instead.',
+          `- Summarize concisely per slide in ${langName}.`,
+        ].join('\n\n'),
+      });
+      groundedText = researchResult.text.trim();
+      const dedupSources = new Map<string, GroundingSource>();
+      for (const src of researchResult.sources) {
+        if (src.uri && !dedupSources.has(src.uri)) {
+          dedupSources.set(src.uri, src);
+        }
+      }
+      groundedSources = Array.from(dedupSources.values()).slice(0, 6);
+    } catch (err) {
+      console.warn('Carousel subtitle search grounding skipped due to transient error:', err);
+    }
+  }
+
+  const systemInstruction = [
+    buildSystemInstruction('copywriter', params.brand, params.language),
+    '',
+    'TRUST-FIRST PRACTITIONER CAROUSEL SUBTITLE RULES:',
+    '- Your ONLY job is to write crisp, complete, high-trust SUBTITLES (field `body`) for the requested carousel slide indices while respecting the EXISTING headlines (DO NOT rewrite headlines).',
+    '- The author is a real industry practitioner building long-term audience trust:',
+    '  * NEVER invent fake statistics, percentages, survey results, or unverified claims.',
+    mode === 'research'
+      ? '  * RESEARCH MODE: Anchor each subtitle in the VERIFIED WEB RESEARCH FINDINGS provided below and/or verified Brand Brain knowledge. If no exact statistic exists in the findings for a slide, give an accurate, verifiable real-world cause-and-effect insight rather than guessing numbers.'
+      : '  * PRACTITIONER OPINION MODE: Deliver sharp, honest, field-tested practitioner perspective (real operational cause-and-effect, common pitfall vs. practical fix) deeply aligned with Brand Brain & Knowledge Base — zero empty motivational clichés or robotic hype.',
+    '- SLIDE ROLE FORMAT RULES:',
+    '  * role = "cover": 1 crisp complete teaser sentence (70-130 chars) that deepens the cover headline and motivates swiping.',
+    '  * role = "content": 1-2 crisp complete sentences (85-155 chars) that directly clarify, prove, or give a concrete takeaway for THAT slide headline. NEVER repeat the headline verbatim.',
+    '  * role = "cta": 1-2 warm, value-driven sentences (80-145 chars) inviting Save/Share/Discussion tied specifically to the carousel topic. NEVER write generic filler like "Pelajari Selengkapnya".',
+    '- ANTI-TRUNCATION & FLOW RULES:',
+    '  * Every `body` MUST be a complete thought ending cleanly with punctuation (`.`, `?`, or `!`). NEVER cut off mid-sentence.',
+    '  * Read ALL slides in the carousel so subtitles flow sequentially from Slide 1 to the last slide with ZERO repetition across slides.',
+    '  * NEVER prefix `body` with "Slide 1:", "Poin 1:", "Sub judul:", or brackets like "[CTA]".',
+    '- Also return `basisNote`: 1 short editor-only verification line (max 140 chars) noting which fact/source or practitioner principle supports that subtitle.',
+    personalMode
+      ? '- Preserve authentic first-person practitioner voice from Brand Brain.'
+      : '- Strictly respect Brand Brain tone, terminology, and avoidWords.',
+    `- Write ALL output text in ${langName}.`,
+  ].join('\n');
+
+  const slideOverview = params.slides
+    .map(
+      (s) =>
+        `[slideIndex=${s.index}] Slide ${s.index + 1} (${s.role.toUpperCase()}) | Kicker: ${s.kicker || '-'} | Headline: "${s.headline}" | Current Subtitle: "${s.body || '(KOSONG)'}"`
+    )
+    .join('\n');
+
+  const userPrompt = [
+    `CAROUSEL TITLE: ${params.itemTitle}`,
+    `CHANNEL: ${params.itemChannel}`,
+    `MODE: ${mode === 'research' ? 'Berbasis Riset & Fakta (Trust-First)' : 'Opini Praktisi & Konteks Brand Brain'}`,
+    `ORIGINAL SOURCE SCRIPT / CAPTION (reference context):\n${params.itemBody.slice(0, 3200)}`,
+    groundedText
+      ? `VERIFIED WEB RESEARCH FINDINGS (use strictly as factual grounding — do not invent numbers beyond this):\n${groundedText.slice(0, 3500)}`
+      : '',
+    `ALL CAROUSEL SLIDES (for narrative flow & anti-repetition):\n${slideOverview}`,
+    `GENERATE SUBTITLES ONLY FOR THESE slideIndex VALUES: [${validIndices.join(', ')}]`,
+    `Return exactly ${validIndices.length} item(s) in "subtitles" matching those exact slideIndex values.`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const raw = await generateStructuredJson<{
+    subtitles: Array<{ slideIndex: number; body: string; basisNote: string }>;
+  }>({
+    agent: 'copywriter',
+    model: AGENT_MODELS.copywriter,
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    systemInstruction,
+    userPrompt,
+    schema: carouselSlideSubtitlesSchema,
+  });
+
+  const rawList = Array.isArray(raw.subtitles) ? raw.subtitles : [];
+  const byIndex = new Map<number, CarouselSlideSubtitleItem>();
+  for (const entry of rawList) {
+    const idx = Math.round(Number(entry.slideIndex));
+    if (!validIndices.includes(idx)) continue;
+    const cleanBody = (entry.body || '')
+      .replace(/^(?:SLIDE\s*\d+|POIN\s*\d+|SUB\s*JUDUL|CAPTION)\s*[:\-–]\s*/i, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleanBody) continue;
+    byIndex.set(idx, {
+      slideIndex: idx,
+      body: cleanBody,
+      basisNote: (entry.basisNote || '').replace(/\s+/g, ' ').trim().slice(0, 180),
+    });
+  }
+
+  // Fallback mapping by position if model returned sequential items with slightly off index
+  if (byIndex.size < validIndices.length && rawList.length === validIndices.length) {
+    validIndices.forEach((idx, pos) => {
+      if (!byIndex.has(idx) && rawList[pos]?.body?.trim()) {
+        byIndex.set(idx, {
+          slideIndex: idx,
+          body: rawList[pos].body.replace(/\s+/g, ' ').trim(),
+          basisNote: (rawList[pos].basisNote || '').replace(/\s+/g, ' ').trim().slice(0, 180),
+        });
+      }
+    });
+  }
+
+  const subtitles = validIndices
+    .map((idx) => byIndex.get(idx))
+    .filter((x): x is CarouselSlideSubtitleItem => Boolean(x));
+
+  return {
+    mode,
+    subtitles,
+    sources: groundedSources,
+    groundingUsed: mode === 'research' && (groundedSources.length > 0 || groundedText.length > 60),
+  };
 }
 
 const VALID_REPURPOSE_TARGETS: RepurposeTargetChannel[] = [

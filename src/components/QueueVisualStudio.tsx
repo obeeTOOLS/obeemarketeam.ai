@@ -1,12 +1,15 @@
 import {
+  Briefcase,
   Camera,
   Check,
   Copy,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
   Film,
   FolderOpen,
+  Globe,
   ImagePlus,
   Layers,
   Link2,
@@ -18,10 +21,15 @@ import {
   Smartphone,
   Sparkles,
   Trash2,
+  Undo2,
   Upload,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { requestCarouselSlidesOptimize, uploadQueueVisualMedia } from '../lib/apiClient';
+import {
+  requestCarouselSlidesOptimize,
+  requestCarouselSlideSubtitles,
+  uploadQueueVisualMedia,
+} from '../lib/apiClient';
 import {
   buildCarouselSlidesFromItem,
   BUILTIN_THEMES,
@@ -47,9 +55,11 @@ import {
   type CarouselOverlayTone,
   type CarouselPhotoLayout,
   type CarouselSlideDraft,
+  type CarouselSubtitleMode,
   type CarouselTextAlign,
   type CarouselTextPosition,
   type ContentQueueItem,
+  type GroundingSource,
   type ImageAspectRatio,
   type VisualCardTheme,
   type VisualFontStyle,
@@ -129,6 +139,24 @@ export function QueueVisualStudio({
     total: number;
   } | null>(null);
   const [isOptimizingSlides, setIsOptimizingSlides] = useState(false);
+  const [subtitleAiMode, setSubtitleAiMode] = useState<CarouselSubtitleMode>('research');
+  const [generatingSubtitleScope, setGeneratingSubtitleScope] = useState<null | 'single' | 'all'>(
+    null
+  );
+  const [subtitleEvidenceBySlideId, setSubtitleEvidenceBySlideId] = useState<
+    Record<
+      string,
+      {
+        mode: CarouselSubtitleMode;
+        basisNote: string;
+        sources: GroundingSource[];
+        groundingUsed: boolean;
+      }
+    >
+  >({});
+  const [previousSubtitleBySlideId, setPreviousSubtitleBySlideId] = useState<
+    Record<string, string>
+  >({});
   const [vaultTarget, setVaultTarget] = useState<null | 'single' | 'carousel'>(null);
   const [promptDirectorTarget, setPromptDirectorTarget] = useState<null | 'single' | 'carousel'>(
     null
@@ -180,6 +208,8 @@ export function QueueVisualStudio({
     setFontStyle(brandVisual.fontStyle);
     setCarouselSlides(buildCarouselSlidesFromItem(item, activeBrand, carouselSlideCount));
     setActiveSlideIndex(0);
+    setSubtitleEvidenceBySlideId({});
+    setPreviousSubtitleBySlideId({});
     setError(null);
   }, [item.id, activeBrand.id, activeBrand.updatedAt, brandVisual.layoutStyle, brandVisual.fontStyle]);
 
@@ -643,6 +673,116 @@ export function QueueVisualStudio({
     } finally {
       setIsOptimizingSlides(false);
     }
+  }
+
+  async function handleGenerateCarouselSubtitles(scope: 'single' | 'all', targetIndex?: number) {
+    if (generatingSubtitleScope || isOptimizingSlides || carouselSlides.length === 0) return;
+    const indices =
+      scope === 'single'
+        ? [Math.min(targetIndex ?? activeSlideIndex, carouselSlides.length - 1)]
+        : carouselSlides.map((_, idx) => idx);
+
+    setGeneratingSubtitleScope(scope);
+    setError(null);
+    try {
+      const snapshotSlides = carouselSlides.map((s, idx) => ({
+        index: idx,
+        role: s.role,
+        kicker: s.kicker,
+        headline: s.headline,
+        body: s.body,
+      }));
+      const res = await requestCarouselSlideSubtitles({
+        brand: activeBrand,
+        itemTitle: item.title,
+        itemChannel: item.channel,
+        itemBody: item.body,
+        slides: snapshotSlides,
+        targetSlideIndices: indices,
+        mode: subtitleAiMode,
+        language: activeBrand.defaultLanguage,
+      });
+
+      const generated = res.data?.subtitles ?? [];
+      if (generated.length === 0) {
+        onNotify('AI belum mengembalikan sub judul baru. Coba klik ulang sebentar lagi.');
+        return;
+      }
+
+      const byIndex = new Map(generated.map((g) => [g.slideIndex, g]));
+      const backupUpdates: Record<string, string> = {};
+      const evidenceUpdates: Record<
+        string,
+        {
+          mode: CarouselSubtitleMode;
+          basisNote: string;
+          sources: GroundingSource[];
+          groundingUsed: boolean;
+        }
+      > = {};
+
+      setCarouselSlides((prev) =>
+        prev.map((slide, idx) => {
+          const match = byIndex.get(idx);
+          if (!match || !match.body.trim()) return slide;
+          backupUpdates[slide.id] = slide.body;
+          evidenceUpdates[slide.id] = {
+            mode: res.data.mode,
+            basisNote: match.basisNote,
+            sources: res.data.sources || [],
+            groundingUsed: Boolean(res.data.groundingUsed),
+          };
+          return {
+            ...slide,
+            body: match.body.trim(),
+          };
+        })
+      );
+
+      setPreviousSubtitleBySlideId((prev) => ({ ...prev, ...backupUpdates }));
+      setSubtitleEvidenceBySlideId((prev) => ({ ...prev, ...evidenceUpdates }));
+
+      const modeLabel =
+        subtitleAiMode === 'research' ? 'Riset Fakta' : 'Opini Praktisi';
+      const sourceNote =
+        res.data.sources && res.data.sources.length > 0
+          ? ` (${res.data.sources.length} sumber rujukan tersedia di editor)`
+          : '';
+      if (scope === 'single') {
+        onNotify(
+          `Sub judul Slide 0${indices[0] + 1} diperbarui dengan mode ${modeLabel}${sourceNote}.`
+        );
+      } else {
+        onNotify(
+          `Sub judul ${generated.length} slide berhasil dilengkapi (${modeLabel})${sourceNote} — judul & foto tetap utuh.`
+        );
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal membuat sub judul slide carousel. Coba lagi.'
+      );
+    } finally {
+      setGeneratingSubtitleScope(null);
+    }
+  }
+
+  function handleUndoSlideSubtitle(slideIdx: number, slideId: string) {
+    const prevText = previousSubtitleBySlideId[slideId];
+    if (prevText === undefined) return;
+    handleUpdateCarouselSlide(slideIdx, { body: prevText });
+    setPreviousSubtitleBySlideId((prev) => {
+      const next = { ...prev };
+      delete next[slideId];
+      return next;
+    });
+    setSubtitleEvidenceBySlideId((prev) => {
+      const next = { ...prev };
+      delete next[slideId];
+      return next;
+    });
+    onNotify(`Sub judul Slide 0${slideIdx + 1} dikembalikan ke teks sebelumnya.`);
   }
 
   function handleAddContentSlide() {
@@ -1614,7 +1754,7 @@ export function QueueVisualStudio({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  disabled={isOptimizingSlides}
+                  disabled={isOptimizingSlides || generatingSubtitleScope !== null}
                   onClick={handleOptimizeCarouselCopyWithAi}
                   className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg disabled:opacity-60 whitespace-nowrap"
                 >
@@ -1627,6 +1767,29 @@ export function QueueVisualStudio({
                     <>
                       <Sparkles className="w-3.5 h-3.5 text-[#5EEAD4]" />
                       <span>Optimasi Teks Slide AI</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={isOptimizingSlides || generatingSubtitleScope !== null}
+                  onClick={() => void handleGenerateCarouselSubtitles('all')}
+                  title="Lengkapi atau perbarui sub judul di seluruh slide sekaligus sambil mengunci Judul Utama & Foto"
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#14634F] bg-[#E6F4F0] hover:bg-[#D5ECE6] border border-[#1A7A62]/35 rounded-lg disabled:opacity-60 whitespace-nowrap"
+                >
+                  {generatingSubtitleScope === 'all' ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1A7A62]" />
+                      <span>Melengkapi Sub Judul...</span>
+                    </>
+                  ) : (
+                    <>
+                      {subtitleAiMode === 'research' ? (
+                        <Globe className="w-3.5 h-3.5 text-[#1A7A62]" />
+                      ) : (
+                        <Briefcase className="w-3.5 h-3.5 text-[#1A7A62]" />
+                      )}
+                      <span>Lengkapi Semua Sub Judul</span>
                     </>
                   )}
                 </button>
@@ -2248,13 +2411,104 @@ export function QueueVisualStudio({
                     />
                   </div>
 
-                  <div>
-                    <label
-                      htmlFor="car-body"
-                      className="block text-xs font-semibold text-[#475569] mb-1"
-                    >
-                      Teks Penjelasan Slide
-                    </label>
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <label
+                          htmlFor="car-body"
+                          className="text-xs font-semibold text-[#475569]"
+                        >
+                          Teks Penjelasan Slide (Sub Judul)
+                        </label>
+                        {!selectedSlide.body.trim() ? (
+                          <span className="px-1.5 py-0.5 text-[10px] font-semibold text-[#B45309] bg-[#FFF7ED] border border-[#FED7AA] rounded">
+                            Kosong
+                          </span>
+                        ) : selectedSlide.body.trim().toLowerCase() ===
+                          selectedSlide.headline.trim().toLowerCase() ? (
+                          <span className="px-1.5 py-0.5 text-[10px] font-semibold text-[#B45309] bg-[#FFF7ED] border border-[#FED7AA] rounded">
+                            Duplikat Judul
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {/* Mode Switcher: Riset Fakta vs Opini Praktisi */}
+                        <div
+                          className="inline-flex items-center p-0.5 bg-[#FAF6F0] border border-[#DDD4C7] rounded-md"
+                          role="group"
+                          aria-label="Mode Generate Sub Judul"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setSubtitleAiMode('research')}
+                            title="Berbasis Riset & Fakta aktual (Google Search Grounding + tampilkan sumber verifikasi)"
+                            className={`inline-flex items-center gap-1 h-6 px-2 text-[11px] font-semibold rounded transition-colors whitespace-nowrap ${
+                              subtitleAiMode === 'research'
+                                ? 'bg-[#162A47] text-white'
+                                : 'text-[#475569] hover:text-[#162A47]'
+                            }`}
+                          >
+                            <Globe className="w-3 h-3" />
+                            <span>Riset Fakta</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSubtitleAiMode('practitioner')}
+                            title="Berbasis Opini Praktisi lapangan & Knowledge Base Brand Brain"
+                            className={`inline-flex items-center gap-1 h-6 px-2 text-[11px] font-semibold rounded transition-colors whitespace-nowrap ${
+                              subtitleAiMode === 'practitioner'
+                                ? 'bg-[#162A47] text-white'
+                                : 'text-[#475569] hover:text-[#162A47]'
+                            }`}
+                          >
+                            <Briefcase className="w-3 h-3" />
+                            <span>Opini Praktisi</span>
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={
+                            generatingSubtitleScope !== null ||
+                            isOptimizingSlides ||
+                            !selectedSlide.headline.trim()
+                          }
+                          onClick={() =>
+                            void handleGenerateCarouselSubtitles('single', safeIdx)
+                          }
+                          title="Buat atau perbarui sub judul khusus slide ini tanpa mengubah Judul Utama"
+                          className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md transition-colors disabled:opacity-55 whitespace-nowrap"
+                        >
+                          {generatingSubtitleScope === 'single' ? (
+                            <>
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                              <span>Menyusun...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Sparkles className="w-3 h-3 text-[#5EEAD4]" />
+                              <span>Buat Sub Judul AI</span>
+                            </>
+                          )}
+                        </button>
+
+                        {previousSubtitleBySlideId[selectedSlide.id] !== undefined && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUndoSlideSubtitle(safeIdx, selectedSlide.id)
+                            }
+                            title="Kembalikan ke teks sub judul sebelumnya"
+                            className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold text-[#475569] hover:text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-md transition-colors whitespace-nowrap"
+                          >
+                            <Undo2 className="w-3 h-3" />
+                            <span>Undo</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
                     <textarea
                       id="car-body"
                       rows={3}
@@ -2262,8 +2516,58 @@ export function QueueVisualStudio({
                       onChange={(e) =>
                         handleUpdateCarouselSlide(safeIdx, { body: e.target.value })
                       }
+                      placeholder="Tulis sub judul penjelas di sini, atau klik Buat Sub Judul AI di atas..."
                       className="w-full px-3 py-2 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none leading-relaxed"
                     />
+
+                    {/* Editor-only Trust Verification Note & Research Sources (never rendered onto poster) */}
+                    {subtitleEvidenceBySlideId[selectedSlide.id] && (() => {
+                      const ev = subtitleEvidenceBySlideId[selectedSlide.id];
+                      return (
+                        <div className="p-2.5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg space-y-1.5 text-[11px]">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span className="inline-flex items-center gap-1 font-bold text-[#162A47]">
+                              <ShieldCheck className="w-3.5 h-3.5 text-[#1A7A62] shrink-0" />
+                              <span>
+                                {ev.mode === 'research'
+                                  ? ev.groundingUsed
+                                    ? 'Verifikasi Riset Fakta (Web Grounding)'
+                                    : 'Verifikasi Fakta & Brand Brain'
+                                  : 'Dasar Opini Praktisi (Brand Brain)'}
+                              </span>
+                            </span>
+                            <span className="text-[10px] text-[#64748B]">
+                              Hanya di editor · tidak tercetak di poster
+                            </span>
+                          </div>
+                          {ev.basisNote && (
+                            <p className="text-[#475569] leading-relaxed">{ev.basisNote}</p>
+                          )}
+                          {ev.sources.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                              <span className="text-[10px] font-semibold text-[#64748B]">
+                                Rujukan:
+                              </span>
+                              {ev.sources.slice(0, 4).map((src, sIdx) => (
+                                <a
+                                  key={`${src.uri}-${sIdx}`}
+                                  href={src.uri}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white hover:bg-[#EEF7F4] border border-[#DDD4C7] text-[10px] font-medium text-[#162A47] hover:text-[#14634F] max-w-[220px] truncate transition-colors"
+                                  title={src.title || src.uri}
+                                >
+                                  <ExternalLink className="w-2.5 h-2.5 shrink-0 text-[#1A7A62]" />
+                                  <span className="truncate">
+                                    {src.title || src.uri.replace(/^https?:\/\//, '')}
+                                  </span>
+                                </a>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E6DFD5]">

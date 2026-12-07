@@ -694,6 +694,36 @@ export const carouselSlidesSchema: Schema = {
   required: ['slides'],
 };
 
+export const carouselSlideSubtitlesSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    subtitles: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          slideIndex: {
+            type: Type.INTEGER,
+            description: '0-based slide index matching the requested targetSlideIndices',
+          },
+          body: {
+            type: Type.STRING,
+            description:
+              'Complete, natural, publication-ready short caption / subtitle (1-2 crisp sentences, 75-155 chars, NEVER cut off mid-sentence, NEVER repeating the slide headline)',
+          },
+          basisNote: {
+            type: Type.STRING,
+            description:
+              'Short 1-line rationale explaining the factual basis, source insight, or practitioner reasoning behind this subtitle (shown only in the editor for verification, never rendered on the image)',
+          },
+        },
+        required: ['slideIndex', 'body', 'basisNote'],
+      },
+    },
+  },
+  required: ['subtitles'],
+};
+
 export const contentRepurposeSchema: Schema = {
   type: Type.OBJECT,
   properties: {

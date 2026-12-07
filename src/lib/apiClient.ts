@@ -19,6 +19,8 @@ import type {
   CampaignAnalysisOutput,
   CampaignMetricsInput,
   CarouselSlideDraft,
+  CarouselSlideSubtitlesOutput,
+  CarouselSubtitleMode,
   CharacterDnaExtractResult,
   ContentCalendarOutput,
   ContentEvidenceAngle,
@@ -554,6 +556,25 @@ export function requestCarouselSlidesOptimize(params: {
   language: OutputLanguage;
 }) {
   return postJson<{ slides: CarouselSlideDraft[] }>('/api/agents/carousel-slides', params);
+}
+
+export function requestCarouselSlideSubtitles(params: {
+  brand: BrandBrain;
+  itemTitle: string;
+  itemChannel: string;
+  itemBody: string;
+  slides: Array<{
+    index: number;
+    role: CarouselSlideDraft['role'];
+    kicker: string;
+    headline: string;
+    body: string;
+  }>;
+  targetSlideIndices: number[];
+  mode: CarouselSubtitleMode;
+  language: OutputLanguage;
+}) {
+  return postJson<CarouselSlideSubtitlesOutput>('/api/agents/carousel-subtitles', params);
 }
 
 export function requestContentRepurpose(params: {

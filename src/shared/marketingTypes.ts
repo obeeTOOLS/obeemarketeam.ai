@@ -853,6 +853,21 @@ export interface CarouselSlideDraft {
   fontScale?: CarouselFontScale;
 }
 
+export type CarouselSubtitleMode = 'research' | 'practitioner';
+
+export interface CarouselSlideSubtitleItem {
+  slideIndex: number;
+  body: string;
+  basisNote: string;
+}
+
+export interface CarouselSlideSubtitlesOutput {
+  mode: CarouselSubtitleMode;
+  subtitles: CarouselSlideSubtitleItem[];
+  sources: GroundingSource[];
+  groundingUsed: boolean;
+}
+
 export interface InstagramUserTag {
   username: string;
   x: number;

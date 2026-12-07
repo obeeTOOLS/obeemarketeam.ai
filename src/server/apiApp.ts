@@ -32,6 +32,7 @@ import {
   runBrandDocumentIngest,
   runCampaignAnalyst,
   runCarouselCopyOptimizer,
+  runCarouselSubtitleGenerator,
   runCharacterDnaExtract,
   runContentCalendarGenerator,
   runContentCopywriter,
@@ -1712,6 +1713,59 @@ export function createApiApp(): Express {
       res.json({ data, model: AGENT_MODELS.copywriter });
     } catch (err) {
       sendAgentError(res, err, 'Gagal mengoptimalkan teks slide carousel dengan AI.');
+    }
+  });
+
+  app.post('/api/agents/carousel-subtitles', async (req: Request, res: Response) => {
+    try {
+      const {
+        brand,
+        itemTitle,
+        itemChannel,
+        itemBody,
+        slides,
+        targetSlideIndices,
+        mode,
+        language,
+      } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Brand Brain configuration is required.' });
+        return;
+      }
+      if (!Array.isArray(slides) || slides.length === 0) {
+        res.status(400).json({ error: 'Daftar slide carousel diperlukan.' });
+        return;
+      }
+      const normalizedSlides = slides.slice(0, 10).map((s: Record<string, unknown>, idx: number) => ({
+        index: idx,
+        role: (s?.role === 'cover' || s?.role === 'cta' ? s.role : 'content') as
+          | 'cover'
+          | 'content'
+          | 'cta',
+        kicker: typeof s?.kicker === 'string' ? s.kicker.trim().slice(0, 40) : '',
+        headline: typeof s?.headline === 'string' ? s.headline.trim().slice(0, 180) : '',
+        body: typeof s?.body === 'string' ? s.body.trim().slice(0, 400) : '',
+      }));
+
+      const rawIndices: number[] = Array.isArray(targetSlideIndices)
+        ? targetSlideIndices.map((n: unknown) => Number(n))
+        : normalizedSlides.map((s) => s.index);
+
+      const safeMode = mode === 'practitioner' ? 'practitioner' : 'research';
+
+      const data = await runCarouselSubtitleGenerator({
+        brand,
+        itemTitle: typeof itemTitle === 'string' ? itemTitle.trim().slice(0, 180) : 'Carousel Post',
+        itemChannel: typeof itemChannel === 'string' ? itemChannel.trim().slice(0, 60) : 'Instagram',
+        itemBody: typeof itemBody === 'string' ? itemBody.trim() : '',
+        slides: normalizedSlides,
+        targetSlideIndices: rawIndices,
+        mode: safeMode,
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: AGENT_MODELS.copywriter });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal membuat sub judul slide carousel berbasis riset.');
     }
   });
 
