@@ -39,6 +39,7 @@ import {
   runDrivePhotoRecommender,
   runGuardrailAudit,
   runMarketResearcher,
+  runNewsToContentAgent,
   runOrchestratorBrief,
   runOrganicContentAnalysis,
   runOrganicRehooksFromAnalysis,
@@ -70,6 +71,8 @@ import {
   type ContentEvidenceAngle,
   type DrivePhotoCandidate,
   type ImageAspectRatio,
+  type NewsToContentFormat,
+  type NewsToContentPerspective,
   type OrganicMetricsInput,
   type OutputLanguage,
   type PerformanceMemorySnippet,
@@ -1200,6 +1203,111 @@ export function createApiApp(): Express {
       res.json({ data, model: 'gemini-4-hydrogen' });
     } catch (err) {
       sendAgentError(res, err, 'Gagal menyusun rencana B-Roll & prompt Google Flow.');
+    }
+  });
+
+  app.post('/api/agents/news-to-content', async (req: Request, res: Response) => {
+    try {
+      const {
+        brand,
+        newsUrl,
+        pastedText,
+        formats,
+        perspective,
+        includeSourceAttribution,
+        customAngle,
+        language,
+      } = req.body ?? {};
+
+      if (!brand || typeof brand !== 'object') {
+        res.status(400).json({ error: 'Profil Brand Brain wajib disertakan.' });
+        return;
+      }
+
+      let safeUrl = '';
+      if (typeof newsUrl === 'string' && newsUrl.trim()) {
+        const trimmedUrl = newsUrl.trim();
+        if (trimmedUrl.length > 1000) {
+          res.status(400).json({ error: 'URL berita terlalu panjang (maksimal 1000 karakter).' });
+          return;
+        }
+        try {
+          const parsed = new URL(trimmedUrl);
+          if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+            res.status(400).json({ error: 'Link berita harus diawali dengan https:// atau http://.' });
+            return;
+          }
+          const host = parsed.hostname.toLowerCase();
+          if (
+            host === 'localhost' ||
+            host.endsWith('.local') ||
+            host.endsWith('.internal') ||
+            !host.includes('.') ||
+            (isIP(host) && isPrivateOrReservedIp(host))
+          ) {
+            res.status(400).json({ error: 'Gunakan link situs berita publik yang valid.' });
+            return;
+          }
+          safeUrl = parsed.toString();
+        } catch {
+          res.status(400).json({ error: 'Format link berita tidak valid. Pastikan diawali https://.' });
+          return;
+        }
+      }
+
+      const safePastedText =
+        typeof pastedText === 'string' ? pastedText.trim().slice(0, 18_000) : '';
+
+      if (!safeUrl && safePastedText.length < 60) {
+        res.status(400).json({
+          error: 'Tempel link berita yang valid atau tempel teks berita minimal 60 karakter.',
+        });
+        return;
+      }
+
+      const ALLOWED_FORMATS = new Set<NewsToContentFormat>([
+        'carousel',
+        'reels_script',
+        'feed_caption',
+        'whatsapp_broadcast',
+        'article_summary',
+      ]);
+      const requestedFormats: NewsToContentFormat[] = Array.isArray(formats)
+        ? Array.from(
+            new Set(
+              formats.filter((f): f is NewsToContentFormat => ALLOWED_FORMATS.has(f))
+            )
+          ).slice(0, 5)
+        : [];
+      const safeFormats: NewsToContentFormat[] =
+        requestedFormats.length > 0
+          ? requestedFormats
+          : ['carousel', 'reels_script', 'feed_caption', 'whatsapp_broadcast'];
+
+      const ALLOWED_PERSPECTIVES = new Set<NewsToContentPerspective>([
+        'official_org',
+        'community_story',
+        'educational_highlight',
+      ]);
+      const safePerspective: NewsToContentPerspective = ALLOWED_PERSPECTIVES.has(perspective)
+        ? perspective
+        : 'community_story';
+
+      const safeLanguage: OutputLanguage = language === 'en' ? 'en' : 'id';
+      const data = await runNewsToContentAgent({
+        brand: brand as BrandBrain,
+        newsUrl: safeUrl || undefined,
+        pastedText: safePastedText || undefined,
+        formats: safeFormats,
+        perspective: safePerspective,
+        includeSourceAttribution: includeSourceAttribution !== false,
+        customAngle: typeof customAngle === 'string' ? customAngle.trim().slice(0, 500) : undefined,
+        language: safeLanguage,
+      });
+
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal merangkum berita menjadi konten siap pakai.');
     }
   });
 

@@ -31,6 +31,9 @@ import type {
   GuardrailCheckOutput,
   ImageAspectRatio,
   MarketResearchOutput,
+  NewsToContentFormat,
+  NewsToContentOutput,
+  NewsToContentPerspective,
   OrchestratorBrief,
   OrganicMetricsInput,
   OrganicRehookOutput,
@@ -642,6 +645,19 @@ export function requestTextToAudioVoiceover(params: {
   language?: OutputLanguage;
 }) {
   return postJson<VoiceoverGenerateResult>('/api/agents/text-to-audio', params);
+}
+
+export function requestNewsToContent(params: {
+  brand: BrandBrain;
+  newsUrl?: string;
+  pastedText?: string;
+  formats: NewsToContentFormat[];
+  perspective: NewsToContentPerspective;
+  includeSourceAttribution: boolean;
+  customAngle?: string;
+  language: OutputLanguage;
+}) {
+  return postJson<NewsToContentOutput>('/api/agents/news-to-content', params);
 }
 
 

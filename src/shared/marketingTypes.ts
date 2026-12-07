@@ -1623,6 +1623,47 @@ export interface VoiceoverGenerateResult {
   byteLength: number;
 }
 
+export type NewsToContentFormat =
+  | 'carousel'
+  | 'reels_script'
+  | 'feed_caption'
+  | 'whatsapp_broadcast'
+  | 'article_summary';
+
+export type NewsToContentPerspective =
+  | 'official_org'
+  | 'community_story'
+  | 'educational_highlight';
+
+export interface NewsToContentGeneratedItem {
+  format: NewsToContentFormat;
+  channel: string;
+  contentType: string;
+  mediaType: MediaType;
+  title: string;
+  hook: string;
+  body: string;
+  cta: string;
+  visualCue: string;
+  hashtags: string[];
+}
+
+export interface NewsToContentOutput {
+  sourceTitle: string;
+  sourceMediaName: string;
+  sourceUrl: string;
+  publishedDateHint: string;
+  extractionMode: 'url_context' | 'google_search' | 'pasted_text' | 'url_plus_text';
+  factualSummary: string;
+  keyFacts: string[];
+  knowledgeDocDraft: {
+    title: string;
+    summary: string;
+    keyPoints: string[];
+  };
+  generatedContents: NewsToContentGeneratedItem[];
+}
+
 
 
 

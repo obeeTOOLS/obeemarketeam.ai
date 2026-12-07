@@ -1430,6 +1430,126 @@ export const characterDnaExtractSchema: Schema = {
   ],
 };
 
+export const newsToContentSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    sourceTitle: {
+      type: Type.STRING,
+      description: 'Exact or cleanly normalized headline of the news article.',
+    },
+    sourceMediaName: {
+      type: Type.STRING,
+      description: 'Publisher or media outlet name (e.g. "realita.co", "Kompas.com", "Detik.com").',
+    },
+    publishedDateHint: {
+      type: Type.STRING,
+      description: 'Publication date or period mentioned in the article (e.g. "Desember 2026"), or empty string "" if unknown.',
+    },
+    factualSummary: {
+      type: Type.STRING,
+      description: '2-3 crisp factual sentences summarizing the real event/program strictly grounded in the news source.',
+    },
+    keyFacts: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: '4-6 verified factual bullet points from the article (who, what, where, key quote/name, concrete impact). Zero fabricated stats.',
+    },
+    knowledgeDocDraft: {
+      type: Type.OBJECT,
+      properties: {
+        title: {
+          type: Type.STRING,
+          description: 'Concise archival title for Brand Brain Knowledge Docs (e.g. "Liputan Media: Desa Junrejo Mandiri Kelola Sampah").',
+        },
+        summary: {
+          type: Type.STRING,
+          description: '2-3 sentences capturing the verified program/activity record for future brand campaigns.',
+        },
+        keyPoints: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: '3-5 archival highlights (program pillars, spokesperson/leader, community outcomes, media source).',
+        },
+      },
+      required: ['title', 'summary', 'keyPoints'],
+    },
+    generatedContents: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          format: {
+            type: Type.STRING,
+            description:
+              'Must strictly match one of the requested formats: "carousel", "reels_script", "feed_caption", "whatsapp_broadcast", or "article_summary".',
+          },
+          channel: {
+            type: Type.STRING,
+            description:
+              'Target publishing channel (e.g. "Instagram Carousel", "Instagram Reels & TikTok", "Instagram & Facebook", "WhatsApp Grup Komunitas", "Website / Blog Organisasi").',
+          },
+          contentType: {
+            type: Type.STRING,
+            description:
+              'Concise format label (e.g. "Carousel Slide (6 Slide)", "Script Video Pendek", "Caption Feed / Liputan", "Broadcast WhatsApp", "Artikel Ringkasan Kegiatan").',
+          },
+          mediaType: {
+            type: Type.STRING,
+            description: 'Must be one of: "carousel", "video", or "image".',
+          },
+          title: {
+            type: Type.STRING,
+            description: 'Punchy, clear content title ready for Content Queue.',
+          },
+          hook: {
+            type: Type.STRING,
+            description: 'Attention-grabbing opening hook tailored to the Brand Brain voice and news story.',
+          },
+          body: {
+            type: Type.STRING,
+            description:
+              'Full ready-to-publish body text strictly following format rules: for "carousel" use "Slide 1 (Cover): ...\\n\\nSlide 2: ..." (5-7 slides); for "reels_script" use [HOOK], [BODY], [B-ROLL: ...], and [CTA] markers ready for Teleprompter; for "whatsapp_broadcast" use WhatsApp *bold* formatting, scannable bullets, and source link; for "feed_caption" and "article_summary" write clean, engaging paragraphs with polite source attribution when requested.',
+          },
+          cta: {
+            type: Type.STRING,
+            description: 'Clear call-to-action relevant to the community or organization.',
+          },
+          visualCue: {
+            type: Type.STRING,
+            description: 'Practical visual/photo/B-Roll suggestion using real documentation photos from the activity.',
+          },
+          hashtags: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description: '3-6 relevant hashtags without spaces (e.g. "#DesaJunrejo").',
+          },
+        },
+        required: [
+          'format',
+          'channel',
+          'contentType',
+          'mediaType',
+          'title',
+          'hook',
+          'body',
+          'cta',
+          'visualCue',
+          'hashtags',
+        ],
+      },
+    },
+  },
+  required: [
+    'sourceTitle',
+    'sourceMediaName',
+    'publishedDateHint',
+    'factualSummary',
+    'keyFacts',
+    'knowledgeDocDraft',
+    'generatedContents',
+  ],
+};
+
 export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   orchestrator: orchestratorBriefSchema,
   researcher: marketResearchSchema,

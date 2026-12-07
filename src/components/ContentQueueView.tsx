@@ -19,6 +19,7 @@ import {
   MessageSquareText,
   MonitorPlay,
   MoreVertical,
+  Newspaper,
   Plus,
   RefreshCw,
   Repeat,
@@ -66,6 +67,7 @@ import { AutoPublishScheduleCard } from './AutoPublishScheduleCard';
 import { BulkAutoScheduleModal } from './BulkAutoScheduleModal';
 import { ContentCalendarPanel } from './ContentCalendarPanel';
 import { InstagramTagCollabPanel } from './InstagramTagCollabPanel';
+import { NewsToContentModal } from './NewsToContentModal';
 import { ProductionBriefModal } from './ProductionBriefModal';
 import { QueueActionMenu } from './QueueActionMenu';
 import { extractScheduledYmd, QueueCalendarGrid } from './QueueCalendarGrid';
@@ -204,6 +206,7 @@ export function ContentQueueView({
     useState<TeleprompterStudioTab>('prompter');
   const [repurposeItem, setRepurposeItem] = useState<ContentQueueItem | null>(null);
   const [briefModalOpen, setBriefModalOpen] = useState(false);
+  const [newsModalOpen, setNewsModalOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Guardrail state per selected item
@@ -806,6 +809,19 @@ export function ContentQueueView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSubTab('queue');
+                  setNewsModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#0F766E] hover:bg-[#115E59] border border-[#2DD4BF]/35 rounded-lg whitespace-nowrap shrink-0 shadow-xs"
+              >
+                <Newspaper className="w-3.5 h-3.5 text-[#99F6E4]" />
+                <span>Buat dari Berita</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -2943,6 +2959,32 @@ export function ContentQueueView({
               onDeleteItem(menuItem.id);
               onNotify('Item dihapus dari Content Queue.');
             }}
+          />
+        );
+      })()}
+
+      {newsModalOpen && canEdit && (() => {
+        const defaultTargetBrand =
+          brandFilter !== 'All'
+            ? brands.find((b) => b.brandName === brandFilter) ?? activeBrand
+            : activeBrand;
+        return (
+          <NewsToContentModal
+            brands={brands}
+            defaultBrand={defaultTargetBrand}
+            onAddItems={(newItems) => {
+              onAddItems(newItems);
+              if (newItems[0]) {
+                setSelectedId(newItems[0].id);
+              }
+            }}
+            onSaveBrand={onSaveBrand}
+            onOpenTeleprompterItem={(item) => {
+              setTeleprompterInitialTab('prompter');
+              setTeleprompterItem(item);
+            }}
+            onNotify={onNotify}
+            onClose={() => setNewsModalOpen(false)}
           />
         );
       })()}

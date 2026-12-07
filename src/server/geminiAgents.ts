@@ -40,6 +40,9 @@ import {
   type GuardrailCheckOutput,
   type ImageAspectRatio,
   type MarketResearchOutput,
+  type NewsToContentFormat,
+  type NewsToContentOutput,
+  type NewsToContentPerspective,
   type OrchestratorBrief,
   type OrganicMetricsInput,
   type OrganicRehookOutput,
@@ -91,6 +94,7 @@ import {
   contentRepurposeSchema,
   drivePhotoRecommendSchema,
   guardrailCheckSchema,
+  newsToContentSchema,
   organicRehookSchema,
   photoPromptDirectorSchema,
   photoToVideoPromptSchema,
@@ -3686,6 +3690,255 @@ export async function runTextToAudioVoiceover(params: {
   throw lastErr instanceof Error
     ? lastErr
     : new GeminiApiError('Gagal menghasilkan audio voiceover.', 502, true);
+}
+
+function deriveHostMediaLabel(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.hostname.replace(/^www\./i, '');
+  } catch {
+    return '';
+  }
+}
+
+function buildSearchHintFromNewsUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.replace(/^www\./i, '');
+    const slugTokens = parsed.pathname
+      .split(/[\/\-_]+/)
+      .filter((tok) => tok.length >= 3 && !/^(baca|read|news|berita|artikel|detail|post|html|php|\d+)$/i.test(tok))
+      .slice(0, 14)
+      .join(' ');
+    return slugTokens ? `"${slugTokens}" ${host}` : rawUrl;
+  } catch {
+    return rawUrl;
+  }
+}
+
+function isThinOrBlockedArticleText(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length < 180) return true;
+  if (
+    /(cannot access|unable to access|failed to fetch|access denied|403 forbidden|404 not found|paywall|cloudflare|tidak dapat mengakses|gagal membuka halaman)/i.test(
+      trimmed.slice(0, 350)
+    ) &&
+    trimmed.length < 480
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export async function runNewsToContentAgent(params: {
+  brand: BrandBrain;
+  newsUrl?: string;
+  pastedText?: string;
+  formats: NewsToContentFormat[];
+  perspective: NewsToContentPerspective;
+  includeSourceAttribution: boolean;
+  customAngle?: string;
+  language: OutputLanguage;
+}): Promise<NewsToContentOutput> {
+  const cleanUrl = (params.newsUrl ?? '').trim();
+  const cleanPastedText = (params.pastedText ?? '').trim();
+  const hostMediaHint = cleanUrl ? deriveHostMediaLabel(cleanUrl) : '';
+
+  let extractedEvidence = '';
+  let extractionMode: NewsToContentOutput['extractionMode'] = 'pasted_text';
+
+  if (cleanUrl) {
+    // 1. Primary grounded read via Gemini urlContext
+    const urlReadPrompt = `Read this news article URL thoroughly: ${cleanUrl}
+
+Extract ALL factual details strictly from the article without inventing anything:
+- Exact headline & publisher/media name
+- Publication date (if visible)
+- Location, organization/community/government body involved
+- Named leaders, spokespersons, and their direct quotes or key statements
+- Concrete program details, steps, numbers, dates, and real impact on residents/community
+- Any notable background context mentioned in the article
+
+Write a clean, dense factual brief in ${languageLabel(params.language)}. If the page cannot be read or is blocked, clearly state "UNABLE_TO_READ_URL".`;
+
+    const urlRes = await invokeGroundedGeneration({
+      contents: urlReadPrompt,
+      tool: 'urlContext',
+      totalBudgetMs: 12_000,
+    });
+
+    if (
+      urlRes.text &&
+      !urlRes.text.includes('UNABLE_TO_READ_URL') &&
+      !isThinOrBlockedArticleText(urlRes.text)
+    ) {
+      extractedEvidence = urlRes.text;
+      extractionMode = cleanPastedText ? 'url_plus_text' : 'url_context';
+    } else {
+      // 2. Fallback grounded lookup via Google Search on the URL + headline slug
+      const searchHint = buildSearchHintFromNewsUrl(cleanUrl);
+      const searchPrompt = `Find and summarize the exact factual content of this news article:
+URL: ${cleanUrl}
+Search clue: ${searchHint}
+
+Extract ONLY verifiable facts from this specific news article:
+- Exact headline and media publisher (${hostMediaHint || 'media outlet'})
+- Date, location, and organizations/communities involved
+- Key named spokespersons/officials and what they stated
+- Concrete program steps, pillars, and impact reported in the article
+
+Write a clear factual brief in ${languageLabel(params.language)}. If no matching article facts are found, return "NO_ARTICLE_FOUND".`;
+
+      const searchRes = await invokeGroundedGeneration({
+        contents: searchPrompt,
+        tool: 'googleSearch',
+        totalBudgetMs: 11_000,
+      });
+
+      if (
+        searchRes.text &&
+        !searchRes.text.includes('NO_ARTICLE_FOUND') &&
+        !isThinOrBlockedArticleText(searchRes.text)
+      ) {
+        extractedEvidence = searchRes.text;
+        extractionMode = cleanPastedText ? 'url_plus_text' : 'google_search';
+      }
+    }
+  }
+
+  if (!extractedEvidence && !cleanPastedText) {
+    throw new GeminiApiError(
+      'Situs berita ini membatasi pembacaan otomatis. Silakan salin isi teks beritanya lalu tempel di kolom "Teks Berita Cadangan" di bawah agar konten tetap 100% akurat.',
+      422,
+      false
+    );
+  }
+
+  const perspectiveInstruction =
+    params.perspective === 'official_org'
+      ? 'OFFICIAL ORGANIZATION / HUMAS / PENGURUS PERSPECTIVE: Speak proudly, clearly, and credibly on behalf of the organization/community/village, highlighting collective achievement and inviting participation.'
+      : params.perspective === 'educational_highlight'
+        ? 'EDUCATIONAL & REPLICATION PERSPECTIVE: Break down the success story into practical lessons, pillars, and actionable takeaways that other communities/readers can learn from or replicate.'
+        : 'WARM COMMUNITY STORYTELLING PERSPECTIVE: Tell the story warmly and relatably from the community/citizen viewpoint—human, grounded, inspiring, and close to everyday life.';
+
+  const attributionRule = params.includeSourceAttribution
+    ? `SOURCE ATTRIBUTION REQUIRED: Politely credit the news outlet (${hostMediaHint || 'media sumber'}) in captions, WhatsApp broadcast, and article summary (e.g., "Dilansir dari ${hostMediaHint || 'media liputan'}"${cleanUrl ? ` and include the link ${cleanUrl} in WhatsApp broadcast / article summary` : ''}).`
+    : 'SOURCE ATTRIBUTION OPTIONAL: Focus directly on the community/organization story without needing to repeat the media link in every post.';
+
+  const formatSpecs: Record<NewsToContentFormat, string> = {
+    carousel:
+      '- "carousel" (mediaType: "carousel", channel: "Instagram Carousel", contentType: "Carousel Slide (6 Slide)"): Write 6 crisp, high-impact slides formatted strictly as:\n  Slide 1 (Cover): <short punchy headline + 1-line teaser>\n\n  Slide 2: <context / real challenge from news>\n\n  Slide 3: <key action / pillar 1 from news>\n\n  Slide 4: <key action / pillar 2 or leader quote from news>\n\n  Slide 5: <real impact / proof from news>\n\n  Slide 6 (CTA): <community call-to-action + brief source credit if enabled>. Keep each slide concise so it fits beautifully on a 4:5 poster!',
+    reels_script:
+      '- "reels_script" (mediaType: "video", channel: "Instagram Reels & TikTok", contentType: "Script Video Pendek (45-60 dtk)"): Write a natural, breathable spoken teleprompter script using explicit [HOOK], [BODY], [B-ROLL: ...], and [CTA] markers. Put one short spoken thought per line so the creator can read smoothly on Teleprompter right away.',
+    feed_caption:
+      '- "feed_caption" (mediaType: "image", channel: "Instagram & Facebook", contentType: "Caption Feed / Liputan"): Write a scannable, engaging social media caption (strong opening hook, 2-3 short paragraphs + 3 crisp bullet highlights of the real facts, warm community CTA, and polite media attribution if enabled).',
+    whatsapp_broadcast:
+      '- "whatsapp_broadcast" (mediaType: "image", channel: "WhatsApp Grup Komunitas", contentType: "Broadcast WhatsApp"): Write a ready-to-forward Indonesian WhatsApp broadcast message using *bold* headings, short breathable paragraphs, bullet highlights, warm greeting/closing for residents/members, and the source news link (if available). Keep it concise and authentic, not spammy.',
+    article_summary:
+      '- "article_summary" (mediaType: "image", channel: "Website / Blog Organisasi", contentType: "Artikel Ringkasan Kegiatan"): Write a clean, well-structured community news recap with clear subheadings, accurate quotes/facts, and concluding reflection.',
+  };
+
+  const requestedFormatSpecBlock = params.formats
+    .map((fmt) => formatSpecs[fmt])
+    .join('\n\n');
+
+  const combinedSourceBlock = [
+    cleanUrl ? `SOURCE URL: ${cleanUrl}` : '',
+    extractedEvidence ? `EXTRACTED FACTUAL BRIEF FROM NEWS URL:\n${extractedEvidence}` : '',
+    cleanPastedText ? `USER-PROVIDED NEWS ARTICLE TEXT (HIGHEST FACTUAL PRIORITY):\n${cleanPastedText.slice(0, 14_000)}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n---\n\n');
+
+  const systemInstruction = `You are a senior Community Communications Strategist, Journalist-Editor, and Brand Copywriter inside Marketeam AI.
+Your job is to transform real media news coverage of a community, village, organization, or brand activity into accurate, high-impact, ready-to-publish multi-format content aligned with the active Brand Brain.
+
+CRITICAL FACTUAL INTEGRITY RULES:
+1. NEVER invent names, numbers, dates, locations, quotes, or claims that are NOT present in the provided news evidence.
+2. Preserve real names of people, villages/locations, organizations, and programs accurately.
+3. Respect the Brand Brain's tone of voice, audience, do-use phrases, and STRICTLY avoid any listed taboo/avoid words.
+4. Return ONLY valid JSON matching the exact schema. Output language: ${languageLabel(params.language)}.`;
+
+  const userPrompt = `${formatBrandBrainContext(params.brand)}
+
+PERSPECTIVE & EDITORIAL DIRECTION:
+${perspectiveInstruction}
+${attributionRule}
+${params.customAngle?.trim() ? `CUSTOM ANGLE FROM USER: ${params.customAngle.trim()}` : ''}
+
+REQUESTED CONTENT FORMATS (generate EXACTLY one item for each format listed below, in the same order):
+${requestedFormatSpecBlock}
+
+VERIFIED NEWS SOURCE MATERIAL:
+${combinedSourceBlock}`;
+
+  const rawResult = await generateStructuredJson<Omit<NewsToContentOutput, 'sourceUrl' | 'extractionMode'>>({
+    agent: 'copywriter',
+    model: 'gemini-4-hydrogen',
+    systemInstruction,
+    userPrompt,
+    schema: newsToContentSchema,
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    primaryTimeoutMs: 26_000,
+    totalBudgetMs: 42_000,
+  });
+
+  const allowedMedia = new Set(['image', 'video', 'carousel']);
+  const normalizedItems = (Array.isArray(rawResult.generatedContents) ? rawResult.generatedContents : [])
+    .map((item) => {
+      const safeFormat = params.formats.includes(item.format as NewsToContentFormat)
+        ? (item.format as NewsToContentFormat)
+        : params.formats[0];
+      const inferredMedia =
+        safeFormat === 'carousel'
+          ? 'carousel'
+          : safeFormat === 'reels_script'
+            ? 'video'
+            : allowedMedia.has(item.mediaType)
+              ? item.mediaType
+              : 'image';
+      return {
+        format: safeFormat,
+        channel: String(item.channel || 'Instagram').trim().slice(0, 100),
+        contentType: String(item.contentType || 'Konten Liputan Berita').trim().slice(0, 140),
+        mediaType: inferredMedia as 'image' | 'video' | 'carousel',
+        title: String(item.title || rawResult.sourceTitle || 'Ringkasan Berita').trim().slice(0, 260),
+        hook: String(item.hook || '').trim(),
+        body: String(item.body || '').trim(),
+        cta: String(item.cta || '').trim(),
+        visualCue: String(item.visualCue || '').trim(),
+        hashtags: Array.isArray(item.hashtags)
+          ? item.hashtags.map((h) => String(h).trim()).filter(Boolean).slice(0, 8)
+          : [],
+      };
+    })
+    .filter((item) => item.body.length > 0);
+
+  return {
+    sourceTitle: String(rawResult.sourceTitle || 'Ringkasan Berita').trim().slice(0, 260),
+    sourceMediaName: String(rawResult.sourceMediaName || hostMediaHint || 'Media Liputan')
+      .trim()
+      .slice(0, 100),
+    sourceUrl: cleanUrl,
+    publishedDateHint: String(rawResult.publishedDateHint || '').trim().slice(0, 80),
+    extractionMode,
+    factualSummary: String(rawResult.factualSummary || '').trim(),
+    keyFacts: Array.isArray(rawResult.keyFacts)
+      ? rawResult.keyFacts.map((f) => String(f).trim()).filter(Boolean).slice(0, 8)
+      : [],
+    knowledgeDocDraft: {
+      title: String(rawResult.knowledgeDocDraft?.title || rawResult.sourceTitle || 'Arsip Liputan Media')
+        .trim()
+        .slice(0, 140),
+      summary: String(rawResult.knowledgeDocDraft?.summary || rawResult.factualSummary || '')
+        .trim()
+        .slice(0, 800),
+      keyPoints: Array.isArray(rawResult.knowledgeDocDraft?.keyPoints)
+        ? rawResult.knowledgeDocDraft.keyPoints.map((k) => String(k).trim()).filter(Boolean).slice(0, 6)
+        : [],
+    },
+    generatedContents: normalizedItems,
+  };
 }
 
 
