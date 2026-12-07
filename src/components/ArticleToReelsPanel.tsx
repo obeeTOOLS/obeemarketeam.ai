@@ -26,6 +26,7 @@ import type {
 
 interface ArticleToReelsPanelProps {
   activeBrand: BrandBrain;
+  queueItems?: ContentQueueItem[];
   articleTitle: string;
   articleMarkdown: string;
   seedKeyword: string;
@@ -112,6 +113,7 @@ function replaceHookInScript(script: string, nextHook: string): string {
 
 export function ArticleToReelsPanel({
   activeBrand,
+  queueItems = [],
   articleTitle,
   articleMarkdown,
   seedKeyword,
@@ -135,6 +137,7 @@ export function ArticleToReelsPanel({
   const [error, setError] = useState<string | null>(null);
   const [activeEpisodeIdx, setActiveEpisodeIdx] = useState(0);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [savedEpisodeIds, setSavedEpisodeIds] = useState<Record<number, string>>({});
 
   useEffect(() => {
     if (!convertedResult) {
@@ -177,6 +180,7 @@ export function ArticleToReelsPanel({
       });
       onConvertedResultChange(res.data);
       setActiveEpisodeIdx(0);
+      setSavedEpisodeIds({});
       onNotify(
         res.data.mode === 'series-3-part'
           ? `Artikel berhasil dikonversi menjadi Seri ${res.data.episodes.length} Part Reels/TikTok (~${durationSec} dtk/part).`
@@ -214,31 +218,83 @@ export function ArticleToReelsPanel({
     }, 1600);
   }
 
+  function findExistingEpisodeQueueItem(
+    episode: ArticleToReelsEpisode,
+    episodeIndex: number
+  ): ContentQueueItem | null {
+    const savedId = savedEpisodeIds[episodeIndex];
+    if (savedId) {
+      const byId = queueItems.find((q) => q.id === savedId);
+      if (byId) return byId;
+    }
+    const cleanTitle = episode.title
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+    if (cleanTitle.length < 6) return null;
+    return (
+      queueItems.find((q) => {
+        const ch = q.channel.toLowerCase();
+        const isReels = ch.includes('reel') || ch.includes('tiktok') || ch.includes('short');
+        return (
+          isReels &&
+          q.brandName.toLowerCase() === activeBrand.brandName.toLowerCase() &&
+          q.title
+            .toLowerCase()
+            .replace(/[^\p{L}\p{N}]+/gu, ' ')
+            .trim() === cleanTitle
+        );
+      }) ?? null
+    );
+  }
+
+  const activeEpisodeExistingQueue = activeEpisode
+    ? findExistingEpisodeQueueItem(activeEpisode, activeEpisodeIdx)
+    : null;
+
   function handleSaveEpisodeToQueue(episode: ArticleToReelsEpisode, staggerIndex = 0) {
     if (!convertedResult) return;
-    onAddQueueItems([
-      buildQueueItemFromArticleReelsEpisode(episode, {
-        brandName: activeBrand.brandName,
-        sourceTitle: articleTitle,
-        mode: convertedResult.mode,
-        staggerIndex,
-      }),
-    ]);
-    onNotify(`"${episode.title}" ditambahkan ke Content Queue (Reels & TikTok).`);
+    const existing = findExistingEpisodeQueueItem(episode, staggerIndex);
+    const built = buildQueueItemFromArticleReelsEpisode(episode, {
+      brandName: activeBrand.brandName,
+      sourceTitle: articleTitle,
+      mode: convertedResult.mode,
+      staggerIndex,
+    });
+    const itemToSave = existing ? { ...built, id: existing.id } : built;
+    onAddQueueItems([itemToSave]);
+    setSavedEpisodeIds((prev) => ({ ...prev, [staggerIndex]: itemToSave.id }));
+    if (!existing) {
+      onNotify(`"${episode.title}" ditambahkan ke Content Queue (Reels & TikTok).`);
+    }
   }
 
   function handleSaveAllSeriesToQueue() {
     if (!convertedResult || convertedResult.episodes.length === 0) return;
-    const items = convertedResult.episodes.map((ep, idx) =>
-      buildQueueItemFromArticleReelsEpisode(ep, {
+    const nextIds: Record<number, string> = { ...savedEpisodeIds };
+    let newCount = 0;
+    const items = convertedResult.episodes.map((ep, idx) => {
+      const existing = findExistingEpisodeQueueItem(ep, idx);
+      const built = buildQueueItemFromArticleReelsEpisode(ep, {
         brandName: activeBrand.brandName,
         sourceTitle: articleTitle,
         mode: convertedResult.mode,
         staggerIndex: idx,
-      })
-    );
+      });
+      const itemToSave = existing ? { ...built, id: existing.id } : built;
+      nextIds[idx] = itemToSave.id;
+      if (!existing) newCount += 1;
+      return itemToSave;
+    });
     onAddQueueItems(items);
-    onNotify(`Semua ${items.length} Part Script Reels/TikTok berhasil ditambahkan ke Content Queue.`);
+    setSavedEpisodeIds(nextIds);
+    if (newCount > 0) {
+      onNotify(
+        newCount === items.length
+          ? `Semua ${items.length} Part Script Reels/TikTok berhasil ditambahkan ke Content Queue.`
+          : `${newCount} Part baru ditambahkan & ${items.length - newCount} Part lama diperbarui di Content Queue.`
+      );
+    }
   }
 
   return (
@@ -501,10 +557,20 @@ export function ArticleToReelsPanel({
                   <button
                     type="button"
                     onClick={() => handleSaveEpisodeToQueue(activeEpisode, activeEpisodeIdx)}
-                    className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap"
+                    className={`inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white rounded-lg whitespace-nowrap ${
+                      activeEpisodeExistingQueue
+                        ? 'bg-[#0F766E] hover:bg-[#115E59]'
+                        : 'bg-[#1A7A62] hover:bg-[#14634F]'
+                    }`}
                   >
-                    <PlusCircle className="w-3.5 h-3.5" />
-                    <span>Simpan ke Queue</span>
+                    {activeEpisodeExistingQueue ? (
+                      <Check className="w-3.5 h-3.5" />
+                    ) : (
+                      <PlusCircle className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {activeEpisodeExistingQueue ? 'Simpan Pembaruan' : 'Simpan ke Queue'}
+                    </span>
                   </button>
                 </div>
               </div>

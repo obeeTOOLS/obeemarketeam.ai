@@ -133,6 +133,8 @@ export default function App() {
     () => loadCampaigns()[0]?.id ?? null
   );
   const [queueItems, setQueueItems] = useState<ContentQueueItem[]>(() => loadQueue());
+  const queueItemsRef = useRef<ContentQueueItem[]>(queueItems);
+  queueItemsRef.current = queueItems;
   const [calendarsByBrand, setCalendarsByBrand] = useState<Record<string, ContentCalendarOutput>>(
     () => loadCalendarsByBrand()
   );
@@ -901,10 +903,114 @@ export default function App() {
     runImmediateCloudWrite((wsId) => upsertCloudCampaign(wsId, kit));
   }
 
+  function normalizeQueueTitleKey(raw: string): string {
+    return raw
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+  }
+
+  function normalizeQueueChannelBucket(raw: string): string {
+    const v = raw.toLowerCase().trim();
+    if (!v) return '';
+    if (v.includes('reel') || v.includes('tiktok') || v.includes('short')) return 'short_video';
+    if (v.includes('youtube')) return 'youtube';
+    if (v.includes('blog') || v.includes('seo') || v.includes('website') || v.includes('artikel')) {
+      return 'article';
+    }
+    if (v.includes('whatsapp') || v.includes('wa')) return 'whatsapp';
+    if (v.includes('instagram') || /^ig\b/.test(v)) return 'instagram';
+    return v.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  }
+
+  function isIntentionalNewDraftTitle(title: string): boolean {
+    const trimmed = title.trim();
+    return /\(salinan\)$/i.test(trimmed) || /^draft konten baru\b/i.test(trimmed);
+  }
+
   function handleAddQueueItems(items: ContentQueueItem[]) {
-    if (!guardCanEdit(false)) return;
-    setQueueItems((prev) => [...items, ...prev]);
-    runImmediateCloudWrite((wsId) => upsertCloudQueueItems(wsId, items));
+    if (!guardCanEdit(false) || items.length === 0) return;
+
+    const nowIso = new Date().toISOString();
+    const workingList = [...queueItemsRef.current];
+    const newlyAdded: ContentQueueItem[] = [];
+    const toPersist: ContentQueueItem[] = [];
+
+    for (const incoming of items) {
+      const incomingTitleKey = normalizeQueueTitleKey(incoming.title);
+      const incomingBrandLower = incoming.brandName.trim().toLowerCase();
+      const incomingChannelBucket = normalizeQueueChannelBucket(incoming.channel);
+      const allowLogicalMatch =
+        incomingTitleKey.length >= 6 && !isIntentionalNewDraftTitle(incoming.title);
+
+      let matchIdx = workingList.findIndex((existing) => existing.id === incoming.id);
+      if (matchIdx === -1 && allowLogicalMatch) {
+        matchIdx = workingList.findIndex((existing) => {
+          if (existing.brandName.trim().toLowerCase() !== incomingBrandLower) return false;
+          if (normalizeQueueTitleKey(existing.title) !== incomingTitleKey) return false;
+          return normalizeQueueChannelBucket(existing.channel) === incomingChannelBucket;
+        });
+      }
+
+      if (matchIdx !== -1) {
+        const existing = workingList[matchIdx];
+        const merged: ContentQueueItem = {
+          ...existing,
+          campaignId: incoming.campaignId || existing.campaignId,
+          brandName: incoming.brandName || existing.brandName,
+          title: incoming.title || existing.title,
+          agentSource: incoming.agentSource || existing.agentSource,
+          channel: incoming.channel || existing.channel,
+          contentType: incoming.contentType || existing.contentType,
+          body: incoming.body,
+          metadataSummary: incoming.metadataSummary || existing.metadataSummary,
+          mediaType:
+            existing.videoUrl || (existing.carouselImageUrls && existing.carouselImageUrls.length > 0)
+              ? existing.mediaType
+              : incoming.mediaType ?? existing.mediaType,
+          imageUrl: existing.imageUrl || incoming.imageUrl,
+          imageAspectRatio: existing.imageAspectRatio || incoming.imageAspectRatio,
+          carouselImageUrls:
+            existing.carouselImageUrls && existing.carouselImageUrls.length > 0
+              ? existing.carouselImageUrls
+              : incoming.carouselImageUrls,
+          videoUrl: existing.videoUrl || incoming.videoUrl,
+          videoDurationSec: existing.videoDurationSec ?? incoming.videoDurationSec,
+          publishTargets: existing.publishTargets ?? incoming.publishTargets,
+          tiktokCaption: existing.tiktokCaption || incoming.tiktokCaption,
+          leadCtaKeyword: existing.leadCtaKeyword || incoming.leadCtaKeyword,
+          scheduledFor: existing.scheduledFor || incoming.scheduledFor,
+          scheduledTime: existing.scheduledTime || incoming.scheduledTime,
+          revisionCount: Math.max(existing.revisionCount + 1, incoming.revisionCount),
+          updatedAt: nowIso,
+        };
+        workingList[matchIdx] = merged;
+        toPersist.push(merged);
+      } else {
+        const freshItem: ContentQueueItem = {
+          ...incoming,
+          updatedAt: incoming.updatedAt || nowIso,
+        };
+        workingList.unshift(freshItem);
+        newlyAdded.push(freshItem);
+        toPersist.push(freshItem);
+      }
+    }
+
+    const updatedCount = toPersist.length - newlyAdded.length;
+    queueItemsRef.current = workingList;
+    setQueueItems(workingList);
+    runImmediateCloudWrite((wsId) => upsertCloudQueueItems(wsId, toPersist));
+    if (updatedCount > 0 && newlyAdded.length === 0) {
+      // Keep toast feedback honest if a caller already showed generic add toast
+      window.setTimeout(() => {
+        notify(
+          updatedCount === 1
+            ? 'Pembaruan disimpan ke konten yang sudah ada di Content Queue (tanpa duplikat).'
+            : `${updatedCount} konten yang sudah ada di Content Queue berhasil diperbarui (tanpa duplikat).`
+        );
+      }, 60);
+    }
   }
 
   function handleUpdateQueueItem(updated: ContentQueueItem) {

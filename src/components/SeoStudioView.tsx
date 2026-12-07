@@ -212,6 +212,7 @@ export function SeoStudioView({
   const [isRevising, setIsRevising] = useState(false);
   const [revisionError, setRevisionError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [lastSavedQueueId, setLastSavedQueueId] = useState<string | null>(null);
   const [showReelsConverter, setShowReelsConverter] = useState(false);
   const [convertedReels, setConvertedReels] = useState<ArticleToReelsOutput | null>(null);
   const [teleprompterTarget, setTeleprompterTarget] = useState<
@@ -225,6 +226,40 @@ export function SeoStudioView({
     () => (selectedQueueId ? queueItems.find((q) => q.id === selectedQueueId) ?? null : null),
     [queueItems, selectedQueueId]
   );
+
+  const matchedExistingQueueItem = useMemo(() => {
+    if (!result) return null;
+    if (lastSavedQueueId) {
+      const bySavedId = queueItems.find((q) => q.id === lastSavedQueueId);
+      if (bySavedId) return bySavedId;
+    }
+    const fmt = result.outputFormat || outputFormat;
+    const isSameFormatFamily = (ch: string) => {
+      const lower = ch.toLowerCase();
+      if (fmt === 'blog-article') return lower.includes('blog') || lower.includes('seo') || lower.includes('artikel');
+      if (fmt === 'youtube-script') return lower.includes('youtube');
+      return lower.includes('reel') || lower.includes('tiktok') || lower.includes('short');
+    };
+    if (selectedQueueItem && isSameFormatFamily(selectedQueueItem.channel)) {
+      return selectedQueueItem;
+    }
+    const candidateTitle = (result.metaTags.titleTag || result.seedKeyword || '')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+    if (candidateTitle.length < 6) return null;
+    return (
+      queueItems.find(
+        (q) =>
+          q.brandName.toLowerCase() === activeBrand.brandName.toLowerCase() &&
+          isSameFormatFamily(q.channel) &&
+          q.title
+            .toLowerCase()
+            .replace(/[^\p{L}\p{N}]+/gu, ' ')
+            .trim() === candidateTitle
+      ) ?? null
+    );
+  }, [result, lastSavedQueueId, queueItems, outputFormat, selectedQueueItem, activeBrand.brandName]);
 
   // Consume deep-link handoff from Content Queue ("Buat Script / Artikel")
   useEffect(() => {
@@ -250,6 +285,7 @@ export function SeoStudioView({
     setError(null);
     setRevisionError(null);
     setRevisionCount(0);
+    setLastSavedQueueId(null);
     setConvertedReels(null);
     setShowReelsConverter(false);
 
@@ -318,6 +354,7 @@ export function SeoStudioView({
         marketRegion: marketRegion.trim() || undefined,
       });
       setResult(res.data);
+      setLastSavedQueueId(null);
       setConvertedReels(null);
       setShowReelsConverter(false);
       setSyncedFromCampaignName(null);
@@ -767,24 +804,37 @@ export function SeoStudioView({
               <button
                 type="button"
                 onClick={() => {
-                  onAddQueueItems([
-                    buildQueueItemFromSeo(result, {
-                      brandName: activeBrand.brandName,
-                      revisionCount,
-                    }),
-                  ]);
-                  onNotify(
-                    resultFormat === 'youtube-script'
-                      ? 'Script YouTube ditambahkan ke Content Queue.'
-                      : resultFormat === 'short-video-script'
-                      ? 'Script Reels / Shorts ditambahkan ke Content Queue.'
-                      : 'Artikel SEO ditambahkan ke Content Queue.'
-                  );
+                  const built = buildQueueItemFromSeo(result, {
+                    brandName: activeBrand.brandName,
+                    revisionCount,
+                  });
+                  const itemToSave = matchedExistingQueueItem
+                    ? { ...built, id: matchedExistingQueueItem.id }
+                    : built;
+                  onAddQueueItems([itemToSave]);
+                  setLastSavedQueueId(itemToSave.id);
+                  if (!matchedExistingQueueItem) {
+                    onNotify(
+                      resultFormat === 'youtube-script'
+                        ? 'Script YouTube ditambahkan ke Content Queue.'
+                        : resultFormat === 'short-video-script'
+                        ? 'Script Reels / Shorts ditambahkan ke Content Queue.'
+                        : 'Artikel SEO ditambahkan ke Content Queue.'
+                    );
+                  }
                 }}
-                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap"
+                className={`inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white rounded-lg whitespace-nowrap ${
+                  matchedExistingQueueItem
+                    ? 'bg-[#0F766E] hover:bg-[#115E59]'
+                    : 'bg-[#1A7A62] hover:bg-[#14634F]'
+                }`}
               >
-                <PlusCircle className="w-3.5 h-3.5" />
-                <span>Simpan ke Queue</span>
+                {matchedExistingQueueItem ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <PlusCircle className="w-3.5 h-3.5" />
+                )}
+                <span>{matchedExistingQueueItem ? 'Simpan Pembaruan' : 'Simpan ke Queue'}</span>
               </button>
             </div>
           </div>
@@ -793,6 +843,7 @@ export function SeoStudioView({
             <div ref={reelsConverterRef}>
               <ArticleToReelsPanel
                 activeBrand={activeBrand}
+                queueItems={queueItems}
                 articleTitle={result.metaTags.titleTag || seedKeyword}
                 articleMarkdown={result.fullArticleMarkdown}
                 seedKeyword={result.seedKeyword || seedKeyword}
