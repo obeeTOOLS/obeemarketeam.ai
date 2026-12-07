@@ -320,12 +320,26 @@ export function ContentQueueView({
         });
       }
 
+      const missingMediaIgCount = !isTest
+        ? targetItems.filter((it) => {
+            const isIg = /\binstagram\b|^ig\b/i.test(it.channel || '');
+            const hasVisual = Boolean(
+              it.imageUrl?.trim() ||
+                it.videoUrl?.trim() ||
+                (Array.isArray(it.carouselImageUrls) && it.carouselImageUrls.length > 0)
+            );
+            return isIg && !hasVisual;
+          }).length
+        : 0;
+
       onNotify(
         isTest
           ? targetItems.length > 0
             ? `Tes Struktur Reels & TikTok (${resolved.brandName}) terkirim ke ${res.data.urlHost} (HTTP ${res.data.statusCode})! Semua field video, Reels, TikTok, Tag & Collab kini siap dipetakan di Make.com.`
             : `Tes Ping (${resolved.brandName}) ke ${res.data.urlHost} berhasil (HTTP ${res.data.statusCode}).`
-          : `${res.data.itemCount} konten [${resolved.brandName}] terkirim ke Webhook (${res.data.urlHost}) & otomatis ditandai Published.`
+          : missingMediaIgCount > 0
+            ? `${res.data.itemCount} konten [${resolved.brandName}] terkirim ke Webhook, namun ${missingMediaIgCount} konten Instagram belum memiliki foto/video — buat poster di Visual Studio dulu agar lolos filter Make.com.`
+            : `${res.data.itemCount} konten [${resolved.brandName}] terkirim ke Webhook (${res.data.urlHost}) & otomatis ditandai Published.`
       );
       return true;
     } catch (err) {

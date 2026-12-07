@@ -2291,12 +2291,16 @@ export function createApiApp(): Express {
             typeof item.brandName === 'string' && item.brandName.trim()
               ? item.brandName.trim().slice(0, 120)
               : safeBrandName;
+          const rawChannel = typeof item.channel === 'string' ? item.channel.trim() : '';
+          const normalizedChannel =
+            /\binstagram\b|^ig\b/i.test(rawChannel) ? 'Instagram' : rawChannel;
           return {
             id: typeof item.id === 'string' ? item.id : '',
             brandName: itemBrandName,
             accountTag: safeAccountTag,
             title: typeof item.title === 'string' ? item.title : '',
-            channel: typeof item.channel === 'string' ? item.channel : '',
+            channel: normalizedChannel,
+            channelLabel: rawChannel,
             contentType: typeof item.contentType === 'string' ? item.contentType : '',
             status: typeof item.status === 'string' ? item.status : 'Scheduled',
             scheduledFor: typeof item.scheduledFor === 'string' ? item.scheduledFor : '',
@@ -2327,14 +2331,18 @@ export function createApiApp(): Express {
             body: typeof item.body === 'string' ? item.body : '',
             metadataSummary: typeof item.metadataSummary === 'string' ? item.metadataSummary : '',
             ...(() => {
-              const sanitizedImageUrl = sanitizeWebhookImageUrl(item.imageUrl, publicBaseUrl);
-              const sanitizedVideoUrl = sanitizeWebhookVideoUrl(item.videoUrl);
               const sanitizedCarouselUrls = Array.isArray(item.carouselImageUrls)
                 ? item.carouselImageUrls
                     .map((u) => sanitizeWebhookImageUrl(u, publicBaseUrl))
                     .filter(Boolean)
                     .slice(0, 10)
                 : undefined;
+              const sanitizedImageUrl =
+                sanitizeWebhookImageUrl(item.imageUrl, publicBaseUrl) ||
+                (sanitizedCarouselUrls && sanitizedCarouselUrls.length > 0
+                  ? sanitizedCarouselUrls[0]
+                  : '');
+              const sanitizedVideoUrl = sanitizeWebhookVideoUrl(item.videoUrl);
               const explicitMediaType =
                 item.mediaType === 'video' ||
                 item.mediaType === 'carousel' ||
