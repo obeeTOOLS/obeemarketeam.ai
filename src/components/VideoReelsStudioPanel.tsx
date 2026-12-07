@@ -905,7 +905,10 @@ export function VideoReelsStudioPanel({
               Mapping Filter &amp; Modul Make.com (Terverifikasi):
             </div>
             <div>
-              • Cabang <strong>Foto</strong>: Filter <code className="font-mono text-[#162A47]">2. isVideo</code> → <strong>Boolean: Is false</strong> (plus <code className="font-mono">1. brandName</code>, <code className="font-mono">2. channel = Instagram</code>, <code className="font-mono">2. imageUrl</code> Exists) → <em>Create a photo post</em>.
+              • Cabang <strong>Foto Tunggal</strong>: Filter <code className="font-mono text-[#162A47]">2. isVideo</code> → <strong>Boolean: Is false</strong> <strong>AND</strong> <code className="font-mono text-[#162A47]">2. isCarousel</code> → <strong>Boolean: Is false</strong> (plus <code className="font-mono">2. brandName</code>, <code className="font-mono">2. channel = Instagram</code>, <code className="font-mono">2. imageUrl</code> Exists) → <em>Create a photo post</em>.
+            </div>
+            <div>
+              • Cabang <strong>Carousel Multi-Slide</strong>: Filter <code className="font-mono text-[#162A47]">2. isCarousel</code> → <strong>Boolean: Is true</strong> (plus <code className="font-mono">2. brandName</code>, <code className="font-mono">2. channel = Instagram</code>) → <em>Create a Carousel Post</em> (<code className="font-mono">Files (Map ON): 2. carouselAttachments[]</code>, <code className="font-mono">Caption: 2. body</code>).
             </div>
             <div>
               • Cabang <strong>Instagram Reels</strong>: Filter <code className="font-mono text-[#162A47]">2. publishToInstagramReels</code> → <strong>Boolean: Is true</strong> <strong>AND</strong> <code className="font-mono">2. videoUrl</code> → <strong>Basic: Exists</strong> → <em>Create a reel post</em> (<code className="font-mono">Video URL: 2. videoUrl</code>, <code className="font-mono">Caption: 2. body</code>, <strong>kosongkan Cover Frame</strong>, <code className="font-mono">Share to Feed: Yes</code>).

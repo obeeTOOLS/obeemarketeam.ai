@@ -73,13 +73,13 @@ const WORKFLOW_STEPS: Array<{
   },
   {
     step: 'Langkah 05',
-    title: 'Auto-Publish Multi-Klien (Foto, Reels & TikTok) via Make.com',
+    title: 'Auto-Publish Multi-Klien (Foto, Carousel, Reels & TikTok) via Make.com',
     accent: 'teal',
     description:
-      'Kirim postingan Foto maupun Video Reels/TikTok berstatus Approved/Scheduled secara otomatis ke akun masing-masing klien sesuai jadwal WIB tanpa risiko terkirim ganda.',
+      'Kirim postingan Foto Tunggal, Carousel Multi-Slide, maupun Video Reels/TikTok berstatus Approved/Scheduled secara otomatis ke akun masing-masing klien sesuai jadwal WIB tanpa risiko terkirim ganda.',
     howTo: [
-      'Pasang URL Webhook HTTPS Make.com / n8n / Zapier di tab Webhook Auto-Publish (otomatis membawa brandName, isVideo, publishToInstagramReels, videoUrl, coverImageUrl, imageUrl, leadCtaKeyword, userTags, collaborators, serta scheduledAtIso WIB).',
-      'Pisahkan cabang Foto (filter 2. isVideo = Is false + 2. imageUrl = Exists) dan cabang Reels (filter 2. publishToInstagramReels = Is true + 2. videoUrl = Exists, kosongkan Cover Frame) di Router Make.com.',
+      'Pasang URL Webhook HTTPS Make.com / n8n / Zapier di tab Webhook Auto-Publish (otomatis membawa brandName, isVideo, isCarousel, carouselAttachments[], publishToInstagramReels, videoUrl, coverImageUrl, imageUrl, leadCtaKeyword, userTags, collaborators, serta scheduledAtIso WIB).',
+      'Pisahkan 3 cabang Instagram per akun di Router Make.com: Foto Tunggal (isVideo = false & isCarousel = false), Carousel Multi-Slide (isCarousel = true → Files: 2. carouselAttachments[]), dan Reels (publishToInstagramReels = true & videoUrl Exists, kosongkan Cover Frame).',
       'Isi Tag Akun di Foto (maks. 20), Undang Kolaborator (maks. 3), lalu aktifkan saklar "Jadwalkan Auto-Publish" dengan tanggal + jam WIB (preset Prime Time 09:00, 12:00, 17:00, 19:30).',
       'Begitu Webhook berhasil merespons sukses, status konten otomatis berubah menjadi Published beserta tanggal tayangnya.',
     ],
@@ -281,8 +281,8 @@ const MAKE_MULTI_PAGE_CHECKLIST = [
   },
   {
     code: '03',
-    title: 'Filter brandName Persis Brand Brain',
-    desc: 'Samakan nilai filter 1. brandName di Router dengan Nama Brand di Marketeam AI. Buat 2 cabang per klien jika memakai Foto dan Reels.',
+    title: 'Filter brandName & 3 Cabang Per Akun',
+    desc: 'Samakan nilai filter 2. brandName (atau 1. brandName) di Router dengan Nama Brand di Brand Brain. Pisahkan 3 cabang per akun: Foto Tunggal, Carousel, dan Reels, lalu klik Clone untuk akun lain.',
   },
 ];
 
@@ -448,19 +448,11 @@ export function GuideView({ onNavigate }: GuideViewProps) {
                     Pastikan akun Instagram klien bertipe <strong>Business / Creator</strong> dan sudah terhubung (<em>Linked</em>) ke Facebook Page klien tersebut.
                   </li>
                   <li className="leading-relaxed">
-                    Di <strong>Router</strong> Make.com, tambahkan cabang baru untuk klien tersebut dengan filter{' '}
+                    Di <strong>Router</strong> Make.com, tambahkan 3 cabang per klien (Foto Tunggal, Carousel, dan Reels) dengan filter{' '}
                     <code className="font-mono text-[11px] bg-[#FAF6F0] px-1.5 py-0.5 rounded border border-[#E6DFD5]">
-                      1. brandName
+                      2. brandName
                     </code>{' '}
-                    sama persis dengan Nama Brand di Brand Brain (pisahkan cabang Foto{' '}
-                    <code className="font-mono text-[11px] bg-[#FAF6F0] px-1 py-0.5 rounded border border-[#E6DFD5]">
-                      2. isVideo = Is false
-                    </code>{' '}
-                    dan cabang Reels{' '}
-                    <code className="font-mono text-[11px] bg-[#FAF6F0] px-1 py-0.5 rounded border border-[#E6DFD5]">
-                      2. publishToInstagramReels = Is true
-                    </code>
-                    ).
+                    sama persis dengan Nama Brand di Brand Brain (lihat rincian lengkap 3 cabang di bawah).
                   </li>
                   <li className="leading-relaxed">
                     Buka modul <strong>Instagram for Business (Facebook login)</strong> di cabang klien itu → pakai <strong>Connection</strong> Facebook utamamu → lalu di dropdown <strong>Page</strong> pilih <strong>Facebook Page milik klien</strong> tersebut.
@@ -510,6 +502,114 @@ export function GuideView({ onNavigate }: GuideViewProps) {
                     </p>
                   </div>
                 </div>
+              </div>
+            </div>
+
+            {/* Complete 3-Branch Make.com Setup Reference (Foto Tunggal, Carousel Multi-Slide, Reels) */}
+            <div className="bg-[#FAF6F0]/75 border border-[#E6DFD5] rounded-xl p-5 space-y-4">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-[#162A47]">
+                    Panduan Lengkap 3 Cabang Instagram per Akun di Make.com (Foto · Carousel · Reels)
+                  </h3>
+                  <span className="font-mono text-[11px] font-semibold text-[#1A7A62]">
+                    Webhook #1 → Iterator #2 (1. items[]) → Router
+                  </span>
+                </div>
+                <p className="text-xs text-[#475569] leading-relaxed">
+                  <strong>Persiapan 1x di Awal:</strong> Jika field baru belum muncul saat mapping, buka{' '}
+                  <strong>Webhook #1 → Detect new values</strong> (hingga muncul kotak biru <em>Listening for data</em>) → klik{' '}
+                  <strong>Tes Struktur Reels &amp; TikTok</strong> di tab <em>Webhook Auto-Publish</em> Marketeam AI → setelah hijau klik{' '}
+                  <strong>Save</strong>.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                {/* Branch 1: Single Photo */}
+                <div className="bg-white border border-[#162A47]/25 rounded-xl p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#162A47]">
+                      Cabang 1 — Foto Tunggal
+                    </span>
+                    <span className="font-mono text-[11px] font-semibold text-[#64748B]">
+                      Photo Post
+                    </span>
+                  </div>
+                  <div className="text-xs text-[#334155] space-y-1">
+                    <div className="font-semibold text-[#162A47]">
+                      Modul: Instagram for Business → Create a photo post
+                    </div>
+                    <div>• <strong>Page:</strong> Pilih akun Instagram target</div>
+                    <div>• <strong>Photo URL:</strong> <code className="font-mono text-[11px] bg-[#FAF6F0] px-1 py-0.5 rounded border border-[#E6DFD5]">2. imageUrl</code></div>
+                    <div>• <strong>Caption:</strong> <code className="font-mono text-[11px] bg-[#FAF6F0] px-1 py-0.5 rounded border border-[#E6DFD5]">2. body</code></div>
+                    <div className="text-[11px] text-[#64748B]">• <em>Opsional User Tags (Advanced):</em> <code className="font-mono">2. userTags</code></div>
+                  </div>
+                  <div className="pt-2 border-t border-[#E6DFD5] text-xs text-[#334155] space-y-1">
+                    <div className="font-semibold text-[#162A47]">Filter (5 syarat AND):</div>
+                    <div>1. <code className="font-mono text-[11px]">2. brandName</code> → <em>Equal to (case insensitive)</em> → Nama Brand</div>
+                    <div>2. <code className="font-mono text-[11px]">2. channel</code> → <em>Equal to (case insensitive)</em> → <code className="font-mono text-[11px]">Instagram</code></div>
+                    <div>3. <code className="font-mono text-[11px]">2. imageUrl</code> → <em>Basic: Exists</em></div>
+                    <div>4. <code className="font-mono text-[11px]">2. isVideo</code> → <strong><em>Boolean: Is false</em></strong></div>
+                    <div>5. <code className="font-mono text-[11px]">2. isCarousel</code> → <strong><em>Boolean: Is false</em></strong></div>
+                  </div>
+                </div>
+
+                {/* Branch 2: Carousel Multi-Slide */}
+                <div className="bg-white border border-[#E87D1E]/45 rounded-xl p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#B45309]">
+                      Cabang 2 — Carousel Multi-Slide
+                    </span>
+                    <span className="font-mono text-[11px] font-semibold text-[#D26D14]">
+                      Carousel Post
+                    </span>
+                  </div>
+                  <div className="text-xs text-[#334155] space-y-1">
+                    <div className="font-semibold text-[#162A47]">
+                      Modul: Instagram for Business → Create a Carousel Post
+                    </div>
+                    <div>• <strong>Page:</strong> Pilih akun Instagram target</div>
+                    <div>• <strong>Files:</strong> Nyalakan saklar <strong>Map</strong>, lalu masukkan <code className="font-mono text-[11px] bg-[#FAF6F0] px-1 py-0.5 rounded border border-[#E6DFD5]">2. carouselAttachments[]</code></div>
+                    <div>• <strong>Caption:</strong> <code className="font-mono text-[11px] bg-[#FAF6F0] px-1 py-0.5 rounded border border-[#E6DFD5]">2. body</code></div>
+                  </div>
+                  <div className="pt-2 border-t border-[#E6DFD5] text-xs text-[#334155] space-y-1">
+                    <div className="font-semibold text-[#162A47]">Filter (3 syarat AND):</div>
+                    <div>1. <code className="font-mono text-[11px]">2. brandName</code> → <em>Equal to (case insensitive)</em> → Nama Brand</div>
+                    <div>2. <code className="font-mono text-[11px]">2. channel</code> → <em>Equal to (case insensitive)</em> → <code className="font-mono text-[11px]">Instagram</code></div>
+                    <div>3. <code className="font-mono text-[11px]">2. isCarousel</code> → <strong><em>Boolean: Is true</em></strong></div>
+                  </div>
+                </div>
+
+                {/* Branch 3: Instagram Reels */}
+                <div className="bg-white border border-[#1A7A62]/45 rounded-xl p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#1A7A62]">
+                      Cabang 3 — Instagram Reels
+                    </span>
+                    <span className="font-mono text-[11px] font-semibold text-[#1A7A62]">
+                      Reel Post
+                    </span>
+                  </div>
+                  <div className="text-xs text-[#334155] space-y-1">
+                    <div className="font-semibold text-[#162A47]">
+                      Modul: Instagram for Business → Create a reel post
+                    </div>
+                    <div>• <strong>Page:</strong> Pilih akun Instagram target</div>
+                    <div>• <strong>Video URL:</strong> <code className="font-mono text-[11px] bg-[#FAF6F0] px-1 py-0.5 rounded border border-[#E6DFD5]">2. videoUrl</code></div>
+                    <div>• <strong>Caption:</strong> <code className="font-mono text-[11px] bg-[#FAF6F0] px-1 py-0.5 rounded border border-[#E6DFD5]">2. body</code></div>
+                    <div>• <strong>Cover Frame:</strong> <strong className="text-[#DF5B42]">KOSONGKAN</strong> · <strong>Share to Feed:</strong> <strong>Yes</strong></div>
+                  </div>
+                  <div className="pt-2 border-t border-[#E6DFD5] text-xs text-[#334155] space-y-1">
+                    <div className="font-semibold text-[#162A47]">Filter (3 syarat AND):</div>
+                    <div>1. <code className="font-mono text-[11px]">2. brandName</code> → <em>Equal to (case insensitive)</em> → Nama Brand</div>
+                    <div>2. <code className="font-mono text-[11px]">2. publishToInstagramReels</code> → <strong><em>Boolean: Is true</em></strong></div>
+                    <div>3. <code className="font-mono text-[11px]">2. videoUrl</code> → <em>Basic: Exists</em></div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3 bg-white border border-[#E6DFD5] rounded-lg text-xs text-[#334155] leading-relaxed">
+                <strong className="text-[#162A47]">Tips Cepat Multi-Akun:</strong> Beri label filter yang jelas (mis. <em>Gekrafs - Foto / Carousel / Reels</em>), klik kanan modul → <strong>Clone</strong> untuk akun lain lalu cukup ganti <strong>Page</strong> &amp; <strong>brandName</strong>, gunakan ikon <strong>Auto-align (tongkat sihir)</strong> di toolbar bawah untuk merapikan kanvas, dan selalu klik <strong>Save</strong> sebelum tes kirim.
               </div>
             </div>
 
