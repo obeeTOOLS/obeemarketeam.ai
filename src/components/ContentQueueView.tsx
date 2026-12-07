@@ -53,6 +53,7 @@ import {
   formatScheduledCountdown,
   formatVideoDuration,
   getBrandVisualIdentity,
+  isPersonalBrand,
   normalizeScheduledTime,
   resolveVideoPublishTargets,
   type ApprovalState,
@@ -236,8 +237,9 @@ export function ContentQueueView({
     if (polishingCaptionId || !target.body.trim()) return;
     setPolishingCaptionId(target.id);
     try {
+      const normalizedItemBrand = target.brandName.trim().toLowerCase();
       const targetBrand =
-        brands.find((b) => b.brandName.toLowerCase() === target.brandName.toLowerCase()) ||
+        brands.find((b) => b.brandName.trim().toLowerCase() === normalizedItemBrand) ||
         activeBrand;
       const isCarousel = Boolean(
         (target.carouselImageUrls && target.carouselImageUrls.length > 1) ||
@@ -263,7 +265,7 @@ export function ContentQueueView({
         updatedAt: new Date().toISOString(),
       });
       onNotify(
-        'Naskah dirapikan menjadi Caption Instagram siap tayang (gambar slide carousel tetap aman). Klik Undo jika ingin mengembalikan naskah awal.'
+        `Caption IG dirapikan sesuai Brand Brain "${targetBrand.brandName}" (${isPersonalBrand(targetBrand) ? 'Personal' : 'Bisnis/Komunitas'}) + sinyal pertumbuhan akun.`
       );
     } catch (err) {
       onNotify(
@@ -660,8 +662,9 @@ export function ContentQueueView({
 
   const selectedItem = items.find((i) => i.id === selectedId) ?? null;
   const selectedItemBrand = selectedItem
-    ? brands.find((b) => b.brandName.toLowerCase() === selectedItem.brandName.toLowerCase()) ??
-      activeBrand
+    ? brands.find(
+        (b) => b.brandName.trim().toLowerCase() === selectedItem.brandName.trim().toLowerCase()
+      ) ?? activeBrand
     : activeBrand;
   const selectedGuardrail = selectedItem ? guardrailResults[selectedItem.id] : undefined;
 
@@ -1965,6 +1968,13 @@ export function ContentQueueView({
                       >
                         Isi Naskah / Copy Siap Tayang
                       </label>
+                      <span
+                        title={`Caption otomatis mengikuti gaya bahasa, audiens, & pilar pertumbuhan Brand Brain "${selectedItemBrand.brandName}"`}
+                        className="px-1.5 py-0.5 text-[10px] font-semibold text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] rounded"
+                      >
+                        Brand: {selectedItemBrand.brandName} ·{' '}
+                        {isPersonalBrand(selectedItemBrand) ? 'Personal' : 'Bisnis'}
+                      </span>
                       {hasSlideDraftMarkers && (
                         <span className="px-1.5 py-0.5 text-[10px] font-semibold text-[#B45309] bg-[#FFF7ED] border border-[#FED7AA] rounded">
                           Masih format draf Slide
@@ -1980,7 +1990,7 @@ export function ContentQueueView({
                           !selectedItem.body.trim()
                         }
                         onClick={() => void handlePolishInstagramCaption(selectedItem)}
-                        title="Ubah naskah draf (seperti Slide 1–5) menjadi Caption Instagram natural siap tayang + hashtag tanpa mengubah gambar slide yang sudah disimpan"
+                        title={`Ubah menjadi Caption IG siap tayang sesuai Brand Brain "${selectedItemBrand.brandName}" (Hook, Save/Share, Diskusi & SEO Hashtag) tanpa mengubah gambar slide`}
                         className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md transition-colors disabled:opacity-55 whitespace-nowrap"
                       >
                         {isPolishingThis ? (
@@ -2021,13 +2031,24 @@ export function ContentQueueView({
                     }
                     className="w-full px-3.5 py-2.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none leading-relaxed font-sans"
                   />
-                  {hasSlideDraftMarkers && (
-                    <p className="text-[11px] text-[#64748B] leading-relaxed">
-                      {hasSavedCarousel
-                        ? 'Gambar slide carousel sudah tersimpan. Klik "Rapikan jadi Caption IG" agar caption yang terbit di Instagram bersih tanpa tulisan Slide 1–5.'
-                        : 'Tip: Simpan & buat URL gambar slide carousel terlebih dahulu di Studio Visual di bawah, lalu klik "Rapikan jadi Caption IG" agar caption Instagram rapi siap tayang.'}
-                    </p>
-                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="text-[#64748B] leading-relaxed">
+                      {hasSlideDraftMarkers
+                        ? hasSavedCarousel
+                          ? 'Gambar slide carousel sudah tersimpan. Klik "Rapikan jadi Caption IG" agar caption bersih & sesuai Brand Brain akun ini.'
+                          : 'Tip: Simpan & buat URL gambar slide carousel dulu di Studio Visual di bawah, lalu klik "Rapikan jadi Caption IG".'
+                        : `Gaya bahasa, CTA interaksi, & SEO hashtag otomatis mengacu ke Brand Brain ${selectedItemBrand.brandName}.`}
+                    </span>
+                    <span
+                      className={`font-mono tabular-nums whitespace-nowrap shrink-0 ${
+                        selectedItem.body.length > 2200
+                          ? 'text-[#B91C1C] font-semibold'
+                          : 'text-[#64748B]'
+                      }`}
+                    >
+                      {selectedItem.body.length.toLocaleString('id-ID')} / 2.200 karakter IG
+                    </span>
+                  </div>
                 </div>
               );
             })()}

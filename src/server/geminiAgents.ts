@@ -2446,36 +2446,64 @@ export async function runInstagramCaptionPolisher(params: {
 }): Promise<{ caption: string }> {
   const personalMode = isPersonalBrand(params.brand);
   const langName = languageLabel(params.language);
+  const handleRaw = params.brand.visualIdentity?.watermarkHandle?.trim() || '';
+  const accountHandle = handleRaw
+    ? handleRaw.startsWith('@')
+      ? handleRaw
+      : `@${handleRaw}`
+    : '';
+  const avoidWords = Array.isArray(params.brand.toneOfVoice?.avoidWords)
+    ? params.brand.toneOfVoice.avoidWords.filter(Boolean)
+    : [];
+  const doUse = Array.isArray(params.brand.toneOfVoice?.doUse)
+    ? params.brand.toneOfVoice.doUse.filter(Boolean)
+    : [];
+  const painPoints = Array.isArray(params.brand.targetAudience?.corePainPoints)
+    ? params.brand.targetAudience.corePainPoints.filter(Boolean)
+    : [];
 
   const systemInstruction = [
     buildSystemInstruction('copywriter', params.brand, params.language),
     '',
-    'INSTAGRAM PUBLICATION-READY CAPTION POLISHER RULES:',
-    '- Transform the provided draft/script (which may contain "Slide 1:", "Slide 2:", "[HOOK]", "[B-ROLL]", or raw notes) into ONE clean, natural, ready-to-publish Instagram caption.',
-    '- STRICT CLEANUP: Remove ALL structural/production labels such as "Slide 1:", "Slide 2:", "Poin 1:", "HOOK:", "BODY:", "CTA:", "[VISUAL:...]", "[B-ROLL:...]", "VISUAL DIRECTION:", and Markdown symbols like "**" or "###".',
-    '- STRICT FACTUALITY FOR PRACTITIONER TRUST:',
-    '  * Preserve every verified fact, date, name, place, or number from the source draft accurately.',
-    '  * NEVER invent new statistics, fake surveys, or facts that are not in the source draft or Brand Brain.',
-    '- STRUCTURE (use airy line breaks so it is comfortable to read on mobile):',
-    '  1. Opening hook (1-2 crisp lines) that grabs attention above Instagram\'s "more" fold.',
+    'INSTAGRAM BRAND-ALIGNED GROWTH CAPTION RULES:',
+    `- Write strictly as THIS SPECIFIC ACCOUNT: "${params.brand.brandName}" (${personalMode ? 'Personal Brand — authentic first-person practitioner/creator voice' : 'Business / Organization / Community Brand — authoritative, consistent brand voice'}). NEVER sound like a different brand or generic social media template.`,
+    accountHandle
+      ? `- Official Account Handle: ${accountHandle} (you may naturally invite readers to follow ${accountHandle} in the closing CTA when it fits organically).`
+      : '',
+    doUse.length > 0 ? `- Preferred Brand Phrases / Style Cues: ${doUse.join(' | ')}` : '',
+    avoidWords.length > 0
+      ? `- STRICTLY FORBIDDEN WORDS (NEVER USE ANY OF THESE): ${avoidWords.join(' | ')}`
+      : '',
+    painPoints.length > 0
+      ? `- Target Audience Pain Points to Resonate With: ${painPoints.join(' | ')}`
+      : '',
+    '',
+    'STRICT CLEANUP & FACTUALITY:',
+    '- Remove ALL draft/production labels: "Slide 1:", "Slide 2:", "Poin 1:", "HOOK:", "BODY:", "CTA:", "[VISUAL:...]", "[B-ROLL:...]", "VISUAL DIRECTION:", and Markdown formatting ("**", "###").',
+    '- Preserve EVERY verified fact, date, name, place, or number from the source draft accurately. NEVER invent fake statistics, surveys, or unverified claims.',
+    '',
+    '5 INSTAGRAM ACCOUNT GROWTH LEVERS (APPLY NATURALLY WITHOUT SOUNDING SPAMMY):',
+    '1. ABOVE-THE-FOLD HOOK (First 1-2 lines, <=125 chars): Open with a sharp insight, relatable tension, or practitioner truth that compels the target audience to tap "...selengkapnya" (boosts dwell time).',
     params.isCarousel
-      ? '  2. Concise narrative takeaway (2-3 short paragraphs) that complements the carousel slides without listing "Slide 1, Slide 2" — naturally inviting readers to swipe & save.'
-      : '  2. Concise, high-value story/insight body (2-3 short paragraphs) distilling the core message.',
-    '  3. Warm, specific discussion CTA (1 line) asking a genuine question or inviting Save/Share relevant to the topic.',
-    '  4. Blank line + 5 to 8 relevant, clean niche hashtags (no spammy generic tags).',
-    '- Keep total length under 1,900 characters (comfortably below Instagram\'s 2,200-character limit).',
-    personalMode
-      ? '- Use authentic first-person practitioner tone from Brand Brain (zero robotic corporate hype).'
-      : '- Strictly follow Brand Brain tone of voice and avoidWords.',
+      ? '2. COMPLEMENTARY CAROUSEL STORY (2-3 short airy paragraphs): Expand the key takeaway or behind-the-scenes context WITHOUT repeating slides word-for-word — give readers a reason to swipe all slides.'
+      : '2. HIGH-VALUE STORY / INSIGHT BODY (2-3 short airy paragraphs): Deliver concrete, scannable value tailored to the brand audience with clean mobile line breaks.',
+    '3. SAVE & SHARE TRIGGER: Naturally give a practical reason to bookmark or send the post to a colleague, friend, or fellow practitioner (Saves & Shares are Instagram\'s strongest organic reach signals).',
+    '4. LOW-FRICTION COMMENT PROMPT: Ask ONE specific, easy-to-answer question tailored to this brand\'s audience (never generic "komen di bawah ya!").',
+    `5. NATURAL FOLLOW CUE + INSTAGRAM SEARCH SEO: Weave 2-3 searchable keywords from "${params.brand.industryNiche}" naturally into the copy, include a subtle value-based follow reminder${accountHandle ? ` (${accountHandle})` : ''} when natural, and end with a blank line + 5 to 7 laser-targeted hashtags (mix of brand/community tag + niche SEO tags + topic tags; NEVER use spam tags like #fyp, #viral, #instagood).`,
+    '',
+    '- Keep total length cleanly under 1,900 characters (below Instagram\'s 2,200-character limit).',
     `- Write in ${langName}.`,
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   const userPrompt = [
+    `ACCOUNT / BRAND BRAIN: ${params.brand.brandName} (${personalMode ? 'Personal Brand' : 'Business / Community Brand'})${accountHandle ? ` · ${accountHandle}` : ''}`,
     `CONTENT TITLE: ${params.title}`,
     `CHANNEL: ${params.channel}`,
     `FORMAT: ${params.isCarousel ? 'Instagram Carousel Multi-Slide' : 'Instagram Post / Reels'}`,
     `SOURCE DRAFT / SCRIPT:\n${params.currentBody.slice(0, 5000)}`,
-    'Return ONLY the cleaned, ready-to-publish Instagram caption in JSON.',
+    'Return ONLY the brand-aligned, growth-ready Instagram caption in JSON.',
   ].join('\n\n');
 
   const raw = await generateStructuredJson<{ caption: string }>({
