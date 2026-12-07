@@ -2641,10 +2641,10 @@ export function ContentQueueView({
 
             {/* Desktop Compact Table (3 Quick Icons + Overflow Menu — Never Clips Right) */}
             <div className="hidden lg:block overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
+              <table className="w-full table-fixed text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-[#F7F3EC] border-b border-[#E6DFD5] text-[#475569]">
-                    <th className="py-3 pl-4 pr-1 w-9">
+                    <th className="py-3 pl-3.5 pr-1 w-10">
                       <input
                         type="checkbox"
                         aria-label="Pilih semua konten pada tabel"
@@ -2663,64 +2663,64 @@ export function ContentQueueView({
                         className="w-4 h-4 accent-[#162A47] cursor-pointer align-middle"
                       />
                     </th>
-                    <th className="py-2.5 px-3 font-semibold">
-                      <div className="inline-flex items-center gap-2">
-                        <span>Judul, Metadata &amp; Guardrail</span>
+                    <th className="py-2.5 px-2.5 font-semibold">
+                      <div className="inline-flex items-center gap-2 min-w-0 max-w-full">
+                        <span className="truncate">Judul, Metadata &amp; Guardrail</span>
                         {hasActiveTableFilter && (
-                          <span className="font-mono text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] px-1.5 py-0.5 rounded tabular-nums">
+                          <span className="font-mono text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] px-1.5 py-0.5 rounded tabular-nums shrink-0">
                             {filteredItems.length}/{items.length}
                           </span>
                         )}
                       </div>
                     </th>
-                    <th className="py-2.5 px-2.5 font-semibold whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        <span>Kanal</span>
-                        <select
-                          value={channelFilter}
-                          onChange={(e) => setChannelFilter(e.target.value)}
-                          aria-label="Filter tabel berdasarkan kanal"
-                          className={`h-7 max-w-[170px] px-2 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer focus:outline-none focus:border-[#E87D1E] ${
-                            channelFilter !== 'All'
-                              ? 'bg-[#162A47] text-white border-[#162A47]'
-                              : 'bg-white text-[#162A47] border-[#D8CFC2] hover:border-[#B8AC9B]'
-                          }`}
-                        >
-                          {channels.map((ch) => (
-                            <option key={ch} value={ch} className="bg-white text-[#162A47]">
-                              {ch === 'All'
-                                ? `Semua (${items.length})`
-                                : `${ch} (${channelCounts[ch] ?? 0})`}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                    <th className="py-2.5 px-2 font-semibold w-[142px] xl:w-[162px]">
+                      <select
+                        value={channelFilter}
+                        onChange={(e) => setChannelFilter(e.target.value)}
+                        aria-label="Filter tabel berdasarkan kanal"
+                        title="Filter berdasarkan Kanal"
+                        className={`h-7 w-full px-2 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer focus:outline-none focus:border-[#E87D1E] truncate ${
+                          channelFilter !== 'All'
+                            ? 'bg-[#162A47] text-white border-[#162A47]'
+                            : 'bg-white text-[#162A47] border-[#D8CFC2] hover:border-[#B8AC9B]'
+                        }`}
+                      >
+                        {channels.map((ch) => (
+                          <option key={ch} value={ch} className="bg-white text-[#162A47]">
+                            {ch === 'All'
+                              ? `Kanal: Semua (${items.length})`
+                              : `${ch} (${channelCounts[ch] ?? 0})`}
+                          </option>
+                        ))}
+                      </select>
                     </th>
-                    <th className="py-2.5 px-2.5 font-semibold whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        <span>Status</span>
-                        <select
-                          value={statusFilter}
-                          onChange={(e) => setStatusFilter(e.target.value as StatusFilterOption)}
-                          aria-label="Filter tabel berdasarkan status"
-                          className={`h-7 max-w-[165px] px-2 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer focus:outline-none focus:border-[#E87D1E] ${
-                            statusFilter !== 'All'
-                              ? statusFilter === 'Published'
-                                ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
-                                : 'bg-[#E87D1E] text-white border-[#E87D1E]'
-                              : 'bg-white text-[#162A47] border-[#D8CFC2] hover:border-[#B8AC9B]'
-                          }`}
-                        >
-                          {STATUS_FILTERS.map((st) => (
-                            <option key={st.id} value={st.id} className="bg-white text-[#162A47]">
-                              {st.label} ({counts[st.id]})
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                    <th className="py-2.5 px-2 font-semibold w-[132px] xl:w-[144px]">
+                      <select
+                        value={statusFilter}
+                        onChange={(e) => setStatusFilter(e.target.value as StatusFilterOption)}
+                        aria-label="Filter tabel berdasarkan status"
+                        title="Filter berdasarkan Status"
+                        className={`h-7 w-full px-2 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer focus:outline-none focus:border-[#E87D1E] truncate ${
+                          statusFilter !== 'All'
+                            ? statusFilter === 'Published'
+                              ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
+                              : 'bg-[#E87D1E] text-white border-[#E87D1E]'
+                            : 'bg-white text-[#162A47] border-[#D8CFC2] hover:border-[#B8AC9B]'
+                        }`}
+                      >
+                        {STATUS_FILTERS.map((st) => (
+                          <option key={st.id} value={st.id} className="bg-white text-[#162A47]">
+                            {st.id === 'All'
+                              ? `Status: Semua (${counts.All})`
+                              : `${st.label} (${counts[st.id]})`}
+                          </option>
+                        ))}
+                      </select>
                     </th>
-                    <th className="py-2.5 px-2.5 font-semibold whitespace-nowrap">Jadwal Tayang</th>
-                    <th className="py-2.5 px-4 font-semibold text-right whitespace-nowrap">
+                    <th className="py-2.5 px-2 font-semibold whitespace-nowrap w-[214px] xl:w-[228px]">
+                      Jadwal Tayang
+                    </th>
+                    <th className="py-2.5 pl-1.5 pr-3 font-semibold text-right whitespace-nowrap w-[148px] xl:w-[154px]">
                       {hasActiveTableFilter ? (
                         <button
                           type="button"
@@ -2780,7 +2780,7 @@ export function ContentQueueView({
                               : ''
                         }`}
                       >
-                        <td className="py-3 pl-4 pr-1 align-middle">
+                        <td className="py-3 pl-3.5 pr-1 align-middle">
                           <input
                             type="checkbox"
                             aria-label={`Pilih ${item.title}`}
@@ -2798,7 +2798,7 @@ export function ContentQueueView({
                             className="w-4 h-4 accent-[#162A47] cursor-pointer align-middle"
                           />
                         </td>
-                        <td className="py-3 px-3 min-w-[220px] max-w-[380px] xl:max-w-[500px] 2xl:max-w-[620px]">
+                        <td className="py-3 px-2.5 min-w-0">
                           <button
                             type="button"
                             onClick={() => openItemEditor(item.id, false)}
@@ -2939,11 +2939,14 @@ export function ContentQueueView({
                           </button>
                         </td>
 
-                        <td className="py-3 px-2.5 text-[#162A47] font-semibold whitespace-nowrap">
+                        <td
+                          className="py-3 px-2 text-[#162A47] font-semibold truncate"
+                          title={item.channel}
+                        >
                           {item.channel}
                         </td>
 
-                        <td className="py-3 px-2.5 whitespace-nowrap">
+                        <td className="py-3 px-2">
                           <select
                             aria-label={`Status untuk ${item.title}`}
                             disabled={!canEdit}
@@ -2961,7 +2964,7 @@ export function ContentQueueView({
                                 updatedAt: now,
                               });
                             }}
-                            className={`h-8 px-2 text-xs bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none disabled:opacity-65 disabled:cursor-not-allowed ${statusTextClass(
+                            className={`h-8 w-full px-1.5 text-xs bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none disabled:opacity-65 disabled:cursor-not-allowed ${statusTextClass(
                               item.status
                             )}`}
                           >
@@ -2973,8 +2976,8 @@ export function ContentQueueView({
                           </select>
                         </td>
 
-                        <td className="py-3 px-2.5 whitespace-nowrap">
-                          <div className="flex items-center gap-1.5">
+                        <td className="py-3 px-2 whitespace-nowrap">
+                          <div className="flex items-center gap-1">
                             <input
                               type="datetime-local"
                               disabled={!canEdit}
@@ -3002,7 +3005,7 @@ export function ContentQueueView({
                                   updatedAt: new Date().toISOString(),
                                 });
                               }}
-                              className="h-8 w-[166px] px-1.5 font-mono text-[11px] tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none disabled:opacity-65 disabled:cursor-not-allowed"
+                              className="h-8 w-[150px] xl:w-[162px] px-1.5 font-mono text-[11px] tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none disabled:opacity-65 disabled:cursor-not-allowed"
                             />
                             {canEdit && item.status !== 'Published' && (
                               <button
@@ -3048,7 +3051,7 @@ export function ContentQueueView({
                           </div>
                         </td>
 
-                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <td className="py-3 pl-1.5 pr-3 text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-1">
                             {canEdit && (
                               <button

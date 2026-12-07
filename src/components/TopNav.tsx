@@ -140,9 +140,9 @@ export function TopNav({
     <>
       {/* Signature Deep Navy Ecosystem Header */}
       <header className="sticky top-0 z-40 bg-[#162A47] text-white border-b border-[#243E63] pwa-safe-top">
-        <div className="pwa-header-bar pwa-safe-x w-full max-w-[1600px] mx-auto h-16 flex items-center justify-between gap-3 sm:gap-6">
+        <div className="pwa-header-bar pwa-safe-x w-full max-w-[1600px] mx-auto h-16 flex items-center justify-between gap-2 xl:gap-5">
           {/* Zone 1: Crisp Brand Wordmark */}
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
               onClick={onOpenMobile}
@@ -154,7 +154,7 @@ export function TopNav({
             <button
               type="button"
               onClick={() => onSelectTab('campaign')}
-              className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
+              className="font-display text-base xl:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
             >
               Marketeam AI
             </button>
@@ -162,7 +162,7 @@ export function TopNav({
 
           {/* Zone 2: Clean Single-Line Navigation Links with Warm Orange Active Underline */}
           <nav
-            className="hidden lg:flex items-center gap-6 h-full"
+            className="hidden lg:flex items-center gap-3.5 xl:gap-5 2xl:gap-6 h-full min-w-0"
             aria-label="Navigasi Utama"
           >
             {PRIMARY_NAV_ITEMS.map((item) => {
@@ -172,7 +172,7 @@ export function TopNav({
                   key={item.id}
                   type="button"
                   onClick={() => onSelectTab(item.id)}
-                  className={`relative h-full inline-flex items-center gap-1.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  className={`relative h-full inline-flex items-center gap-1 text-[13px] xl:text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
                     isActive
                       ? 'text-[#F59E3F]'
                       : 'text-slate-200 hover:text-white'
@@ -180,7 +180,7 @@ export function TopNav({
                 >
                   <span>{item.label}</span>
                   {item.id === 'queue' && queueCount > 0 && (
-                    <span className="font-mono text-xs tabular-nums text-[#5EEAD4]">
+                    <span className="font-mono text-[11px] xl:text-xs tabular-nums text-[#5EEAD4]">
                       ({queueCount})
                     </span>
                   )}
@@ -196,14 +196,14 @@ export function TopNav({
           </nav>
 
           {/* Zone 3: Remote Teleprompter, Install App (PWA) & Buku Panduan */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 xl:gap-2 shrink-0">
             {onOpenRemoteScanner && (
               <button
                 type="button"
                 onClick={onOpenRemoteScanner}
                 title="Remote Teleprompter (Scan QR / 1-Klik Sambung)"
                 aria-label="Remote Teleprompter"
-                className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3.5 text-xs font-semibold text-white bg-[#1E385D] hover:bg-[#274775] border border-[#325484] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 h-9 px-2.5 xl:px-3 text-xs font-semibold text-white bg-[#1E385D] hover:bg-[#274775] border border-[#325484] rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
                 <QrCode className="w-3.5 h-3.5 text-[#5EEAD4]" />
                 <span>Remote</span>
@@ -220,14 +220,15 @@ export function TopNav({
               onClick={() => onSelectTab('guide')}
               title="Buku Panduan"
               aria-label="Buku Panduan"
-              className={`inline-flex items-center gap-2 h-9 px-3 sm:px-4 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 h-9 px-2.5 xl:px-3.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === 'guide'
                   ? 'bg-[#D26D14] text-white ring-2 ring-[#F59E3F]/50'
                   : 'bg-[#E87D1E] hover:bg-[#D26D14] text-white'
               }`}
             >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Buku Panduan</span>
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden xl:inline">Buku Panduan</span>
+              <span className="hidden sm:inline xl:hidden">Panduan</span>
             </button>
           </div>
         </div>
