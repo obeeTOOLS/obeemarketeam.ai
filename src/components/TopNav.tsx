@@ -235,20 +235,21 @@ export function TopNav({
       </header>
 
       {/* Ecosystem White Floating Brand Context Bar */}
-      <div className="pwa-safe-x w-full max-w-[1600px] mx-auto pt-4 sm:pt-5">
-        <div className="bg-white border border-[#E6DFD5] rounded-xl px-4 py-3 shadow-[0_2px_10px_rgba(22,42,71,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
+      <div className="pwa-safe-x w-full max-w-[1600px] mx-auto pt-2.5 sm:pt-5">
+        <div className="bg-white border border-[#E6DFD5] rounded-xl px-3 py-2.5 sm:px-4 sm:py-3 shadow-[0_2px_10px_rgba(22,42,71,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
+          <div className="flex flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-1.5 min-w-0">
             <label
               htmlFor="topbar-brand-switcher"
               className="text-xs font-semibold text-[#64748B] whitespace-nowrap"
             >
-              Brand Brain Aktif:
+              <span className="sm:hidden">Brand:</span>
+              <span className="hidden sm:inline">Brand Brain Aktif:</span>
             </label>
             <select
               id="topbar-brand-switcher"
               value={activeBrand.id}
               onChange={(e) => onSelectBrand(e.target.value)}
-              className="h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none max-w-[220px]"
+              className="flex-1 sm:flex-initial min-w-0 h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none sm:max-w-[220px]"
             >
               {brands.map((brand) => (
                 <option key={brand.id} value={brand.id}>
@@ -500,17 +501,17 @@ export function TopNav({
             <button
               type="button"
               onClick={() => onSelectTab('brand')}
-              className="h-8 px-3 text-xs font-medium text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex items-center h-8 px-3 text-xs font-medium text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               Kelola Brand Brain
             </button>
             <button
               type="button"
               onClick={() => onSelectTab('queue')}
-              className="h-8 px-3 text-xs font-medium text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex items-center h-8 px-3 text-xs font-medium text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               Antrean 24/7{' '}
-              <span className="font-mono tabular-nums">({queueCount})</span>
+              <span className="font-mono tabular-nums ml-1">({queueCount})</span>
             </button>
           </div>
         </div>

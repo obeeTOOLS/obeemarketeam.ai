@@ -4,6 +4,7 @@ import {
   CalendarDays,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clapperboard,
   ClipboardList,
   Clock,
@@ -214,6 +215,8 @@ export function ContentQueueView({
   const [repurposeItem, setRepurposeItem] = useState<ContentQueueItem | null>(null);
   const [briefModalOpen, setBriefModalOpen] = useState(false);
   const [newsModalOpen, setNewsModalOpen] = useState(false);
+  const [mobileExportOpen, setMobileExportOpen] = useState(false);
+  const [mobileEditorActionsOpen, setMobileEditorActionsOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Guardrail state per selected item
@@ -910,17 +913,115 @@ export function ContentQueueView({
   return (
     <div className="w-full space-y-6">
       <section className="bg-white border border-[#E6DFD5] rounded-2xl overflow-hidden shadow-[0_2px_12px_rgba(22,42,71,0.05)]">
-        <div className="bg-[#162A47] px-6 py-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="bg-[#162A47] px-3.5 py-4 sm:px-6 sm:py-5 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+            <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-white leading-snug">
               24/7 Content Queue, Kalender 30 Hari &amp; Auto-Publish
             </h1>
-            <p className="text-xs sm:text-sm text-slate-300 mt-1">
+            <p className="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed">
               Lacak status <strong>Draft → In Production → Approved → Scheduled → Published</strong>, susun <strong>Kalender 30 Hari AI</strong>, audit <strong>Guardrail</strong>, lalu ekspor atau kirim otomatis via <strong>Webhook</strong>.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {/* Mobile Compact Action Grid + Collapsible Export */}
+          <div className="sm:hidden space-y-2 w-full">
+            <div className="grid grid-cols-2 gap-2">
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubTab('queue');
+                    setNewsModalOpen(true);
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#0F766E] hover:bg-[#115E59] border border-[#2DD4BF]/35 rounded-lg whitespace-nowrap shadow-xs"
+                >
+                  <Newspaper className="w-3.5 h-3.5 text-[#99F6E4] shrink-0" />
+                  <span>Buat dari Berita</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setSubTab('queue');
+                  handleAddManualItem();
+                }}
+                className={`inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap ${
+                  canEdit ? '' : 'col-span-2'
+                }`}
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>Entri Baru</span>
+              </button>
+              <button
+                type="button"
+                disabled={items.length === 0}
+                onClick={() => setBriefModalOpen(true)}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#233D63] hover:bg-[#2C4B78] border border-[#355582] rounded-lg disabled:opacity-40 whitespace-nowrap"
+              >
+                <ClipboardList className="w-3.5 h-3.5 text-[#5EEAD4] shrink-0" />
+                <span>Brief Produksi</span>
+              </button>
+              <button
+                type="button"
+                disabled={filteredItems.length === 0}
+                onClick={() => setMobileExportOpen((prev) => !prev)}
+                aria-expanded={mobileExportOpen}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg disabled:opacity-40 whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>Ekspor Data</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform ${
+                    mobileExportOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+            </div>
+
+            {mobileExportOpen && filteredItems.length > 0 && (
+              <div className="grid grid-cols-3 gap-1.5 p-2 rounded-lg bg-[#0F1F36] border border-[#2C4B78]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    exportQueueToCsv(filteredItems);
+                    setMobileExportOpen(false);
+                    onNotify(`${filteredItems.length} item diekspor ke CSV.`);
+                  }}
+                  className="inline-flex items-center justify-center gap-1 h-8 px-2 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-md whitespace-nowrap"
+                >
+                  <Download className="w-3 h-3" />
+                  <span>CSV</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    exportQueueToMarkdown(filteredItems);
+                    setMobileExportOpen(false);
+                    onNotify(`${filteredItems.length} item diekspor ke Markdown.`);
+                  }}
+                  className="inline-flex items-center justify-center gap-1 h-8 px-2 text-xs font-semibold text-white bg-[#233D63] hover:bg-[#2C4B78] border border-[#355582] rounded-md whitespace-nowrap"
+                >
+                  <Download className="w-3 h-3" />
+                  <span>Markdown</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    exportJsonFile(filteredItems, 'content-queue.json');
+                    setMobileExportOpen(false);
+                    onNotify(`${filteredItems.length} item diekspor ke JSON.`);
+                  }}
+                  className="inline-flex items-center justify-center gap-1 h-8 px-2 text-xs font-semibold text-white bg-[#DF5B42] hover:bg-[#C94B33] rounded-md whitespace-nowrap"
+                >
+                  <Download className="w-3 h-3" />
+                  <span>JSON</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Desktop Action Toolbar */}
+          <div className="hidden sm:flex flex-wrap items-center gap-2 shrink-0">
             {canEdit && (
               <button
                 type="button"
@@ -994,19 +1095,20 @@ export function ContentQueueView({
         </div>
 
         {/* Sub-Navigation Bar: Antrean | Kalender 30 Hari AI | Webhook Auto-Publish */}
-        <div className="px-6 py-3 bg-white border-b border-[#E6DFD5] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg">
+        <div className="px-3 py-2.5 sm:px-6 sm:py-3 bg-white border-b border-[#E6DFD5] flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+          <div className="w-full sm:w-auto grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1 p-1 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg">
             <button
               type="button"
               onClick={() => setSubTab('queue')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 subTab === 'queue'
                   ? 'bg-[#162A47] text-white'
                   : 'text-[#475569] hover:text-[#162A47]'
               }`}
             >
-              <ListChecks className="w-3.5 h-3.5" />
-              <span>Antrean &amp; Guardrail</span>
+              <ListChecks className="w-3.5 h-3.5 shrink-0" />
+              <span className="sm:hidden">Antrean</span>
+              <span className="hidden sm:inline">Antrean &amp; Guardrail</span>
               <span
                 className={`font-mono tabular-nums ${
                   subTab === 'queue' ? 'text-[#5EEAD4]' : 'text-[#64748B]'
@@ -1019,14 +1121,15 @@ export function ContentQueueView({
             <button
               type="button"
               onClick={() => setSubTab('calendar')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 subTab === 'calendar'
                   ? 'bg-[#162A47] text-white'
                   : 'text-[#475569] hover:text-[#162A47]'
               }`}
             >
-              <CalendarDays className="w-3.5 h-3.5" />
-              <span>Kalender 30 Hari AI</span>
+              <CalendarDays className="w-3.5 h-3.5 shrink-0" />
+              <span className="sm:hidden">Kalender</span>
+              <span className="hidden sm:inline">Kalender 30 Hari AI</span>
               {calendarsByBrand[activeBrand.id] && (
                 <span
                   className={`font-mono tabular-nums ${
@@ -1041,19 +1144,20 @@ export function ContentQueueView({
             <button
               type="button"
               onClick={() => setSubTab('webhook')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 subTab === 'webhook'
                   ? 'bg-[#162A47] text-white'
                   : 'text-[#475569] hover:text-[#162A47]'
               }`}
             >
-              <Webhook className="w-3.5 h-3.5" />
-              <span>Webhook Auto-Publish</span>
+              <Webhook className="w-3.5 h-3.5 shrink-0" />
+              <span className="sm:hidden">Webhook</span>
+              <span className="hidden sm:inline">Webhook Auto-Publish</span>
             </button>
           </div>
 
           {activeBrandWebhook.url && (
-            <span className="font-mono text-xs text-[#1A7A62] font-semibold">
+            <span className="font-mono text-[11px] sm:text-xs text-[#1A7A62] font-semibold">
               {activeBrandWebhook.isDedicated
                 ? `Webhook Khusus ${activeBrand.brandName} (${activeBrandWebhook.provider})`
                 : `Webhook Agensi siap (${activeBrandWebhook.provider})`}
@@ -1592,20 +1696,177 @@ export function ContentQueueView({
         {selectedItem && (
           <div
             ref={editorRef}
-            className="p-6 bg-[#FFFDF9] border-b-2 border-[#1A7A62]/45 space-y-5 scroll-mt-20"
+            className="p-3.5 sm:p-6 bg-[#FFFDF9] border-b-2 border-[#1A7A62]/45 space-y-4 sm:space-y-5 scroll-mt-20"
           >
-            <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-[#E6DFD5]">
-              <div>
-                <div className="text-xs text-[#1A7A62] font-semibold">
-                  Editor Konten, Visual Studio &amp; Guardrail · {selectedItem.brandName} ·{' '}
-                  {selectedItem.channel}
+            <div className="flex flex-col gap-3 pb-3.5 sm:pb-4 border-b border-[#E6DFD5]">
+              {/* Title Row + Pinned Close Button on Mobile */}
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[11px] sm:text-xs text-[#1A7A62] font-semibold leading-snug">
+                    Editor Konten, Visual Studio &amp; Guardrail · {selectedItem.brandName} ·{' '}
+                    {selectedItem.channel}
+                  </div>
+                  <h3 className="text-base font-bold text-[#162A47] mt-0.5 leading-snug">
+                    {selectedItem.title}
+                  </h3>
                 </div>
-                <h3 className="text-base font-bold text-[#162A47] mt-0.5">
-                  {selectedItem.title}
-                </h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileEditorActionsOpen(false);
+                    setSelectedId(null);
+                  }}
+                  aria-label="Tutup editor"
+                  className="sm:hidden inline-flex items-center justify-center w-8 h-8 shrink-0 text-[#475569] hover:text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              {/* Mobile Compact Editor Action Grid + Expandable Secondary Actions */}
+              <div className="sm:hidden space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTeleprompterInitialTab('prompter');
+                      setTeleprompterItem(selectedItem);
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-white bg-[#233D63] hover:bg-[#162A47] rounded-lg whitespace-nowrap"
+                  >
+                    <MonitorPlay className="w-3.5 h-3.5 text-[#5EEAD4] shrink-0" />
+                    <span>Teleprompter</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewItemId(selectedItem.id)}
+                    className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-[#162A47] bg-[#EEF7F4] hover:bg-[#DCEFE9] border border-[#1A7A62]/35 rounded-lg whitespace-nowrap"
+                  >
+                    <Smartphone className="w-3.5 h-3.5 text-[#1A7A62] shrink-0" />
+                    <span>Pratinjau HP</span>
+                  </button>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      disabled={checkingGuardrailId === selectedItem.id}
+                      onClick={() => handleRunGuardrail(selectedItem)}
+                      className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-50 whitespace-nowrap"
+                    >
+                      {checkingGuardrailId === selectedItem.id ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                          <span>Mengaudit...</span>
+                        </>
+                      ) : (
+                        <>
+                          <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                          <span>Cek Guardrail AI</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setMobileEditorActionsOpen((prev) => !prev)}
+                    aria-expanded={mobileEditorActionsOpen}
+                    className={`inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg whitespace-nowrap ${
+                      canEdit ? '' : 'col-span-2'
+                    }`}
+                  >
+                    <span>Aksi Lainnya</span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 text-[#64748B] transition-transform ${
+                        mobileEditorActionsOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {mobileEditorActionsOpen && (
+                  <div className="grid grid-cols-2 gap-2 p-2.5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl">
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePublished(selectedItem)}
+                        className={`inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold rounded-lg whitespace-nowrap border transition-colors ${
+                          selectedItem.status === 'Published'
+                            ? 'text-[#1A7A62] bg-[#E6F4F0] border-[#1A7A62]/40'
+                            : 'text-[#162A47] bg-white border-[#DDD4C7]'
+                        }`}
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#1A7A62] shrink-0" />
+                        <span>
+                          {selectedItem.status === 'Published' ? 'Sudah Tayang ✓' : 'Tandai Tayang'}
+                        </span>
+                      </button>
+                    )}
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => handleDuplicateItem(selectedItem)}
+                        className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg whitespace-nowrap"
+                      >
+                        <CopyPlus className="w-3.5 h-3.5 text-[#475569] shrink-0" />
+                        <span>Duplikat</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTeleprompterInitialTab('broll');
+                        setTeleprompterItem(selectedItem);
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg whitespace-nowrap"
+                    >
+                      <Clapperboard className="w-3.5 h-3.5 shrink-0" />
+                      <span>B-Roll Flow</span>
+                    </button>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => setRepurposeItem(selectedItem)}
+                        className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg whitespace-nowrap"
+                      >
+                        <Repeat className="w-3.5 h-3.5 text-[#1A7A62] shrink-0" />
+                        <span>Repurpose 4 Kanal</span>
+                      </button>
+                    )}
+                    {canEdit && onSendToSeoStudio && (
+                      <button
+                        type="button"
+                        onClick={() => onSendToSeoStudio(selectedItem)}
+                        className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E3A63] rounded-lg whitespace-nowrap"
+                      >
+                        <Clapperboard className="w-3.5 h-3.5 text-[#F59E3F] shrink-0" />
+                        <span>Buat Script</span>
+                      </button>
+                    )}
+                    {canEdit && (
+                      <button
+                        type="button"
+                        disabled={sendingWebhookId === selectedItem.id}
+                        onClick={() => handleSendSingleWebhook(selectedItem)}
+                        className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {sendingWebhookId === selectedItem.id ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                            <span>Mengirim...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Send className="w-3.5 h-3.5 shrink-0" />
+                            <span>Kirim Webhook</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Desktop Full Editor Action Toolbar */}
+              <div className="hidden sm:flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setPreviewItemId(selectedItem.id)}
@@ -1724,7 +1985,10 @@ export function ContentQueueView({
                 )}
                 <button
                   type="button"
-                  onClick={() => setSelectedId(null)}
+                  onClick={() => {
+                    setMobileEditorActionsOpen(false);
+                    setSelectedId(null);
+                  }}
                   aria-label="Tutup editor"
                   className="inline-flex items-center gap-1 h-9 px-2.5 text-xs font-semibold text-[#475569] hover:text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg"
                 >

@@ -996,9 +996,9 @@ export function QueueVisualStudio({
   return (
     <div
       id="queue-visual-studio"
-      className="p-5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl space-y-4 scroll-mt-24"
+      className="p-3 sm:p-5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl space-y-3.5 sm:space-y-4 scroll-mt-24"
     >
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="flex items-start gap-2">
           <ImagePlus className="w-4 h-4 text-[#E87D1E] shrink-0 mt-0.5" />
           <div>
@@ -1011,53 +1011,53 @@ export function QueueVisualStudio({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-white border border-[#E6DFD5] rounded-lg self-start">
+        <div className="w-full sm:w-auto grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1 p-1 bg-white border border-[#E6DFD5] rounded-lg self-start">
           <button
             type="button"
             onClick={() => setMode('studio')}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap ${
+            className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 sm:py-1 text-xs font-semibold rounded-md whitespace-nowrap ${
               mode === 'studio'
                 ? 'bg-[#162A47] text-white'
                 : 'text-[#475569] hover:text-[#162A47]'
             }`}
           >
-            <Palette className="w-3.5 h-3.5" />
+            <Palette className="w-3.5 h-3.5 shrink-0" />
             <span>Kartu Visual</span>
           </button>
           <button
             type="button"
             onClick={() => setMode('carousel')}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap ${
+            className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 sm:py-1 text-xs font-semibold rounded-md whitespace-nowrap ${
               mode === 'carousel'
                 ? 'bg-[#1A7A62] text-white'
                 : 'text-[#475569] hover:text-[#162A47]'
             }`}
           >
-            <Layers className="w-3.5 h-3.5" />
+            <Layers className="w-3.5 h-3.5 shrink-0" />
             <span>Carousel 5–7 Slide</span>
           </button>
           <button
             type="button"
             onClick={() => setMode('upload')}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap ${
+            className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 sm:py-1 text-xs font-semibold rounded-md whitespace-nowrap ${
               mode === 'upload'
                 ? 'bg-[#162A47] text-white'
                 : 'text-[#475569] hover:text-[#162A47]'
             }`}
           >
-            <Upload className="w-3.5 h-3.5" />
+            <Upload className="w-3.5 h-3.5 shrink-0" />
             <span>Upload PNG/JPG</span>
           </button>
           <button
             type="button"
             onClick={() => setMode('url')}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap ${
+            className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 sm:py-1 text-xs font-semibold rounded-md whitespace-nowrap ${
               mode === 'url'
                 ? 'bg-[#162A47] text-white'
                 : 'text-[#475569] hover:text-[#162A47]'
             }`}
           >
-            <Link2 className="w-3.5 h-3.5" />
+            <Link2 className="w-3.5 h-3.5 shrink-0" />
             <span>Tempel URL</span>
           </button>
         </div>
@@ -1700,16 +1700,19 @@ export function QueueVisualStudio({
         return (
           <div className="space-y-4">
             {/* Top Controls Bar */}
-            <div className="p-3.5 bg-white border border-[#E6DFD5] rounded-xl flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-3">
+            <div className="p-3 sm:p-3.5 bg-white border border-[#E6DFD5] rounded-xl flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-semibold text-[#475569]">Jumlah Slide:</span>
+                  <span className="text-xs font-semibold text-[#475569] whitespace-nowrap">
+                    <span className="sm:hidden">Slide:</span>
+                    <span className="hidden sm:inline">Jumlah Slide:</span>
+                  </span>
                   {[5, 6, 7].map((cnt) => (
                     <button
                       key={cnt}
                       type="button"
                       onClick={() => handleChangeCarouselCount(cnt)}
-                      className={`h-7 px-2.5 text-xs font-bold rounded-md border transition-colors ${
+                      className={`h-7 px-2.5 text-xs font-bold rounded-md border transition-colors whitespace-nowrap shrink-0 ${
                         carouselSlides.length === cnt
                           ? 'bg-[#162A47] text-white border-[#162A47]'
                           : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
@@ -1721,13 +1724,15 @@ export function QueueVisualStudio({
                 </div>
 
                 <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-semibold text-[#475569]">Rasio:</span>
+                  <span className="text-xs font-semibold text-[#475569] whitespace-nowrap">
+                    Rasio:
+                  </span>
                   {(['4:5', '1:1'] as ImageAspectRatio[]).map((r) => (
                     <button
                       key={r}
                       type="button"
                       onClick={() => setCarouselRatio(r)}
-                      className={`h-7 px-2.5 text-xs font-mono font-semibold rounded-md border transition-colors ${
+                      className={`h-7 px-2.5 text-xs font-mono font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 ${
                         carouselRatio === r
                           ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
                           : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7]'
@@ -1738,13 +1743,15 @@ export function QueueVisualStudio({
                   ))}
                 </div>
 
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-semibold text-[#475569]">Gaya:</span>
+                <div className="flex items-center gap-1.5 w-full sm:w-auto">
+                  <span className="text-xs font-semibold text-[#475569] whitespace-nowrap">
+                    Gaya:
+                  </span>
                   <select
                     aria-label="Layout carousel"
                     value={layoutStyle}
                     onChange={(e) => setLayoutStyle(e.target.value as VisualLayoutStyle)}
-                    className="h-7 px-2 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] rounded-md"
+                    className="flex-1 sm:flex-initial min-w-0 h-8 sm:h-7 px-2 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] rounded-md"
                   >
                     <option value="editorial-card">Editorial Card</option>
                     <option value="minimal-frame">Minimal Frame</option>
@@ -1752,13 +1759,15 @@ export function QueueVisualStudio({
                   </select>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-xs font-semibold text-[#475569]">Font:</span>
+                <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+                  <span className="text-xs font-semibold text-[#475569] whitespace-nowrap">
+                    Font:
+                  </span>
                   <select
                     aria-label="Jenis font carousel"
                     value={fontStyle}
                     onChange={(e) => setFontStyle(e.target.value as VisualFontStyle)}
-                    className="h-7 px-2 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] rounded-md"
+                    className="flex-1 sm:flex-initial min-w-0 h-8 sm:h-7 px-2 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] rounded-md"
                   >
                     {VISUAL_FONT_OPTIONS.map((opt) => (
                       <option key={opt.id} value={opt.id}>
@@ -1783,22 +1792,23 @@ export function QueueVisualStudio({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="w-full sm:w-auto grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
                 <button
                   type="button"
                   disabled={isOptimizingSlides || generatingSubtitleScope !== null}
                   onClick={handleOptimizeCarouselCopyWithAi}
-                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg disabled:opacity-60 whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg disabled:opacity-60 whitespace-nowrap"
                 >
                   {isOptimizingSlides ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Merapikan Teks AI...</span>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      <span>Merapikan AI...</span>
                     </>
                   ) : (
                     <>
-                      <Sparkles className="w-3.5 h-3.5 text-[#5EEAD4]" />
-                      <span>Optimasi Teks Slide AI</span>
+                      <Sparkles className="w-3.5 h-3.5 text-[#5EEAD4] shrink-0" />
+                      <span className="sm:hidden">Optimasi AI</span>
+                      <span className="hidden sm:inline">Optimasi Teks Slide AI</span>
                     </>
                   )}
                 </button>
@@ -1807,35 +1817,37 @@ export function QueueVisualStudio({
                   disabled={isOptimizingSlides || generatingSubtitleScope !== null}
                   onClick={() => void handleGenerateCarouselSubtitles('all')}
                   title="Lengkapi atau perbarui sub judul di seluruh slide sekaligus sambil mengunci Judul Utama & Foto"
-                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#14634F] bg-[#E6F4F0] hover:bg-[#D5ECE6] border border-[#1A7A62]/35 rounded-lg disabled:opacity-60 whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-[#14634F] bg-[#E6F4F0] hover:bg-[#D5ECE6] border border-[#1A7A62]/35 rounded-lg disabled:opacity-60 whitespace-nowrap"
                 >
                   {generatingSubtitleScope === 'all' ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1A7A62]" />
-                      <span>Melengkapi Sub Judul...</span>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1A7A62] shrink-0" />
+                      <span>Melengkapi...</span>
                     </>
                   ) : (
                     <>
                       {subtitleAiMode === 'research' ? (
-                        <Globe className="w-3.5 h-3.5 text-[#1A7A62]" />
+                        <Globe className="w-3.5 h-3.5 text-[#1A7A62] shrink-0" />
                       ) : (
-                        <Briefcase className="w-3.5 h-3.5 text-[#1A7A62]" />
+                        <Briefcase className="w-3.5 h-3.5 text-[#1A7A62] shrink-0" />
                       )}
-                      <span>Lengkapi Semua Sub Judul</span>
+                      <span className="sm:hidden">Sub Judul AI</span>
+                      <span className="hidden sm:inline">Lengkapi Semua Sub Judul</span>
                     </>
                   )}
                 </button>
                 <button
                   type="button"
                   onClick={() => setVaultTarget('carousel')}
-                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap"
                 >
-                  <FolderOpen className="w-3.5 h-3.5" />
+                  <FolderOpen className="w-3.5 h-3.5 shrink-0" />
                   <span>Pustaka Foto</span>
                 </button>
-                <label className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg cursor-pointer whitespace-nowrap">
-                  <Camera className="w-3.5 h-3.5" />
-                  <span>Upload Banyak Foto</span>
+                <label className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg cursor-pointer whitespace-nowrap">
+                  <Camera className="w-3.5 h-3.5 shrink-0" />
+                  <span className="sm:hidden">Upload Foto</span>
+                  <span className="hidden sm:inline">Upload Banyak Foto</span>
                   <input
                     type="file"
                     multiple
@@ -1867,18 +1879,18 @@ export function QueueVisualStudio({
                     setActiveSlideIndex(0);
                     onNotify('Teks slide carousel direset dari naskah (foto tetap terjaga).');
                   }}
-                  className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg"
+                  className="inline-flex items-center justify-center gap-1 h-8 px-2.5 text-[11px] sm:text-xs font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg whitespace-nowrap"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
+                  <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                   <span>Reset Teks</span>
                 </button>
                 <button
                   type="button"
                   disabled={carouselSlides.length >= 8}
                   onClick={handleAddContentSlide}
-                  className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-lg disabled:opacity-40"
+                  className="inline-flex items-center justify-center gap-1 h-8 px-2.5 text-[11px] sm:text-xs font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-lg disabled:opacity-40 whitespace-nowrap"
                 >
-                  <Plus className="w-3.5 h-3.5" />
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
                   <span>Tambah Slide</span>
                 </button>
               </div>
@@ -1937,8 +1949,8 @@ export function QueueVisualStudio({
 
             {/* Selected Slide Editor + Large Preview */}
             {selectedSlide && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                <div className="lg:col-span-7 p-4 bg-white border border-[#E6DFD5] rounded-xl space-y-3">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
+                <div className="lg:col-span-7 p-3 sm:p-4 bg-white border border-[#E6DFD5] rounded-xl space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="text-xs font-bold text-[#162A47]">
                       Edit Slide 0{safeIdx + 1} dari 0{carouselSlides.length} (
