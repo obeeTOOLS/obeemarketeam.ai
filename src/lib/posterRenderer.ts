@@ -1381,7 +1381,6 @@ export function renderCarouselSlideOnCanvas(
   const watermarkText =
     brandVisual.watermarkHandle?.trim() ||
     `@${activeBrand.brandName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'brand'}`;
-  const slideCounter = `${String(slideIndex + 1).padStart(2, '0')} / ${String(totalSlides).padStart(2, '0')}`;
 
   // Adaptive Brand-Aware Overlay Scrim (0–100% Opacity) & Text Tone Colors
   const overlayTone: CarouselOverlayTone = slide.overlayTone ?? 'brand-accent';
@@ -1463,34 +1462,24 @@ export function renderCarouselSlideOnCanvas(
     ctx.restore();
   }
 
-  // Top progress bar across all slides
-  const barGap = 10;
-  const totalBarW = width - padX * 2;
-  const segW = (totalBarW - barGap * (totalSlides - 1)) / totalSlides;
-  const barY = Math.round(padY * 0.52);
-  for (let i = 0; i < totalSlides; i++) {
-    ctx.fillStyle = i <= slideIndex ? effectiveAccentColor : effectiveLineColor;
-    drawRoundedRect(ctx, padX + i * (segW + barGap), barY, segW, 6, 3);
-    ctx.fill();
-  }
-
   // Optional minimal frame border (only when not full-bleed photo)
+  const frameTopY = Math.round(padY * 0.56);
   if (layoutStyle === 'minimal-frame' && !isFullBgPhoto) {
     ctx.strokeStyle = palette.lineColor;
     ctx.lineWidth = 3;
     drawRoundedRect(
       ctx,
       padX * 0.52,
-      barY + 24,
+      frameTopY,
       width - padX * 1.04,
-      height - barY - padY * 0.86,
+      height - frameTopY * 2,
       24
     );
     ctx.stroke();
   }
 
-  // Header: Brand Logo/Name + Slide Counter
-  const headerY = barY + 46;
+  // Header: Brand Logo/Name (clean top without redundant slide bars/counter)
+  const headerY = Math.round(padY * 0.84);
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
 
@@ -1509,20 +1498,6 @@ export function renderCarouselSlideOnCanvas(
     ctx.fillStyle = effectiveTitleColor;
     ctx.fillText(activeBrand.brandName, padX, headerY + 20);
   }
-
-  // Slide Counter pill on top right
-  ctx.font = `700 22px "JetBrains Mono", monospace`;
-  const counterW = ctx.measureText(slideCounter).width + 32;
-  const counterH = 42;
-  ctx.fillStyle = effectiveBadgeBg;
-  drawRoundedRect(ctx, width - padX - counterW, headerY + 4, counterW, counterH, 10);
-  ctx.fill();
-  ctx.fillStyle = effectiveBadgeText;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(slideCounter, width - padX - counterW / 2, headerY + 4 + counterH / 2);
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
 
   // Bold-split accent bar on cover
   if (layoutStyle === 'bold-split' && isCover) {
