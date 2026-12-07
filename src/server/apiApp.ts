@@ -2382,9 +2382,24 @@ export function createApiApp(): Express {
                 typeof item.tiktokCaption === 'string' ? item.tiktokCaption.trim().slice(0, 2200) : '';
               const tiktokCaption = customTikTokCaption || bodyText.slice(0, 2200);
 
+              const isCarouselItem =
+                !isVideoItem &&
+                Array.isArray(sanitizedCarouselUrls) &&
+                sanitizedCarouselUrls.length > 1;
+              const carouselAttachments = Array.isArray(sanitizedCarouselUrls)
+                ? sanitizedCarouselUrls.map((url) => ({
+                    media_type: 'IMAGE' as const,
+                    url,
+                  }))
+                : [];
+
               return {
                 mediaType: inferredMediaType,
                 isVideo: isVideoItem,
+                isCarousel: isCarouselItem,
+                carouselSlideCount: Array.isArray(sanitizedCarouselUrls)
+                  ? sanitizedCarouselUrls.length
+                  : 0,
                 videoUrl: sanitizedVideoUrl,
                 coverImageUrl: sanitizedImageUrl,
                 videoDurationSec,
@@ -2395,6 +2410,7 @@ export function createApiApp(): Express {
                 tiktokCaption,
                 imageUrl: sanitizedImageUrl,
                 carouselImageUrls: sanitizedCarouselUrls,
+                carouselAttachments,
               };
             })(),
             imageAspectRatio:

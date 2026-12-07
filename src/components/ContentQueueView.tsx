@@ -416,6 +416,10 @@ export function ContentQueueView({
         mediaType: 'video',
         videoUrl: 'https://sample.public.blob.vercel-storage.com/marketeam-video/sample-reels-9x16.mp4',
         imageUrl: 'https://sample.public.blob.vercel-storage.com/marketeam-media/sample-cover-9x16.jpg',
+        carouselImageUrls: [
+          'https://sample.public.blob.vercel-storage.com/marketeam-media/sample-slide-1.jpg',
+          'https://sample.public.blob.vercel-storage.com/marketeam-media/sample-slide-2.jpg',
+        ],
         imageAspectRatio: '9:16',
         videoDurationSec: 32,
         publishTargets: ['instagram_reels', 'tiktok'],

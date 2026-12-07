@@ -594,31 +594,50 @@ export function WebhookPublishPanel({
               </p>
             </div>
 
-            {/* Step 2 & 3 Side-by-Side: Photo vs Reels */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            {/* Step 2, 3 & 4: Photo vs Carousel vs Reels */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
               <div className="p-3.5 bg-white border border-[#E6DFD5] rounded-lg space-y-2">
                 <div className="font-bold text-[#162A47]">
-                  2. Pengaturan Cabang FOTO (Per Brand)
+                  2. Cabang FOTO TUNGGAL (Per Brand)
                 </div>
                 <div className="space-y-1 text-[#475569]">
-                  <div className="font-semibold text-[#162A47]">Filter (4 syarat AND):</div>
+                  <div className="font-semibold text-[#162A47]">Filter (5 syarat AND):</div>
                   <div>• <code className="font-mono">1. brandName</code> → <em>Text: Equal to (case insensitive)</em> → <code className="font-mono">{activeBrand.brandName}</code></div>
                   <div>• <code className="font-mono">2. channel</code> → <em>Text: Equal to (case insensitive)</em> → <code className="font-mono">Instagram</code></div>
                   <div>• <code className="font-mono">2. imageUrl</code> → <em>Basic operators: Exists</em></div>
                   <div>• <code className="font-mono">2. isVideo</code> → <strong><em>Boolean operators: Is false</em></strong></div>
+                  <div>• <code className="font-mono">2. isCarousel</code> → <strong><em>Boolean operators: Is false</em></strong></div>
                 </div>
                 <div className="space-y-1 text-[#475569] pt-1 border-t border-[#E6DFD5]">
                   <div className="font-semibold text-[#162A47]">Modul: Instagram for Business → Create a photo post</div>
                   <div>• <strong>Page:</strong> pilih akun IG klien</div>
                   <div>• <strong>Photo URL:</strong> <code className="font-mono">2. imageUrl</code></div>
                   <div>• <strong>Caption:</strong> <code className="font-mono">2. body</code></div>
-                  <div>• <em>Opsional Tag Foto (Advanced settings):</em> User Tags = <code className="font-mono">2. userTags</code></div>
+                  <div>• <em>Opsional Tag Foto:</em> User Tags = <code className="font-mono">2. userTags</code></div>
+                </div>
+              </div>
+
+              <div className="p-3.5 bg-white border border-[#E87D1E]/40 rounded-lg space-y-2">
+                <div className="font-bold text-[#B45309]">
+                  3. Cabang CAROUSEL MULTI-SLIDE (Per Brand)
+                </div>
+                <div className="space-y-1 text-[#475569]">
+                  <div className="font-semibold text-[#162A47]">Filter (3 syarat AND):</div>
+                  <div>• <code className="font-mono">1. brandName</code> → <em>Text: Equal to (case insensitive)</em> → <code className="font-mono">{activeBrand.brandName}</code></div>
+                  <div>• <code className="font-mono">2. channel</code> → <em>Text: Equal to (case insensitive)</em> → <code className="font-mono">Instagram</code></div>
+                  <div>• <code className="font-mono">2. isCarousel</code> → <strong><em>Boolean operators: Is true</em></strong></div>
+                </div>
+                <div className="space-y-1 text-[#475569] pt-1 border-t border-[#E6DFD5]">
+                  <div className="font-semibold text-[#162A47]">Modul: Instagram for Business → Create a Carousel Post</div>
+                  <div>• <strong>Page:</strong> pilih akun IG klien</div>
+                  <div>• <strong>Files:</strong> nyalakan saklar <strong>Map</strong> lalu pilih <code className="font-mono">2. carouselAttachments[]</code> <em>(otomatis berisi media_type + url semua slide!)</em></div>
+                  <div>• <strong>Caption:</strong> <code className="font-mono">2. body</code></div>
                 </div>
               </div>
 
               <div className="p-3.5 bg-white border border-[#1A7A62]/35 rounded-lg space-y-2">
                 <div className="font-bold text-[#1A7A62]">
-                  3. Pengaturan Cabang INSTAGRAM REELS (Per Brand)
+                  4. Cabang INSTAGRAM REELS (Per Brand)
                 </div>
                 <div className="space-y-1 text-[#475569]">
                   <div className="font-semibold text-[#162A47]">Filter (3 syarat AND):</div>
@@ -631,16 +650,16 @@ export function WebhookPublishPanel({
                   <div>• <strong>Page:</strong> pilih akun IG klien</div>
                   <div>• <strong>Video URL:</strong> <code className="font-mono">2. videoUrl</code></div>
                   <div>• <strong>Caption:</strong> <code className="font-mono">2. body</code></div>
-                  <div>• <strong>Cover Frame:</strong> <strong className="text-[#DF5B42]">KOSONGKAN</strong> <em>(kolom angka milidetik, JANGAN diisi URL gambar!)</em></div>
+                  <div>• <strong>Cover Frame:</strong> <strong className="text-[#DF5B42]">KOSONGKAN</strong></div>
                   <div>• <strong>Share to Feed:</strong> pilih <strong>Yes</strong></div>
                 </div>
               </div>
             </div>
 
-            {/* Step 4: TikTok + Extra Features */}
+            {/* Step 5: TikTok + Extra Features */}
             <div className="p-3.5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg space-y-2">
               <div className="font-bold text-[#162A47]">
-                4. Cabang TIKTOK (Opsional — 1 Video Tayang Dual Platform)
+                5. Cabang TIKTOK (Opsional — 1 Video Tayang Dual Platform)
               </div>
               <div className="text-[#475569] space-y-1">
                 <div>
