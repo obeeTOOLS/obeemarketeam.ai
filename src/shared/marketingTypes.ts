@@ -826,7 +826,14 @@ export interface OrganicRehookOutput {
   variations: OrganicRehookVariation[];
 }
 
-export type CarouselPhotoLayout = 'split-top' | 'full-bg';
+export type CarouselPhotoLayout =
+  | 'split-top'
+  | 'split-bottom'
+  | 'full-bg'
+  | 'bright-vignette'
+  | 'news-card'
+  | 'gallery-frame'
+  | 'split-side';
 export type CarouselTextPosition = 'top' | 'center' | 'bottom';
 export type CarouselTextAlign = 'left' | 'center';
 export type CarouselOverlayTone = 'brand-accent' | 'brand-light' | 'dark-cinematic' | 'custom';

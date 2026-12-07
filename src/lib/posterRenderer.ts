@@ -7,6 +7,7 @@ import {
   type CarouselFontScale,
   type CarouselOverlayIntensity,
   type CarouselOverlayTone,
+  type CarouselPhotoLayout,
   type CarouselSlideDraft,
   type ContentQueueItem,
   type ImageAspectRatio,
@@ -1460,9 +1461,15 @@ export function renderCarouselSlideOnCanvas(
       : BUILTIN_THEMES[theme];
 
   const hasPhoto = Boolean(slidePhotoImg);
-  const photoMode = slide.photoLayout ?? 'split-top';
+  const photoMode: CarouselPhotoLayout = slide.photoLayout ?? 'split-top';
   const isFullBgPhoto = hasPhoto && photoMode === 'full-bg';
+  const isBrightVignettePhoto = hasPhoto && photoMode === 'bright-vignette';
+  const isNewsCardPhoto = hasPhoto && photoMode === 'news-card';
   const isSplitPhoto = hasPhoto && photoMode === 'split-top';
+  const isSplitBottomPhoto = hasPhoto && photoMode === 'split-bottom';
+  const isGalleryFramePhoto = hasPhoto && photoMode === 'gallery-frame';
+  const isSplitSidePhoto = hasPhoto && photoMode === 'split-side';
+  const isEdgeToEdgePhoto = isFullBgPhoto || isBrightVignettePhoto || isNewsCardPhoto;
   const photoFocusY = typeof slide.photoFocusY === 'number' ? slide.photoFocusY : 35;
   const textPosition = slide.textPosition ?? 'center';
 
@@ -1499,14 +1506,21 @@ export function renderCarouselSlideOnCanvas(
     textTone: slide.textTone ?? 'auto',
   });
 
-  const effectiveTitleColor = isFullBgPhoto ? photoColors.titleColor : palette.titleColor;
-  const effectiveBodyColor = isFullBgPhoto ? photoColors.bodyColor : palette.bodyColor;
-  const effectiveLineColor = isFullBgPhoto ? photoColors.lineColor : palette.lineColor;
-  const effectiveBadgeBg = isFullBgPhoto ? photoColors.badgeBg : palette.badgeBg;
-  const effectiveBadgeText = isFullBgPhoto ? photoColors.badgeText : palette.badgeText;
-  const effectiveAccentColor = isFullBgPhoto ? photoColors.accentColor : palette.accent;
-  const effectiveCtaBg = isFullBgPhoto ? photoColors.ctaBg : palette.ctaBg;
-  const effectiveCtaText = isFullBgPhoto ? photoColors.ctaText : getContrastTextColor(palette.ctaBg);
+  const usePhotoOverlayPalette = isFullBgPhoto || isBrightVignettePhoto;
+  const effectiveTitleColor = usePhotoOverlayPalette ? photoColors.titleColor : palette.titleColor;
+  const effectiveBodyColor = usePhotoOverlayPalette ? photoColors.bodyColor : palette.bodyColor;
+  const effectiveLineColor = isEdgeToEdgePhoto
+    ? isNewsCardPhoto
+      ? 'rgba(255,255,255,0.28)'
+      : photoColors.lineColor
+    : palette.lineColor;
+  const effectiveBadgeBg = usePhotoOverlayPalette ? photoColors.badgeBg : palette.badgeBg;
+  const effectiveBadgeText = usePhotoOverlayPalette ? photoColors.badgeText : palette.badgeText;
+  const effectiveAccentColor = usePhotoOverlayPalette ? photoColors.accentColor : palette.accent;
+  const effectiveCtaBg = usePhotoOverlayPalette ? photoColors.ctaBg : palette.ctaBg;
+  const effectiveCtaText = usePhotoOverlayPalette
+    ? photoColors.ctaText
+    : getContrastTextColor(palette.ctaBg);
 
   // 1. Background gradient
   const grad = ctx.createLinearGradient(0, 0, width, height);
@@ -1520,7 +1534,7 @@ export function renderCarouselSlideOnCanvas(
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
 
-  // 2. Full-bleed background photo + adjustable 0–100% brand-aware gradient scrim
+  // 2. Edge-to-edge photo backgrounds (full-bg, bright-vignette, news-card)
   if (isFullBgPhoto && slidePhotoImg) {
     drawCoverImageInBox(ctx, slidePhotoImg, 0, 0, width, height, 0, photoFocusY);
 
@@ -1549,6 +1563,53 @@ export function renderCarouselSlideOnCanvas(
       ctx.fillStyle = scrim;
       ctx.fillRect(0, 0, width, height);
     }
+  } else if (isBrightVignettePhoto && slidePhotoImg) {
+    // @pesona.indonesia inspired: Keep upper/center photo crystal-clear & vibrant, vignette ONLY near text zone
+    drawCoverImageInBox(ctx, slidePhotoImg, 0, 0, width, height, 0, photoFocusY);
+
+    // Subtle top header readability strip (keeps sky/subject bright)
+    const topStrip = ctx.createLinearGradient(0, 0, 0, height * 0.16);
+    topStrip.addColorStop(0, 'rgba(9, 18, 34, 0.44)');
+    topStrip.addColorStop(1, 'rgba(9, 18, 34, 0)');
+    ctx.fillStyle = topStrip;
+    ctx.fillRect(0, 0, width, height * 0.16);
+
+    if (overlayOpacityPct > 0) {
+      const strength = overlayOpacityPct / 65;
+      const stopAlpha = (base: number) =>
+        Math.max(0, Math.min(0.96, Number((base * strength).toFixed(3))));
+      const vig = ctx.createLinearGradient(0, 0, 0, height);
+      if (textPosition === 'top') {
+        vig.addColorStop(0, withAlpha(scrimHex, stopAlpha(0.88)));
+        vig.addColorStop(0.34, withAlpha(scrimHex, stopAlpha(0.64)));
+        vig.addColorStop(0.52, withAlpha(scrimHex, 0));
+        vig.addColorStop(0.84, withAlpha(scrimHex, 0));
+        vig.addColorStop(1, withAlpha(scrimHex, stopAlpha(0.62)));
+      } else {
+        vig.addColorStop(0, withAlpha(scrimHex, 0));
+        vig.addColorStop(0.46, withAlpha(scrimHex, 0));
+        vig.addColorStop(0.66, withAlpha(scrimHex, stopAlpha(0.58)));
+        vig.addColorStop(0.84, withAlpha(scrimHex, stopAlpha(0.86)));
+        vig.addColorStop(1, withAlpha(scrimHex, stopAlpha(0.94)));
+      }
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, width, height);
+    }
+  } else if (isNewsCardPhoto && slidePhotoImg) {
+    // @gnfi inspired: Vivid full-bleed photo with subtle top/bottom edge protection; text sits in elevated floating card
+    drawCoverImageInBox(ctx, slidePhotoImg, 0, 0, width, height, 0, photoFocusY);
+
+    const topEdge = ctx.createLinearGradient(0, 0, 0, height * 0.17);
+    topEdge.addColorStop(0, 'rgba(9, 18, 34, 0.56)');
+    topEdge.addColorStop(1, 'rgba(9, 18, 34, 0)');
+    ctx.fillStyle = topEdge;
+    ctx.fillRect(0, 0, width, height * 0.17);
+
+    const bottomEdge = ctx.createLinearGradient(0, height * 0.78, 0, height);
+    bottomEdge.addColorStop(0, 'rgba(9, 18, 34, 0)');
+    bottomEdge.addColorStop(1, 'rgba(9, 18, 34, 0.72)');
+    ctx.fillStyle = bottomEdge;
+    ctx.fillRect(0, height * 0.78, width, height * 0.22);
   } else {
     // Subtle decorative geometry tied to brand accent
     ctx.save();
@@ -1565,9 +1626,9 @@ export function renderCarouselSlideOnCanvas(
     ctx.restore();
   }
 
-  // Optional minimal frame border (only when not full-bleed photo)
+  // Optional minimal frame border (only when not edge-to-edge photo)
   const frameTopY = Math.round(padY * 0.56);
-  if (layoutStyle === 'minimal-frame' && !isFullBgPhoto) {
+  if (layoutStyle === 'minimal-frame' && !isEdgeToEdgePhoto) {
     ctx.strokeStyle = palette.lineColor;
     ctx.lineWidth = 3;
     drawRoundedRect(
@@ -1583,6 +1644,8 @@ export function renderCarouselSlideOnCanvas(
 
   // Header: Brand Logo/Name (clean top without redundant slide bars/counter)
   const headerY = Math.round(padY * 0.84);
+  const headerTextColor =
+    isNewsCardPhoto || isBrightVignettePhoto ? '#FFFFFF' : effectiveTitleColor;
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
 
@@ -1590,15 +1653,15 @@ export function renderCarouselSlideOnCanvas(
     const logoH = 50;
     const { drawW } = drawContainedLogo(ctx, logoImg, padX, headerY, 124, logoH);
     ctx.font = `700 24px ${bodyFont}`;
-    ctx.fillStyle = effectiveTitleColor;
+    ctx.fillStyle = headerTextColor;
     ctx.textBaseline = 'middle';
     ctx.fillText(activeBrand.brandName, padX + drawW + 16, headerY + logoH / 2);
     ctx.textBaseline = 'top';
   } else {
-    ctx.fillStyle = effectiveAccentColor;
+    ctx.fillStyle = isNewsCardPhoto || isBrightVignettePhoto ? palette.accent : effectiveAccentColor;
     ctx.fillRect(padX, headerY + 4, 48, 7);
     ctx.font = `700 24px ${bodyFont}`;
-    ctx.fillStyle = effectiveTitleColor;
+    ctx.fillStyle = headerTextColor;
     ctx.fillText(activeBrand.brandName, padX, headerY + 20);
   }
 
@@ -1663,13 +1726,18 @@ export function renderCarouselSlideOnCanvas(
   const safeTopY = headerY + 84;
   const safeBottomY = footerY - 40;
 
-  if (isSplitPhoto && slidePhotoImg) {
-    // SPLIT PHOTO LAYOUT: Dynamically flips photo/text order when textPosition === 'top'
-    const photoH = Math.round(height * (aspectRatio === '4:5' ? 0.39 : 0.36));
+  if ((isSplitPhoto || isSplitBottomPhoto) && slidePhotoImg) {
+    // SPLIT PHOTO LAYOUT: split-top (photo top) OR split-bottom (editorial text top · photo bottom @gnfi)
+    const placeTextTop = isSplitBottomPhoto || textPosition === 'top';
+    const photoH = Math.round(
+      height * (isSplitBottomPhoto ? (aspectRatio === '4:5' ? 0.42 : 0.38) : aspectRatio === '4:5' ? 0.39 : 0.36)
+    );
     const photoRadius = 20;
     const isCentered = isCenteredText;
-    const textX = isCentered ? width / 2 : padX;
-    const maxTextW = isCentered ? contentWidth * 0.94 : contentWidth;
+    const hasLeftEditorialBar = isSplitBottomPhoto && !isCentered;
+    const editorialIndent = hasLeftEditorialBar ? 22 : 0;
+    const textX = isCentered ? width / 2 : padX + editorialIndent;
+    const maxTextW = isCentered ? contentWidth * 0.94 : contentWidth - editorialIndent;
 
     const baseSplitHeadline = isCover ? 50 : aspectRatio === '1:1' ? 40 : 44;
     const fitted = computeFittedHeadline(
@@ -1695,10 +1763,10 @@ export function renderCarouselSlideOnCanvas(
     let photoY: number;
     let kickerY: number;
 
-    if (textPosition === 'top') {
-      // Text on TOP, crisp photo card anchored cleanly above footer!
+    if (placeTextTop) {
+      // Text on TOP, crisp photo card anchored cleanly above footer
       photoY = footerY - 30 - photoH;
-      const topZoneH = Math.max(0, photoY - 24 - safeTopY);
+      const topZoneH = Math.max(0, photoY - 26 - safeTopY);
       kickerY = safeTopY + Math.max(0, Math.round((topZoneH - textBlockH) / 2));
     } else {
       // Photo on TOP, text below (centered or anchored to bottom)
@@ -1713,12 +1781,27 @@ export function renderCarouselSlideOnCanvas(
       }
     }
 
+    ctx.save();
+    if (isSplitBottomPhoto) {
+      ctx.shadowColor = 'rgba(10, 22, 42, 0.24)';
+      ctx.shadowBlur = 24;
+      ctx.shadowOffsetY = 8;
+    }
     drawCoverImageInBox(ctx, slidePhotoImg, padX, photoY, contentWidth, photoH, photoRadius, photoFocusY);
+    ctx.restore();
 
     ctx.strokeStyle = withAlpha(palette.accent, 0.35);
     ctx.lineWidth = 2.5;
     drawRoundedRect(ctx, padX, photoY, contentWidth, photoH, photoRadius);
     ctx.stroke();
+
+    // Vertical editorial accent bar on left for @gnfi-style split-bottom
+    if (hasLeftEditorialBar) {
+      const barH = Math.min(textBlockH, Math.max(80, (placeTextTop ? photoY - 22 : footerY - 28) - kickerY));
+      ctx.fillStyle = palette.accent;
+      drawRoundedRect(ctx, padX, kickerY + 2, 7, barH, 4);
+      ctx.fill();
+    }
 
     ctx.font = `700 ${kickerSize}px "JetBrains Mono", monospace`;
     ctx.fillStyle = palette.accent;
@@ -1728,7 +1811,7 @@ export function renderCarouselSlideOnCanvas(
     ctx.font = `${headingWeight} ${fitted.size}px ${headingFont}`;
     ctx.fillStyle = effectiveTitleColor;
     const headlineStartY = kickerY + kickerGap;
-    const maxHeadlineBottom = textPosition === 'top' ? photoY - 22 : footerY - 30;
+    const maxHeadlineBottom = placeTextTop ? photoY - 22 : footerY - 30;
     const maxHeadlineLines = Math.max(
       1,
       Math.min(fitted.lines.length, Math.floor((maxHeadlineBottom - headlineStartY) / fitted.lineHeight) || 1)
@@ -1739,7 +1822,7 @@ export function renderCarouselSlideOnCanvas(
     });
 
     const dividerY = headlineStartY + drawnHeadlineLines.length * fitted.lineHeight + 16;
-    if (dividerY + 8 < maxHeadlineBottom) {
+    if (!hasLeftEditorialBar && dividerY + 8 < maxHeadlineBottom) {
       ctx.fillStyle = palette.accent;
       if (isCentered) {
         drawRoundedRect(ctx, width / 2 - 40, dividerY, 80, 6, 3);
@@ -1750,8 +1833,8 @@ export function renderCarouselSlideOnCanvas(
     }
 
     if (bodyLines.length > 0) {
-      const bodyStartY = dividerY + 22;
-      const maxBottomLimit = textPosition === 'top' ? photoY - 18 : footerY - 26;
+      const bodyStartY = hasLeftEditorialBar ? dividerY + 4 : dividerY + 22;
+      const maxBottomLimit = placeTextTop ? photoY - 18 : footerY - 26;
       const availableH = Math.max(0, maxBottomLimit - bodyStartY);
       const allowedLines = Math.min(bodyLines.length, Math.floor(availableH / bodyLH));
       if (allowedLines > 0) {
@@ -1762,8 +1845,332 @@ export function renderCarouselSlideOnCanvas(
         });
       }
     }
-  } else if (isFullBgPhoto) {
-    // FULL-BLEED CINEMATIC PHOTO LAYOUT: Text block dynamically placed at top, center, or bottom
+  } else if (isNewsCardPhoto && slidePhotoImg) {
+    // FLOATING NEWS CARD LAYOUT (@gnfi): Crisp full photo + elevated solid/glass editorial card
+    const isCentered = isCenteredText;
+    const cardPadX = 36;
+    const cardPadY = 30;
+    const leftStripeW = isCentered ? 0 : 8;
+    const stripeGap = isCentered ? 0 : 20;
+    const innerMaxW = contentWidth - cardPadX * 2 - leftStripeW - stripeGap;
+
+    const baseCardHeadline = isCover ? 48 : aspectRatio === '1:1' ? 38 : 42;
+    const fitted = computeFittedHeadline(
+      renderedHeadline,
+      innerMaxW,
+      Math.round(baseCardHeadline * scaleMul.headline),
+      Math.round(28 * scaleMul.minHeadlineMul),
+      4 + scaleMul.extraCompactLine
+    );
+    const kickerSize = Math.round(19 * scaleMul.kicker);
+    const kickerGap = Math.round(kickerSize * 1.72);
+    const bodySize = Math.round((aspectRatio === '1:1' ? 23 : 26) * scaleMul.body);
+    const bodyLH = Math.round(bodySize * 1.42);
+    ctx.font = `500 ${bodySize}px ${bodyFont}`;
+    const bodyLines = bodyRaw ? wrapTextLines(ctx, bodyRaw, innerMaxW, 4 + scaleMul.extraCompactLine) : [];
+
+    const innerContentH =
+      kickerGap +
+      fitted.lines.length * fitted.lineHeight +
+      (bodyLines.length > 0 ? 18 + bodyLines.length * bodyLH : 0);
+    const cardH = Math.min(height * 0.56, innerContentH + cardPadY * 2);
+    const cardY =
+      textPosition === 'top'
+        ? safeTopY + 12
+        : textPosition === 'center'
+        ? Math.max(safeTopY, Math.round(safeTopY + (safeBottomY - safeTopY - cardH) / 2))
+        : Math.max(safeTopY, footerY - 34 - cardH);
+
+    // Draw elevated floating editorial card
+    ctx.save();
+    ctx.shadowColor = 'rgba(7, 16, 30, 0.38)';
+    ctx.shadowBlur = 34;
+    ctx.shadowOffsetY = 12;
+    ctx.fillStyle = withAlpha(palette.bgTop, 0.94);
+    drawRoundedRect(ctx, padX, cardY, contentWidth, cardH, 22);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.strokeStyle = withAlpha(palette.accent, 0.45);
+    ctx.lineWidth = 2;
+    drawRoundedRect(ctx, padX, cardY, contentWidth, cardH, 22);
+    ctx.stroke();
+
+    // Accent bar (left stripe or top centered bar)
+    ctx.fillStyle = palette.accent;
+    if (isCentered) {
+      drawRoundedRect(ctx, width / 2 - 42, cardY + 14, 84, 6, 3);
+    } else {
+      drawRoundedRect(ctx, padX + cardPadX - 8, cardY + cardPadY, leftStripeW, cardH - cardPadY * 2, 4);
+    }
+    ctx.fill();
+
+    const textX = isCentered ? width / 2 : padX + cardPadX + stripeGap;
+    const kickerY = cardY + cardPadY + (isCentered ? 6 : 0);
+
+    ctx.font = `700 ${kickerSize}px "JetBrains Mono", monospace`;
+    ctx.fillStyle = palette.accent;
+    ctx.textAlign = isCentered ? 'center' : 'left';
+    ctx.fillText(kickerText, textX, kickerY);
+
+    ctx.font = `${headingWeight} ${fitted.size}px ${headingFont}`;
+    ctx.fillStyle = palette.titleColor;
+    const headlineStartY = kickerY + kickerGap;
+    const maxCardBottom = cardY + cardH - cardPadY + 4;
+    const maxHeadlineLines = Math.max(
+      1,
+      Math.min(fitted.lines.length, Math.floor((maxCardBottom - headlineStartY) / fitted.lineHeight) || 1)
+    );
+    const drawnHeadlineLines = fitted.lines.slice(0, maxHeadlineLines);
+    drawnHeadlineLines.forEach((line, idx) => {
+      ctx.fillText(line, textX, headlineStartY + idx * fitted.lineHeight);
+    });
+
+    if (bodyLines.length > 0) {
+      const bodyStartY = headlineStartY + drawnHeadlineLines.length * fitted.lineHeight + 16;
+      const availableH = Math.max(0, maxCardBottom - bodyStartY);
+      const allowedLines = Math.min(bodyLines.length, Math.floor(availableH / bodyLH));
+      if (allowedLines > 0) {
+        ctx.font = `500 ${bodySize}px ${bodyFont}`;
+        ctx.fillStyle = palette.bodyColor;
+        bodyLines.slice(0, allowedLines).forEach((line, idx) => {
+          ctx.fillText(line, textX, bodyStartY + idx * bodyLH);
+        });
+      }
+    }
+  } else if (isGalleryFramePhoto && slidePhotoImg) {
+    // GALLERY / POLAROID EDITORIAL FRAME (@pesona.indonesia + Personal Brand)
+    const isCentered = isCenteredText;
+    const frameW = Math.round(contentWidth * 0.92);
+    const frameX = Math.round((width - frameW) / 2);
+    const framePad = 18;
+    const chinH = 44;
+    const photoH = Math.round(height * (aspectRatio === '4:5' ? 0.37 : 0.34));
+    const frameH = framePad + photoH + chinH;
+
+    const textX = isCentered ? width / 2 : padX;
+    const maxTextW = isCentered ? contentWidth * 0.92 : contentWidth;
+
+    const baseGalHeadline = isCover ? 48 : aspectRatio === '1:1' ? 38 : 42;
+    const fitted = computeFittedHeadline(
+      renderedHeadline,
+      maxTextW,
+      Math.round(baseGalHeadline * scaleMul.headline),
+      Math.round(28 * scaleMul.minHeadlineMul),
+      4 + scaleMul.extraCompactLine
+    );
+    const kickerSize = Math.round(19 * scaleMul.kicker);
+    const kickerGap = Math.round(kickerSize * 1.65);
+    const bodySize = Math.round((aspectRatio === '1:1' ? 23 : 26) * scaleMul.body);
+    const bodyLH = Math.round(bodySize * 1.42);
+    ctx.font = `500 ${bodySize}px ${bodyFont}`;
+    const bodyLines = bodyRaw ? wrapTextLines(ctx, bodyRaw, maxTextW, 4 + scaleMul.extraCompactLine) : [];
+    const textBlockH =
+      kickerGap +
+      fitted.lines.length * fitted.lineHeight +
+      14 +
+      6 +
+      (bodyLines.length > 0 ? 18 + bodyLines.length * bodyLH : 0);
+
+    let frameY: number;
+    let kickerY: number;
+    if (textPosition === 'top') {
+      frameY = footerY - 30 - frameH;
+      const topAvail = Math.max(0, frameY - 24 - safeTopY);
+      kickerY = safeTopY + Math.max(0, Math.round((topAvail - textBlockH) / 2));
+    } else {
+      frameY = headerY + 68;
+      const lowerTop = frameY + frameH + 26;
+      const lowerBottom = footerY - 28;
+      const lowerAvail = Math.max(0, lowerBottom - lowerTop);
+      kickerY =
+        textPosition === 'bottom'
+          ? Math.max(lowerTop, lowerBottom - textBlockH)
+          : Math.max(lowerTop, lowerTop + Math.round((lowerAvail - textBlockH) / 2));
+    }
+
+    // Crisp museum/Polaroid mat frame with realistic shadow
+    ctx.save();
+    ctx.shadowColor = 'rgba(11, 23, 42, 0.28)';
+    ctx.shadowBlur = 32;
+    ctx.shadowOffsetY = 12;
+    ctx.fillStyle = '#FDFBF7';
+    drawRoundedRect(ctx, frameX, frameY, frameW, frameH, 16);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(22, 42, 71, 0.12)';
+    ctx.lineWidth = 2;
+    drawRoundedRect(ctx, frameX, frameY, frameW, frameH, 16);
+    ctx.stroke();
+
+    drawCoverImageInBox(
+      ctx,
+      slidePhotoImg,
+      frameX + framePad,
+      frameY + framePad,
+      frameW - framePad * 2,
+      photoH,
+      8,
+      photoFocusY
+    );
+
+    // Subtle Polaroid chin caption stamp
+    ctx.font = `600 17px "JetBrains Mono", monospace`;
+    ctx.fillStyle = '#64748B';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      kickerText.slice(0, 26),
+      frameX + framePad + 2,
+      frameY + framePad + photoH + chinH / 2
+    );
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#94A3B8';
+    ctx.fillText(
+      watermarkText,
+      frameX + frameW - framePad - 2,
+      frameY + framePad + photoH + chinH / 2
+    );
+    ctx.textBaseline = 'top';
+
+    ctx.font = `700 ${kickerSize}px "JetBrains Mono", monospace`;
+    ctx.fillStyle = palette.accent;
+    ctx.textAlign = isCentered ? 'center' : 'left';
+    ctx.fillText(kickerText, textX, kickerY);
+
+    ctx.font = `${headingWeight} ${fitted.size}px ${headingFont}`;
+    ctx.fillStyle = effectiveTitleColor;
+    const headlineStartY = kickerY + kickerGap;
+    const maxLimitY = textPosition === 'top' ? frameY - 18 : footerY - 26;
+    const maxHeadlineLines = Math.max(
+      1,
+      Math.min(fitted.lines.length, Math.floor((maxLimitY - headlineStartY) / fitted.lineHeight) || 1)
+    );
+    const drawnHeadlineLines = fitted.lines.slice(0, maxHeadlineLines);
+    drawnHeadlineLines.forEach((line, idx) => {
+      ctx.fillText(line, textX, headlineStartY + idx * fitted.lineHeight);
+    });
+
+    const dividerY = headlineStartY + drawnHeadlineLines.length * fitted.lineHeight + 14;
+    if (dividerY + 8 < maxLimitY) {
+      ctx.fillStyle = palette.accent;
+      if (isCentered) {
+        drawRoundedRect(ctx, width / 2 - 36, dividerY, 72, 5, 3);
+      } else {
+        drawRoundedRect(ctx, padX, dividerY, 72, 5, 3);
+      }
+      ctx.fill();
+    }
+
+    if (bodyLines.length > 0) {
+      const bodyStartY = dividerY + 18;
+      const availableH = Math.max(0, maxLimitY - bodyStartY);
+      const allowedLines = Math.min(bodyLines.length, Math.floor(availableH / bodyLH));
+      if (allowedLines > 0) {
+        ctx.font = `500 ${bodySize}px ${bodyFont}`;
+        ctx.fillStyle = effectiveBodyColor;
+        bodyLines.slice(0, allowedLines).forEach((line, idx) => {
+          ctx.fillText(line, textX, bodyStartY + idx * bodyLH);
+        });
+      }
+    }
+  } else if (isSplitSidePhoto && slidePhotoImg) {
+    // VERTICAL SPLIT SIDE (FOTO KIRI · TEKS KANAN — @gnfi infographic & portrait style)
+    const colGap = Math.round(contentWidth * 0.045);
+    const photoW = Math.round(contentWidth * 0.45);
+    const textColW = contentWidth - photoW - colGap;
+    const photoX = padX;
+    const textColX = padX + photoW + colGap;
+    const zoneTopY = headerY + 76;
+    const zoneBottomY = footerY - 34;
+    const zoneH = Math.max(260, zoneBottomY - zoneTopY);
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(10, 22, 42, 0.22)';
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 8;
+    drawCoverImageInBox(ctx, slidePhotoImg, photoX, zoneTopY, photoW, zoneH, 20, photoFocusY);
+    ctx.restore();
+
+    ctx.strokeStyle = withAlpha(palette.accent, 0.35);
+    ctx.lineWidth = 2.5;
+    drawRoundedRect(ctx, photoX, zoneTopY, photoW, zoneH, 20);
+    ctx.stroke();
+
+    const baseSideHeadline = isCover ? 44 : aspectRatio === '1:1' ? 36 : 40;
+    const fitted = computeFittedHeadline(
+      renderedHeadline,
+      textColW,
+      Math.round(baseSideHeadline * scaleMul.headline),
+      Math.round(26 * scaleMul.minHeadlineMul),
+      5 + scaleMul.extraCompactLine
+    );
+    const kickerSize = Math.round(19 * scaleMul.kicker);
+    const kickerGap = Math.round(kickerSize * 1.72);
+    const bodySize = Math.round((aspectRatio === '1:1' ? 23 : 25) * scaleMul.body);
+    const bodyLH = Math.round(bodySize * 1.44);
+    ctx.font = `500 ${bodySize}px ${bodyFont}`;
+    const bodyLines = bodyRaw ? wrapTextLines(ctx, bodyRaw, textColW, 7 + scaleMul.extraCompactLine) : [];
+    const textBlockH =
+      kickerGap +
+      fitted.lines.length * fitted.lineHeight +
+      18 +
+      6 +
+      (bodyLines.length > 0 ? 22 + bodyLines.length * bodyLH : 0);
+
+    const kickerY =
+      textPosition === 'top'
+        ? zoneTopY + 8
+        : textPosition === 'bottom'
+        ? Math.max(zoneTopY, zoneBottomY - textBlockH)
+        : Math.max(zoneTopY, zoneTopY + Math.round((zoneH - textBlockH) / 2));
+
+    if (!isCover && !isCta) {
+      ctx.font = `800 96px "JetBrains Mono", monospace`;
+      ctx.fillStyle = withAlpha(palette.accent, 0.16);
+      ctx.textAlign = 'left';
+      ctx.fillText(`0${slideIndex}`, textColX, Math.max(zoneTopY - 8, kickerY - 76));
+    }
+
+    ctx.font = `700 ${kickerSize}px "JetBrains Mono", monospace`;
+    ctx.fillStyle = palette.accent;
+    ctx.textAlign = 'left';
+    ctx.fillText(kickerText, textColX, kickerY);
+
+    ctx.font = `${headingWeight} ${fitted.size}px ${headingFont}`;
+    ctx.fillStyle = effectiveTitleColor;
+    const headlineStartY = kickerY + kickerGap;
+    const maxHeadlineLines = Math.max(
+      1,
+      Math.min(fitted.lines.length, Math.floor((zoneBottomY - headlineStartY) / fitted.lineHeight) || 1)
+    );
+    const drawnHeadlineLines = fitted.lines.slice(0, maxHeadlineLines);
+    drawnHeadlineLines.forEach((line, idx) => {
+      ctx.fillText(line, textColX, headlineStartY + idx * fitted.lineHeight);
+    });
+
+    const dividerY = headlineStartY + drawnHeadlineLines.length * fitted.lineHeight + 18;
+    if (dividerY + 8 < zoneBottomY) {
+      ctx.fillStyle = palette.accent;
+      drawRoundedRect(ctx, textColX, dividerY, 72, 6, 3);
+      ctx.fill();
+    }
+
+    if (bodyLines.length > 0) {
+      const bodyStartY = dividerY + 22;
+      const availableH = Math.max(0, zoneBottomY - bodyStartY);
+      const allowedLines = Math.min(bodyLines.length, Math.floor(availableH / bodyLH));
+      if (allowedLines > 0) {
+        ctx.font = `500 ${bodySize}px ${bodyFont}`;
+        ctx.fillStyle = effectiveBodyColor;
+        bodyLines.slice(0, allowedLines).forEach((line, idx) => {
+          ctx.fillText(line, textColX, bodyStartY + idx * bodyLH);
+        });
+      }
+    }
+  } else if (isFullBgPhoto || isBrightVignettePhoto) {
+    // FULL-BLEED CINEMATIC (full-bg) OR BRIGHT VIGNETTE (@pesona.indonesia)
     const isCentered = isCenteredText;
     const textX = isCentered ? width / 2 : padX;
     const maxTextW = isCentered ? contentWidth * 0.92 : contentWidth;
@@ -1789,21 +2196,41 @@ export function renderCarouselSlideOnCanvas(
       6 +
       (bodyLines.length > 0 ? 26 + bodyLines.length * bodyLH : 0);
 
+    // Bright vignette defaults to bottom anchor so the upper photo stays bright and unobstructed
+    const effectivePos =
+      isBrightVignettePhoto && slide.textPosition === undefined ? 'bottom' : textPosition;
     const kickerY =
-      textPosition === 'top'
+      effectivePos === 'top'
         ? safeTopY + 12
-        : textPosition === 'bottom'
+        : effectivePos === 'bottom'
         ? Math.max(safeTopY, safeBottomY - textBlockH)
         : Math.max(safeTopY, Math.round(safeTopY + (safeBottomY - safeTopY - textBlockH) / 2));
 
-    ctx.font = `700 ${kickerSize}px "JetBrains Mono", monospace`;
-    ctx.fillStyle = effectiveAccentColor;
-    ctx.textAlign = isCentered ? 'center' : 'left';
-    ctx.fillText(kickerText, textX, kickerY);
+    if (isBrightVignettePhoto) {
+      // Crisp travel-editorial kicker pill
+      ctx.font = `700 ${Math.round(kickerSize * 0.92)}px "JetBrains Mono", monospace`;
+      const pillW = Math.min(maxTextW, ctx.measureText(kickerText).width + 28);
+      const pillH = Math.round(kickerSize * 1.55);
+      const pillX = isCentered ? width / 2 - pillW / 2 : padX;
+      ctx.fillStyle = withAlpha(effectiveAccentColor, 0.92);
+      drawRoundedRect(ctx, pillX, kickerY - 4, pillW, pillH, 8);
+      ctx.fill();
+      ctx.fillStyle = getContrastTextColor(effectiveAccentColor);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(kickerText, pillX + pillW / 2, kickerY - 4 + pillH / 2);
+      ctx.textBaseline = 'top';
+      ctx.textAlign = isCentered ? 'center' : 'left';
+    } else {
+      ctx.font = `700 ${kickerSize}px "JetBrains Mono", monospace`;
+      ctx.fillStyle = effectiveAccentColor;
+      ctx.textAlign = isCentered ? 'center' : 'left';
+      ctx.fillText(kickerText, textX, kickerY);
+    }
 
     ctx.font = `${headingWeight} ${fitted.size}px ${headingFont}`;
     ctx.fillStyle = effectiveTitleColor;
-    const headlineStartY = kickerY + kickerGap;
+    const headlineStartY = kickerY + kickerGap + (isBrightVignettePhoto ? 8 : 0);
     fitted.lines.forEach((line, idx) => {
       ctx.fillText(line, textX, headlineStartY + idx * fitted.lineHeight);
     });
@@ -1909,6 +2336,7 @@ export function renderCarouselSlideOnCanvas(
   }
 
   // Footer: Watermark + Swipe / CTA pill
+  const footerWatermarkColor = isNewsCardPhoto ? 'rgba(255,255,255,0.92)' : effectiveBodyColor;
   ctx.strokeStyle = effectiveLineColor;
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -1919,7 +2347,7 @@ export function renderCarouselSlideOnCanvas(
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.font = `600 22px "JetBrains Mono", monospace`;
-  ctx.fillStyle = effectiveBodyColor;
+  ctx.fillStyle = footerWatermarkColor;
   ctx.fillText(watermarkText, padX, footerY + 26);
 
   const swipeLabel = isLast ? 'SIMPAN & SHARE ★' : 'GESER →';

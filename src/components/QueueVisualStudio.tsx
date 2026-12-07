@@ -528,6 +528,38 @@ export function QueueVisualStudio({
     onNotify('Posisi teks seluruh slide otomatis divariasikan (Atas · Tengah · Bawah) agar lebih dinamis.');
   }
 
+  function handleAutoVarySlidePhotoLayouts() {
+    const contentLayouts: Array<{
+      layout: CarouselPhotoLayout;
+      textPosition: CarouselTextPosition;
+    }> = [
+      { layout: 'split-top', textPosition: 'bottom' },
+      { layout: 'news-card', textPosition: 'bottom' },
+      { layout: 'split-bottom', textPosition: 'top' },
+      { layout: 'gallery-frame', textPosition: 'bottom' },
+      { layout: 'split-side', textPosition: 'center' },
+    ];
+    setCarouselSlides((prev) =>
+      prev.map((s, idx) => {
+        if (s.role === 'cover') {
+          return { ...s, photoLayout: 'bright-vignette', textPosition: 'bottom' };
+        }
+        if (s.role === 'cta') {
+          return { ...s, photoLayout: 'full-bg', textPosition: 'center' };
+        }
+        const pick = contentLayouts[(idx - 1) % contentLayouts.length];
+        return {
+          ...s,
+          photoLayout: pick.layout,
+          textPosition: pick.textPosition,
+        };
+      })
+    );
+    onNotify(
+      'Variasi gaya foto otomatis (ala @gnfi & @pesona.indonesia) diterapkan ke seluruh slide.'
+    );
+  }
+
   async function handleSingleSlidePhotoUpload(
     slideIdx: number,
     e: React.ChangeEvent<HTMLInputElement>
@@ -1996,13 +2028,32 @@ export function QueueVisualStudio({
 
                     {selectedSlide.photoDataUrl ? (
                       <div className="space-y-2.5 pt-2 border-t border-[#E6DFD5] text-xs">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-[#475569] font-semibold">Gaya Foto:</span>
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[#475569] font-semibold">
+                              Gaya Foto (7 Variasi Editorial):
+                            </span>
+                            <button
+                              type="button"
+                              onClick={handleAutoVarySlidePhotoLayouts}
+                              className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-[#B45309] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/45 rounded-md transition-colors"
+                              title="Terapkan ritme gaya foto berbeda secara otomatis dari Cover sampai CTA"
+                            >
+                              <Sparkles className="w-3 h-3 text-[#E87D1E]" />
+                              <span>Variasi Gaya Otomatis</span>
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
                             {(
                               [
-                                { id: 'split-top', label: 'Foto Jernih (Split)' },
-                                { id: 'full-bg', label: 'Latar Penuh (Sinematik)' },
+                                { id: 'split-top', label: 'Split Atas' },
+                                { id: 'split-bottom', label: 'Teks Atas · Foto Bawah' },
+                                { id: 'bright-vignette', label: 'Vignette Cerah' },
+                                { id: 'news-card', label: 'Kartu Berita' },
+                                { id: 'gallery-frame', label: 'Bingkai Galeri' },
+                                { id: 'split-side', label: 'Split Samping' },
+                                { id: 'full-bg', label: 'Latar Penuh' },
                               ] as Array<{ id: CarouselPhotoLayout; label: string }>
                             ).map((opt) => {
                               const active = (selectedSlide.photoLayout ?? 'split-top') === opt.id;
@@ -2013,10 +2064,10 @@ export function QueueVisualStudio({
                                   onClick={() =>
                                     handleUpdateCarouselSlide(safeIdx, { photoLayout: opt.id })
                                   }
-                                  className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors ${
+                                  className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
                                     active
                                       ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
-                                      : 'bg-white text-[#162A47] border-[#DDD4C7]'
+                                      : 'bg-white text-[#162A47] border-[#DDD4C7] hover:bg-[#F5EFE6]'
                                   }`}
                                 >
                                   {opt.label}
@@ -2025,7 +2076,7 @@ export function QueueVisualStudio({
                             })}
                           </div>
 
-                          <div className="flex items-center gap-1">
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                             <span className="text-[#475569] font-semibold">Fokus Crop:</span>
                             {[
                               { val: 15, label: 'Atas' },
@@ -2041,10 +2092,10 @@ export function QueueVisualStudio({
                                   onClick={() =>
                                     handleUpdateCarouselSlide(safeIdx, { photoFocusY: pos.val })
                                   }
-                                  className={`h-7 px-2 text-[11px] font-semibold rounded-md border transition-colors ${
+                                  className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors ${
                                     active
                                       ? 'bg-[#162A47] text-white border-[#162A47]'
-                                      : 'bg-white text-[#475569] border-[#DDD4C7]'
+                                      : 'bg-white text-[#475569] border-[#DDD4C7] hover:bg-[#F5EFE6]'
                                   }`}
                                 >
                                   {pos.label}
@@ -2054,8 +2105,9 @@ export function QueueVisualStudio({
                           </div>
                         </div>
 
-                        {/* Brand-Aware Gradient Overlay (0–100%) & Text Tone Controls for Latar Penuh (Sinematik) */}
-                        {(selectedSlide.photoLayout ?? 'split-top') === 'full-bg' && (() => {
+                        {/* Brand-Aware Gradient Overlay (0–100%) & Text Tone Controls for Latar Penuh & Vignette Cerah */}
+                        {((selectedSlide.photoLayout ?? 'split-top') === 'full-bg' ||
+                          selectedSlide.photoLayout === 'bright-vignette') && (() => {
                           const currentTone: CarouselOverlayTone =
                             selectedSlide.overlayTone ?? 'brand-accent';
                           const currentOpacity = resolveOverlayOpacityPercent(
