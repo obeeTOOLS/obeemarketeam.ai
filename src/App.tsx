@@ -9,6 +9,7 @@ import { GuideView } from './components/GuideView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SeoStudioView } from './components/SeoStudioView';
 import { TeamWorkspaceModal } from './components/TeamWorkspaceModal';
+import { TeleprompterRemoteScannerModal } from './components/TeleprompterRemoteScannerModal';
 import { TeleprompterRemoteView } from './components/TeleprompterRemoteView';
 import { TopNav, type CloudSyncStatus, type WorkspaceTab } from './components/TopNav';
 import { useAutoPublishScheduler } from './hooks/useAutoPublishScheduler';
@@ -179,6 +180,7 @@ export default function App() {
   });
   const [incomingLoaded, setIncomingLoaded] = useState(false);
   const [teamModalOpen, setTeamModalOpen] = useState(false);
+  const [remoteScannerOpen, setRemoteScannerOpen] = useState(false);
   const [remoteTarget, setRemoteTarget] = useState<ParsedRemoteTarget | null>(() => {
     try {
       return parseRemoteParamsFromSearch(window.location.search);
@@ -1463,6 +1465,7 @@ export default function App() {
         mobileOpen={mobileMenuOpen}
         onOpenMobile={() => setMobileMenuOpen(true)}
         onCloseMobile={() => setMobileMenuOpen(false)}
+        onOpenRemoteScanner={() => setRemoteScannerOpen(true)}
         onNotify={notify}
         cloudSync={{
           status: cloudStatus,
@@ -1703,6 +1706,21 @@ export default function App() {
           onLeaveWorkspace={handleLeaveSharedWorkspace}
           onNotify={notify}
           onClose={() => setTeamModalOpen(false)}
+        />
+      )}
+
+      {remoteScannerOpen && (
+        <TeleprompterRemoteScannerModal
+          workspaceId={effectiveWorkspaceId || cloudUser?.uid || null}
+          isSignedIn={Boolean(cloudUser && cloudIdentity.isVerified)}
+          isAuthBusy={isCloudBusy}
+          onSignIn={() => void handleCloudSignIn()}
+          onConnect={(target) => {
+            setRemoteScannerOpen(false);
+            setRemoteTarget(target);
+            setRemoteRouteActive(true);
+          }}
+          onClose={() => setRemoteScannerOpen(false)}
         />
       )}
 
