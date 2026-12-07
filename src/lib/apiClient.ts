@@ -577,6 +577,17 @@ export function requestCarouselSlideSubtitles(params: {
   return postJson<CarouselSlideSubtitlesOutput>('/api/agents/carousel-subtitles', params);
 }
 
+export function requestInstagramCaptionPolish(params: {
+  brand: BrandBrain;
+  title: string;
+  channel: string;
+  currentBody: string;
+  isCarousel: boolean;
+  language: OutputLanguage;
+}) {
+  return postJson<{ caption: string }>('/api/agents/instagram-caption', params);
+}
+
 export function requestContentRepurpose(params: {
   brand: BrandBrain;
   sourceTitle: string;

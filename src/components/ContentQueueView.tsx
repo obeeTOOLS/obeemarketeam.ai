@@ -27,13 +27,19 @@ import {
   Send,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Table2,
   Trash2,
+  Undo2,
   Webhook,
   X,
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
-import { requestGuardrailAudit, requestWebhookPublish } from '../lib/apiClient';
+import {
+  requestGuardrailAudit,
+  requestInstagramCaptionPolish,
+  requestWebhookPublish,
+} from '../lib/apiClient';
 import {
   exportJsonFile,
   exportQueueToCsv,
@@ -218,11 +224,73 @@ export function ContentQueueView({
 
   const [sendingWebhookId, setSendingWebhookId] = useState<string | null>(null);
   const [isSendingWebhookBatch, setIsSendingWebhookBatch] = useState(false);
+  const [polishingCaptionId, setPolishingCaptionId] = useState<string | null>(null);
+  const [previousBodyBackupById, setPreviousBodyBackupById] = useState<Record<string, string>>({});
   const [bulkPosterProgress, setBulkPosterProgress] = useState<{
     done: number;
     total: number;
   } | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
+
+  async function handlePolishInstagramCaption(target: ContentQueueItem) {
+    if (polishingCaptionId || !target.body.trim()) return;
+    setPolishingCaptionId(target.id);
+    try {
+      const targetBrand =
+        brands.find((b) => b.brandName.toLowerCase() === target.brandName.toLowerCase()) ||
+        activeBrand;
+      const isCarousel = Boolean(
+        (target.carouselImageUrls && target.carouselImageUrls.length > 1) ||
+          /carousel|slide\s*1|slide\s*2/i.test(`${target.contentType} ${target.body}`)
+      );
+      const res = await requestInstagramCaptionPolish({
+        brand: targetBrand,
+        title: target.title,
+        channel: target.channel,
+        currentBody: target.body,
+        isCarousel,
+        language: targetBrand.defaultLanguage,
+      });
+      const polished = res.data?.caption?.trim();
+      if (!polished) {
+        onNotify('Gagal menghasilkan caption baru. Coba klik ulang sebentar lagi.');
+        return;
+      }
+      setPreviousBodyBackupById((prev) => ({ ...prev, [target.id]: target.body }));
+      onUpdateItem({
+        ...target,
+        body: polished,
+        updatedAt: new Date().toISOString(),
+      });
+      onNotify(
+        'Naskah dirapikan menjadi Caption Instagram siap tayang (gambar slide carousel tetap aman). Klik Undo jika ingin mengembalikan naskah awal.'
+      );
+    } catch (err) {
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : 'Gagal merapikan naskah menjadi caption Instagram.'
+      );
+    } finally {
+      setPolishingCaptionId(null);
+    }
+  }
+
+  function handleUndoPolishedCaption(target: ContentQueueItem) {
+    const prevBody = previousBodyBackupById[target.id];
+    if (prevBody === undefined) return;
+    onUpdateItem({
+      ...target,
+      body: prevBody,
+      updatedAt: new Date().toISOString(),
+    });
+    setPreviousBodyBackupById((prev) => {
+      const next = { ...prev };
+      delete next[target.id];
+      return next;
+    });
+    onNotify('Naskah dikembalikan ke versi sebelumnya.');
+  }
 
   function resolveWebhookTargetForBrand(brandId: string | undefined, fallbackBrandName: string) {
     const matchedBrand =
@@ -1876,24 +1944,93 @@ export function ContentQueueView({
               );
             })()}
 
-            <div>
-              <label htmlFor="q-edit-body" className="block text-xs font-semibold text-[#475569] mb-1">
-                Isi Naskah / Copy Siap Tayang
-              </label>
-              <textarea
-                id="q-edit-body"
-                rows={7}
-                value={selectedItem.body}
-                onChange={(e) =>
-                  onUpdateItem({
-                    ...selectedItem,
-                    body: e.target.value,
-                    updatedAt: new Date().toISOString(),
-                  })
-                }
-                className="w-full px-3.5 py-2.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none leading-relaxed font-sans"
-              />
-            </div>
+            {(() => {
+              const hasSlideDraftMarkers =
+                /(?:^|\n)\s*(?:slide\s*\d+|poin\s*\d+|\[(?:hook|body|cta|b-roll|visual))/i.test(
+                  selectedItem.body
+                );
+              const isPolishingThis = polishingCaptionId === selectedItem.id;
+              const hasBackup = previousBodyBackupById[selectedItem.id] !== undefined;
+              const hasSavedCarousel = Boolean(
+                selectedItem.carouselImageUrls && selectedItem.carouselImageUrls.length > 1
+              );
+
+              return (
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <label
+                        htmlFor="q-edit-body"
+                        className="text-xs font-semibold text-[#475569]"
+                      >
+                        Isi Naskah / Copy Siap Tayang
+                      </label>
+                      {hasSlideDraftMarkers && (
+                        <span className="px-1.5 py-0.5 text-[10px] font-semibold text-[#B45309] bg-[#FFF7ED] border border-[#FED7AA] rounded">
+                          Masih format draf Slide
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={
+                          isPolishingThis ||
+                          polishingCaptionId !== null ||
+                          !selectedItem.body.trim()
+                        }
+                        onClick={() => void handlePolishInstagramCaption(selectedItem)}
+                        title="Ubah naskah draf (seperti Slide 1–5) menjadi Caption Instagram natural siap tayang + hashtag tanpa mengubah gambar slide yang sudah disimpan"
+                        className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md transition-colors disabled:opacity-55 whitespace-nowrap"
+                      >
+                        {isPolishingThis ? (
+                          <>
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                            <span>Merapikan Caption...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="w-3 h-3 text-[#5EEAD4]" />
+                            <span>Rapikan jadi Caption IG</span>
+                          </>
+                        )}
+                      </button>
+                      {hasBackup && (
+                        <button
+                          type="button"
+                          onClick={() => handleUndoPolishedCaption(selectedItem)}
+                          title="Kembalikan isi naskah sebelum dirapikan"
+                          className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold text-[#475569] hover:text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-md transition-colors whitespace-nowrap"
+                        >
+                          <Undo2 className="w-3 h-3" />
+                          <span>Undo</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <textarea
+                    id="q-edit-body"
+                    rows={7}
+                    value={selectedItem.body}
+                    onChange={(e) =>
+                      onUpdateItem({
+                        ...selectedItem,
+                        body: e.target.value,
+                        updatedAt: new Date().toISOString(),
+                      })
+                    }
+                    className="w-full px-3.5 py-2.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none leading-relaxed font-sans"
+                  />
+                  {hasSlideDraftMarkers && (
+                    <p className="text-[11px] text-[#64748B] leading-relaxed">
+                      {hasSavedCarousel
+                        ? 'Gambar slide carousel sudah tersimpan. Klik "Rapikan jadi Caption IG" agar caption yang terbit di Instagram bersih tanpa tulisan Slide 1–5.'
+                        : 'Tip: Simpan & buat URL gambar slide carousel terlebih dahulu di Studio Visual di bawah, lalu klik "Rapikan jadi Caption IG" agar caption Instagram rapi siap tayang.'}
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Instagram Photo Tags, Caption Mentions & Collaborators */}
             <InstagramTagCollabPanel

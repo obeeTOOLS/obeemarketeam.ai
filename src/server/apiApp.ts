@@ -39,6 +39,7 @@ import {
   runContentRepurposer,
   runDrivePhotoRecommender,
   runGuardrailAudit,
+  runInstagramCaptionPolisher,
   runMarketResearcher,
   runNewsToContentAgent,
   runOrchestratorBrief,
@@ -1766,6 +1767,31 @@ export function createApiApp(): Express {
       res.json({ data, model: AGENT_MODELS.copywriter });
     } catch (err) {
       sendAgentError(res, err, 'Gagal membuat sub judul slide carousel berbasis riset.');
+    }
+  });
+
+  app.post('/api/agents/instagram-caption', async (req: Request, res: Response) => {
+    try {
+      const { brand, title, channel, currentBody, isCarousel, language } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Brand Brain configuration is required.' });
+        return;
+      }
+      if (typeof currentBody !== 'string' || !currentBody.trim()) {
+        res.status(400).json({ error: 'Isi naskah diperlukan untuk dirapikan menjadi caption Instagram.' });
+        return;
+      }
+      const data = await runInstagramCaptionPolisher({
+        brand,
+        title: typeof title === 'string' ? title.trim().slice(0, 180) : 'Instagram Post',
+        channel: typeof channel === 'string' ? channel.trim().slice(0, 60) : 'Instagram',
+        currentBody: currentBody.trim(),
+        isCarousel: Boolean(isCarousel),
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: AGENT_MODELS.copywriter });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal merapikan naskah menjadi caption Instagram.');
     }
   });
 

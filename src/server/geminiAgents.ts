@@ -98,6 +98,7 @@ import {
   contentRepurposeSchema,
   drivePhotoRecommendSchema,
   guardrailCheckSchema,
+  instagramCaptionPolishSchema,
   newsToContentSchema,
   organicRehookSchema,
   photoPromptDirectorSchema,
@@ -2433,6 +2434,66 @@ export async function runCarouselSubtitleGenerator(params: {
     sources: groundedSources,
     groundingUsed: mode === 'research' && (groundedSources.length > 0 || groundedText.length > 60),
   };
+}
+
+export async function runInstagramCaptionPolisher(params: {
+  brand: BrandBrain;
+  title: string;
+  channel: string;
+  currentBody: string;
+  isCarousel: boolean;
+  language: OutputLanguage;
+}): Promise<{ caption: string }> {
+  const personalMode = isPersonalBrand(params.brand);
+  const langName = languageLabel(params.language);
+
+  const systemInstruction = [
+    buildSystemInstruction('copywriter', params.brand, params.language),
+    '',
+    'INSTAGRAM PUBLICATION-READY CAPTION POLISHER RULES:',
+    '- Transform the provided draft/script (which may contain "Slide 1:", "Slide 2:", "[HOOK]", "[B-ROLL]", or raw notes) into ONE clean, natural, ready-to-publish Instagram caption.',
+    '- STRICT CLEANUP: Remove ALL structural/production labels such as "Slide 1:", "Slide 2:", "Poin 1:", "HOOK:", "BODY:", "CTA:", "[VISUAL:...]", "[B-ROLL:...]", "VISUAL DIRECTION:", and Markdown symbols like "**" or "###".',
+    '- STRICT FACTUALITY FOR PRACTITIONER TRUST:',
+    '  * Preserve every verified fact, date, name, place, or number from the source draft accurately.',
+    '  * NEVER invent new statistics, fake surveys, or facts that are not in the source draft or Brand Brain.',
+    '- STRUCTURE (use airy line breaks so it is comfortable to read on mobile):',
+    '  1. Opening hook (1-2 crisp lines) that grabs attention above Instagram\'s "more" fold.',
+    params.isCarousel
+      ? '  2. Concise narrative takeaway (2-3 short paragraphs) that complements the carousel slides without listing "Slide 1, Slide 2" — naturally inviting readers to swipe & save.'
+      : '  2. Concise, high-value story/insight body (2-3 short paragraphs) distilling the core message.',
+    '  3. Warm, specific discussion CTA (1 line) asking a genuine question or inviting Save/Share relevant to the topic.',
+    '  4. Blank line + 5 to 8 relevant, clean niche hashtags (no spammy generic tags).',
+    '- Keep total length under 1,900 characters (comfortably below Instagram\'s 2,200-character limit).',
+    personalMode
+      ? '- Use authentic first-person practitioner tone from Brand Brain (zero robotic corporate hype).'
+      : '- Strictly follow Brand Brain tone of voice and avoidWords.',
+    `- Write in ${langName}.`,
+  ].join('\n');
+
+  const userPrompt = [
+    `CONTENT TITLE: ${params.title}`,
+    `CHANNEL: ${params.channel}`,
+    `FORMAT: ${params.isCarousel ? 'Instagram Carousel Multi-Slide' : 'Instagram Post / Reels'}`,
+    `SOURCE DRAFT / SCRIPT:\n${params.currentBody.slice(0, 5000)}`,
+    'Return ONLY the cleaned, ready-to-publish Instagram caption in JSON.',
+  ].join('\n\n');
+
+  const raw = await generateStructuredJson<{ caption: string }>({
+    agent: 'copywriter',
+    model: AGENT_MODELS.copywriter,
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    systemInstruction,
+    userPrompt,
+    schema: instagramCaptionPolishSchema,
+  });
+
+  const cleaned = (raw.caption || '')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .trim()
+    .slice(0, 2150);
+
+  return { caption: cleaned };
 }
 
 const VALID_REPURPOSE_TARGETS: RepurposeTargetChannel[] = [

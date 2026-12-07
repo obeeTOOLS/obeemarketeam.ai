@@ -724,6 +724,18 @@ export const carouselSlideSubtitlesSchema: Schema = {
   required: ['subtitles'],
 };
 
+export const instagramCaptionPolishSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    caption: {
+      type: Type.STRING,
+      description:
+        'Clean, publication-ready Instagram caption with line breaks, natural practitioner voice, topic-specific CTA, and 5-8 relevant hashtags at the bottom. Zero Slide 1/2 labels or production markers. Max 1900 characters.',
+    },
+  },
+  required: ['caption'],
+};
+
 export const contentRepurposeSchema: Schema = {
   type: Type.OBJECT,
   properties: {
