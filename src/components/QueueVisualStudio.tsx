@@ -139,7 +139,7 @@ export function QueueVisualStudio({
     total: number;
   } | null>(null);
   const [isOptimizingSlides, setIsOptimizingSlides] = useState(false);
-  const [subtitleAiMode, setSubtitleAiMode] = useState<CarouselSubtitleMode>('research');
+  const [subtitleAiMode, setSubtitleAiMode] = useState<CarouselSubtitleMode>('practitioner');
   const [generatingSubtitleScope, setGeneratingSubtitleScope] = useState<null | 'single' | 'all'>(
     null
   );

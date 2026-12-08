@@ -432,18 +432,21 @@ async function generateStructuredJson<T>(params: {
 }): Promise<T> {
   const resolvedContents: MultimodalContents = params.contents ?? params.userPrompt ?? '';
   const resolvedThinking = params.thinkingLevelOverride ?? AGENT_THINKING_LEVEL[params.agent];
-  const primaryTimeoutMs = params.primaryTimeoutMs ?? 20_000;
-  const fallbackTimeoutMs = params.fallbackTimeoutMs ?? 17_000;
-  const totalBudgetMs = params.totalBudgetMs ?? 42_000;
+  const primaryTimeoutMs = params.primaryTimeoutMs ?? 28_000;
+  const fallbackTimeoutMs = params.fallbackTimeoutMs ?? 22_000;
+  const totalBudgetMs = params.totalBudgetMs ?? 50_000;
   const startedAt = Date.now();
 
   const orderedCandidates = getOrderedModelCandidates(params.model);
+  // Lean 3-attempt failover plan: try primary -> immediate hop to backup -> 1 final retry on healthier candidate
   const attemptPlan =
     orderedCandidates.length >= 2
-      ? [orderedCandidates[0], orderedCandidates[1], orderedCandidates[0], orderedCandidates[1]]
-      : [orderedCandidates[0], orderedCandidates[0], orderedCandidates[0]];
+      ? [orderedCandidates[0], orderedCandidates[1], orderedCandidates[0]]
+      : [orderedCandidates[0], orderedCandidates[0]];
 
   const failedModels = new Set<string>();
+  let sawRateLimit = false;
+  let sawOverload = false;
   let lastError: unknown;
 
   for (let idx = 0; idx < attemptPlan.length; idx++) {
@@ -477,31 +480,50 @@ async function generateStructuredJson<T>(params: {
       return result;
     } catch (err) {
       lastError = err;
-      const retryable = isRateLimitError(err) || isTransientError(err);
-      if (!retryable) {
+      const is429 = isRateLimitError(err);
+      const is5xxOrTransient = isTransientError(err);
+      if (is429) sawRateLimit = true;
+      if (is5xxOrTransient) sawOverload = true;
+
+      if (!is429 && !is5xxOrTransient) {
         throw formatGeminiError(err);
       }
 
       failedModels.add(targetModel);
+      // Mark congested or rate-limited model in cooldown immediately so concurrent/subsequent calls skip straight to the healthy pool
+      markModelUnhealthy(targetModel, is429 ? 45_000 : MODEL_COOLDOWN_MS);
 
       if (idx >= attemptPlan.length - 1) {
         break;
       }
 
       const nextModel = attemptPlan[idx + 1];
+      // If both candidates already failed with 429/503, don't burn another 20s retrying a 429 primary immediately
+      if (idx === 1 && is429 && sawRateLimit && orderedCandidates.length >= 2) {
+        break;
+      }
+
       const remainingAfterErr = totalBudgetMs - (Date.now() - startedAt);
       if (remainingAfterErr < 7_000) {
         break;
       }
 
-      // Immediate hop to backup pool on first failure; jittered backoff on subsequent rounds
       const isFirstImmediateFailover = idx === 0 && nextModel !== targetModel;
       const round = Math.floor(idx / Math.max(1, orderedCandidates.length));
-      const rawDelay = isFirstImmediateFailover ? 250 : parseRetryDelayMs(err, round);
+      const rawDelay = isFirstImmediateFailover ? 200 : parseRetryDelayMs(err, round);
       const maxAllowedDelay = Math.max(200, remainingAfterErr - 7_000);
       const delayMs = Math.min(rawDelay, maxAllowedDelay);
       await sleep(delayMs);
     }
+  }
+
+  // Avoid masking a primary 429 quota exhaustion behind a backup model's 503 high-demand error
+  if (sawRateLimit && sawOverload) {
+    throw new GeminiApiError(
+      'Kuota kecepatan API key Gemini pada model utama sedang mencapai batas (429) dan model cadangan padat sementara (503). Tunggu 30–60 detik atau pastikan API key Gemini di Vercel sudah terhubung ke billing aktif.',
+      429,
+      true
+    );
   }
 
   throw formatGeminiError(lastError);
@@ -513,13 +535,13 @@ async function invokeGroundedGeneration(params: {
   totalBudgetMs?: number;
 }): Promise<{ text: string; sources: GroundingSource[] }> {
   const ai = getAiClient();
-  const totalBudgetMs = params.totalBudgetMs ?? 9_500;
+  const totalBudgetMs = params.totalBudgetMs ?? 9_000;
   const startedAt = Date.now();
-  // Grounding tools run fastest on Flash Lite first, unless Flash Lite is currently cooling down
+  // Prefer primary Gemini 4 Hydrogen unless it is cooling down, since Flash Lite frequently spikes with 503
   const modelsToTry =
-    isModelCoolingDown(FALLBACK_LITE_MODEL) && !isModelCoolingDown('gemini-4-hydrogen')
-      ? ['gemini-4-hydrogen', FALLBACK_LITE_MODEL]
-      : [FALLBACK_LITE_MODEL, 'gemini-4-hydrogen'];
+    isModelCoolingDown('gemini-4-hydrogen') && !isModelCoolingDown(FALLBACK_LITE_MODEL)
+      ? [FALLBACK_LITE_MODEL, 'gemini-4-hydrogen']
+      : ['gemini-4-hydrogen', FALLBACK_LITE_MODEL];
 
   for (const model of modelsToTry) {
     const remainingMs = totalBudgetMs - (Date.now() - startedAt);
@@ -533,7 +555,7 @@ async function invokeGroundedGeneration(params: {
         config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
       }
 
-      const perModelTimeout = Math.min(remainingMs, Math.max(7_000, Math.floor(totalBudgetMs * 0.78)));
+      const perModelTimeout = Math.min(remainingMs, Math.max(5_500, Math.floor(totalBudgetMs * 0.72)));
       const response = await withTimeout(
         ai.models.generateContent({
           model,
@@ -566,13 +588,18 @@ async function invokeGroundedGeneration(params: {
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      const is429 = isRateLimitError(err);
+      const isTransient = isTransientError(err);
+      if (is429 || isTransient) {
+        markModelUnhealthy(model, is429 ? 45_000 : MODEL_COOLDOWN_MS);
+      }
       if (msg.includes('REQUEST_TIMEOUT')) {
         continue;
       }
-      if (isRateLimitError(err) || isTransientError(err)) {
+      if (is429 || isTransient) {
         const remainingAfterErr = totalBudgetMs - (Date.now() - startedAt);
-        if (remainingAfterErr > 3_500) {
-          await sleep(400);
+        if (remainingAfterErr > 3_200) {
+          await sleep(250);
           continue;
         }
       }
@@ -1325,9 +1352,17 @@ export async function runSeoWriter(params: {
     .filter(Boolean)
     .join('\n\n');
 
+  const hasGroundingRequested =
+    Boolean(params.includeDataComparison) ||
+    (Array.isArray(params.referenceUrls) && params.referenceUrls.some((u) => u.trim().length > 0));
+
   const result = await generateStructuredJson<SeoContentOutput>({
     agent: 'seo',
     model: AGENT_MODELS.seo,
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    primaryTimeoutMs: hasGroundingRequested ? 30_000 : 38_000,
+    fallbackTimeoutMs: hasGroundingRequested ? 22_000 : 28_000,
+    totalBudgetMs: hasGroundingRequested ? 42_000 : 53_000,
     systemInstruction,
     userPrompt,
     schema: AGENT_RESPONSE_SCHEMAS.seo,
@@ -2308,6 +2343,7 @@ export async function runCarouselSubtitleGenerator(params: {
   const mode: CarouselSubtitleMode =
     params.mode === 'practitioner' ? 'practitioner' : 'research';
   const personalMode = isPersonalBrand(params.brand);
+  const communityMode = isCommunityBrand(params.brand);
   const validIndices = Array.from(
     new Set(
       params.targetSlideIndices
@@ -2324,7 +2360,7 @@ export async function runCarouselSubtitleGenerator(params: {
   const langName = languageLabel(params.language);
   const yearNow = new Date().getFullYear();
 
-  // Step 1: When mode === 'research', run Google Search grounding to gather verifiable facts/references
+  // Step 1: When mode === 'research', run fast Google Search grounding (capped at 7.5s so Step 2 always has headroom inside Vercel 60s)
   let groundedText = '';
   let groundedSources: GroundingSource[] = [];
   if (mode === 'research') {
@@ -2338,7 +2374,7 @@ export async function runCarouselSubtitleGenerator(params: {
     try {
       const researchResult = await invokeGroundedGeneration({
         tool: 'googleSearch',
-        totalBudgetMs: 12_000,
+        totalBudgetMs: 7_500,
         contents: [
           `Find real, verifiable facts, practitioner insights, industry benchmarks, or credible references (prioritize ${yearNow - 1}-${yearNow}, region: ${region}) relevant to this carousel topic and specific slide headlines:`,
           `BRAND / NICHE: ${params.brand.brandName} (${params.brand.industryNiche})`,
@@ -2364,7 +2400,7 @@ export async function runCarouselSubtitleGenerator(params: {
   }
 
   const systemInstruction = [
-    buildSystemInstruction('copywriter', params.brand, params.language),
+    buildSystemInstruction('copywriter', params.brand, params.language, { compact: true }),
     '',
     'TRUST-FIRST PRACTITIONER CAROUSEL SUBTITLE RULES:',
     '- Your ONLY job is to write crisp, complete, high-trust SUBTITLES (field `body`) for the requested carousel slide indices while respecting the EXISTING headlines (DO NOT rewrite headlines).',
@@ -2384,7 +2420,9 @@ export async function runCarouselSubtitleGenerator(params: {
     '- Also return `basisNote`: 1 short editor-only verification line (max 140 chars) noting which fact/source or practitioner principle supports that subtitle.',
     personalMode
       ? '- Preserve authentic first-person practitioner voice from Brand Brain.'
-      : '- Strictly respect Brand Brain tone, terminology, and avoidWords.',
+      : communityMode
+        ? '- Preserve warm, inclusive collective community/organization voice ("Kami/Kita") focused on programs, members & public impact — zero retail hard-selling.'
+        : '- Strictly respect Brand Brain tone, terminology, and avoidWords.',
     `- Write ALL output text in ${langName}.`,
   ].join('\n');
 
@@ -2399,9 +2437,9 @@ export async function runCarouselSubtitleGenerator(params: {
     `CAROUSEL TITLE: ${params.itemTitle}`,
     `CHANNEL: ${params.itemChannel}`,
     `MODE: ${mode === 'research' ? 'Berbasis Riset & Fakta (Trust-First)' : 'Opini Praktisi & Konteks Brand Brain'}`,
-    `ORIGINAL SOURCE SCRIPT / CAPTION (reference context):\n${params.itemBody.slice(0, 3200)}`,
+    `ORIGINAL SOURCE SCRIPT / CAPTION (reference context):\n${params.itemBody.slice(0, 2600)}`,
     groundedText
-      ? `VERIFIED WEB RESEARCH FINDINGS (use strictly as factual grounding — do not invent numbers beyond this):\n${groundedText.slice(0, 3500)}`
+      ? `VERIFIED WEB RESEARCH FINDINGS (use strictly as factual grounding — do not invent numbers beyond this):\n${groundedText.slice(0, 2800)}`
       : '',
     `ALL CAROUSEL SLIDES (for narrative flow & anti-repetition):\n${slideOverview}`,
     `GENERATE SUBTITLES ONLY FOR THESE slideIndex VALUES: [${validIndices.join(', ')}]`,
@@ -2416,6 +2454,9 @@ export async function runCarouselSubtitleGenerator(params: {
     agent: 'copywriter',
     model: AGENT_MODELS.copywriter,
     thinkingLevelOverride: ThinkingLevel.LOW,
+    primaryTimeoutMs: 28_000,
+    fallbackTimeoutMs: 22_000,
+    totalBudgetMs: 44_000,
     systemInstruction,
     userPrompt,
     schema: carouselSlideSubtitlesSchema,
@@ -2496,7 +2537,7 @@ export async function runInstagramCaptionPolisher(params: {
     : [];
 
   const systemInstruction = [
-    buildSystemInstruction('copywriter', params.brand, params.language),
+    buildSystemInstruction('copywriter', params.brand, params.language, { compact: true }),
     '',
     'INSTAGRAM BRAND-ALIGNED GROWTH CAPTION RULES:',
     `- Write strictly as THIS SPECIFIC ACCOUNT: "${params.brand.brandName}" (${modePromptLabel}). NEVER sound like a different brand or generic social media template.`,
@@ -2535,7 +2576,7 @@ export async function runInstagramCaptionPolisher(params: {
     `CONTENT TITLE: ${params.title}`,
     `CHANNEL: ${params.channel}`,
     `FORMAT: ${params.isCarousel ? 'Instagram Carousel Multi-Slide' : 'Instagram Post / Reels'}`,
-    `SOURCE DRAFT / SCRIPT:\n${params.currentBody.slice(0, 5000)}`,
+    `SOURCE DRAFT / SCRIPT:\n${params.currentBody.slice(0, 3800)}`,
     'Return ONLY the brand-aligned, growth-ready Instagram caption in JSON.',
   ].join('\n\n');
 
@@ -2543,6 +2584,9 @@ export async function runInstagramCaptionPolisher(params: {
     agent: 'copywriter',
     model: AGENT_MODELS.copywriter,
     thinkingLevelOverride: ThinkingLevel.LOW,
+    primaryTimeoutMs: 26_000,
+    fallbackTimeoutMs: 20_000,
+    totalBudgetMs: 46_000,
     systemInstruction,
     userPrompt,
     schema: instagramCaptionPolishSchema,
@@ -2812,7 +2856,7 @@ export async function runReelsLeadCopyOptimizer(params: {
     .slice(0, 24);
 
   const systemInstruction = [
-    buildSystemInstruction('copywriter', params.brand, params.language),
+    buildSystemInstruction('copywriter', params.brand, params.language, { compact: true }),
     '',
     'DUAL-PLATFORM REELS & TIKTOK LEAD-GEN COPYWRITING RULES:',
     '- You are optimizing ONE short vertical 9:16 video for MAXIMUM organic reach + warm lead generation across BOTH Instagram Reels AND TikTok simultaneously.',
@@ -2852,6 +2896,9 @@ export async function runReelsLeadCopyOptimizer(params: {
     agent: 'copywriter',
     model: AGENT_MODELS.copywriter,
     thinkingLevelOverride: ThinkingLevel.LOW,
+    primaryTimeoutMs: 26_000,
+    fallbackTimeoutMs: 20_000,
+    totalBudgetMs: 46_000,
     systemInstruction,
     userPrompt,
     schema: reelsLeadCopySchema,

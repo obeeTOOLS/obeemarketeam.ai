@@ -186,8 +186,9 @@ async function waitWithCountdown(
 
 async function postJson<T>(url: string, body: unknown): Promise<{ data: T; model: string }> {
   const canRetry = isAutoRetryableEndpoint(url);
-  const maxRetries = canRetry ? 3 : 0;
-  const retryDelaysMs = [2_600, 5_500, 9_500];
+  // Backend already performs multi-model failover + retry internally; limit client retries to 1 so clicks never burn 16x API quota
+  const maxRetries = canRetry ? 1 : 0;
+  const retryDelaysMs = [2_800];
   const token = ++retryTokenCounter;
   let refreshedAuthOnce = false;
 
@@ -294,8 +295,10 @@ async function postJson<T>(url: string, body: unknown): Promise<{ data: T; model
         throw new Error(message);
       }
 
+      // Do not immediately hammer the server again on 429 quota exhaustion (backend already tried backup model)
       const retryableFailure =
-        isRetryableHttpStatus(response.status) || payload.retryable === true;
+        response.status !== 429 &&
+        (isRetryableHttpStatus(response.status) || payload.retryable === true);
 
       if (retryableFailure && attempt < maxRetries) {
         const jitter = Math.floor(Math.random() * 700);

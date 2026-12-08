@@ -58,7 +58,11 @@ export function languageLabel(lang: OutputLanguage): string {
     : 'English (natural, persuasive, direct-response marketing English)';
 }
 
-export function formatBrandBrainContext(brand: BrandBrain): string {
+export function formatBrandBrainContext(
+  brand: BrandBrain,
+  options?: { compact?: boolean }
+): string {
+  const compact = Boolean(options?.compact);
   const demographics = brand.targetAudience?.demographics ?? '';
   const psychographics = brand.targetAudience?.psychographics ?? '';
   const corePainPoints = Array.isArray(brand.targetAudience?.corePainPoints)
@@ -81,20 +85,29 @@ export function formatBrandBrainContext(brand: BrandBrain): string {
       ? 'COMMUNITY / ORGANIZATION / ASSOCIATION BRAND (COLLECTIVE ECOSYSTEM VOICE)'
       : 'BUSINESS / COMPANY BRAND';
 
+  const productText = compact
+    ? (brand.productDetails ?? '').slice(0, 650)
+    : (brand.productDetails ?? '');
+  const uspText = compact ? (brand.usp ?? '').slice(0, 380) : (brand.usp ?? '');
+
   const baseLines = [
     '=== BRAND BRAIN (MANDATORY CONTEXT — INHERIT STRICTLY) ===',
     `Account Mode: ${accountModeLabel}`,
     `${personalMode ? 'Personal Name / Account' : communityMode ? 'Community / Organization Name' : 'Brand Name'}: ${brand.brandName}`,
     `${communityMode ? 'Movement / Ecosystem Focus' : 'Industry / Niche'}: ${brand.industryNiche ?? ''}`,
-    `${personalMode ? 'Expertise, Work & Experience' : communityMode ? 'Core Programs, Events & Initiatives' : 'Product / Service Details'}: ${brand.productDetails ?? ''}`,
-    `${personalMode ? 'Personal Positioning / Unique POV' : communityMode ? 'Shared Mission, Collective Impact & Value' : 'Unique Selling Proposition (USP)'}: ${brand.usp ?? ''}`,
+    `${personalMode ? 'Expertise, Work & Experience' : communityMode ? 'Core Programs, Events & Initiatives' : 'Product / Service Details'}: ${productText}`,
+    `${personalMode ? 'Personal Positioning / Unique POV' : communityMode ? 'Shared Mission, Collective Impact & Value' : 'Unique Selling Proposition (USP)'}: ${uspText}`,
     `${communityMode ? 'Members, Partners & Public Demographics' : 'Target Demographics'}: ${demographics}`,
     `${communityMode ? 'Community Culture & Psychographics' : 'Target Psychographics'}: ${psychographics}`,
-    `${communityMode ? 'Community Needs, Aspirations & Challenges' : 'Core Pain Points'}: ${corePainPoints.join(' | ')}`,
+    `${communityMode ? 'Community Needs, Aspirations & Challenges' : 'Core Pain Points'}: ${corePainPoints.slice(0, compact ? 5 : 15).join(' | ')}`,
     `Tone of Voice Style: ${toneStyle}`,
-    `Style Guidelines (Do Use): ${doUse.join(' | ')}`,
+    `Style Guidelines (Do Use): ${doUse.slice(0, compact ? 6 : 20).join(' | ')}`,
     `Forbidden / Taboo Words (NEVER USE): ${avoidWords.join(' | ')}`,
-    `${personalMode ? 'Peers / Industry Benchmarks' : communityMode ? 'Reference Ecosystems / Partner Organizations' : 'Key Competitors'}: ${competitors.join(', ')}`,
+    ...(!compact
+      ? [
+          `${personalMode ? 'Peers / Industry Benchmarks' : communityMode ? 'Reference Ecosystems / Partner Organizations' : 'Key Competitors'}: ${competitors.join(', ')}`,
+        ]
+      : []),
   ];
 
   if (personalMode && personal) {
@@ -141,7 +154,7 @@ export function formatBrandBrainContext(brand: BrandBrain): string {
     baseLines.push(
       '',
       '=== REAL SHOWCASE VAULT / PORTFOLIO CASE STUDIES (USE AS CONCRETE PROOF & BTS EXAMPLES) ===',
-      ...showcaseProjects.slice(0, 12).map(
+      ...showcaseProjects.slice(0, compact ? 3 : 12).map(
         (p, idx) =>
           `${idx + 1}. ${p.projectName.trim()}${p.clientOrContext?.trim() ? ` [${p.clientOrContext.trim()}]` : ''}${p.visualHook?.trim() ? ` — Angle/Highlight: ${p.visualHook.trim()}` : ''}`
       ),
@@ -161,7 +174,7 @@ export function formatBrandBrainContext(brand: BrandBrain): string {
       'Treat the following client-provided documents as authoritative ground truth for Brand Story, Official Taglines, Brand Values, Flagship Variants/Services, Proof Points, and Visual Art Direction:'
     );
 
-    knowledgeDocs.slice(0, 6).forEach((doc, idx) => {
+    knowledgeDocs.slice(0, compact ? 2 : 6).forEach((doc, idx) => {
       const categoryLabel =
         doc.category === 'brandbook'
           ? 'Brandbook & Visual Identity'
@@ -173,21 +186,27 @@ export function formatBrandBrainContext(brand: BrandBrain): string {
 
       baseLines.push(`--- Document ${idx + 1}: ${doc.docTitle.trim() || doc.fileName} [${categoryLabel}] ---`);
       if (doc.brandStoryAndOverview?.trim()) {
-        baseLines.push(`Brand Story & Overview: ${doc.brandStoryAndOverview.trim().slice(0, 900)}`);
+        baseLines.push(
+          `Brand Story & Overview: ${doc.brandStoryAndOverview.trim().slice(0, compact ? 320 : 900)}`
+        );
       }
       if (Array.isArray(doc.taglines) && doc.taglines.length > 0) {
-        baseLines.push(`Official Taglines / Slogans: ${doc.taglines.slice(0, 6).join(' | ')}`);
+        baseLines.push(`Official Taglines / Slogans: ${doc.taglines.slice(0, compact ? 3 : 6).join(' | ')}`);
       }
       if (Array.isArray(doc.brandValues) && doc.brandValues.length > 0) {
-        baseLines.push(`Core Brand Values & Pillars: ${doc.brandValues.slice(0, 8).join(' | ')}`);
+        baseLines.push(`Core Brand Values & Pillars: ${doc.brandValues.slice(0, compact ? 4 : 8).join(' | ')}`);
       }
       if (Array.isArray(doc.keyProductsOrServices) && doc.keyProductsOrServices.length > 0) {
-        baseLines.push(`Key Products / Variants / Services: ${doc.keyProductsOrServices.slice(0, 10).join(' | ')}`);
+        baseLines.push(
+          `Key Products / Variants / Services: ${doc.keyProductsOrServices.slice(0, compact ? 4 : 10).join(' | ')}`
+        );
       }
       if (Array.isArray(doc.keyFactsAndProofPoints) && doc.keyFactsAndProofPoints.length > 0) {
-        baseLines.push(`Key Facts & Proof Points: ${doc.keyFactsAndProofPoints.slice(0, 10).join(' | ')}`);
+        baseLines.push(
+          `Key Facts & Proof Points: ${doc.keyFactsAndProofPoints.slice(0, compact ? 4 : 10).join(' | ')}`
+        );
       }
-      if (doc.visualAndPhotoGuidelines?.trim()) {
+      if (!compact && doc.visualAndPhotoGuidelines?.trim()) {
         baseLines.push(
           `Visual, Photography & Logo Guidelines (Use for visual prompts, hooks & art direction): ${doc.visualAndPhotoGuidelines.trim().slice(0, 700)}`
         );
@@ -266,12 +285,13 @@ CORE MANDATE:
 export function buildSystemInstruction(
   agent: AgentKey,
   brand: BrandBrain,
-  language: OutputLanguage
+  language: OutputLanguage,
+  options?: { compact?: boolean }
 ): string {
   return [
     RAW_SYSTEM_PROMPTS[agent],
     '',
-    formatBrandBrainContext(brand),
+    formatBrandBrainContext(brand, options),
     '',
     `OUTPUT LANGUAGE REQUIREMENT: Write all natural-language text values in ${languageLabel(language)}. Return strictly valid JSON adhering to the response schema.`,
   ].join('\n');
