@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Clapperboard,
   Copy,
+  Download,
   Loader2,
   Send,
   Users,
@@ -10,6 +11,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { downloadMakeScenarioBlueprint, type MakeBlueprintMode } from '../lib/makeBlueprint';
 import type {
   BrandBrain,
   BrandWebhookOverride,
@@ -106,6 +108,18 @@ export function WebhookPublishPanel({
   const [logStatusFilter, setLogStatusFilter] = useState<'all' | 'ok' | 'error'>('all');
   const [logBrandFilter, setLogBrandFilter] = useState<string>('ALL');
   const [copiedLogId, setCopiedLogId] = useState<string | null>(null);
+  const [downloadedBlueprintNote, setDownloadedBlueprintNote] = useState<string | null>(null);
+
+  function handleDownloadMakeBlueprint(mode: MakeBlueprintMode) {
+    const filename = downloadMakeScenarioBlueprint({
+      brandName: activeBrand.brandName,
+      mode,
+    });
+    setDownloadedBlueprintNote(
+      `File "${filename}" berhasil diunduh. Di Make.com: buat skenario baru → klik ikon titik tiga (...) di bawah → Import Blueprint.`
+    );
+    window.setTimeout(() => setDownloadedBlueprintNote(null), 8000);
+  }
 
   const logBrands = useMemo(() => {
     const unique = Array.from(
@@ -305,14 +319,34 @@ export function WebhookPublishPanel({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowSamplePayload((prev) => !prev)}
-            className="text-xs font-semibold text-[#1A7A62] hover:underline whitespace-nowrap shrink-0 self-start"
-          >
-            {showSamplePayload ? 'Tutup Contoh JSON' : 'Lihat Format JSON Multi-Akun'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0 self-start">
+            <button
+              type="button"
+              onClick={() =>
+                handleDownloadMakeBlueprint(isDedicated ? 'single_brand' : 'multi_brand')
+              }
+              title="Unduh file template skenario Make.com (.json) siap impor — sudah termasuk Webhook, Iterator, dan Router Foto / Carousel / Reels"
+              className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <Download className="w-3.5 h-3.5 text-[#5EEAD4]" />
+              <span>Unduh Blueprint Make.com</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSamplePayload((prev) => !prev)}
+              className="text-xs font-semibold text-[#1A7A62] hover:underline whitespace-nowrap shrink-0 px-1"
+            >
+              {showSamplePayload ? 'Tutup Contoh JSON' : 'Lihat Format JSON'}
+            </button>
+          </div>
         </div>
+
+        {downloadedBlueprintNote && (
+          <div className="px-3.5 py-2.5 bg-[#EEF7F4] border border-[#B6DDD2] rounded-lg text-xs text-[#14634F] flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{downloadedBlueprintNote}</span>
+          </div>
+        )}
 
         {/* Routing Mode & Per-Client Account Tag */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 p-3.5 bg-white border border-[#E6DFD5] rounded-lg">
@@ -581,6 +615,36 @@ export function WebhookPublishPanel({
 
         {guideTab === 'make' && (
           <div className="space-y-3 text-xs text-[#334155] leading-relaxed">
+            {/* Quick Import Blueprint Strip */}
+            <div className="p-3.5 bg-white border border-[#162A47]/20 rounded-lg flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="font-bold text-[#162A47]">
+                  Impor Cepat: Template Blueprint Make.com (.json) Siap Pakai
+                </div>
+                <p className="text-[#475569]">
+                  Sudah berisi susunan <strong>Custom Webhook → Iterator → Router (Foto Tunggal, Carousel Multi-Slide, &amp; Reels)</strong>. Di Make.com cukup klik <strong>Create a new scenario → ikon (...) di bawah → Import Blueprint</strong>, lalu pilih koneksi Instagram &amp; klik <strong>Add</strong> di modul Webhook #1.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleDownloadMakeBlueprint('single_brand')}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#1A7A62]" />
+                  <span>Blueprint 1 Akun</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDownloadMakeBlueprint('multi_brand')}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#5EEAD4]" />
+                  <span>Blueprint Multi-Brand ({activeBrand.brandName})</span>
+                </button>
+              </div>
+            </div>
+
             {/* Step 1: Structure */}
             <div className="p-3.5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg space-y-1">
               <div className="font-bold text-[#162A47]">
