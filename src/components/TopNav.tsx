@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { isPersonalBrand, type BrandBrain } from '../shared/marketingTypes';
+import { isCommunityBrand, isPersonalBrand, type BrandBrain } from '../shared/marketingTypes';
 import type { SubscriptionAccessEvaluation } from '../shared/saasTypes';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -268,7 +268,12 @@ export function TopNav({
               {brands.map((brand) => (
                 <option key={brand.id} value={brand.id}>
                   {brand.brandName}
-                  {isPersonalBrand(brand) ? ' · Personal' : ''} ({brand.defaultLanguage.toUpperCase()})
+                  {isPersonalBrand(brand)
+                    ? ' · Personal'
+                    : isCommunityBrand(brand)
+                    ? ' · Komunitas'
+                    : ''}{' '}
+                  ({brand.defaultLanguage.toUpperCase()})
                 </option>
               ))}
             </select>
@@ -276,6 +281,12 @@ export function TopNav({
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FFF5EA] border border-[#E87D1E]/40 text-[11px] font-semibold text-[#C65F0E] whitespace-nowrap">
                 <User className="w-3 h-3" />
                 <span>Personal Brand</span>
+              </span>
+            )}
+            {isCommunityBrand(activeBrand) && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F0FBF7] border border-[#1A7A62]/40 text-[11px] font-semibold text-[#14634F] whitespace-nowrap">
+                <Users className="w-3 h-3" />
+                <span>Komunitas</span>
               </span>
             )}
             <span className="hidden xl:inline text-[#CBD5E1]" aria-hidden="true">

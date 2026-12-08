@@ -228,7 +228,7 @@ export function computeWeeklyCadence(items: ContentQueueItem[], weeks = 6): Week
 export interface BrandProgressRow {
   brandId: string;
   brandName: string;
-  brandMode: 'business' | 'personal';
+  brandMode: 'business' | 'personal' | 'community';
   industryNiche: string;
   total: number;
   pendingCount: number; // Draft + In Production
@@ -272,7 +272,12 @@ export function computeBrandProgressMatrix(
     return {
       brandId: brand.id,
       brandName: brand.brandName,
-      brandMode: brand.brandMode === 'personal' ? 'personal' : 'business',
+      brandMode:
+        brand.brandMode === 'personal'
+          ? 'personal'
+          : brand.brandMode === 'community'
+            ? 'community'
+            : 'business',
       industryNiche: brand.industryNiche,
       total,
       pendingCount,

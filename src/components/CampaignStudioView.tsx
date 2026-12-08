@@ -42,6 +42,7 @@ import {
   exportJsonFile,
 } from '../lib/exporters';
 import {
+  isCommunityBrand,
   isPersonalBrand,
   type AdObjective,
   type AgentKey,
@@ -85,6 +86,12 @@ const PERSONAL_SAMPLE_GOALS = [
   'Seri konten 7 hari cerita di balik layar proyek kreatif terbaru + pelajaran praktis untuk pemilik bisnis',
   'Membangun otoritas founder lewat opini tren visual branding & kolaborasi UMKM tanpa hard-selling',
   'Cerita perjalanan membangun tim kreatif dan undangan diskusi / kolaborasi proyek bersama komunitas',
+];
+
+const COMMUNITY_SAMPLE_GOALS = [
+  'Publikasi agenda workshop & temu pelaku ekonomi kreatif daerah agar partisipasi anggota dan publik meningkat',
+  'Open call kolaborasi & rekrutmen anggota/relawan baru untuk program pemberdayaan kreatif kuartal ini',
+  'Seri sorotan karya pelaku lokal & rekap dampak kegiatan komunitas untuk membangun kebanggaan ekosistem',
 ];
 
 function parseReferenceUrls(raw: string): string[] {
@@ -811,6 +818,11 @@ export function CampaignStudioView({
                   Mode <strong className="font-semibold text-[#5EEAD4]">Personal Brand</strong> aktif untuk{' '}
                   <strong className="font-semibold text-[#F59E3F]">{activeBrand.brandName}</strong> — seluruh agen otomatis menulis dengan sudut pandang orang pertama (storytelling founder).
                 </>
+              ) : isCommunityBrand(activeBrand) ? (
+                <>
+                  Mode <strong className="font-semibold text-[#5EEAD4]">Komunitas / Organisasi</strong> aktif untuk{' '}
+                  <strong className="font-semibold text-[#F59E3F]">{activeBrand.brandName}</strong> — seluruh agen otomatis memakai suara kolektif yang inklusif untuk program, event &amp; kolaborasi ekosistem.
+                </>
               ) : (
                 <>
                   Masukkan satu tujuan kampanye. Orchestrator akan memicu Researcher → Copywriter → Performance Ads mewarisi Brand Brain{' '}
@@ -857,6 +869,8 @@ export function CampaignStudioView({
             <label htmlFor="campaign-goal-input" className="block text-sm font-semibold text-[#162A47] mb-1.5">
               {isPersonalBrand(activeBrand)
                 ? 'Tema Cerita / Tujuan Konten Personal'
+                : isCommunityBrand(activeBrand)
+                ? 'Agenda / Tujuan Publikasi Komunitas'
                 : 'Tujuan Kampanye (Campaign Goal)'}
             </label>
             <textarea
@@ -869,13 +883,20 @@ export function CampaignStudioView({
               placeholder={
                 isPersonalBrand(activeBrand)
                   ? 'Contoh: Seri cerita di balik layar proyek terbaru + pelajaran praktis membangun brand visual tanpa hard-selling...'
+                  : isCommunityBrand(activeBrand)
+                  ? 'Contoh: Publikasi agenda temu kreatif & workshop UMKM lokal agar lebih banyak pelaku ikut berkolaborasi...'
                   : 'Contoh: Launch promo akhir tahun diskon 35% + bonus travel kit untuk pembeli pertama...'
               }
               className="w-full px-3.5 py-2.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none leading-relaxed disabled:bg-[#F7F3EC]"
             />
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2">
               <span className="text-xs text-[#64748B]">Contoh cepat:</span>
-              {(isPersonalBrand(activeBrand) ? PERSONAL_SAMPLE_GOALS : SAMPLE_GOALS).map((sample) => (
+              {(isPersonalBrand(activeBrand)
+                ? PERSONAL_SAMPLE_GOALS
+                : isCommunityBrand(activeBrand)
+                ? COMMUNITY_SAMPLE_GOALS
+                : SAMPLE_GOALS
+              ).map((sample) => (
                 <button
                   key={sample}
                   type="button"

@@ -1,6 +1,6 @@
 export type OutputLanguage = 'id' | 'en';
 
-export type BrandMode = 'business' | 'personal';
+export type BrandMode = 'business' | 'personal' | 'community';
 
 export type PersonalPronoun = 'aku' | 'saya' | 'gua' | 'I';
 
@@ -315,6 +315,22 @@ export function getBrandVisualIdentity(brand?: BrandBrain): BrandVisualIdentity 
 
 export function isPersonalBrand(brand?: BrandBrain): boolean {
   return brand?.brandMode === 'personal';
+}
+
+export function isCommunityBrand(brand?: BrandBrain): boolean {
+  return brand?.brandMode === 'community';
+}
+
+export function resolveBrandMode(brand?: BrandBrain | { brandMode?: unknown }): BrandMode {
+  if (brand?.brandMode === 'personal') return 'personal';
+  if (brand?.brandMode === 'community') return 'community';
+  return 'business';
+}
+
+export function getBrandModeLabel(mode?: BrandMode): string {
+  if (mode === 'personal') return 'Personal';
+  if (mode === 'community') return 'Komunitas';
+  return 'Bisnis';
 }
 
 export function getPersonalBrandProfile(brand?: BrandBrain): PersonalBrandProfile {

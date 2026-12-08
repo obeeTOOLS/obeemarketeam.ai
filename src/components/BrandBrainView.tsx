@@ -17,6 +17,7 @@ import {
   Trash2,
   Upload,
   User,
+  Users,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from 'react';
@@ -37,7 +38,9 @@ import {
   getBrandVisualIdentity,
   getPersonalBrandProfile,
   getVisualFontOption,
+  isCommunityBrand,
   isPersonalBrand,
+  resolveBrandMode,
   sanitizeHexColor,
   VISUAL_FONT_OPTIONS,
   type BrandBrain,
@@ -269,9 +272,7 @@ export function BrandBrainView({
   const isCoreLocked = !isOwner;
   const initialPersonal = getPersonalBrandProfile(activeBrand);
   const [brandName, setBrandName] = useState(activeBrand.brandName);
-  const [brandMode, setBrandMode] = useState<BrandMode>(
-    isPersonalBrand(activeBrand) ? 'personal' : 'business'
-  );
+  const [brandMode, setBrandMode] = useState<BrandMode>(resolveBrandMode(activeBrand));
   const [personalRoleTitle, setPersonalRoleTitle] = useState(initialPersonal.roleTitle);
   const [personalPronoun, setPersonalPronoun] = useState<PersonalPronoun>(
     initialPersonal.pronoun
@@ -362,7 +363,7 @@ export function BrandBrainView({
   useEffect(() => {
     const personal = getPersonalBrandProfile(activeBrand);
     setBrandName(activeBrand.brandName);
-    setBrandMode(isPersonalBrand(activeBrand) ? 'personal' : 'business');
+    setBrandMode(resolveBrandMode(activeBrand));
     setPersonalRoleTitle(personal.roleTitle);
     setPersonalPronoun(personal.pronoun);
     setPersonalStoryPillarsText(personal.storyPillars.join('\n'));
@@ -419,7 +420,13 @@ export function BrandBrainView({
     const storyPillars = linesToArray(personalStoryPillarsText);
     return {
       id: activeBrand.id,
-      brandName: brandName.trim() || (brandMode === 'personal' ? 'Profil Personal' : 'Brand Tanpa Nama'),
+      brandName:
+        brandName.trim() ||
+        (brandMode === 'personal'
+          ? 'Profil Personal'
+          : brandMode === 'community'
+          ? 'Nama Komunitas'
+          : 'Brand Tanpa Nama'),
       brandMode,
       personalProfile:
         brandMode === 'personal'
@@ -519,7 +526,13 @@ export function BrandBrainView({
     setJustSaved(true);
     onNotify(
       isOwner
-        ? `Brand Brain${updated.brandMode === 'personal' ? ' (Mode Personal Brand)' : ''} "${updated.brandName}" disimpan dan aktif untuk semua agen & poster.`
+        ? `Brand Brain${
+            updated.brandMode === 'personal'
+              ? ' (Mode Personal Brand)'
+              : updated.brandMode === 'community'
+              ? ' (Mode Komunitas)'
+              : ''
+          } "${updated.brandName}" disimpan dan aktif untuk semua agen & poster.`
         : `Showcase Vault, Karakter & Visual Identity untuk "${updated.brandName}" berhasil disimpan.`
     );
     setTimeout(() => setJustSaved(false), 2500);
@@ -549,13 +562,13 @@ export function BrandBrainView({
       updatedAt: new Date().toISOString(),
     };
     onCreateBrand(newBrand);
-    onNotify('Profil Brand Brain baru dibuat. Pilih Mode Bisnis atau Mode Personal Brand di Bagian 01.');
+    onNotify('Profil Brand Brain baru dibuat. Pilih Mode Bisnis, Personal Brand, atau Komunitas di Bagian 01.');
   }
 
   function handleLoadPreset(preset: BrandBrain) {
     const personal = getPersonalBrandProfile(preset);
     setBrandName(preset.brandName);
-    setBrandMode(isPersonalBrand(preset) ? 'personal' : 'business');
+    setBrandMode(resolveBrandMode(preset));
     setPersonalRoleTitle(personal.roleTitle);
     setPersonalPronoun(personal.pronoun);
     setPersonalStoryPillarsText(personal.storyPillars.join('\n'));
@@ -627,7 +640,7 @@ export function BrandBrainView({
       const newBrand: BrandBrain = {
         id: `brand_${Date.now()}`,
         brandName: (result.brandName || result.docTitle || 'Brand dari Dokumen').slice(0, 120),
-        brandMode: 'business',
+        brandMode,
         industryNiche: result.industryNiche || '',
         productDetails: result.productDetails || '',
         usp: result.usp || '',
@@ -1351,6 +1364,7 @@ export function BrandBrainView({
             {brands.map((b) => {
               const active = b.id === activeBrand.id;
               const personal = isPersonalBrand(b);
+              const community = isCommunityBrand(b);
               return (
                 <button
                   key={b.id}
@@ -1365,6 +1379,11 @@ export function BrandBrainView({
                   {personal && (
                     <User
                       className={`w-3 h-3 shrink-0 ${active ? 'text-[#F59E3F]' : 'text-[#E87D1E]'}`}
+                    />
+                  )}
+                  {community && (
+                    <Users
+                      className={`w-3 h-3 shrink-0 ${active ? 'text-[#5EEAD4]' : 'text-[#1A7A62]'}`}
                     />
                   )}
                   <span>{b.brandName}</span>
@@ -1422,7 +1441,7 @@ export function BrandBrainView({
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="font-semibold text-[#162A47]">Jenis akun yang diekstrak:</span>
-            <div className="inline-flex p-0.5 bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg">
+            <div className="inline-flex flex-wrap p-0.5 bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg">
               <button
                 type="button"
                 disabled={isIngesting}
@@ -1447,7 +1466,20 @@ export function BrandBrainView({
                 }`}
               >
                 <User className="w-3.5 h-3.5" />
-                <span>Personal Brand (Founder)</span>
+                <span>Personal Brand</span>
+              </button>
+              <button
+                type="button"
+                disabled={isIngesting}
+                onClick={() => setIngestBrandMode('community')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-md transition-colors ${
+                  ingestBrandMode === 'community'
+                    ? 'bg-[#1A7A62] text-white'
+                    : 'text-[#475569] hover:text-[#162A47]'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>Komunitas / Organisasi</span>
               </button>
             </div>
           </div>
@@ -1457,6 +1489,8 @@ export function BrandBrainView({
               <label htmlFor="ingest-brand-url" className="block text-xs font-semibold text-[#475569] mb-1">
                 {ingestBrandMode === 'personal'
                   ? 'URL Profil Media Sosial Personal (mis. Instagram / LinkedIn / Website Pribadi)'
+                  : ingestBrandMode === 'community'
+                  ? 'URL Website atau Profil Media Sosial Komunitas / Organisasi'
                   : 'URL Website atau Profil Media Sosial Brand Utama'}
               </label>
               <input
@@ -1468,6 +1502,8 @@ export function BrandBrainView({
                 placeholder={
                   ingestBrandMode === 'personal'
                     ? 'https://www.instagram.com/lalumahendra/ atau https://linkedin.com/in/namaanda'
+                    : ingestBrandMode === 'community'
+                    ? 'https://www.instagram.com/gekrafsbatu/ atau website resmi organisasi'
                     : 'https://brandanda.com atau https://instagram.com/brandanda'
                 }
                 className="w-full h-10 px-3 text-sm text-[#162A47] bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-lg focus:bg-white focus:border-[#1A7A62] focus:outline-none"
@@ -1747,18 +1783,22 @@ export function BrandBrainView({
                   <h2 className="text-base font-bold text-[#162A47]">
                     {brandMode === 'personal'
                       ? '01. Identitas Personal Brand & Sudut Pandang Founder'
+                      : brandMode === 'community'
+                      ? '01. Identitas Komunitas / Organisasi & Misi Gerakan'
                       : '01. Identitas Merek & Proposisi Nilai'}
                   </h2>
                   <p className="text-xs text-[#64748B]">
                     {brandMode === 'personal'
                       ? 'Semua agen AI otomatis menulis dengan sudut pandang orang pertama (storytelling founder/kreator) tanpa nada hard-selling kaku.'
+                      : brandMode === 'community'
+                      ? 'Semua agen AI otomatis memakai suara kolektif ("Kami/Kita") yang inklusif, menonjolkan program, kolaborasi & dampak ekosistem tanpa nada jualan.'
                       : 'Detail produk dan USP menjadi landasan utama untuk sudut pandang iklan dan copywriting.'}
                   </p>
                 </div>
               </div>
 
-              {/* Account Mode Switcher: Business vs Personal Brand */}
-              <div className="inline-flex p-1 bg-[#FAF6F0] border border-[#DDD4C7] rounded-xl self-start sm:self-auto shrink-0">
+              {/* Account Mode Switcher: Business vs Personal vs Community */}
+              <div className="inline-flex flex-wrap p-1 bg-[#FAF6F0] border border-[#DDD4C7] rounded-xl self-start sm:self-auto shrink-0">
                 <button
                   type="button"
                   onClick={() => setBrandMode('business')}
@@ -1781,7 +1821,19 @@ export function BrandBrainView({
                   }`}
                 >
                   <User className="w-3.5 h-3.5" />
-                  <span>Mode Personal Brand</span>
+                  <span>Mode Personal</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBrandMode('community')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                    brandMode === 'community'
+                      ? 'bg-[#1A7A62] text-white shadow-xs'
+                      : 'text-[#475569] hover:text-[#162A47]'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>Mode Komunitas</span>
                 </button>
               </div>
             </div>
@@ -1789,7 +1841,11 @@ export function BrandBrainView({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <div>
                 <label htmlFor="bb-name" className="block text-sm font-medium text-[#162A47] mb-1.5">
-                  {brandMode === 'personal' ? 'Nama Personal / Akun' : 'Nama Brand'}
+                  {brandMode === 'personal'
+                    ? 'Nama Personal / Akun'
+                    : brandMode === 'community'
+                    ? 'Nama Komunitas / Organisasi'
+                    : 'Nama Brand'}
                 </label>
                 <input
                   id="bb-name"
@@ -1800,6 +1856,8 @@ export function BrandBrainView({
                   placeholder={
                     brandMode === 'personal'
                       ? 'Contoh: Lalu Mahendra'
+                      : brandMode === 'community'
+                      ? 'Contoh: Gekrafs Batu'
                       : 'Contoh: NusaSkin Lab'
                   }
                   className="w-full h-10 px-3.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
@@ -1808,7 +1866,11 @@ export function BrandBrainView({
 
               <div>
                 <label htmlFor="bb-niche" className="block text-sm font-medium text-[#162A47] mb-1.5">
-                  {brandMode === 'personal' ? 'Bidang Keahlian / Niche Personal' : 'Industri / Niche'}
+                  {brandMode === 'personal'
+                    ? 'Bidang Keahlian / Niche Personal'
+                    : brandMode === 'community'
+                    ? 'Bidang Gerakan / Ekosistem'
+                    : 'Industri / Niche'}
                 </label>
                 <input
                   id="bb-niche"
@@ -1819,6 +1881,8 @@ export function BrandBrainView({
                   placeholder={
                     brandMode === 'personal'
                       ? 'Contoh: Creative Direction, Fotografi Komersial & Ekosistem UMKM'
+                      : brandMode === 'community'
+                      ? 'Contoh: Ekonomi Kreatif, Event & Pemberdayaan Pelaku Lokal'
                       : 'Contoh: Skincare Barrier Repair Lokal (DTC)'
                   }
                   className="w-full h-10 px-3.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
@@ -1943,10 +2007,26 @@ export function BrandBrainView({
               </div>
             )}
 
+            {brandMode === 'community' && (
+              <div className="p-4 bg-[#F0FBF7] border border-[#1A7A62]/40 rounded-xl flex items-start gap-2.5">
+                <Users className="w-4 h-4 text-[#1A7A62] shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="text-sm font-bold text-[#162A47]">
+                    Mode Komunitas / Organisasi Aktif
+                  </h3>
+                  <p className="text-xs text-[#334155] mt-0.5 leading-relaxed">
+                    Seluruh agen AI otomatis beralih ke suara kolektif yang hangat &amp; inklusif (<strong>&ldquo;Kami / Kita&rdquo;</strong>), memprioritaskan <strong>program, agenda event, sorotan anggota/pelaku lokal, kolaborasi &amp; dampak nyata</strong>, serta memakai CTA partisipasi (daftar, hadir, gabung, kolaborasi) tanpa bahasa jualan komersial.
+                  </p>
+                </div>
+              </div>
+            )}
+
             <div>
               <label htmlFor="bb-product" className="block text-sm font-medium text-[#162A47] mb-1.5">
                 {brandMode === 'personal'
                   ? 'Keahlian, Karya & Pengalaman Utama yang Dibagikan'
+                  : brandMode === 'community'
+                  ? 'Program, Agenda & Kegiatan Utama Komunitas'
                   : 'Detail Produk / Layanan & Harga'}
               </label>
               <textarea
@@ -1958,6 +2038,8 @@ export function BrandBrainView({
                 placeholder={
                   brandMode === 'personal'
                     ? 'Jelaskan latar belakang Anda, proyek/karya yang biasa dikerjakan, topik yang Anda kuasai, serta nilai yang ingin dibagikan ke audiens...'
+                    : brandMode === 'community'
+                    ? 'Jelaskan program kerja, agenda rutin, workshop, festival/event, subsektor binaan, atau layanan dukungan anggota yang dijalankan organisasi...'
                     : 'Jelaskan fitur utama, kemasan/paket, sertifikasi, kisaran harga, dan manfaat utama...'
                 }
                 className="w-full px-3.5 py-2.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none leading-relaxed"
@@ -1968,6 +2050,8 @@ export function BrandBrainView({
               <label htmlFor="bb-usp" className="block text-sm font-medium text-[#162A47] mb-1.5">
                 {brandMode === 'personal'
                   ? 'Sudut Pandang Unik / Personal Positioning'
+                  : brandMode === 'community'
+                  ? 'Misi Bersama, Dampak & Nilai Ekosistem'
                   : 'Unique Selling Proposition (USP)'}
               </label>
               <textarea
@@ -1979,6 +2063,8 @@ export function BrandBrainView({
                 placeholder={
                   brandMode === 'personal'
                     ? 'Apa ciri khas pemikiran, pengalaman lapangan, atau sudut pandang Anda yang membuat audiens percaya dan ingin mengikuti?'
+                    : brandMode === 'community'
+                    ? 'Apa visi bersama, kekuatan jejaring, atau dampak nyata yang membuat anggota, mitra, dan masyarakat bangga bergabung?'
                     : 'Apa keunggulan paling nyata yang membedakan produk Anda dari kompetitor?'
                 }
                 className="w-full px-3.5 py-2.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none leading-relaxed"
@@ -2112,10 +2198,14 @@ export function BrandBrainView({
               <span aria-hidden="true" className="w-7 h-1.5 rounded-full bg-[#E87D1E]" />
               <div>
                 <h2 className="text-base font-bold text-[#162A47]">
-                  02. Target Audiens & Peta Kompetitor
+                  {brandMode === 'community'
+                    ? '02. Anggota, Mitra & Ekosistem Rujukan'
+                    : '02. Target Audiens & Peta Kompetitor'}
                 </h2>
                 <p className="text-xs text-[#64748B]">
-                  Dipakai langsung oleh Market Researcher & Performance Ads Specialist untuk menyusun persona dan targeting.
+                  {brandMode === 'community'
+                    ? 'Dipakai langsung oleh seluruh agen AI untuk menyusun pesan yang relevan bagi anggota, kolaborator, dan masyarakat sasaran.'
+                    : 'Dipakai langsung oleh Market Researcher & Performance Ads Specialist untuk menyusun persona dan targeting.'}
                 </p>
               </div>
             </div>
@@ -2123,21 +2213,29 @@ export function BrandBrainView({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <div>
                 <label htmlFor="bb-demo" className="block text-sm font-medium text-[#162A47] mb-1.5">
-                  Demografi Audiens
+                  {brandMode === 'community'
+                    ? 'Profil Anggota, Pelaku & Masyarakat Sasaran'
+                    : 'Demografi Audiens'}
                 </label>
                 <textarea
                   id="bb-demo"
                   rows={2}
                   value={demographics}
                   onChange={(e) => setDemographics(e.target.value)}
-                  placeholder="Usia, lokasi, profesi, segmen ekonomi..."
+                  placeholder={
+                    brandMode === 'community'
+                      ? 'Wilayah, rentang usia, subsektor pelaku kreatif/UMKM, pelajar, atau mitra potensial...'
+                      : 'Usia, lokasi, profesi, segmen ekonomi...'
+                  }
                   className="w-full px-3.5 py-2.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
                 />
               </div>
 
               <div>
                 <label htmlFor="bb-psycho" className="block text-sm font-medium text-[#162A47] mb-1.5">
-                  Psikografi & Kebiasaan Belanja
+                  {brandMode === 'community'
+                    ? 'Nilai, Motivasi & Minat Partisipasi'
+                    : 'Psikografi & Kebiasaan Belanja'}
                 </label>
                 <textarea
                   id="bb-psycho"
@@ -2153,7 +2251,9 @@ export function BrandBrainView({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <div>
                 <label htmlFor="bb-pains" className="block text-sm font-medium text-[#162A47] mb-1.5">
-                  Core Pain Points (1 poin per baris)
+                  {brandMode === 'community'
+                    ? 'Tantangan Utama Anggota / Ekosistem (1 poin per baris)'
+                    : 'Core Pain Points (1 poin per baris)'}
                 </label>
                 <textarea
                   id="bb-pains"
@@ -2167,14 +2267,20 @@ export function BrandBrainView({
 
               <div>
                 <label htmlFor="bb-comp" className="block text-sm font-medium text-[#162A47] mb-1.5">
-                  Kompetitor Utama (pisahkan dengan koma)
+                  {brandMode === 'community'
+                    ? 'Organisasi / Ekosistem Rujukan & Mitra Sejajar (pisahkan koma)'
+                    : 'Kompetitor Utama (pisahkan dengan koma)'}
                 </label>
                 <textarea
                   id="bb-comp"
                   rows={4}
                   value={competitorsText}
                   onChange={(e) => setCompetitorsText(e.target.value)}
-                  placeholder="Kompetitor A, Kompetitor B, https://kompetitor.com"
+                  placeholder={
+                    brandMode === 'community'
+                      ? 'Contoh: Gekrafs Pusat, Komunitas Kreatif Kota Lain, Forum UMKM Daerah'
+                      : 'Kompetitor A, Kompetitor B, https://kompetitor.com'
+                  }
                   className="w-full px-3.5 py-2.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none leading-relaxed"
                 />
               </div>

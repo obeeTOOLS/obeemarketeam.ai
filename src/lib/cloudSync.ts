@@ -198,7 +198,11 @@ function buildBrandPayload(
     updatedAt: serverTimestamp(),
   };
 
-  if (brand.brandMode === 'personal' || brand.brandMode === 'business') {
+  if (
+    brand.brandMode === 'personal' ||
+    brand.brandMode === 'community' ||
+    brand.brandMode === 'business'
+  ) {
     payload.brandMode = brand.brandMode;
   }
   if (brand.personalProfile) {
@@ -1278,7 +1282,12 @@ export function subscribeCloudWorkspace(
           list.push({
             id: String(d.id || docSnap.id),
             brandName: String(d.brandName || 'Brand'),
-            brandMode: d.brandMode === 'personal' ? 'personal' : 'business',
+            brandMode:
+              d.brandMode === 'personal'
+                ? 'personal'
+                : d.brandMode === 'community'
+                  ? 'community'
+                  : 'business',
             personalProfile: d.personalProfile,
             showcaseProjects: Array.isArray(d.showcaseProjects) ? d.showcaseProjects : undefined,
             characterAssets: Array.isArray(d.characterAssets) ? d.characterAssets : undefined,

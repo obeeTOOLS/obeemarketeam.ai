@@ -112,7 +112,11 @@ export function ProgressDashboardPanel({
               {brands.map((b) => (
                 <option key={b.id} value={b.brandName}>
                   {b.brandName}
-                  {b.brandMode === 'personal' ? ' · Personal' : ''}
+                  {b.brandMode === 'personal'
+                    ? ' · Personal'
+                    : b.brandMode === 'community'
+                    ? ' · Komunitas'
+                    : ''}
                 </option>
               ))}
             </select>
@@ -482,7 +486,11 @@ export function ProgressDashboardPanel({
                   <td className="py-3 px-4">
                     <div className="font-bold text-[#162A47]">{row.brandName}</div>
                     <div className="text-[11px] text-[#64748B] truncate max-w-[220px]">
-                      {row.brandMode === 'personal' ? 'Personal Brand · ' : ''}
+                      {row.brandMode === 'personal'
+                        ? 'Personal Brand · '
+                        : row.brandMode === 'community'
+                        ? 'Komunitas · '
+                        : ''}
                       {row.industryNiche}
                     </div>
                   </td>

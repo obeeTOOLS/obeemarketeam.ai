@@ -1,5 +1,6 @@
 import {
   getPersonalBrandProfile,
+  isCommunityBrand,
   isPersonalBrand,
   type AgentKey,
   type BrandBrain,
@@ -71,22 +72,29 @@ export function formatBrandBrainContext(brand: BrandBrain): string {
   const competitors = Array.isArray(brand.competitors) ? brand.competitors : [];
 
   const personalMode = isPersonalBrand(brand);
+  const communityMode = isCommunityBrand(brand);
   const personal = personalMode ? getPersonalBrandProfile(brand) : null;
+
+  const accountModeLabel = personalMode
+    ? 'PERSONAL BRAND (FOUNDER / CREATOR FIRST-PERSON POV)'
+    : communityMode
+      ? 'COMMUNITY / ORGANIZATION / ASSOCIATION BRAND (COLLECTIVE ECOSYSTEM VOICE)'
+      : 'BUSINESS / COMPANY BRAND';
 
   const baseLines = [
     '=== BRAND BRAIN (MANDATORY CONTEXT — INHERIT STRICTLY) ===',
-    `Account Mode: ${personalMode ? 'PERSONAL BRAND (FOUNDER / CREATOR FIRST-PERSON POV)' : 'BUSINESS / COMPANY BRAND'}`,
-    `${personalMode ? 'Personal Name / Account' : 'Brand Name'}: ${brand.brandName}`,
-    `Industry / Niche: ${brand.industryNiche ?? ''}`,
-    `${personalMode ? 'Expertise, Work & Experience' : 'Product / Service Details'}: ${brand.productDetails ?? ''}`,
-    `${personalMode ? 'Personal Positioning / Unique POV' : 'Unique Selling Proposition (USP)'}: ${brand.usp ?? ''}`,
-    `Target Demographics: ${demographics}`,
-    `Target Psychographics: ${psychographics}`,
-    `Core Pain Points: ${corePainPoints.join(' | ')}`,
+    `Account Mode: ${accountModeLabel}`,
+    `${personalMode ? 'Personal Name / Account' : communityMode ? 'Community / Organization Name' : 'Brand Name'}: ${brand.brandName}`,
+    `${communityMode ? 'Movement / Ecosystem Focus' : 'Industry / Niche'}: ${brand.industryNiche ?? ''}`,
+    `${personalMode ? 'Expertise, Work & Experience' : communityMode ? 'Core Programs, Events & Initiatives' : 'Product / Service Details'}: ${brand.productDetails ?? ''}`,
+    `${personalMode ? 'Personal Positioning / Unique POV' : communityMode ? 'Shared Mission, Collective Impact & Value' : 'Unique Selling Proposition (USP)'}: ${brand.usp ?? ''}`,
+    `${communityMode ? 'Members, Partners & Public Demographics' : 'Target Demographics'}: ${demographics}`,
+    `${communityMode ? 'Community Culture & Psychographics' : 'Target Psychographics'}: ${psychographics}`,
+    `${communityMode ? 'Community Needs, Aspirations & Challenges' : 'Core Pain Points'}: ${corePainPoints.join(' | ')}`,
     `Tone of Voice Style: ${toneStyle}`,
     `Style Guidelines (Do Use): ${doUse.join(' | ')}`,
     `Forbidden / Taboo Words (NEVER USE): ${avoidWords.join(' | ')}`,
-    `${personalMode ? 'Peers / Industry Benchmarks' : 'Key Competitors'}: ${competitors.join(', ')}`,
+    `${personalMode ? 'Peers / Industry Benchmarks' : communityMode ? 'Reference Ecosystems / Partner Organizations' : 'Key Competitors'}: ${competitors.join(', ')}`,
   ];
 
   if (personalMode && personal) {
@@ -107,6 +115,21 @@ export function formatBrandBrainContext(brand: BrandBrain): string {
       '- Follow the 40/30/20/10 balance: 40% Behind-the-Scenes & Process Breakdown, 30% Practical Opinions/Industry POV, 20% Founder Journey & Community, 10% Soft-Mention to affiliated work/business.',
       '- For Paid Ads / Landing Pages / Emails in Personal Brand mode: write in authentic founder-letter / talking-head creator POV ("Aku sering lihat...", "Minggu lalu di lokasi...") focused on trust, consultation, or collaboration rather than loud discount banners.',
       '=== END PERSONAL BRAND VOICE OVERRIDE ==='
+    );
+  }
+
+  if (communityMode) {
+    baseLines.push(
+      '',
+      '=== COMMUNITY / ORGANIZATION VOICE OVERRIDE (STRICTLY ENFORCE) ===',
+      'COLLECTIVE IDENTITY & TONE:',
+      '- Speak with a warm, inclusive, collaborative collective voice ("Kami", "Kita", "Sobat", or the community\'s signature greeting) representing a shared movement, association, or local ecosystem.',
+      '- NEVER write hard-selling commercial copy, discount promos ("diskon 50%", "beli sekarang", "stok terbatas"), or transactional product-sales pitches unless explicitly requested for a specific fundraising/merchandise agenda.',
+      'COMMUNITY CONTENT PILLARS & GOALS:',
+      '- Spotlight programs, workshops, public events, local figures/members, partner collaborations, policy/ecosystem news, and real community impact.',
+      '- Replace commercial "Conversion / Sales" CTAs with community participation CTAs: daftar kegiatan, hadir di acara, gabung keanggotaan, kolaborasi lintas komunitas, tag pelaku/anggota lokal, atau simpan & bagikan informasi bermanfaat.',
+      '- For Campaign Briefs, Paid Promotion, Landing Pages, or Broadcasts: frame them around Event Registration, Community Participation, Ecosystem Synergy, and Member Recruitment—not retail selling.',
+      '=== END COMMUNITY / ORGANIZATION VOICE OVERRIDE ==='
     );
   }
 

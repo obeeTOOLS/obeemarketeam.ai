@@ -60,9 +60,10 @@ import {
   extractScheduledTimeFromString,
   formatScheduledCountdown,
   formatVideoDuration,
+  getBrandModeLabel,
   getBrandVisualIdentity,
-  isPersonalBrand,
   normalizeScheduledTime,
+  resolveBrandMode,
   resolveVideoPublishTargets,
   type ApprovalState,
   type BrandBrain,
@@ -300,7 +301,7 @@ export function ContentQueueView({
         updatedAt: new Date().toISOString(),
       });
       onNotify(
-        `Caption IG dirapikan sesuai Brand Brain "${targetBrand.brandName}" (${isPersonalBrand(targetBrand) ? 'Personal' : 'Bisnis/Komunitas'}) + sinyal pertumbuhan akun.`
+        `Caption IG dirapikan sesuai Brand Brain "${targetBrand.brandName}" (${getBrandModeLabel(resolveBrandMode(targetBrand))}) + sinyal pertumbuhan akun.`
       );
     } catch (err) {
       onNotify(
@@ -2396,7 +2397,7 @@ export function ContentQueueView({
                         className="px-1.5 py-0.5 text-[10px] font-semibold text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] rounded"
                       >
                         Brand: {selectedItemBrand.brandName} ·{' '}
-                        {isPersonalBrand(selectedItemBrand) ? 'Personal' : 'Bisnis'}
+                        {getBrandModeLabel(resolveBrandMode(selectedItemBrand))}
                       </span>
                       {hasSlideDraftMarkers && (
                         <span className="px-1.5 py-0.5 text-[10px] font-semibold text-[#B45309] bg-[#FFF7ED] border border-[#FED7AA] rounded">

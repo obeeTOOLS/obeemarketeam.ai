@@ -1549,7 +1549,12 @@ export function createApiApp(): Express {
       const validBrandUrl = rawUrl ? sanitizePublicUrl(rawUrl) : null;
       const cleanedSnippet =
         typeof socialSnippet === 'string' ? socialSnippet.trim().slice(0, 6000) : '';
-      const normalizedBrandMode = brandMode === 'personal' ? 'personal' : 'business';
+      const normalizedBrandMode =
+        brandMode === 'personal'
+          ? 'personal'
+          : brandMode === 'community'
+            ? 'community'
+            : 'business';
 
       if (rawUrl && !validBrandUrl) {
         res.status(400).json({
@@ -1619,7 +1624,12 @@ export function createApiApp(): Express {
           ? (categoryHint as BrandKnowledgeDocCategory | 'auto')
           : 'auto';
 
-      const normalizedBrandMode = brandMode === 'personal' ? 'personal' : 'business';
+      const normalizedBrandMode =
+        brandMode === 'personal'
+          ? 'personal'
+          : brandMode === 'community'
+            ? 'community'
+            : 'business';
       const cleanedText =
         typeof documentText === 'string' ? documentText.trim().slice(0, 25_000) : '';
 

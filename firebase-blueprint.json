@@ -74,7 +74,7 @@
         },
         "brandMode": {
           "type": "string",
-          "enum": ["business", "personal"]
+          "enum": ["business", "personal", "community"]
         },
         "personalProfile": {
           "type": "object"

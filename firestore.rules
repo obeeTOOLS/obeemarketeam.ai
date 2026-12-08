@@ -277,7 +277,7 @@ service cloud.firestore {
         && isValidId(data.ownerId)
         && data.ownerId == userId
         && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 120
-        && (!('brandMode' in data) || data.brandMode in ['business', 'personal'])
+        && (!('brandMode' in data) || data.brandMode in ['business', 'personal', 'community'])
         && isOptionalMap(data, 'personalProfile')
         && isOptionalBoundedList(data, 'showcaseProjects', 25)
         && isOptionalBoundedList(data, 'characterAssets', 8)

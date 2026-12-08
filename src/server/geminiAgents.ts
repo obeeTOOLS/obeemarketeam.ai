@@ -2,6 +2,7 @@ import { GoogleGenAI, ThinkingLevel, type Schema } from '@google/genai';
 import {
   DEFAULT_BRAND_VISUAL_IDENTITY,
   getBrandVisualIdentity,
+  isCommunityBrand,
   isPersonalBrand,
   sanitizeHexColor,
   type AbTestRecommendation,
@@ -1414,6 +1415,7 @@ export async function runOrganicRehooksFromAnalysis(params: {
   language: OutputLanguage;
 }): Promise<OrganicRehookOutput> {
   const personalMode = isPersonalBrand(params.brand);
+  const communityMode = isCommunityBrand(params.brand);
   const systemInstruction = [
     buildSystemInstruction('copywriter', params.brand, params.language),
     '',
@@ -1427,7 +1429,9 @@ export async function runOrganicRehooksFromAnalysis(params: {
     '- Include concise inline production cues in square brackets such as `[VISUAL: ...]` or `[B-ROLL: ...]` or `[TEKS LAYAR: ...]` so the creator can shoot and read cleanly in Teleprompter + Shot List mode.',
     personalMode
       ? '- CRITICAL: Keep authentic first-person creator voice from Brand Brain (use the exact pronoun configured in Brand Brain; zero corporate hard-selling).'
-      : '- Keep the exact Brand Brain tone of voice and strictly avoid all taboo/avoidWords.',
+      : communityMode
+        ? '- CRITICAL: Keep warm, inclusive collective community/organization voice ("Kami/Kita") celebrating members, programs, and public impact — zero hard-selling sales pitch.'
+        : '- Keep the exact Brand Brain tone of voice and strictly avoid all taboo/avoidWords.',
     `- Write ALL fields strictly in ${languageLabel(params.language)}.`,
   ].join('\n');
 
@@ -1568,6 +1572,7 @@ export async function runBrandBrainUrlIngest(params: {
   const brandUrl = params.brandUrl?.trim() || '';
   const socialSnippet = params.socialSnippet?.trim() || '';
   const isPersonalIngest = params.brandMode === 'personal';
+  const isCommunityIngest = params.brandMode === 'community';
   const socialMatch = brandUrl ? detectSocialProfile(brandUrl) : null;
   const competitorEntries = params.competitorUrls.slice(0, 8).map((url) => ({
     url,
@@ -1709,11 +1714,15 @@ export async function runBrandBrainUrlIngest(params: {
   const systemInstruction = [
     isPersonalIngest
       ? 'You are a Senior Personal Brand Strategist extracting a structured Personal Brand Brain (Founder / Creator Knowledge Base) from public profile intelligence and/or real Bio & Caption samples provided by the account owner.'
-      : 'You are a Senior Brand Strategist extracting a structured Brand Brain Knowledge Base from website intelligence, public social media research, multi-competitor benchmarks, and/or real Bio & Caption samples provided by the brand owner.',
+      : isCommunityIngest
+        ? 'You are a Senior Community & Ecosystem Brand Strategist extracting a structured Community / Organization Brand Brain from public profile intelligence and/or real Bio & Caption samples provided by the organization.'
+        : 'You are a Senior Brand Strategist extracting a structured Brand Brain Knowledge Base from website intelligence, public social media research, multi-competitor benchmarks, and/or real Bio & Caption samples provided by the brand owner.',
     `Write all natural-language values in ${languageLabel(params.language)}.`,
     isPersonalIngest
       ? 'PERSONAL BRAND MODE RULES: Frame "productDetails" as the person\'s core expertise, body of work, projects, and value they share; frame "usp" as their distinct founder/creator perspective & credibility; frame "toneOfVoice.style" in warm first-person storytelling ("aku/saya") avoiding corporate promo clichés; include pushy sales phrases in "toneOfVoice.avoidWords".'
-      : '',
+      : isCommunityIngest
+        ? 'COMMUNITY / ORGANIZATION MODE RULES: Frame "productDetails" as the community\'s core programs, events, initiatives, and collaborative activities; frame "usp" as the shared mission, ecosystem synergy, and collective impact; frame "toneOfVoice.style" as warm, inclusive, collaborative ("Kami/Kita/Sobat") without hard-selling; include pushy retail promo phrases in "toneOfVoice.avoidWords".'
+        : '',
     'When USER-PROVIDED BIO / SAMPLE CAPTIONS / PRODUCT INFO are present, treat them as 100% absolute ground truth for exact industryNiche, productDetails, USP, Tone of Voice, and customer pain points. Anchor ALL competitor differentiation strictly to that real product category.',
     'STRICT ANTI-HALLUCINATION RULE: If the brand URL is an Instagram/TikTok/Facebook profile AND verified public product data was NOT found AND the user did not provide Bio/Product Info, DO NOT pretend you know their exact product with false confidence! Start "extractionNotes" with "[DATA MEDIA SOSIAL TERBATAS — LENGKAPI BIO/INFO PRODUK]" and explicitly inform the user that Instagram/social login walls blocked reading the bio, so they should paste 1-2 sentences of Bio/product info and re-extract.',
     'When MULTIPLE COMPETITORS are provided: (1) include EVERY provided competitor (clean brand name or @handle) in the "competitors" array, (2) craft a sharp, genuinely differentiated "usp" and "toneOfVoice" that explicitly separates this brand from those competitors so it does not sound generic or identical to them, and (3) briefly summarize the key competitive differentiation angle in "extractionNotes".',
@@ -1809,6 +1818,7 @@ export async function runGuardrailAudit(params: {
   language: OutputLanguage;
 }): Promise<GuardrailCheckOutput> {
   const personalMode = isPersonalBrand(params.brand);
+  const communityMode = isCommunityBrand(params.brand);
   const systemInstruction = [
     'You are a Brand Compliance & Paid Ad Policy Guardrail Auditor (Meta Ads Policy, Google Ads Policy, Indonesian BPOM/consumer claim ethics, and Brand Voice enforcement).',
     formatBrandBrainContext(params.brand),
@@ -1818,7 +1828,9 @@ export async function runGuardrailAudit(params: {
     '2. Ad Policy Risk: Flag exaggerated guarantees ("100% pasti", "sembuh seketika"), before-after unrealistic claims, personal-attribute callouts that violate Meta Ads Policy, or misleading urgency.',
     personalMode
       ? '3. Personal Brand Authenticity: Flag stiff corporate phrasing ("kami hadirkan", "solusi terbaik kami") or pushy hard-selling hype that breaks first-person founder storytelling authenticity; ensure safeRewrite reads naturally in the configured first-person pronoun.'
-      : '3. Brand Voice & Clarity: Ensure tone strictly matches Brand Brain style and guidelines.',
+      : communityMode
+        ? '3. Community / Organization Authenticity: Flag pushy commercial hard-selling ("beli sekarang", "diskon terbatas", retail promo tone) that clashes with a collaborative community/organization voice; ensure safeRewrite sounds warm, inclusive, and participation-oriented.'
+        : '3. Brand Voice & Clarity: Ensure tone strictly matches Brand Brain style and guidelines.',
     '4. Verdict: "Pass" if zero High/Medium issues, "Warning" if Medium/Low issues exist, "Fail" if any Forbidden Word or High Ad Policy violation exists.',
     '5. Always provide a complete, natural, persuasive safeRewrite preserving the conversion power while resolving every single flagged issue.',
     `Write all explanations and safeRewrite in ${languageLabel(params.language)}.`,
@@ -1927,7 +1939,8 @@ export async function runContentCalendarGenerator(params: {
     params.channels.length > 0 ? params.channels.slice(0, 6) : ['Instagram', 'TikTok', 'Email'];
   const datePlan = buildCalendarDateSequence(params.startDate, safeSlots);
   const personalMode = isPersonalBrand(params.brand);
-  const pillarPlan = assignCalendarPillars(safeSlots, personalMode);
+  const communityMode = isCommunityBrand(params.brand);
+  const pillarPlan = assignCalendarPillars(safeSlots, personalMode || communityMode);
 
   const evidencePack = await buildContentEvidencePack({
     brand: params.brand,
@@ -1949,16 +1962,22 @@ export async function runContentCalendarGenerator(params: {
   const systemInstruction = [
     personalMode
       ? 'You are a Senior Personal Brand Content Director orchestrating a 30-day authentic Founder / Creator multi-channel content calendar.'
-      : 'You are a Senior Social Media & Content Calendar Director orchestrating a 30-day autonomous multi-channel marketing calendar.',
+      : communityMode
+        ? 'You are a Senior Community & Ecosystem Content Director orchestrating a 30-day collaborative Organization / Community multi-channel content calendar.'
+        : 'You are a Senior Social Media & Content Calendar Director orchestrating a 30-day autonomous multi-channel marketing calendar.',
     formatBrandBrainContext(params.brand),
     '',
     'CALENDAR RULES:',
     personalMode
       ? '1. Follow the assigned pillar for each slot with authentic Personal Brand framing: Awareness (Behind-the-Scenes & Field Stories), Engagement (Candid Industry Opinions & Practical Tips), Social Proof (Founder Journey, Client Wins & Community Collaborations), and Conversion (Subtle Soft-Mention / Invitation to collaborate or explore affiliated work).'
-      : '1. Follow the assigned pillar for each slot cleanly across Awareness, Engagement, Social Proof, and Conversion.',
+      : communityMode
+        ? '1. Follow the assigned pillar for each slot with Community / Organization framing: Awareness (Program Highlights, Local Ecosystem News & Public Education), Engagement (Member Discussion, Polls, Local Pride & Collaborative Q&A), Social Proof (Member Spotlights, Event Recaps, Partner Synergy & Real Impact Stories), and Conversion (Event Registration, Open Call, Collaboration Invitation, or Membership Onboarding — ZERO hard-selling retail promos).'
+        : '1. Follow the assigned pillar for each slot cleanly across Awareness, Engagement, Social Proof, and Conversion.',
     personalMode
       ? '2. Specify human-first formats (e.g., Candid BTS Photo + Story Caption, Talking-Head Reels 30s, Minimalist Carousel 5 Slide, LinkedIn Founder Reflection). Prefer real candid photos/video cues over salesy promo posters.'
-      : '2. Specify concrete formats per channel (e.g., Reels 30s, Carousel 6 Slide, TikTok Storytime, Broadcast Email, SEO Blog Teaser).',
+      : communityMode
+        ? '2. Specify community-first formats (e.g., Event Recap Carousel 6 Slide, Member Spotlight Photo, Reels Liputan Kegiatan 30s, Undangan Agenda/Workshop, Info Ekosistem). Prefer documentary & collaborative visuals over commercial ads.'
+        : '2. Specify concrete formats per channel (e.g., Reels 30s, Carousel 6 Slide, TikTok Storytime, Broadcast Email, SEO Blog Teaser).',
     '3. Every slot must have a sharp, non-generic hook, a ready-to-publish captionBody (crisp 2-3 punchy paragraphs, ~60-100 words, zero fluff), a clear CTA, and a practical visualCue.',
     '4. Strictly obey all Brand Brain tone rules and NEVER use any Forbidden / Taboo words.',
     `5. Write all natural-language fields in ${languageLabel(params.language)}.`,
@@ -2145,16 +2164,21 @@ export async function runVisualIdentityRecommendations(params: {
   language: OutputLanguage;
 }): Promise<VisualIdentityRecommendationsResult> {
   const personalMode = isPersonalBrand(params.brand);
+  const communityMode = isCommunityBrand(params.brand);
   const systemInstruction = [
     personalMode
       ? 'You are a Senior Creative Director designing understated, high-trust Personal Brand Visual Identity Guidelines for a founder/creator (ideal for editorial quote carousels, minimal story notes, and clean overlays that complement real photography rather than loud promo ads).'
-      : 'You are a Senior Creative Director & Brand Identity Designer crafting ready-to-use Visual Identity Guidelines for new or rebranding social media accounts.',
+      : communityMode
+        ? 'You are a Senior Creative Director designing vibrant, civic-minded, inclusive Visual Identity Guidelines for a Community / Organization / Association (ideal for event posters, program carousels, member spotlights, and documentary photo overlays).'
+        : 'You are a Senior Creative Director & Brand Identity Designer crafting ready-to-use Visual Identity Guidelines for new or rebranding social media accounts.',
     formatBrandBrainContext(params.brand),
     '',
     'DESIGN RULES:',
     personalMode
       ? '1. Propose exactly 3 distinct, refined personal-brand visual directions tailored to this founder/creator:\n   - Option 1: Editorial Thought Leader (clean warm neutral or deep charcoal/navy with refined serif/sans)\n   - Option 2: Warm Authentic Journal (approachable lifestyle/studio warmth, minimal frame)\n   - Option 3: Modern Creative Director (confident high-contrast signature accent for key insight slides)'
-      : '1. Propose exactly 3 distinct, cohesive visual identity concepts tailored specifically to this brand niche, audience psychology, USP, and tone of voice:\n   - Option 1: Category Authority / Trustworthy Signature\n   - Option 2: Warm Editorial / Distinctive Lifestyle\n   - Option 3: High-Impact Scroll-Stopper / Bold Campaign',
+      : communityMode
+        ? '1. Propose exactly 3 distinct, cohesive community/organization visual directions tailored to this movement and ecosystem:\n   - Option 1: Civic & Ecosystem Authority (trusted deep navy/teal with crisp vibrant accent for official announcements & programs)\n   - Option 2: Warm Local Collective (approachable cultural/editorial warmth ideal for member spotlights & documentary photo stories)\n   - Option 3: Festival & Youth Energy (bold, high-legibility event poster hierarchy for workshops, collaborations & public calls)'
+        : '1. Propose exactly 3 distinct, cohesive visual identity concepts tailored specifically to this brand niche, audience psychology, USP, and tone of voice:\n   - Option 1: Category Authority / Trustworthy Signature\n   - Option 2: Warm Editorial / Distinctive Lifestyle\n   - Option 3: High-Impact Scroll-Stopper / Bold Campaign',
     '2. Every option MUST have high visual contrast between primaryColor/secondaryColor and textColor so social media posters are crisp and readable.',
     '3. Return exact 6-digit uppercase HEX colors (#RRGGBB), valid fontStyle ("modern-sans" | "editorial-serif" | "bold-promo"), and valid layoutStyle ("editorial-card" | "minimal-frame" | "bold-split").',
     '4. Avoid generic rainbow palettes; curate agency-grade color harmony.',
@@ -2211,6 +2235,7 @@ export async function runCarouselCopyOptimizer(params: {
 }): Promise<{ slides: CarouselSlideDraft[] }> {
   const safeCount = Math.max(3, Math.min(8, Math.round(params.slideCount || 5)));
   const personalMode = isPersonalBrand(params.brand);
+  const communityMode = isCommunityBrand(params.brand);
   const systemInstruction = [
     buildSystemInstruction('copywriter', params.brand, params.language),
     '',
@@ -2222,7 +2247,9 @@ export async function runCarouselCopyOptimizer(params: {
     '- NEVER prefix body text with "Slide 1:", "Slide 2:", "HOOK:", or "[B-ROLL: ...]". Write clean, publication-ready visual slide copy only.',
     personalMode
       ? '- Maintain authentic first-person creator voice from Brand Brain (zero robotic corporate hype).'
-      : '- Strictly respect Brand Brain tone and avoidWords.',
+      : communityMode
+        ? '- Maintain warm, inclusive collective community/organization voice ("Kami/Kita") focused on shared impact and participation (zero pushy retail sales pitch).'
+        : '- Strictly respect Brand Brain tone and avoidWords.',
     `- Write ALL slide text in ${languageLabel(params.language)}.`,
   ].join('\n');
 
@@ -2445,6 +2472,12 @@ export async function runInstagramCaptionPolisher(params: {
   language: OutputLanguage;
 }): Promise<{ caption: string }> {
   const personalMode = isPersonalBrand(params.brand);
+  const communityMode = isCommunityBrand(params.brand);
+  const modePromptLabel = personalMode
+    ? 'Personal Brand — authentic first-person practitioner/creator voice'
+    : communityMode
+      ? 'Community / Organization Brand — warm, inclusive collective voice ("Kami/Kita") celebrating programs, members & local impact, zero commercial hard-selling'
+      : 'Business / Commercial Brand — authoritative, persuasive brand voice';
   const langName = languageLabel(params.language);
   const handleRaw = params.brand.visualIdentity?.watermarkHandle?.trim() || '';
   const accountHandle = handleRaw
@@ -2466,7 +2499,7 @@ export async function runInstagramCaptionPolisher(params: {
     buildSystemInstruction('copywriter', params.brand, params.language),
     '',
     'INSTAGRAM BRAND-ALIGNED GROWTH CAPTION RULES:',
-    `- Write strictly as THIS SPECIFIC ACCOUNT: "${params.brand.brandName}" (${personalMode ? 'Personal Brand — authentic first-person practitioner/creator voice' : 'Business / Organization / Community Brand — authoritative, consistent brand voice'}). NEVER sound like a different brand or generic social media template.`,
+    `- Write strictly as THIS SPECIFIC ACCOUNT: "${params.brand.brandName}" (${modePromptLabel}). NEVER sound like a different brand or generic social media template.`,
     accountHandle
       ? `- Official Account Handle: ${accountHandle} (you may naturally invite readers to follow ${accountHandle} in the closing CTA when it fits organically).`
       : '',
@@ -2498,7 +2531,7 @@ export async function runInstagramCaptionPolisher(params: {
     .join('\n');
 
   const userPrompt = [
-    `ACCOUNT / BRAND BRAIN: ${params.brand.brandName} (${personalMode ? 'Personal Brand' : 'Business / Community Brand'})${accountHandle ? ` · ${accountHandle}` : ''}`,
+    `ACCOUNT / BRAND BRAIN: ${params.brand.brandName} (${personalMode ? 'Personal Brand' : communityMode ? 'Community / Organization Brand' : 'Business Brand'})${accountHandle ? ` · ${accountHandle}` : ''}`,
     `CONTENT TITLE: ${params.title}`,
     `CHANNEL: ${params.channel}`,
     `FORMAT: ${params.isCarousel ? 'Instagram Carousel Multi-Slide' : 'Instagram Post / Reels'}`,
@@ -2576,6 +2609,7 @@ export async function runContentRepurposer(params: {
     safeTargets.length > 0 ? safeTargets : [...VALID_REPURPOSE_TARGETS];
 
   const personalMode = isPersonalBrand(params.brand);
+  const communityMode = isCommunityBrand(params.brand);
   const targetInstructions = finalTargets
     .map(
       (key) =>
@@ -2592,7 +2626,9 @@ export async function runContentRepurposer(params: {
     targetInstructions,
     personalMode
       ? '- Keep the exact first-person personal voice from Brand Brain across every adaptation.'
-      : '- Strictly follow Brand Brain tone of voice and avoidWords.',
+      : communityMode
+        ? '- Keep the warm, inclusive collective community/organization voice ("Kami/Kita") across every adaptation with participation/collaboration CTAs rather than hard-selling.'
+        : '- Strictly follow Brand Brain tone of voice and avoidWords.',
     `- Write ALL output fields in ${languageLabel(params.language)}.`,
   ].join('\n');
 
@@ -2768,6 +2804,7 @@ export async function runReelsLeadCopyOptimizer(params: {
   language: OutputLanguage;
 }): Promise<ReelsLeadCopyOutput> {
   const personalMode = isPersonalBrand(params.brand);
+  const communityMode = isCommunityBrand(params.brand);
   const preferredKeyword = (params.leadCtaKeyword || '')
     .trim()
     .toUpperCase()
@@ -2780,16 +2817,20 @@ export async function runReelsLeadCopyOptimizer(params: {
     'DUAL-PLATFORM REELS & TIKTOK LEAD-GEN COPYWRITING RULES:',
     '- You are optimizing ONE short vertical 9:16 video for MAXIMUM organic reach + warm lead generation across BOTH Instagram Reels AND TikTok simultaneously.',
     '- NEVER return identical copy for Instagram and TikTok:',
-    '  * instagramCaption: Richer editorial micro-story or 3 crisp value bullets, natural line breaks, clear comment-to-DM trigger (e.g. "Komen [KEYWORD] di bawah nanti aku kirim detailnya ke DM"), plus 5-8 clean niche hashtags at the end.',
+    '  * instagramCaption: Richer editorial micro-story or 3 crisp value bullets, natural line breaks, clear comment-to-DM trigger (e.g. "Komen [KEYWORD] di bawah nanti kami/aku kirim detailnya ke DM"), plus 5-8 clean niche hashtags at the end.',
     '  * tiktokCaption: Faster, punchier, conversational (2-4 short lines MAX, under 450 characters), curiosity-driven search keywords, explicit comment-trigger CTA, and 4-6 TikTok SEO hashtags.',
     '- hook3Sec: Crisp opening 3-second verbal/on-screen hook that creates an immediate curiosity gap.',
     '- coverHeadline: 3-6 punchy words ready to place on the 9:16 Cover Reels thumbnail.',
     preferredKeyword
       ? `- MUST use the exact comment-trigger keyword "${preferredKeyword}" naturally in both instagramCaption and tiktokCaption, and return "${preferredKeyword}" as recommendedKeyword.`
-      : '- Choose ONE memorable single-word uppercase Indonesian/English comment keyword (e.g. INFO, MAU, KATALOG, DAFTAR, HARGA) and weave it naturally into both captions.',
+      : communityMode
+        ? '- Choose ONE memorable single-word uppercase Indonesian/English comment keyword for community participation (e.g. GABUNG, DAFTAR, INFO, HADIR, KOLAB) and weave it naturally into both captions.'
+        : '- Choose ONE memorable single-word uppercase Indonesian/English comment keyword (e.g. INFO, MAU, KATALOG, DAFTAR, HARGA) and weave it naturally into both captions.',
     personalMode
       ? '- CRITICAL: Preserve warm first-person founder/creator voice from Brand Brain — helpful, authentic, zero pushy hard-selling.'
-      : '- Strictly follow Brand Brain tone of voice and NEVER use any Forbidden/Taboo words.',
+      : communityMode
+        ? '- CRITICAL: Preserve warm, inclusive collective community/organization voice ("Kami/Kita") inviting participation, registration, or collaboration — zero retail hard-selling.'
+        : '- Strictly follow Brand Brain tone of voice and NEVER use any Forbidden/Taboo words.',
     `- Write ALL output fields strictly in ${languageLabel(params.language)}.`,
   ].join('\n');
 
@@ -2881,7 +2922,12 @@ export async function runBrandDocumentIngest(params: {
   brandMode?: BrandMode;
   language: OutputLanguage;
 }): Promise<BrandDocumentIngestResult> {
-  const isPersonal = params.brandMode === 'personal' || (params.existingBrand ? isPersonalBrand(params.existingBrand) : false);
+  const isPersonal =
+    params.brandMode === 'personal' ||
+    (params.existingBrand ? isPersonalBrand(params.existingBrand) : false);
+  const isCommunity =
+    params.brandMode === 'community' ||
+    (params.existingBrand ? isCommunityBrand(params.existingBrand) : false);
   const categoryGuidance =
     params.categoryHint && params.categoryHint !== 'auto'
       ? `The user indicated this document is primarily a "${params.categoryHint}" document (still extract ALL brand knowledge and visual details present across every page).`
@@ -2906,7 +2952,9 @@ export async function runBrandDocumentIngest(params: {
     '   - Map fontStyle strictly to "modern-sans", "editorial-serif", or "bold-promo" and layoutStyle strictly to "editorial-card", "minimal-frame", or "bold-split".',
     isPersonal
       ? '5. CONTEXT: Target profile is in Personal Brand / Founder mode — frame toneOfVoice and positioning naturally around the individual/founder voice where applicable.'
-      : '5. CONTEXT: Target profile is in Business / Brand mode — capture structured brand positioning, audience segments, and voice guidelines.',
+      : isCommunity
+        ? '5. CONTEXT: Target profile is in Community / Organization mode — frame productDetails as flagship programs/initiatives, USP as shared mission & ecosystem impact, and toneOfVoice as warm, collaborative & inclusive.'
+        : '5. CONTEXT: Target profile is in Business / Brand mode — capture structured brand positioning, audience segments, and voice guidelines.',
     `6. ${categoryGuidance}`,
     `7. Write all narrative summaries and notes in ${languageLabel(params.language)} while keeping official brand names, taglines, and product names exact.`,
   ].join('\n');
@@ -3308,7 +3356,9 @@ export async function runArticleToReelsConverter(params: {
 
   const personalVoiceNote = isPersonalBrand(params.brand)
     ? `PERSONAL BRAND SPEAKING VOICE: Speak in natural first-person (${params.brand.personalProfile?.pronoun || 'aku'}) with calm, grounded practitioner authority—like explaining directly to a smart colleague over coffee. Avoid loud clickbait shouting or robotic textbook stiffness.`
-    : 'BRAND SPEAKING VOICE: Speak with calm, authoritative, structured clarity aligned with the Brand Brain Tone of Voice. Avoid cheesy clickbait hype or stiff written-essay phrasing.';
+    : isCommunityBrand(params.brand)
+      ? 'COMMUNITY / ORGANIZATION SPEAKING VOICE: Speak with a warm, inclusive, collaborative collective voice ("Kami/Kita") representing the community and local ecosystem—inviting dialogue, pride, and shared participation rather than commercial sales hype.'
+      : 'BRAND SPEAKING VOICE: Speak with calm, authoritative, structured clarity aligned with the Brand Brain Tone of Voice. Avoid cheesy clickbait hype or stiff written-essay phrasing.';
 
   const systemInstruction = [
     'You are an Elite Short-Form Documentary & Educational Video Scriptwriter specializing in adapting deep long-form SEO articles into high-retention Instagram Reels & TikTok talking-head scripts.',
