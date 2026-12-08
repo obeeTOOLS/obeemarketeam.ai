@@ -224,6 +224,16 @@
           "type": "number",
           "description": "Epoch milliseconds timestamp until which the distributed auto-publish lease is active."
         },
+        "cloudScheduleMessageId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Upstash QStash delayed delivery message ID when 24/7 Cloud Auto-Publish is armed."
+        },
+        "cloudScheduleAtIso": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO-8601 UTC timestamp for which the QStash cloud schedule is currently armed."
+        },
         "publishedAt": {
           "type": "string",
           "maxLength": 64

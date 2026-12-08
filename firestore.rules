@@ -330,6 +330,8 @@ service cloud.firestore {
           'autoPublishError',
           'autoPublishLockId',
           'autoPublishLockedUntil',
+          'cloudScheduleMessageId',
+          'cloudScheduleAtIso',
           'publishedAt',
           'publishedUrl',
           'mediaType',
@@ -370,6 +372,8 @@ service cloud.firestore {
         && isOptionalBoundedString(data, 'autoPublishError', 300)
         && isOptionalBoundedString(data, 'autoPublishLockId', 128)
         && (!('autoPublishLockedUntil' in data) || (data.autoPublishLockedUntil is number && data.autoPublishLockedUntil >= 0 && data.autoPublishLockedUntil <= 9999999999999))
+        && isOptionalBoundedString(data, 'cloudScheduleMessageId', 128)
+        && isOptionalBoundedString(data, 'cloudScheduleAtIso', 64)
         && isOptionalBoundedString(data, 'publishedAt', 64)
         && isOptionalBoundedString(data, 'publishedUrl', 500)
         && (!('mediaType' in data) || data.mediaType in ['image', 'video', 'carousel'])
@@ -1191,6 +1195,8 @@ service cloud.firestore {
                 'autoPublishError',
                 'autoPublishLockId',
                 'autoPublishLockedUntil',
+                'cloudScheduleMessageId',
+                'cloudScheduleAtIso',
                 'publishedAt',
                 'publishedUrl',
                 'approvalState',
@@ -1231,6 +1237,8 @@ service cloud.firestore {
                 'autoPublishError',
                 'autoPublishLockId',
                 'autoPublishLockedUntil',
+                'cloudScheduleMessageId',
+                'cloudScheduleAtIso',
                 'publishedAt',
                 'publishedUrl',
                 'mediaType',

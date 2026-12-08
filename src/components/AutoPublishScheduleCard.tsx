@@ -1,5 +1,16 @@
 import React from 'react';
-import { AlertCircle, CalendarClock, CheckCircle2, Clock, Sparkles, X } from 'lucide-react';
+import {
+  AlertCircle,
+  CalendarClock,
+  CheckCircle2,
+  Clock,
+  Cloud,
+  Loader2,
+  RefreshCw,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import type { WebhookScheduleModeInfo } from '../lib/apiClient';
 import {
   buildScheduledWibInfo,
   ContentQueueItem,
@@ -15,7 +26,10 @@ interface AutoPublishScheduleCardProps {
   webhookReady: boolean;
   webhookHostLabel?: string;
   nowMs: number;
+  cloudScheduleMode: WebhookScheduleModeInfo;
+  isCloudSyncing?: boolean;
   onUpdateItem: (item: ContentQueueItem) => void;
+  onSyncCloudNow?: (item: ContentQueueItem) => void;
   onOpenWebhookTab: () => void;
 }
 
@@ -31,7 +45,10 @@ export const AutoPublishScheduleCard: React.FC<AutoPublishScheduleCardProps> = (
   webhookReady,
   webhookHostLabel,
   nowMs,
+  cloudScheduleMode,
+  isCloudSyncing = false,
   onUpdateItem,
+  onSyncCloudNow,
   onOpenWebhookTab,
 }) => {
   const dateYmd = extractScheduledYmdDate(item.scheduledFor);
@@ -41,7 +58,13 @@ export const AutoPublishScheduleCard: React.FC<AutoPublishScheduleCardProps> = (
   const isArmed = Boolean(item.autoPublishEnabled && item.status !== 'Published');
   const scheduleInfo = buildScheduledWibInfo(item.scheduledFor, timeWib);
   const isInstagram = item.channel.toLowerCase().includes('instagram');
-  const missingVisual = isInstagram && !item.imageUrl?.trim() && !item.videoUrl?.trim();
+  const hasCarousel = Array.isArray(item.carouselImageUrls) && item.carouselImageUrls.length > 0;
+  const missingVisual =
+    isInstagram && !item.imageUrl?.trim() && !item.videoUrl?.trim() && !hasCarousel;
+  const isCloudArmed = Boolean(isArmed && item.cloudScheduleMessageId?.trim());
+  const maxDelayMs = (cloudScheduleMode.maxDelayDays || 7) * 86_400_000;
+  const exceedsCloudWindow = Boolean(scheduleInfo && scheduleInfo.ms - nowMs > maxDelayMs);
+  const isTooSoonForCloud = Boolean(scheduleInfo && scheduleInfo.ms - nowMs <= 30_000);
 
   const handleToggleAutoPublish = () => {
     const nowIso = new Date().toISOString();
@@ -50,6 +73,8 @@ export const AutoPublishScheduleCard: React.FC<AutoPublishScheduleCardProps> = (
         ...item,
         autoPublishEnabled: false,
         autoPublishError: undefined,
+        cloudScheduleMessageId: undefined,
+        cloudScheduleAtIso: undefined,
         updatedAt: nowIso,
       });
       return;
@@ -94,14 +119,16 @@ export const AutoPublishScheduleCard: React.FC<AutoPublishScheduleCardProps> = (
               Jadwal Tayang &amp; Auto-Publish Terjadwal (WIB)
             </div>
             <p className="text-[11px] text-[#64748B]">
-              Atur tanggal + jam tayang WIB. Saat diaktifkan, konten otomatis dikirim ke Webhook Make.com tepat waktu.
+              {cloudScheduleMode.configured
+                ? 'Atur tanggal + jam tayang WIB. Cloud 24/7 (Upstash QStash) mengirim otomatis ke Make.com meski perangkat ditutup.'
+                : 'Atur tanggal + jam tayang WIB. Saat diaktifkan, konten otomatis dikirim ke Webhook Make.com tepat waktu.'}
             </p>
           </div>
         </div>
 
         <button
           type="button"
-          disabled={item.status === 'Published'}
+          disabled={item.status === 'Published' || isCloudSyncing}
           onClick={handleToggleAutoPublish}
           className={`inline-flex items-center gap-2 h-9 px-3.5 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap disabled:opacity-50 ${
             isArmed
@@ -109,17 +136,25 @@ export const AutoPublishScheduleCard: React.FC<AutoPublishScheduleCardProps> = (
               : 'bg-white hover:bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7]'
           }`}
         >
-          <span
-            className={`w-2 h-2 rounded-full ${
-              isArmed ? 'bg-[#5EEAD4]' : 'bg-[#CBD5E1]'
-            }`}
-          />
+          {isCloudSyncing ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : (
+            <span
+              className={`w-2 h-2 rounded-full ${
+                isArmed ? 'bg-[#5EEAD4]' : 'bg-[#CBD5E1]'
+              }`}
+            />
+          )}
           <span>
             {item.status === 'Published'
               ? 'Sudah Tayang'
-              : isArmed
-                ? 'Auto-Publish: AKTIF'
-                : 'Aktifkan Auto-Publish'}
+              : isCloudSyncing
+                ? 'Menyinkronkan...'
+                : isArmed
+                  ? isCloudArmed
+                    ? 'Cloud 24/7: AKTIF'
+                    : 'Auto-Publish: AKTIF'
+                  : 'Aktifkan Auto-Publish'}
           </span>
         </button>
       </div>
@@ -227,7 +262,9 @@ export const AutoPublishScheduleCard: React.FC<AutoPublishScheduleCardProps> = (
             <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-[#FEF2F2] border border-[#DF5B42]/40 rounded-lg text-xs text-[#991B1B]">
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0 text-[#DF5B42]" />
-                <span>URL Webhook untuk <strong>{item.brandName}</strong> belum terpasang.</span>
+                <span>
+                  URL Webhook untuk <strong>{item.brandName}</strong> belum terpasang.
+                </span>
               </div>
               <button
                 type="button"
@@ -240,17 +277,73 @@ export const AutoPublishScheduleCard: React.FC<AutoPublishScheduleCardProps> = (
           )}
 
           {!missingVisual && webhookReady && scheduleInfo && (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#1A7A62]">
-              <div className="inline-flex items-center gap-1.5 font-semibold">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>
-                  {formatScheduledCountdown(scheduleInfo.ms, nowMs)} ({scheduleInfo.dateYmd} ·{' '}
-                  {scheduleInfo.timeWib} WIB)
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#1A7A62]">
+                <div className="inline-flex items-center gap-1.5 font-semibold">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>
+                    {formatScheduledCountdown(scheduleInfo.ms, nowMs)} ({scheduleInfo.dateYmd} ·{' '}
+                    {scheduleInfo.timeWib} WIB)
+                  </span>
+                </div>
+                <span className="font-mono text-[11px] text-[#475569]">
+                  Target: {webhookHostLabel || 'Webhook Make.com'}
                 </span>
               </div>
-              <span className="font-mono text-[11px] text-[#475569]">
-                Target: {webhookHostLabel || 'Webhook Make.com'}
-              </span>
+
+              {/* Cloud 24/7 vs Browser Mode Status Strip */}
+              {isCloudSyncing ? (
+                <div className="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-white border border-[#1A7A62]/25 text-[11px] text-[#162A47]">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1A7A62]" />
+                  <span>Mendaftarkan jadwal ke Cloud 24/7 (Upstash QStash)...</span>
+                </div>
+              ) : isCloudArmed ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-white border border-[#1A7A62]/30 text-[11px]">
+                  <div className="flex items-center gap-2 text-[#14634F] font-semibold">
+                    <Cloud className="w-3.5 h-3.5 shrink-0 text-[#1A7A62]" />
+                    <span>
+                      Cloud Auto-Publish 24/7 aktif — laptop &amp; HP boleh ditutup.
+                    </span>
+                  </div>
+                  {onSyncCloudNow && (
+                    <button
+                      type="button"
+                      onClick={() => onSyncCloudNow(item)}
+                      title="Klik jika Anda baru mengedit caption atau mengganti poster/carousel setelah menjadwalkan"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#162A47] hover:text-[#1A7A62] underline underline-offset-2"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>Sinkronkan Ulang</span>
+                    </button>
+                  )}
+                </div>
+              ) : !cloudScheduleMode.configured ? (
+                <div className="flex items-start gap-2 px-2.5 py-2 rounded-lg bg-white/80 border border-[#DDD4C7] text-[11px] text-[#475569]">
+                  <Clock className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#64748B]" />
+                  <span>
+                    <strong>Mode Browser:</strong> Tab Marketeam AI perlu tetap terbuka saat jadwal tiba. Pasang <code className="font-mono text-[#162A47]">QSTASH_TOKEN</code> di Environment Variables Vercel agar berjalan 24/7 meski perangkat ditutup.
+                  </span>
+                </div>
+              ) : exceedsCloudWindow ? (
+                <div className="flex items-start gap-2 px-2.5 py-2 rounded-lg bg-white/80 border border-[#DDD4C7] text-[11px] text-[#475569]">
+                  <Clock className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#64748B]" />
+                  <span>
+                    <strong>Mode Browser (Jadwal &gt;{cloudScheduleMode.maxDelayDays} hari):</strong> Paket gratis QStash mendukung maksimal {cloudScheduleMode.maxDelayDays} hari ke depan. Klik Sinkronkan Cloud saat mendekati H-{cloudScheduleMode.maxDelayDays}.
+                  </span>
+                </div>
+              ) : !isTooSoonForCloud && onSyncCloudNow ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-white border border-[#DDD4C7] text-[11px] text-[#475569]">
+                  <span>Jadwal belum tersinkron ke Cloud 24/7.</span>
+                  <button
+                    type="button"
+                    onClick={() => onSyncCloudNow(item)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#162A47] hover:bg-[#1E3A5F] text-white font-semibold"
+                  >
+                    <Cloud className="w-3 h-3" />
+                    <span>Aktifkan Cloud 24/7</span>
+                  </button>
+                </div>
+              ) : null}
             </div>
           )}
         </div>

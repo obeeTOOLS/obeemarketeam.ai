@@ -367,6 +367,16 @@ export async function requireActiveSubscriptionAndCredits(
     return;
   }
 
+  if (pathname === '/api/webhook/schedule' && sub.planId === 'starter') {
+    res.status(402).json({
+      error:
+        'Fitur Auto-Publish Terjadwal 24/7 tersedia mulai paket Pro dan Agensi. Upgrade paket untuk mengaktifkan penjadwalan otomatis.',
+      code: 'PLAN_UPGRADE_REQUIRED',
+      retryable: false,
+    });
+    return;
+  }
+
   if (creditCost > 0 && effectiveUsed + creditCost > sub.monthlyCreditLimit) {
     res.status(402).json({
       error: `Sisa Kredit AI Anda (${effectiveRemaining} kredit) tidak mencukupi untuk tugas ini (${creditCost} kredit). Upgrade paket atau hubungi Admin untuk top-up kuota.`,

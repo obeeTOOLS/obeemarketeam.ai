@@ -546,6 +546,70 @@ export function requestWebhookPublish(params: {
   return postJson<WebhookPublishResult>('/api/webhook/publish', params);
 }
 
+export interface WebhookScheduleModeInfo {
+  configured: boolean;
+  provider: 'qstash' | 'browser';
+  maxDelayDays: number;
+}
+
+export interface CloudWebhookScheduleResult {
+  messageId: string;
+  scheduledAtIso: string;
+  scheduledUnix: number;
+  urlHost: string;
+  provider: 'qstash';
+  maxDelayDays: number;
+}
+
+export interface CloudWebhookCancelResult {
+  cancelled: boolean;
+  messageId: string;
+  skipped?: boolean;
+}
+
+export async function fetchWebhookScheduleMode(): Promise<WebhookScheduleModeInfo> {
+  try {
+    const token = await getFirebaseBearerToken(false);
+    if (!token) {
+      return { configured: false, provider: 'browser', maxDelayDays: 7 };
+    }
+    const response = await fetch('/api/webhook/schedule-mode', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    if (!response.ok) {
+      return { configured: false, provider: 'browser', maxDelayDays: 7 };
+    }
+    const payload = (await response.json()) as { data?: WebhookScheduleModeInfo };
+    if (payload.data && typeof payload.data.configured === 'boolean') {
+      return payload.data;
+    }
+    return { configured: false, provider: 'browser', maxDelayDays: 7 };
+  } catch {
+    return { configured: false, provider: 'browser', maxDelayDays: 7 };
+  }
+}
+
+export function requestCloudWebhookSchedule(params: {
+  webhookUrl: string;
+  provider: WebhookProvider;
+  authHeader: WebhookAuthHeader;
+  authToken?: string;
+  brandName: string;
+  accountTag?: string;
+  items: ContentQueueItem[];
+  scheduledAtIso: string;
+  previousMessageId?: string;
+}) {
+  return postJson<CloudWebhookScheduleResult>('/api/webhook/schedule', params);
+}
+
+export function requestCancelCloudWebhookSchedule(messageId: string) {
+  return postJson<CloudWebhookCancelResult>('/api/webhook/schedule-cancel', { messageId });
+}
+
 export function uploadQueueVisualMedia(params: {
   dataUrl: string;
   aspectRatio: ImageAspectRatio;

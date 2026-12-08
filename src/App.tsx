@@ -18,6 +18,7 @@ import { TopNav, type CloudSyncStatus, type WorkspaceTab } from './components/To
 import { useAutoPublishScheduler } from './hooks/useAutoPublishScheduler';
 import { useAutoRotateSupport } from './hooks/useAutoRotateSupport';
 import {
+  requestCancelCloudWebhookSchedule,
   setActiveBillingWorkspaceId,
   subscribeSubscriptionLimitEvents,
 } from './lib/apiClient';
@@ -1169,6 +1170,10 @@ export default function App() {
 
   function handleDeleteQueueItem(id: string) {
     if (!guardCanEdit(false)) return;
+    const target = queueItems.find((item) => item.id === id);
+    if (target?.cloudScheduleMessageId) {
+      void requestCancelCloudWebhookSchedule(target.cloudScheduleMessageId).catch(() => undefined);
+    }
     const entry = debouncedTimersRef.current.get(`queue:${id}`);
     if (entry) {
       window.clearTimeout(entry.timerId);
@@ -1195,6 +1200,11 @@ export default function App() {
   function handleBulkDeleteQueueItems(ids: string[]) {
     if (!guardCanEdit(false) || ids.length === 0) return;
     const idSet = new Set(ids);
+    queueItems.forEach((item) => {
+      if (idSet.has(item.id) && item.cloudScheduleMessageId) {
+        void requestCancelCloudWebhookSchedule(item.cloudScheduleMessageId).catch(() => undefined);
+      }
+    });
     for (const id of idSet) {
       const pending = debouncedTimersRef.current.get(`queue:${id}`);
       if (pending) {

@@ -316,6 +316,12 @@ function buildQueueItemPayload(
       Math.round(item.autoPublishLockedUntil)
     );
   }
+  if (item.cloudScheduleMessageId && item.cloudScheduleMessageId.trim()) {
+    payload.cloudScheduleMessageId = clampString(item.cloudScheduleMessageId.trim(), 128);
+  }
+  if (item.cloudScheduleAtIso && item.cloudScheduleAtIso.trim()) {
+    payload.cloudScheduleAtIso = clampString(item.cloudScheduleAtIso.trim(), 64);
+  }
   if (item.publishedAt) {
     payload.publishedAt = clampString(item.publishedAt, 64);
   }
@@ -1334,6 +1340,14 @@ export function subscribeCloudWorkspace(
               typeof d.autoPublishLockedUntil === 'number' &&
               Number.isFinite(d.autoPublishLockedUntil)
                 ? d.autoPublishLockedUntil
+                : undefined,
+            cloudScheduleMessageId:
+              typeof d.cloudScheduleMessageId === 'string' && d.cloudScheduleMessageId.trim()
+                ? d.cloudScheduleMessageId
+                : undefined,
+            cloudScheduleAtIso:
+              typeof d.cloudScheduleAtIso === 'string' && d.cloudScheduleAtIso.trim()
+                ? d.cloudScheduleAtIso
                 : undefined,
             publishedAt: typeof d.publishedAt === 'string' ? d.publishedAt : undefined,
             publishedUrl: typeof d.publishedUrl === 'string' ? d.publishedUrl : undefined,

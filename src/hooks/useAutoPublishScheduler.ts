@@ -63,6 +63,7 @@ export interface AutoPublishSchedulerState {
     isoWib: string;
     timeWib: string;
     isDue: boolean;
+    isCloudScheduled: boolean;
   }>;
   dueCount: number;
   upcomingCount: number;
@@ -264,9 +265,64 @@ export function useAutoPublishScheduler({
       const currentMs = Date.now();
       setNowMs(currentMs);
 
+      // Reconcile items that were armed in 24/7 Cloud (Upstash QStash) and whose schedule already passed (>90s ago)
+      const CLOUD_RECONCILE_GRACE_MS = 90_000;
+      const elapsedCloudItems = itemsRef.current.filter((item) => {
+        if (!item.autoPublishEnabled || !item.cloudScheduleMessageId?.trim()) return false;
+        if (item.status !== 'Approved' && item.status !== 'Scheduled') return false;
+        const cloudMs = item.cloudScheduleAtIso
+          ? Date.parse(item.cloudScheduleAtIso)
+          : buildScheduledWibInfo(item.scheduledFor, item.scheduledTime)?.ms ?? Number.NaN;
+        return Number.isFinite(cloudMs) && currentMs >= cloudMs + CLOUD_RECONCILE_GRACE_MS;
+      });
+
+      if (elapsedCloudItems.length > 0) {
+        const nowIso = new Date(currentMs).toISOString();
+        for (const item of elapsedCloudItems) {
+          const resolved = resolveWebhookTargetForBrandName(
+            brandsRef.current,
+            profilesRef.current,
+            item.brandName
+          );
+          let urlHost = resolved.url || 'cloud-qstash';
+          try {
+            if (resolved.url) urlHost = new URL(resolved.url).host;
+          } catch {
+            // keep fallback
+          }
+          const firedAt = item.cloudScheduleAtIso || nowIso;
+          onUpdateRef.current({
+            ...item,
+            status: 'Published',
+            autoPublishEnabled: false,
+            autoPublishError: undefined,
+            autoPublishLockId: undefined,
+            autoPublishLockedUntil: 0,
+            cloudScheduleMessageId: undefined,
+            cloudScheduleAtIso: undefined,
+            publishedAt: item.publishedAt || firedAt,
+            updatedAt: nowIso,
+          });
+          onLogRef.current({
+            id: `wh_cloud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            sentAt: firedAt,
+            brandName: resolved.brandName,
+            provider: resolved.provider,
+            urlHost,
+            itemCount: 1,
+            isTest: false,
+            ok: true,
+            statusCode: 200,
+            message: `[Auto-Publish Cloud 24/7] ${item.title.slice(0, 80)}`,
+          });
+        }
+      }
+
       const dueItems = itemsRef.current
         .filter((item) => {
           if (!item.autoPublishEnabled) return false;
+          // CRITICAL: Never double-fire in Browser when Cloud 24/7 (QStash) already owns the schedule!
+          if (item.cloudScheduleMessageId?.trim()) return false;
           if (item.status !== 'Approved' && item.status !== 'Scheduled') return false;
           if (inFlightIdsRef.current.has(item.id)) return false;
           if (
@@ -353,6 +409,7 @@ export function useAutoPublishScheduler({
           isoWib: info.isoWib,
           timeWib: info.timeWib,
           isDue: info.ms <= nowMs,
+          isCloudScheduled: Boolean(item.cloudScheduleMessageId?.trim()),
         };
       })
       .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
@@ -360,7 +417,7 @@ export function useAutoPublishScheduler({
   }, [items, nowMs]);
 
   const dueCount = useMemo(
-    () => armedItems.filter((entry) => entry.isDue).length,
+    () => armedItems.filter((entry) => entry.isDue && !entry.isCloudScheduled).length,
     [armedItems]
   );
 

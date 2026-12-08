@@ -35,12 +35,18 @@ import {
   Webhook,
   X,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  fetchWebhookScheduleMode,
+  requestCancelCloudWebhookSchedule,
+  requestCloudWebhookSchedule,
   requestGuardrailAudit,
   requestInstagramCaptionPolish,
   requestWebhookPublish,
+  type WebhookScheduleModeInfo,
 } from '../lib/apiClient';
+import { auth } from '../lib/firebase';
 import {
   exportJsonFile,
   exportQueueToCsv,
@@ -50,6 +56,7 @@ import { generateAndUploadAutoPoster } from '../lib/posterRenderer';
 import type { AutoPublishSchedulerState } from '../hooks/useAutoPublishScheduler';
 import type { WorkspaceRole } from '../lib/teamSync';
 import {
+  buildScheduledWibInfo,
   extractScheduledTimeFromString,
   formatScheduledCountdown,
   formatVideoDuration,
@@ -228,6 +235,12 @@ export function ContentQueueView({
 
   const [sendingWebhookId, setSendingWebhookId] = useState<string | null>(null);
   const [isSendingWebhookBatch, setIsSendingWebhookBatch] = useState(false);
+  const [cloudScheduleMode, setCloudScheduleMode] = useState<WebhookScheduleModeInfo>({
+    configured: false,
+    provider: 'browser',
+    maxDelayDays: 7,
+  });
+  const [cloudSyncingItemId, setCloudSyncingItemId] = useState<string | null>(null);
   const [polishingCaptionId, setPolishingCaptionId] = useState<string | null>(null);
   const [previousBodyBackupById, setPreviousBodyBackupById] = useState<Record<string, string>>({});
   const [bulkPosterProgress, setBulkPosterProgress] = useState<{
@@ -235,6 +248,25 @@ export function ContentQueueView({
     total: number;
   } | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const refreshMode = () => {
+      void fetchWebhookScheduleMode().then((info) => {
+        if (active) setCloudScheduleMode(info);
+      });
+    };
+    refreshMode();
+    const unsub = onAuthStateChanged(auth, (user) => {
+      if (user) {
+        refreshMode();
+      }
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
 
   async function handlePolishInstagramCaption(target: ContentQueueItem) {
     if (polishingCaptionId || !target.body.trim()) return;
@@ -382,11 +414,18 @@ export function ContentQueueView({
       if (!isTest && targetItems.length > 0) {
         const publishedTimestamp = res.data.sentAt || new Date().toISOString();
         targetItems.forEach((sentItem) => {
+          if (sentItem.cloudScheduleMessageId) {
+            void requestCancelCloudWebhookSchedule(sentItem.cloudScheduleMessageId).catch(
+              () => undefined
+            );
+          }
           onUpdateItem({
             ...sentItem,
             status: 'Published',
             autoPublishEnabled: false,
             autoPublishError: undefined,
+            cloudScheduleMessageId: undefined,
+            cloudScheduleAtIso: undefined,
             publishedAt: sentItem.publishedAt || publishedTimestamp,
             updatedAt: publishedTimestamp,
           });
@@ -2199,13 +2238,133 @@ export function ContentQueueView({
                   hostLabel = targetWh.url;
                 }
               }
+
+              const syncItemToCloud = async (
+                candidate: ContentQueueItem,
+                previousMessageId?: string,
+                silent = false
+              ) => {
+                if (!cloudScheduleMode.configured) return;
+                const resolved = resolveWebhookTargetForBrand(undefined, candidate.brandName);
+                const isIg = candidate.channel.toLowerCase().includes('instagram');
+                const hasVisual = Boolean(
+                  candidate.imageUrl?.trim() ||
+                    candidate.videoUrl?.trim() ||
+                    (Array.isArray(candidate.carouselImageUrls) &&
+                      candidate.carouselImageUrls.length > 0)
+                );
+                const info = buildScheduledWibInfo(candidate.scheduledFor, candidate.scheduledTime);
+                const maxWindowMs = (cloudScheduleMode.maxDelayDays || 7) * 86_400_000;
+                const nowTime = Date.now();
+
+                const cannotUseCloud =
+                  !resolved.url ||
+                  (resolved.authHeader !== 'none' && !resolved.authToken) ||
+                  (isIg && !hasVisual) ||
+                  !info ||
+                  info.ms <= nowTime + 30_000 ||
+                  info.ms > nowTime + maxWindowMs;
+
+                if (cannotUseCloud) {
+                  if (previousMessageId) {
+                    void requestCancelCloudWebhookSchedule(previousMessageId).catch(() => undefined);
+                    onUpdateItem({
+                      ...candidate,
+                      cloudScheduleMessageId: undefined,
+                      cloudScheduleAtIso: undefined,
+                      updatedAt: new Date().toISOString(),
+                    });
+                  }
+                  return;
+                }
+
+                setCloudSyncingItemId(candidate.id);
+                try {
+                  const res = await requestCloudWebhookSchedule({
+                    webhookUrl: resolved.url,
+                    provider: resolved.provider,
+                    authHeader: resolved.authHeader,
+                    authToken: resolved.authToken,
+                    brandName: resolved.brandName,
+                    accountTag: resolved.accountTag || undefined,
+                    items: [candidate],
+                    scheduledAtIso: info.isoWib,
+                    previousMessageId: previousMessageId || undefined,
+                  });
+                  onUpdateItem({
+                    ...candidate,
+                    cloudScheduleMessageId: res.data.messageId,
+                    cloudScheduleAtIso: res.data.scheduledAtIso,
+                    autoPublishError: undefined,
+                    updatedAt: new Date().toISOString(),
+                  });
+                  if (!silent) {
+                    onNotify(
+                      `Cloud Auto-Publish 24/7 aktif untuk ${info.dateYmd} · ${info.timeWib} WIB — perangkat boleh ditutup!`
+                    );
+                  }
+                } catch (err) {
+                  const errMsg =
+                    err instanceof Error ? err.message : 'Gagal menyinkronkan ke Cloud 24/7.';
+                  onUpdateItem({
+                    ...candidate,
+                    cloudScheduleMessageId: undefined,
+                    cloudScheduleAtIso: undefined,
+                    autoPublishError: errMsg.slice(0, 300),
+                    updatedAt: new Date().toISOString(),
+                  });
+                  if (!silent) {
+                    onNotify(errMsg);
+                  }
+                } finally {
+                  setCloudSyncingItemId((curr) => (curr === candidate.id ? null : curr));
+                }
+              };
+
+              const handleScheduleCardUpdate = (nextItem: ContentQueueItem) => {
+                const prevMessageId = selectedItem.cloudScheduleMessageId;
+                onUpdateItem(nextItem);
+
+                const isNowArmed = Boolean(
+                  nextItem.autoPublishEnabled && nextItem.status !== 'Published'
+                );
+                if (!isNowArmed) {
+                  if (prevMessageId) {
+                    setCloudSyncingItemId(nextItem.id);
+                    void requestCancelCloudWebhookSchedule(prevMessageId)
+                      .then(() => {
+                        onNotify('Jadwal Cloud Auto-Publish 24/7 dibatalkan.');
+                      })
+                      .catch(() => undefined)
+                      .finally(() => {
+                        setCloudSyncingItemId((curr) => (curr === nextItem.id ? null : curr));
+                      });
+                  }
+                  return;
+                }
+
+                const scheduleChanged =
+                  !selectedItem.autoPublishEnabled ||
+                  nextItem.scheduledFor !== selectedItem.scheduledFor ||
+                  nextItem.scheduledTime !== selectedItem.scheduledTime;
+
+                if (scheduleChanged && cloudScheduleMode.configured) {
+                  void syncItemToCloud(nextItem, prevMessageId, false);
+                }
+              };
+
               return (
                 <AutoPublishScheduleCard
                   item={selectedItem}
                   webhookReady={Boolean(targetWh.url)}
                   webhookHostLabel={hostLabel}
                   nowMs={autoPublishScheduler.lastCheckedAt}
-                  onUpdateItem={onUpdateItem}
+                  cloudScheduleMode={cloudScheduleMode}
+                  isCloudSyncing={cloudSyncingItemId === selectedItem.id}
+                  onUpdateItem={handleScheduleCardUpdate}
+                  onSyncCloudNow={(currentItem) => {
+                    void syncItemToCloud(currentItem, currentItem.cloudScheduleMessageId, false);
+                  }}
                   onOpenWebhookTab={() => setSubTab('webhook')}
                 />
               );
@@ -3531,6 +3690,64 @@ export function ContentQueueView({
               setBulkScheduleOpen(false);
               setSelectedBulkIds([]);
               onNotify(`${updated.length} konten berhasil dijadwalkan otomatis (WIB)!`);
+
+              if (cloudScheduleMode.configured) {
+                const maxWindowMs = (cloudScheduleMode.maxDelayDays || 7) * 86_400_000;
+                const nowTime = Date.now();
+                void (async () => {
+                  let cloudSynced = 0;
+                  for (const item of updated) {
+                    if (!item.autoPublishEnabled || item.status === 'Published') continue;
+                    const resolved = resolveWebhookTargetForBrand(undefined, item.brandName);
+                    const isIg = item.channel.toLowerCase().includes('instagram');
+                    const hasVisual = Boolean(
+                      item.imageUrl?.trim() ||
+                        item.videoUrl?.trim() ||
+                        (Array.isArray(item.carouselImageUrls) &&
+                          item.carouselImageUrls.length > 0)
+                    );
+                    const info = buildScheduledWibInfo(item.scheduledFor, item.scheduledTime);
+                    if (
+                      !resolved.url ||
+                      (resolved.authHeader !== 'none' && !resolved.authToken) ||
+                      (isIg && !hasVisual) ||
+                      !info ||
+                      info.ms <= nowTime + 30_000 ||
+                      info.ms > nowTime + maxWindowMs
+                    ) {
+                      continue;
+                    }
+                    try {
+                      const res = await requestCloudWebhookSchedule({
+                        webhookUrl: resolved.url,
+                        provider: resolved.provider,
+                        authHeader: resolved.authHeader,
+                        authToken: resolved.authToken,
+                        brandName: resolved.brandName,
+                        accountTag: resolved.accountTag || undefined,
+                        items: [item],
+                        scheduledAtIso: info.isoWib,
+                        previousMessageId: item.cloudScheduleMessageId || undefined,
+                      });
+                      onUpdateItem({
+                        ...item,
+                        cloudScheduleMessageId: res.data.messageId,
+                        cloudScheduleAtIso: res.data.scheduledAtIso,
+                        autoPublishError: undefined,
+                        updatedAt: new Date().toISOString(),
+                      });
+                      cloudSynced += 1;
+                    } catch {
+                      // keep browser fallback on individual failure
+                    }
+                  }
+                  if (cloudSynced > 0) {
+                    onNotify(
+                      `${cloudSynced} dari ${updated.length} jadwal otomatis aktif di Cloud 24/7 (Upstash QStash)!`
+                    );
+                  }
+                })();
+              }
             }}
             onClose={() => setBulkScheduleOpen(false)}
           />

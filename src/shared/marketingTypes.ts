@@ -1060,6 +1060,8 @@ export interface ContentQueueItem {
   autoPublishError?: string;
   autoPublishLockId?: string;
   autoPublishLockedUntil?: number;
+  cloudScheduleMessageId?: string;
+  cloudScheduleAtIso?: string;
   approvalState?: ApprovalState;
   reviewNotes?: string;
   reviewedBy?: string;

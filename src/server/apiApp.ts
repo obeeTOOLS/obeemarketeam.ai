@@ -520,6 +520,22 @@ export function createApiApp(): Express {
     webhookRateLimiter,
     requireActiveSubscriptionAndCredits
   );
+  app.use(
+    '/api/webhook/schedule-mode',
+    requireFirebaseAuth,
+    webhookRateLimiter
+  );
+  app.use(
+    '/api/webhook/schedule',
+    requireFirebaseAuth,
+    webhookRateLimiter,
+    requireActiveSubscriptionAndCredits
+  );
+  app.use(
+    '/api/webhook/schedule-cancel',
+    requireFirebaseAuth,
+    webhookRateLimiter
+  );
 
   app.get('/api/health', (_req: Request, res: Response) => {
     const hasBlob = Boolean(
@@ -2336,6 +2352,511 @@ export function createApiApp(): Express {
     }
   });
 
+  const QSTASH_MESSAGE_ID_RE = /^[a-zA-Z0-9_\-]{6,128}$/;
+
+  function resolveQStashConfig(): {
+    configured: boolean;
+    token: string;
+    baseUrl: string;
+    maxDelayDays: number;
+  } {
+    const token = process.env.QSTASH_TOKEN?.trim() || '';
+    const rawUrl = process.env.QSTASH_URL?.trim() || 'https://qstash.upstash.io';
+    let baseUrl = 'https://qstash.upstash.io';
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol === 'https:') {
+        baseUrl = `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
+      }
+    } catch {
+      baseUrl = 'https://qstash.upstash.io';
+    }
+    const rawDays = Number(process.env.QSTASH_MAX_DELAY_DAYS);
+    const maxDelayDays =
+      Number.isFinite(rawDays) && rawDays >= 1 && rawDays <= 365 ? Math.floor(rawDays) : 7;
+
+    return {
+      configured: token.length > 0,
+      token,
+      baseUrl,
+      maxDelayDays,
+    };
+  }
+
+  function buildOutboundWebhookPayload(params: {
+    req: Request;
+    provider: unknown;
+    brandName: unknown;
+    accountTag: unknown;
+    itemList: unknown[];
+    isTest: boolean;
+    sentAt: string;
+    eventOverride?: string;
+  }) {
+    const { req, provider, brandName, accountTag, itemList, isTest, sentAt, eventOverride } =
+      params;
+    const safeProvider =
+      provider === 'make' || provider === 'n8n' || provider === 'zapier' || provider === 'custom'
+        ? provider
+        : 'custom';
+    const publicBaseUrl = getPublicBaseUrl(req);
+    const safeBrandName =
+      typeof brandName === 'string' && brandName.trim()
+        ? brandName.trim().slice(0, 120)
+        : 'Marketeam AI Brand';
+    const safeAccountTag =
+      typeof accountTag === 'string' ? accountTag.trim().slice(0, 120) : '';
+
+    return {
+      event: eventOverride || (isTest ? 'marketeam.webhook.test' : 'marketeam.content.publish'),
+      source: 'Marketeam AI',
+      provider: safeProvider,
+      sentAt,
+      brandName: safeBrandName,
+      accountTag: safeAccountTag,
+      itemCount: itemList.length,
+      items: itemList.map((raw) => {
+        const item = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+        const itemBrandName =
+          typeof item.brandName === 'string' && item.brandName.trim()
+            ? item.brandName.trim().slice(0, 120)
+            : safeBrandName;
+        const rawChannel = typeof item.channel === 'string' ? item.channel.trim() : '';
+        const normalizedChannel =
+          /\binstagram\b|^ig\b/i.test(rawChannel) ? 'Instagram' : rawChannel;
+        return {
+          id: typeof item.id === 'string' ? item.id : '',
+          brandName: itemBrandName,
+          accountTag: safeAccountTag,
+          title: typeof item.title === 'string' ? item.title : '',
+          channel: normalizedChannel,
+          channelLabel: rawChannel,
+          contentType: typeof item.contentType === 'string' ? item.contentType : '',
+          status: typeof item.status === 'string' ? item.status : 'Scheduled',
+          scheduledFor: typeof item.scheduledFor === 'string' ? item.scheduledFor : '',
+          ...(() => {
+            const rawDate = typeof item.scheduledFor === 'string' ? item.scheduledFor.trim() : '';
+            const dateMatch = /\b(\d{4}-\d{2}-\d{2})\b/.exec(rawDate);
+            const dateYmd = dateMatch ? dateMatch[1] : '';
+            const embeddedTimeMatch = /T(\d{2}:\d{2})/.exec(rawDate);
+            const rawTime =
+              (typeof item.scheduledTime === 'string' && item.scheduledTime.trim()) ||
+              (embeddedTimeMatch ? embeddedTimeMatch[1] : '');
+            const timeMatch = /^(\d{1,2}):(\d{2})$/.exec(rawTime);
+            const timeWib = timeMatch
+              ? `${String(Math.max(0, Math.min(23, Number(timeMatch[1])))).padStart(2, '0')}:${String(Math.max(0, Math.min(59, Number(timeMatch[2])))).padStart(2, '0')}`
+              : '09:00';
+            const isoWib = dateYmd ? `${dateYmd}T${timeWib}:00+07:00` : '';
+            const parsedMs = isoWib ? Date.parse(isoWib) : Number.NaN;
+            const unixSeconds = Number.isNaN(parsedMs) ? 0 : Math.floor(parsedMs / 1000);
+            return {
+              scheduledTime: dateYmd ? timeWib : '',
+              scheduledDateWib: dateYmd,
+              scheduledTimeWib: dateYmd ? timeWib : '',
+              scheduledAtIso: Number.isNaN(parsedMs) ? '' : isoWib,
+              scheduledAtUnix: unixSeconds,
+              autoPublishEnabled: Boolean(item.autoPublishEnabled),
+            };
+          })(),
+          body: typeof item.body === 'string' ? item.body : '',
+          metadataSummary: typeof item.metadataSummary === 'string' ? item.metadataSummary : '',
+          ...(() => {
+            const sanitizedCarouselUrls = Array.isArray(item.carouselImageUrls)
+              ? item.carouselImageUrls
+                  .map((u) => sanitizeWebhookImageUrl(u, publicBaseUrl))
+                  .filter(Boolean)
+                  .slice(0, 10)
+              : undefined;
+            const sanitizedImageUrl =
+              sanitizeWebhookImageUrl(item.imageUrl, publicBaseUrl) ||
+              (sanitizedCarouselUrls && sanitizedCarouselUrls.length > 0
+                ? sanitizedCarouselUrls[0]
+                : '');
+            const sanitizedVideoUrl = sanitizeWebhookVideoUrl(item.videoUrl);
+            const explicitMediaType =
+              item.mediaType === 'video' ||
+              item.mediaType === 'carousel' ||
+              item.mediaType === 'image'
+                ? item.mediaType
+                : '';
+            const inferredMediaType = sanitizedVideoUrl
+              ? 'video'
+              : explicitMediaType
+                ? explicitMediaType
+                : sanitizedCarouselUrls && sanitizedCarouselUrls.length > 1
+                  ? 'carousel'
+                  : 'image';
+            const rawDuration = Number(item.videoDurationSec);
+            const videoDurationSec =
+              Number.isFinite(rawDuration) && rawDuration > 0
+                ? Math.min(3600, Math.round(rawDuration))
+                : 0;
+            const leadCtaKeyword =
+              typeof item.leadCtaKeyword === 'string'
+                ? item.leadCtaKeyword.trim().slice(0, 80)
+                : '';
+            const isVideoItem = inferredMediaType === 'video' && Boolean(sanitizedVideoUrl);
+            const rawTargets = Array.isArray(item.publishTargets)
+              ? (item.publishTargets.filter(
+                  (t): t is VideoPublishTarget => t === 'instagram_reels' || t === 'tiktok'
+                ) as VideoPublishTarget[])
+              : undefined;
+            const publishTargets: VideoPublishTarget[] = isVideoItem
+              ? resolveVideoPublishTargets({
+                  publishTargets: rawTargets,
+                  channel: typeof item.channel === 'string' ? item.channel : '',
+                })
+              : [];
+            const bodyText = typeof item.body === 'string' ? item.body.trim() : '';
+            const customTikTokCaption =
+              typeof item.tiktokCaption === 'string' ? item.tiktokCaption.trim().slice(0, 2200) : '';
+            const tiktokCaption = customTikTokCaption || bodyText.slice(0, 2200);
+
+            const isCarouselItem =
+              !isVideoItem &&
+              Array.isArray(sanitizedCarouselUrls) &&
+              sanitizedCarouselUrls.length > 1;
+            const carouselAttachments = Array.isArray(sanitizedCarouselUrls)
+              ? sanitizedCarouselUrls.map((url) => ({
+                  media_type: 'IMAGE' as const,
+                  image_url: url,
+                }))
+              : [];
+
+            return {
+              mediaType: inferredMediaType,
+              isVideo: isVideoItem,
+              isCarousel: isCarouselItem,
+              carouselSlideCount: Array.isArray(sanitizedCarouselUrls)
+                ? sanitizedCarouselUrls.length
+                : 0,
+              videoUrl: sanitizedVideoUrl,
+              coverImageUrl: sanitizedImageUrl,
+              videoDurationSec,
+              leadCtaKeyword,
+              publishTargets,
+              publishToInstagramReels: isVideoItem && publishTargets.includes('instagram_reels'),
+              publishToTikTok: isVideoItem && publishTargets.includes('tiktok'),
+              tiktokCaption,
+              imageUrl: sanitizedImageUrl,
+              carouselImageUrls: sanitizedCarouselUrls,
+              carouselAttachments,
+            };
+          })(),
+          imageAspectRatio:
+            typeof item.imageAspectRatio === 'string' && VALID_ASPECT_RATIOS.has(item.imageAspectRatio)
+              ? item.imageAspectRatio
+              : '',
+          ...(() => {
+            const rawTags = Array.isArray(item.instagramUserTags)
+              ? item.instagramUserTags
+              : Array.isArray(item.userTags)
+                ? item.userTags
+                : [];
+            const seenTags = new Set<string>();
+            const userTags: Array<{ username: string; x: number; y: number }> = [];
+            for (const entry of rawTags) {
+              if (!entry || typeof entry !== 'object') continue;
+              const rec = entry as Record<string, unknown>;
+              const username = String(rec.username ?? '')
+                .trim()
+                .replace(/^@+/, '')
+                .replace(/[^a-zA-Z0-9._]/g, '')
+                .slice(0, 30);
+              if (!username) continue;
+              const key = username.toLowerCase();
+              if (seenTags.has(key)) continue;
+              seenTags.add(key);
+              const x = Math.round(Math.max(0.05, Math.min(0.95, Number(rec.x) || 0.5)) * 100) / 100;
+              const y = Math.round(Math.max(0.05, Math.min(0.95, Number(rec.y) || 0.5)) * 100) / 100;
+              userTags.push({ username, x, y });
+              if (userTags.length >= 20) break;
+            }
+
+            const rawCollabs = Array.isArray(item.instagramCollaborators)
+              ? item.instagramCollaborators
+              : Array.isArray(item.collaborators)
+                ? item.collaborators
+                : [];
+            const seenCollabs = new Set<string>();
+            const collaborators: string[] = [];
+            for (const rawHandle of rawCollabs) {
+              const handle = String(rawHandle ?? '')
+                .trim()
+                .replace(/^@+/, '')
+                .replace(/[^a-zA-Z0-9._]/g, '')
+                .slice(0, 30);
+              if (!handle) continue;
+              const key = handle.toLowerCase();
+              if (seenCollabs.has(key)) continue;
+              seenCollabs.add(key);
+              collaborators.push(handle);
+              if (collaborators.length >= 3) break;
+            }
+
+            return {
+              userTags,
+              userTagsJson: userTags.length > 0 ? JSON.stringify(userTags) : '',
+              userTagUsernames: userTags.map((t) => t.username).join(','),
+              collaborators,
+              collaboratorsJson: collaborators.length > 0 ? JSON.stringify(collaborators) : '',
+              hasCollaborators: collaborators.length > 0,
+            };
+          })(),
+        };
+      }),
+    };
+  }
+
+  async function cancelQStashMessage(
+    qstash: { token: string; baseUrl: string },
+    messageId: string
+  ): Promise<{ ok: boolean; statusCode: number }> {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8_000);
+    try {
+      const resp = await fetch(
+        `${qstash.baseUrl}/v2/messages/${encodeURIComponent(messageId)}`,
+        {
+          method: 'DELETE',
+          headers: {
+            Authorization: `Bearer ${qstash.token}`,
+          },
+          redirect: 'error',
+          signal: controller.signal,
+        }
+      );
+      return {
+        ok: resp.ok || resp.status === 404,
+        statusCode: resp.status,
+      };
+    } catch {
+      return { ok: false, statusCode: 0 };
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
+  app.get('/api/webhook/schedule-mode', (_req: Request, res: Response) => {
+    const qstash = resolveQStashConfig();
+    res.json({
+      data: {
+        configured: qstash.configured,
+        provider: qstash.configured ? 'qstash' : 'browser',
+        maxDelayDays: qstash.maxDelayDays,
+      },
+    });
+  });
+
+  app.post('/api/webhook/schedule', async (req: Request, res: Response) => {
+    try {
+      const qstash = resolveQStashConfig();
+      if (!qstash.configured) {
+        res.status(503).json({
+          error:
+            'Cloud Auto-Publish 24/7 (Upstash QStash) belum dikonfigurasi di server. Tambahkan QSTASH_TOKEN di Environment Variables Vercel.',
+          code: 'QSTASH_NOT_CONFIGURED',
+          configured: false,
+          maxDelayDays: qstash.maxDelayDays,
+        });
+        return;
+      }
+
+      const {
+        webhookUrl,
+        provider,
+        authHeader,
+        authToken,
+        brandName,
+        accountTag,
+        items,
+        scheduledAtIso,
+        previousMessageId,
+      } = req.body ?? {};
+
+      const validated = await validateOutboundWebhookUrl(webhookUrl);
+      if ('error' in validated) {
+        res.status(400).json({ error: validated.error });
+        return;
+      }
+
+      const itemList = Array.isArray(items) ? items.slice(0, 1) : [];
+      if (itemList.length === 0) {
+        res.status(400).json({ error: 'Item konten wajib dikirim untuk penjadwalan Cloud.' });
+        return;
+      }
+
+      const parsedMs =
+        typeof scheduledAtIso === 'string' && scheduledAtIso.trim()
+          ? Date.parse(scheduledAtIso.trim())
+          : Number.NaN;
+      if (!Number.isFinite(parsedMs)) {
+        res.status(400).json({ error: 'Format waktu jadwal tidak valid.' });
+        return;
+      }
+
+      const nowSec = Math.floor(Date.now() / 1000);
+      const scheduledUnix = Math.floor(parsedMs / 1000);
+      const maxWindowSec = qstash.maxDelayDays * 86_400;
+
+      if (scheduledUnix <= nowSec + 25) {
+        res.status(400).json({
+          error: 'Waktu jadwal Cloud minimal 1 menit ke depan dari waktu sekarang.',
+          code: 'SCHEDULE_TOO_SOON',
+        });
+        return;
+      }
+
+      if (scheduledUnix > nowSec + maxWindowSec) {
+        res.status(400).json({
+          error: `Upstash QStash gratis mendukung jadwal maksimal ${qstash.maxDelayDays} hari ke depan. Gunakan Mode Browser atau sinkronkan ulang mendekati H-${qstash.maxDelayDays}.`,
+          code: 'SCHEDULE_EXCEEDS_MAX_DELAY',
+          maxDelayDays: qstash.maxDelayDays,
+        });
+        return;
+      }
+
+      // Cancel previous pending QStash message first so rescheduling never double-posts
+      if (
+        typeof previousMessageId === 'string' &&
+        QSTASH_MESSAGE_ID_RE.test(previousMessageId.trim())
+      ) {
+        await cancelQStashMessage(qstash, previousMessageId.trim());
+      }
+
+      const scheduledIsoUtc = new Date(scheduledUnix * 1000).toISOString();
+      const outboundPayload = buildOutboundWebhookPayload({
+        req,
+        provider,
+        brandName,
+        accountTag,
+        itemList,
+        isTest: false,
+        sentAt: scheduledIsoUtc,
+        eventOverride: 'marketeam.content.publish',
+      });
+
+      const qstashHeaders: Record<string, string> = {
+        Authorization: `Bearer ${qstash.token}`,
+        'Content-Type': 'application/json',
+        'Upstash-Not-Before': String(scheduledUnix),
+        'Upstash-Retries': '3',
+        'Upstash-Forward-User-Agent': 'Marketeam-AI-Cloud-Scheduler/1.0',
+      };
+
+      if (
+        typeof authHeader === 'string' &&
+        ALLOWED_WEBHOOK_AUTH_HEADERS.has(authHeader) &&
+        typeof authToken === 'string' &&
+        authToken.trim().length > 0
+      ) {
+        const sanitizedToken = authToken.replace(/[\r\n]/g, '').trim().slice(0, 512);
+        const headerValue =
+          authHeader === 'Authorization' && !/^bearer\s+/i.test(sanitizedToken)
+            ? `Bearer ${sanitizedToken}`
+            : sanitizedToken;
+        qstashHeaders[`Upstash-Forward-${authHeader}`] = headerValue;
+      }
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 10_000);
+      try {
+        const qstashEndpoint = `${qstash.baseUrl}/v2/publish/${validated.url}`;
+        const upstream = await fetch(qstashEndpoint, {
+          method: 'POST',
+          headers: qstashHeaders,
+          body: JSON.stringify(outboundPayload),
+          redirect: 'error',
+          signal: controller.signal,
+        });
+
+        const rawText = await upstream.text().catch(() => '');
+        let parsedJson: { messageId?: unknown; error?: unknown } = {};
+        try {
+          parsedJson = rawText ? (JSON.parse(rawText) as { messageId?: unknown; error?: unknown }) : {};
+        } catch {
+          parsedJson = {};
+        }
+
+        if (!upstream.ok || typeof parsedJson.messageId !== 'string' || !parsedJson.messageId.trim()) {
+          const reason =
+            typeof parsedJson.error === 'string' && parsedJson.error.trim()
+              ? parsedJson.error.trim().slice(0, 240)
+              : rawText.trim().slice(0, 240) || upstream.statusText || 'Error';
+          res.status(502).json({
+            error: `Gagal mendaftarkan jadwal ke Upstash QStash (${upstream.status}): ${reason}`,
+          });
+          return;
+        }
+
+        res.json({
+          data: {
+            messageId: parsedJson.messageId.trim(),
+            scheduledAtIso: scheduledIsoUtc,
+            scheduledUnix,
+            urlHost: validated.host,
+            provider: 'qstash',
+            maxDelayDays: qstash.maxDelayDays,
+          },
+        });
+      } catch (fetchErr) {
+        const isAbort = fetchErr instanceof Error && fetchErr.name === 'AbortError';
+        res.status(502).json({
+          error: isAbort
+            ? 'Koneksi ke Upstash QStash melewati batas waktu (10 detik).'
+            : 'Gagal menghubungi server Upstash QStash. Pastikan QSTASH_TOKEN dan QSTASH_URL sudah benar.',
+        });
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Penjadwalan Cloud gagal diproses.',
+      });
+    }
+  });
+
+  app.post('/api/webhook/schedule-cancel', async (req: Request, res: Response) => {
+    try {
+      const { messageId } = req.body ?? {};
+      if (typeof messageId !== 'string' || !QSTASH_MESSAGE_ID_RE.test(messageId.trim())) {
+        res.status(400).json({ error: 'ID jadwal Cloud tidak valid.' });
+        return;
+      }
+      const cleanId = messageId.trim();
+      const qstash = resolveQStashConfig();
+      if (!qstash.configured) {
+        res.json({
+          data: {
+            cancelled: true,
+            messageId: cleanId,
+            skipped: true,
+          },
+        });
+        return;
+      }
+
+      const result = await cancelQStashMessage(qstash, cleanId);
+      if (!result.ok) {
+        res.status(502).json({
+          error: `Gagal membatalkan jadwal Cloud di Upstash QStash (${result.statusCode || 'network'}).`,
+        });
+        return;
+      }
+
+      res.json({
+        data: {
+          cancelled: true,
+          messageId: cleanId,
+        },
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Pembatalan jadwal Cloud gagal diproses.',
+      });
+    }
+  });
+
   app.post('/api/webhook/publish', async (req: Request, res: Response) => {
     try {
       const {
@@ -2361,218 +2882,16 @@ export function createApiApp(): Express {
         return;
       }
 
-      const safeProvider =
-        provider === 'make' || provider === 'n8n' || provider === 'zapier' || provider === 'custom'
-          ? provider
-          : 'custom';
       const sentAt = new Date().toISOString();
-      const publicBaseUrl = getPublicBaseUrl(req);
-      const safeBrandName =
-        typeof brandName === 'string' && brandName.trim()
-          ? brandName.trim().slice(0, 120)
-          : 'Marketeam AI Brand';
-      const safeAccountTag =
-        typeof accountTag === 'string' ? accountTag.trim().slice(0, 120) : '';
-
-      const outboundPayload = {
-        event: isTest ? 'marketeam.webhook.test' : 'marketeam.content.publish',
-        source: 'Marketeam AI',
-        provider: safeProvider,
+      const outboundPayload = buildOutboundWebhookPayload({
+        req,
+        provider,
+        brandName,
+        accountTag,
+        itemList,
+        isTest: Boolean(isTest),
         sentAt,
-        brandName: safeBrandName,
-        accountTag: safeAccountTag,
-        itemCount: itemList.length,
-        items: itemList.map((raw) => {
-          const item = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-          const itemBrandName =
-            typeof item.brandName === 'string' && item.brandName.trim()
-              ? item.brandName.trim().slice(0, 120)
-              : safeBrandName;
-          const rawChannel = typeof item.channel === 'string' ? item.channel.trim() : '';
-          const normalizedChannel =
-            /\binstagram\b|^ig\b/i.test(rawChannel) ? 'Instagram' : rawChannel;
-          return {
-            id: typeof item.id === 'string' ? item.id : '',
-            brandName: itemBrandName,
-            accountTag: safeAccountTag,
-            title: typeof item.title === 'string' ? item.title : '',
-            channel: normalizedChannel,
-            channelLabel: rawChannel,
-            contentType: typeof item.contentType === 'string' ? item.contentType : '',
-            status: typeof item.status === 'string' ? item.status : 'Scheduled',
-            scheduledFor: typeof item.scheduledFor === 'string' ? item.scheduledFor : '',
-            ...(() => {
-              const rawDate = typeof item.scheduledFor === 'string' ? item.scheduledFor.trim() : '';
-              const dateMatch = /\b(\d{4}-\d{2}-\d{2})\b/.exec(rawDate);
-              const dateYmd = dateMatch ? dateMatch[1] : '';
-              const embeddedTimeMatch = /T(\d{2}:\d{2})/.exec(rawDate);
-              const rawTime =
-                (typeof item.scheduledTime === 'string' && item.scheduledTime.trim()) ||
-                (embeddedTimeMatch ? embeddedTimeMatch[1] : '');
-              const timeMatch = /^(\d{1,2}):(\d{2})$/.exec(rawTime);
-              const timeWib = timeMatch
-                ? `${String(Math.max(0, Math.min(23, Number(timeMatch[1])))).padStart(2, '0')}:${String(Math.max(0, Math.min(59, Number(timeMatch[2])))).padStart(2, '0')}`
-                : '09:00';
-              const isoWib = dateYmd ? `${dateYmd}T${timeWib}:00+07:00` : '';
-              const parsedMs = isoWib ? Date.parse(isoWib) : Number.NaN;
-              const unixSeconds = Number.isNaN(parsedMs) ? 0 : Math.floor(parsedMs / 1000);
-              return {
-                scheduledTime: dateYmd ? timeWib : '',
-                scheduledDateWib: dateYmd,
-                scheduledTimeWib: dateYmd ? timeWib : '',
-                scheduledAtIso: Number.isNaN(parsedMs) ? '' : isoWib,
-                scheduledAtUnix: unixSeconds,
-                autoPublishEnabled: Boolean(item.autoPublishEnabled),
-              };
-            })(),
-            body: typeof item.body === 'string' ? item.body : '',
-            metadataSummary: typeof item.metadataSummary === 'string' ? item.metadataSummary : '',
-            ...(() => {
-              const sanitizedCarouselUrls = Array.isArray(item.carouselImageUrls)
-                ? item.carouselImageUrls
-                    .map((u) => sanitizeWebhookImageUrl(u, publicBaseUrl))
-                    .filter(Boolean)
-                    .slice(0, 10)
-                : undefined;
-              const sanitizedImageUrl =
-                sanitizeWebhookImageUrl(item.imageUrl, publicBaseUrl) ||
-                (sanitizedCarouselUrls && sanitizedCarouselUrls.length > 0
-                  ? sanitizedCarouselUrls[0]
-                  : '');
-              const sanitizedVideoUrl = sanitizeWebhookVideoUrl(item.videoUrl);
-              const explicitMediaType =
-                item.mediaType === 'video' ||
-                item.mediaType === 'carousel' ||
-                item.mediaType === 'image'
-                  ? item.mediaType
-                  : '';
-              const inferredMediaType = sanitizedVideoUrl
-                ? 'video'
-                : explicitMediaType
-                  ? explicitMediaType
-                  : sanitizedCarouselUrls && sanitizedCarouselUrls.length > 1
-                    ? 'carousel'
-                    : 'image';
-              const rawDuration = Number(item.videoDurationSec);
-              const videoDurationSec =
-                Number.isFinite(rawDuration) && rawDuration > 0
-                  ? Math.min(3600, Math.round(rawDuration))
-                  : 0;
-              const leadCtaKeyword =
-                typeof item.leadCtaKeyword === 'string'
-                  ? item.leadCtaKeyword.trim().slice(0, 80)
-                  : '';
-              const isVideoItem = inferredMediaType === 'video' && Boolean(sanitizedVideoUrl);
-              const rawTargets = Array.isArray(item.publishTargets)
-                ? (item.publishTargets.filter(
-                    (t): t is VideoPublishTarget => t === 'instagram_reels' || t === 'tiktok'
-                  ) as VideoPublishTarget[])
-                : undefined;
-              const publishTargets: VideoPublishTarget[] = isVideoItem
-                ? resolveVideoPublishTargets({
-                    publishTargets: rawTargets,
-                    channel: typeof item.channel === 'string' ? item.channel : '',
-                  })
-                : [];
-              const bodyText = typeof item.body === 'string' ? item.body.trim() : '';
-              const customTikTokCaption =
-                typeof item.tiktokCaption === 'string' ? item.tiktokCaption.trim().slice(0, 2200) : '';
-              const tiktokCaption = customTikTokCaption || bodyText.slice(0, 2200);
-
-              const isCarouselItem =
-                !isVideoItem &&
-                Array.isArray(sanitizedCarouselUrls) &&
-                sanitizedCarouselUrls.length > 1;
-              const carouselAttachments = Array.isArray(sanitizedCarouselUrls)
-                ? sanitizedCarouselUrls.map((url) => ({
-                    media_type: 'IMAGE' as const,
-                    image_url: url,
-                  }))
-                : [];
-
-              return {
-                mediaType: inferredMediaType,
-                isVideo: isVideoItem,
-                isCarousel: isCarouselItem,
-                carouselSlideCount: Array.isArray(sanitizedCarouselUrls)
-                  ? sanitizedCarouselUrls.length
-                  : 0,
-                videoUrl: sanitizedVideoUrl,
-                coverImageUrl: sanitizedImageUrl,
-                videoDurationSec,
-                leadCtaKeyword,
-                publishTargets,
-                publishToInstagramReels: isVideoItem && publishTargets.includes('instagram_reels'),
-                publishToTikTok: isVideoItem && publishTargets.includes('tiktok'),
-                tiktokCaption,
-                imageUrl: sanitizedImageUrl,
-                carouselImageUrls: sanitizedCarouselUrls,
-                carouselAttachments,
-              };
-            })(),
-            imageAspectRatio:
-              typeof item.imageAspectRatio === 'string' && VALID_ASPECT_RATIOS.has(item.imageAspectRatio)
-                ? item.imageAspectRatio
-                : '',
-            ...(() => {
-              const rawTags = Array.isArray(item.instagramUserTags)
-                ? item.instagramUserTags
-                : Array.isArray(item.userTags)
-                  ? item.userTags
-                  : [];
-              const seenTags = new Set<string>();
-              const userTags: Array<{ username: string; x: number; y: number }> = [];
-              for (const entry of rawTags) {
-                if (!entry || typeof entry !== 'object') continue;
-                const rec = entry as Record<string, unknown>;
-                const username = String(rec.username ?? '')
-                  .trim()
-                  .replace(/^@+/, '')
-                  .replace(/[^a-zA-Z0-9._]/g, '')
-                  .slice(0, 30);
-                if (!username) continue;
-                const key = username.toLowerCase();
-                if (seenTags.has(key)) continue;
-                seenTags.add(key);
-                const x = Math.round(Math.max(0.05, Math.min(0.95, Number(rec.x) || 0.5)) * 100) / 100;
-                const y = Math.round(Math.max(0.05, Math.min(0.95, Number(rec.y) || 0.5)) * 100) / 100;
-                userTags.push({ username, x, y });
-                if (userTags.length >= 20) break;
-              }
-
-              const rawCollabs = Array.isArray(item.instagramCollaborators)
-                ? item.instagramCollaborators
-                : Array.isArray(item.collaborators)
-                  ? item.collaborators
-                  : [];
-              const seenCollabs = new Set<string>();
-              const collaborators: string[] = [];
-              for (const rawHandle of rawCollabs) {
-                const handle = String(rawHandle ?? '')
-                  .trim()
-                  .replace(/^@+/, '')
-                  .replace(/[^a-zA-Z0-9._]/g, '')
-                  .slice(0, 30);
-                if (!handle) continue;
-                const key = handle.toLowerCase();
-                if (seenCollabs.has(key)) continue;
-                seenCollabs.add(key);
-                collaborators.push(handle);
-                if (collaborators.length >= 3) break;
-              }
-
-              return {
-                userTags,
-                userTagsJson: userTags.length > 0 ? JSON.stringify(userTags) : '',
-                userTagUsernames: userTags.map((t) => t.username).join(','),
-                collaborators,
-                collaboratorsJson: collaborators.length > 0 ? JSON.stringify(collaborators) : '',
-                hasCollaborators: collaborators.length > 0,
-              };
-            })(),
-          };
-        }),
-      };
+      });
 
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
