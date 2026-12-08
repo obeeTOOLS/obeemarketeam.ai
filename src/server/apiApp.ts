@@ -2486,7 +2486,7 @@ export function createApiApp(): Express {
               const carouselAttachments = Array.isArray(sanitizedCarouselUrls)
                 ? sanitizedCarouselUrls.map((url) => ({
                     media_type: 'IMAGE' as const,
-                    url,
+                    image_url: url,
                   }))
                 : [];
 

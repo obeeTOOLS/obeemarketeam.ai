@@ -694,7 +694,7 @@ export function WebhookPublishPanel({
                 <div className="space-y-1 text-[#475569] pt-1 border-t border-[#E6DFD5]">
                   <div className="font-semibold text-[#162A47]">Modul: Instagram for Business → Create a Carousel Post</div>
                   <div>• <strong>Page:</strong> pilih akun IG klien</div>
-                  <div>• <strong>Files:</strong> nyalakan saklar <strong>Map</strong> lalu pilih <code className="font-mono">2. carouselAttachments[]</code> <em>(otomatis berisi media_type + url semua slide!)</em></div>
+                  <div>• <strong>Files:</strong> nyalakan saklar <strong>Map</strong> lalu pilih <code className="font-mono">2. carouselAttachments[]</code> <em>(otomatis berisi media_type + image_url semua slide!)</em></div>
                   <div>• <strong>Caption:</strong> <code className="font-mono">2. body</code></div>
                 </div>
               </div>
