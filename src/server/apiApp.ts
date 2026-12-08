@@ -41,6 +41,7 @@ import {
   runDrivePhotoRecommender,
   runGuardrailAudit,
   runInstagramCaptionPolisher,
+  runManualArticleSeoOptimizer,
   runMarketResearcher,
   runNewsToContentAgent,
   runOrchestratorBrief,
@@ -1105,6 +1106,62 @@ export function createApiApp(): Express {
       res.json({ data, model: AGENT_MODELS.seo });
     } catch (err) {
       sendAgentError(res, err, 'SEO Writer failed.');
+    }
+  });
+
+  app.post('/api/agents/seo-optimize-manual', async (req: Request, res: Response) => {
+    try {
+      const {
+        brand,
+        manualTitle,
+        manualArticleText,
+        targetKeyword,
+        searchIntent,
+        optimizeMode,
+        outputFormat,
+        reframeAuthority,
+        language,
+      } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Profil Brand Brain aktif diperlukan.' });
+        return;
+      }
+      if (typeof manualArticleText !== 'string' || manualArticleText.trim().length < 60) {
+        res.status(400).json({
+          error: 'Naskah manual minimal 60 karakter agar AI dapat melakukan audit dan optimasi SEO.',
+        });
+        return;
+      }
+
+      const normalizedMode = optimizeMode === 'deep-rewrite' ? 'deep-rewrite' : 'light-polish';
+      const normalizedFormat =
+        outputFormat === 'youtube-script' || outputFormat === 'short-video-script'
+          ? outputFormat
+          : 'blog-article';
+
+      const data = await runManualArticleSeoOptimizer({
+        brand,
+        manualTitle:
+          typeof manualTitle === 'string' && manualTitle.trim()
+            ? manualTitle.trim().slice(0, 200)
+            : undefined,
+        manualArticleText: manualArticleText.trim().slice(0, 25_000),
+        targetKeyword:
+          typeof targetKeyword === 'string' && targetKeyword.trim()
+            ? targetKeyword.trim().slice(0, 180)
+            : undefined,
+        searchIntent:
+          typeof searchIntent === 'string' && searchIntent.trim()
+            ? searchIntent.trim().slice(0, 120)
+            : 'Informational (Edukasi & Panduan)',
+        optimizeMode: normalizedMode,
+        outputFormat: normalizedFormat,
+        reframeAuthority: Boolean(reframeAuthority),
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: AGENT_MODELS.seo });
+    } catch (err) {
+      sendAgentError(res, err, 'Manual SEO Optimizer failed.');
     }
   });
 

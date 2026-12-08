@@ -281,10 +281,12 @@ export async function inviteTeamMember(params: {
   );
   if (duplicate) {
     if (duplicate.status === 'active') {
-      throw new Error(`Akun ${normalizedTarget} sudah aktif tergabung di workspace ini.`);
+      throw new Error(
+        `Akun ${normalizedTarget} sudah aktif tergabung di workspace ini. Klik "Salin Link" atau "Undang Ulang" pada baris anggota di bawah.`
+      );
     }
     throw new Error(
-      `Undangan untuk ${normalizedTarget} sudah ada di daftar. Klik tombol "Salin Link WA" di baris mereka untuk menyalin link gabung.`
+      `Undangan untuk ${normalizedTarget} sudah ada di daftar. Klik "Salin Link", "Pesan WA", atau "Link Baru" pada baris mereka di bawah.`
     );
   }
 

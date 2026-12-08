@@ -1,6 +1,8 @@
 import {
   Check,
+  CheckCircle2,
   Clapperboard,
+  ClipboardPaste,
   Copy,
   FileText,
   Film,
@@ -10,10 +12,16 @@ import {
   Play,
   PlusCircle,
   Scissors,
+  Sparkles,
+  Wand2,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { requestAgentRevision, requestSeoArticle } from '../lib/apiClient';
+import {
+  requestAgentRevision,
+  requestManualArticleSeoOptimize,
+  requestSeoArticle,
+} from '../lib/apiClient';
 import { buildQueueItemFromSeo } from '../lib/exporters';
 import type {
   ArticleToReelsOutput,
@@ -23,6 +31,7 @@ import type {
   ContentQueueItem,
   OutputLanguage,
   SeoContentOutput,
+  SeoManualOptimizeMode,
   SeoOutputFormat,
 } from '../shared/marketingTypes';
 import { ArticleToReelsPanel } from './ArticleToReelsPanel';
@@ -179,6 +188,12 @@ export function SeoStudioView({
     [queueItems, activeBrand.brandName]
   );
 
+  const [studioMode, setStudioMode] = useState<'generate' | 'manual'>('generate');
+  const [manualTitle, setManualTitle] = useState('');
+  const [manualArticleText, setManualArticleText] = useState('');
+  const [manualTargetKeyword, setManualTargetKeyword] = useState('');
+  const [manualOptimizeMode, setManualOptimizeMode] =
+    useState<SeoManualOptimizeMode>('light-polish');
   const [selectedQueueId, setSelectedQueueId] = useState<string>(initialQueueItemId || '');
   const [outputFormat, setOutputFormat] = useState<SeoOutputFormat>('blog-article');
   const [reframeAuthority, setReframeAuthority] = useState<boolean>(false);
@@ -266,6 +281,7 @@ export function SeoStudioView({
     if (!initialQueueItemId) return;
     const found = queueItems.find((q) => q.id === initialQueueItemId);
     if (found) {
+      setStudioMode('generate');
       setSelectedQueueId(found.id);
       setSeedKeyword(cleanTopicFromQueueTitle(found.title) || found.title);
       setError(null);
@@ -310,9 +326,70 @@ export function SeoStudioView({
     }
   }
 
+  async function handlePasteFromClipboard() {
+    try {
+      const text = await navigator.clipboard?.readText();
+      if (text && text.trim()) {
+        setManualArticleText(text);
+        onNotify('Naskah dari clipboard berhasil ditempel.');
+      } else {
+        onNotify('Clipboard kosong. Salin naskah terlebih dahulu lalu klik Tempel.');
+      }
+    } catch {
+      onNotify('Browser membatasi akses clipboard otomatis. Tekan Ctrl+V / Cmd+V di kotak naskah.');
+    }
+  }
+
   async function handleGenerate(e: FormEvent) {
     e.preventDefault();
-    if (!seedKeyword.trim() || isGenerating) return;
+    if (isGenerating) return;
+
+    if (studioMode === 'manual') {
+      if (manualArticleText.trim().length < 60) {
+        setError('Tempel naskah manual minimal 60 karakter agar AI dapat menganalisis dan mengoptimalkannya.');
+        return;
+      }
+      setIsGenerating(true);
+      setError(null);
+      try {
+        const res = await requestManualArticleSeoOptimize({
+          brand: activeBrand,
+          manualTitle: manualTitle.trim() || undefined,
+          manualArticleText: manualArticleText.trim(),
+          targetKeyword: manualTargetKeyword.trim() || undefined,
+          searchIntent,
+          optimizeMode: manualOptimizeMode,
+          outputFormat,
+          reframeAuthority,
+          language,
+        });
+        setResult(res.data);
+        if (res.data.seedKeyword) {
+          setSeedKeyword(res.data.seedKeyword);
+        }
+        setLastSavedQueueId(null);
+        setConvertedReels(null);
+        setShowReelsConverter(false);
+        setSyncedFromCampaignName(null);
+        setRevisionCount(0);
+        const modeLabel =
+          manualOptimizeMode === 'light-polish'
+            ? 'Audit & Poles Ringan'
+            : 'Tulis Ulang SEO Full';
+        onNotify(
+          `Naskah manual selesai dianalisis (${modeLabel}) — Skor SEO ${res.data.manualAudit?.seoScore ?? 85}/100.`
+        );
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : 'Gagal menganalisis dan mengoptimalkan naskah manual.'
+        );
+      } finally {
+        setIsGenerating(false);
+      }
+      return;
+    }
+
+    if (!seedKeyword.trim()) return;
     setIsGenerating(true);
     setError(null);
 
@@ -391,6 +468,7 @@ export function SeoStudioView({
         ...res.data,
         outputFormat: activeFormat,
         evidencePack: res.data.evidencePack ?? result.evidencePack,
+        manualAudit: res.data.manualAudit ?? result.manualAudit,
       });
       setRevisionCount((c) => c + 1);
       onNotify('Revisi naskah selesai diterapkan.');
@@ -428,21 +506,65 @@ export function SeoStudioView({
           'Perpanjang bagian perbandingan dan perkuat CTA yang natural',
         ];
 
+  const manualWordCount = manualArticleText.trim()
+    ? manualArticleText.trim().split(/\s+/).filter(Boolean).length
+    : 0;
+  const manualCharCount = manualArticleText.trim().length;
+
   return (
     <div className="w-full space-y-6">
       <section className="bg-white border border-[#E6DFD5] rounded-2xl overflow-hidden shadow-[0_2px_12px_rgba(22,42,71,0.05)]">
-        <div className="bg-[#162A47] px-6 py-5">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
-            SEO, Artikel &amp; Video Script Studio
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-300 mt-1">
-            Agent 4 (<span className="font-mono text-xs text-[#5EEAD4]">gemini-4-hydrogen · Fast</span>) — ubah topik atau slot <strong>Content Queue</strong> menjadi <strong>Artikel Blog SEO</strong>, <strong>Script YouTube</strong>, atau <strong>Script Reels/Shorts</strong> dengan suara{' '}
-            <strong className="font-semibold text-[#F59E3F]">{activeBrand.brandName}</strong>.
-          </p>
+        <div className="bg-[#162A47] px-6 py-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+              SEO, Artikel &amp; Video Script Studio
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-300 mt-1">
+              Agent 4 (<span className="font-mono text-xs text-[#5EEAD4]">gemini-4-hydrogen · Fast</span>) — buat dari topik/Queue atau <strong>tempel naskah manual</strong> untuk diaudit &amp; dioptimalkan dengan suara{' '}
+              <strong className="font-semibold text-[#F59E3F]">{activeBrand.brandName}</strong>.
+            </p>
+          </div>
+
+          {/* Studio Mode Switcher: Create from Topic/Queue vs Optimize Manual Draft */}
+          <div className="inline-flex p-1 bg-[#233D63] border border-[#355582] rounded-xl self-start lg:self-auto shrink-0">
+            <button
+              type="button"
+              disabled={isGenerating}
+              onClick={() => {
+                setStudioMode('generate');
+                setError(null);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                studioMode === 'generate'
+                  ? 'bg-white text-[#162A47] shadow-xs'
+                  : 'text-slate-200 hover:text-white'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#E87D1E]" />
+              <span>Buat dari Topik / Queue</span>
+            </button>
+            <button
+              type="button"
+              disabled={isGenerating}
+              onClick={() => {
+                setStudioMode('manual');
+                setError(null);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                studioMode === 'manual'
+                  ? 'bg-white text-[#162A47] shadow-xs'
+                  : 'text-slate-200 hover:text-white'
+              }`}
+            >
+              <ClipboardPaste className="w-3.5 h-3.5 text-[#1A7A62]" />
+              <span>Optimasi Naskah Manual</span>
+            </button>
+          </div>
         </div>
 
         <form onSubmit={handleGenerate} className="p-6 space-y-5">
-          {/* Source Selector: Pull Draft Directly from Content Queue */}
+          {/* Source Selector: Pull Draft Directly from Content Queue (Generate Mode only) */}
+          {studioMode === 'generate' && (
           <div className="p-4 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -518,6 +640,171 @@ export function SeoStudioView({
               </div>
             )}
           </div>
+          )}
+
+          {/* Manual Article Paste & Optimization Mode */}
+          {studioMode === 'manual' && (
+            <div className="p-4 sm:p-5 bg-[#F0FBF7]/80 border border-[#1A7A62]/35 rounded-xl space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                <div className="flex items-start gap-2.5">
+                  <ClipboardPaste className="w-4 h-4 text-[#1A7A62] shrink-0 mt-0.5" />
+                  <div>
+                    <h2 className="text-sm font-bold text-[#162A47]">
+                      Tempel Naskah Manual dari Luar Aplikasi
+                    </h2>
+                    <p className="text-xs text-[#475569] mt-0.5 leading-relaxed">
+                      AI akan menganalisis tulisan aslimu sesuai Brand Brain <strong>{activeBrand.brandName}</strong>, melengkapi Meta Tags, Keyword Clusters, Outline &amp; skor audit SEO—dan setelah selesai langsung siap dikonversi ke <strong>Script Reels/TikTok</strong> atau masuk <strong>Content Queue</strong>.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isGenerating}
+                    onClick={handlePasteFromClipboard}
+                    className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg whitespace-nowrap"
+                  >
+                    <ClipboardPaste className="w-3.5 h-3.5 text-[#1A7A62]" />
+                    <span>Tempel Clipboard</span>
+                  </button>
+                  {manualArticleText && (
+                    <button
+                      type="button"
+                      disabled={isGenerating}
+                      onClick={() => {
+                        setManualArticleText('');
+                        setManualTitle('');
+                        setManualTargetKeyword('');
+                      }}
+                      className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#475569] hover:text-[#DF5B42] bg-white border border-[#DDD4C7] rounded-lg whitespace-nowrap"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>Bersihkan</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* 2 AI Treatment Cards */}
+              <div>
+                <div className="text-xs font-semibold text-[#162A47] mb-2">
+                  Pilih Perlakuan AI pada Naskah Asli
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={isGenerating}
+                    onClick={() => setManualOptimizeMode('light-polish')}
+                    className={`flex items-start gap-2.5 p-3.5 rounded-xl border text-left transition-colors ${
+                      manualOptimizeMode === 'light-polish'
+                        ? 'bg-[#162A47] text-white border-[#162A47]'
+                        : 'bg-white text-[#162A47] border-[#DDD4C7] hover:bg-[#FAF6F0]'
+                    }`}
+                  >
+                    <CheckCircle2
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        manualOptimizeMode === 'light-polish' ? 'text-[#5EEAD4]' : 'text-[#1A7A62]'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold leading-snug">
+                        Audit &amp; Poles Ringan (Jaga Gaya Asli)
+                      </div>
+                      <p
+                        className={`text-[11px] mt-0.5 leading-relaxed ${
+                          manualOptimizeMode === 'light-polish' ? 'text-slate-300' : 'text-[#64748B]'
+                        }`}
+                      >
+                        Pertahankan ~90% gaya &amp; kalimat aslimu. AI merapikan heading H2/H3, alur baca, Meta SEO, Keyword Clusters &amp; memberi skor audit.
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isGenerating}
+                    onClick={() => setManualOptimizeMode('deep-rewrite')}
+                    className={`flex items-start gap-2.5 p-3.5 rounded-xl border text-left transition-colors ${
+                      manualOptimizeMode === 'deep-rewrite'
+                        ? 'bg-[#162A47] text-white border-[#162A47]'
+                        : 'bg-white text-[#162A47] border-[#DDD4C7] hover:bg-[#FAF6F0]'
+                    }`}
+                  >
+                    <Wand2
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        manualOptimizeMode === 'deep-rewrite' ? 'text-[#F59E3F]' : 'text-[#E87D1E]'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold leading-snug">
+                        Tulis Ulang Lebih Matang (SEO Full)
+                      </div>
+                      <p
+                        className={`text-[11px] mt-0.5 leading-relaxed ${
+                          manualOptimizeMode === 'deep-rewrite' ? 'text-slate-300' : 'text-[#64748B]'
+                        }`}
+                      >
+                        Susun ulang struktur, hook pembuka &amp; kedalaman artikel agar maksimal untuk Google sambil tetap menjaga 100% fakta &amp; ceritamu.
+                      </p>
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div>
+                  <label htmlFor="seo-manual-title" className="block text-xs font-semibold text-[#162A47] mb-1">
+                    Judul Naskah Asli (Opsional)
+                  </label>
+                  <input
+                    id="seo-manual-title"
+                    type="text"
+                    disabled={isGenerating}
+                    value={manualTitle}
+                    onChange={(e) => setManualTitle(e.target.value)}
+                    placeholder="Kosongkan jika ingin AI menyarankan judul paling kuat dari isi tulisan"
+                    className="w-full h-10 px-3 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="seo-manual-keyword" className="block text-xs font-semibold text-[#162A47] mb-1">
+                    Target Keyword Utama (Opsional)
+                  </label>
+                  <input
+                    id="seo-manual-keyword"
+                    type="text"
+                    disabled={isGenerating}
+                    value={manualTargetKeyword}
+                    onChange={(e) => setManualTargetKeyword(e.target.value)}
+                    placeholder="Kosongkan agar AI mendeteksi otomatis keyword terbaik dari naskah"
+                    className="w-full h-10 px-3 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                  <label htmlFor="seo-manual-body" className="text-xs font-semibold text-[#162A47]">
+                    Isi Naskah Manual Anda (Copy-Paste di Sini)
+                  </label>
+                  <span className="font-mono text-[11px] text-[#64748B] tabular-nums">
+                    {manualWordCount} kata · {manualCharCount} karakter
+                    {manualCharCount > 0 && manualCharCount < 60 ? ' (min. 60 karakter)' : ''}
+                  </span>
+                </div>
+                <textarea
+                  id="seo-manual-body"
+                  rows={9}
+                  required
+                  disabled={isGenerating}
+                  value={manualArticleText}
+                  onChange={(e) => setManualArticleText(e.target.value)}
+                  placeholder="Tempel draf artikel, catatan opini, cerita lapangan, atau tulisan blog yang sudah Anda buat di Google Docs / Notes / Word di sini..."
+                  className="w-full px-3.5 py-3 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-xl focus:border-[#1A7A62] focus:outline-none leading-relaxed"
+                />
+              </div>
+            </div>
+          )}
 
           {/* Output Format Selector: Blog Article | YouTube Script | Reels/Shorts Script */}
           <div>
@@ -585,7 +872,7 @@ export function SeoStudioView({
             </label>
           </div>
 
-          {!selectedQueueItem && (latestCampaign || syncedFromCampaignName) && (
+          {studioMode === 'generate' && !selectedQueueItem && (latestCampaign || syncedFromCampaignName) && (
             <div className="px-3.5 py-2.5 bg-[#FAF6F0] border border-[#1A7A62]/35 rounded-lg text-xs text-[#162A47] flex flex-wrap items-center justify-between gap-2">
               <div>
                 <strong className="text-[#1A7A62]">Sinkron dengan Campaign Studio:</strong>{' '}
@@ -607,51 +894,87 @@ export function SeoStudioView({
             </div>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="md:col-span-2">
-              <label htmlFor="seo-seed" className="block text-sm font-semibold text-[#162A47] mb-1.5">
-                {outputFormat === 'blog-article'
-                  ? 'Seed Keyword / Topik Utama'
-                  : 'Topik / Judul Kerja Video'}
-              </label>
-              <input
-                id="seo-seed"
-                type="text"
-                required
-                disabled={isGenerating}
-                value={seedKeyword}
-                onChange={(e) => setSeedKeyword(e.target.value)}
-                placeholder={`Contoh: manfaat ${activeBrand.brandName} atau cerita di balik layar ${activeBrand.industryNiche}`}
-                className="w-full h-11 px-3.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
-              />
-              {keywordSuggestions.length > 0 && !selectedQueueItem && (
-                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#64748B]">
-                  <span className="font-medium text-[#475569]">Saran dari Brand &amp; Campaign:</span>
-                  {keywordSuggestions.map((kw, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      disabled={isGenerating}
-                      onClick={() => setSeedKeyword(kw)}
-                      className="text-left text-[#1A7A62] hover:text-[#14634F] hover:underline font-medium"
-                    >
-                      {kw}
-                    </button>
-                  ))}
+          {studioMode === 'generate' ? (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="md:col-span-2">
+                  <label htmlFor="seo-seed" className="block text-sm font-semibold text-[#162A47] mb-1.5">
+                    {outputFormat === 'blog-article'
+                      ? 'Seed Keyword / Topik Utama'
+                      : 'Topik / Judul Kerja Video'}
+                  </label>
+                  <input
+                    id="seo-seed"
+                    type="text"
+                    required
+                    disabled={isGenerating}
+                    value={seedKeyword}
+                    onChange={(e) => setSeedKeyword(e.target.value)}
+                    placeholder={`Contoh: manfaat ${activeBrand.brandName} atau cerita di balik layar ${activeBrand.industryNiche}`}
+                    className="w-full h-11 px-3.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                  />
+                  {keywordSuggestions.length > 0 && !selectedQueueItem && (
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#64748B]">
+                      <span className="font-medium text-[#475569]">Saran dari Brand &amp; Campaign:</span>
+                      {keywordSuggestions.map((kw, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          disabled={isGenerating}
+                          onClick={() => setSeedKeyword(kw)}
+                          className="text-left text-[#1A7A62] hover:text-[#14634F] hover:underline font-medium"
+                        >
+                          {kw}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
 
-            <div>
-              <label htmlFor="seo-intent" className="block text-sm font-semibold text-[#162A47] mb-1.5">
-                Tujuan / Search Intent
+                <div>
+                  <label htmlFor="seo-intent" className="block text-sm font-semibold text-[#162A47] mb-1.5">
+                    Tujuan / Search Intent
+                  </label>
+                  <select
+                    id="seo-intent"
+                    value={searchIntent}
+                    disabled={isGenerating}
+                    onChange={(e) => setSearchIntent(e.target.value)}
+                    className="w-full h-11 px-3 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                  >
+                    {INTENT_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <ContentSourceGroundingControl
+                idPrefix="seo"
+                referenceUrlsText={referenceUrlsText}
+                onReferenceUrlsChange={setReferenceUrlsText}
+                includeDataComparison={includeDataComparison}
+                onIncludeDataComparisonChange={setIncludeDataComparison}
+                evidenceAngle={evidenceAngle}
+                onEvidenceAngleChange={setEvidenceAngle}
+                marketRegion={marketRegion}
+                onMarketRegionChange={setMarketRegion}
+                disabled={isGenerating}
+              />
+            </>
+          ) : (
+            <div className="max-w-md">
+              <label htmlFor="seo-intent-manual" className="block text-xs font-semibold text-[#162A47] mb-1.5">
+                Tujuan / Search Intent Artikel
               </label>
               <select
-                id="seo-intent"
+                id="seo-intent-manual"
                 value={searchIntent}
                 disabled={isGenerating}
                 onChange={(e) => setSearchIntent(e.target.value)}
-                className="w-full h-11 px-3 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                className="w-full h-10 px-3 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
               >
                 {INTENT_OPTIONS.map((opt) => (
                   <option key={opt} value={opt}>
@@ -660,20 +983,7 @@ export function SeoStudioView({
                 ))}
               </select>
             </div>
-          </div>
-
-          <ContentSourceGroundingControl
-            idPrefix="seo"
-            referenceUrlsText={referenceUrlsText}
-            onReferenceUrlsChange={setReferenceUrlsText}
-            includeDataComparison={includeDataComparison}
-            onIncludeDataComparisonChange={setIncludeDataComparison}
-            evidenceAngle={evidenceAngle}
-            onEvidenceAngleChange={setEvidenceAngle}
-            marketRegion={marketRegion}
-            onMarketRegionChange={setMarketRegion}
-            disabled={isGenerating}
-          />
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
             <div className="flex items-center gap-1 p-1 bg-[#F7F3EC] border border-[#E6DFD5] rounded-lg h-10">
@@ -699,18 +1009,33 @@ export function SeoStudioView({
 
             <button
               type="submit"
-              disabled={isGenerating || !seedKeyword.trim()}
+              disabled={
+                isGenerating ||
+                (studioMode === 'manual' ? manualCharCount < 60 : !seedKeyword.trim())
+              }
               className="inline-flex items-center gap-2 h-10 px-5 text-sm font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               {isGenerating ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>{activeFormatMeta.loadingLabel}</span>
+                  <span>
+                    {studioMode === 'manual'
+                      ? 'Menganalisis & Mengoptimalkan Naskah...'
+                      : activeFormatMeta.loadingLabel}
+                  </span>
                 </>
               ) : (
                 <>
-                  <Play className="w-4 h-4" />
-                  <span>{activeFormatMeta.actionLabel}</span>
+                  {studioMode === 'manual' ? (
+                    <Wand2 className="w-4 h-4" />
+                  ) : (
+                    <Play className="w-4 h-4" />
+                  )}
+                  <span>
+                    {studioMode === 'manual'
+                      ? 'Analisis & Optimasi Naskah'
+                      : activeFormatMeta.actionLabel}
+                  </span>
                 </>
               )}
             </button>
@@ -873,6 +1198,63 @@ export function SeoStudioView({
 
           {result.evidencePack && (
             <ContentEvidencePackCard evidencePack={result.evidencePack} />
+          )}
+
+          {result.manualAudit && (
+            <div className="p-4 sm:p-5 bg-[#F0FBF7] border border-[#1A7A62]/35 rounded-xl space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-bold text-[#162A47]">
+                      Hasil Audit &amp; Optimasi Naskah Manual
+                    </h3>
+                    <span className="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-white border border-[#1A7A62]/35 text-[#14634F]">
+                      {result.manualAudit.mode === 'light-polish'
+                        ? 'Poles Ringan · Gaya Asli Dijaga'
+                        : 'Tulis Ulang SEO Full'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#334155] mt-1 leading-relaxed">
+                    {result.manualAudit.readabilityVerdict}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 px-3.5 py-2 bg-[#162A47] text-white rounded-xl shrink-0">
+                  <span className="text-[11px] text-slate-300 font-medium">Skor SEO</span>
+                  <span className="font-mono text-base font-bold text-[#5EEAD4] tabular-nums">
+                    {result.manualAudit.seoScore}/100
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 text-xs">
+                <div className="p-3 bg-white border border-[#E6DFD5] rounded-lg space-y-1.5">
+                  <div className="font-bold text-[#1A7A62]">Kekuatan Naskah Asli</div>
+                  <ul className="space-y-1 text-[#334155] list-disc pl-4 leading-relaxed">
+                    {result.manualAudit.strengths.map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="p-3 bg-white border border-[#E6DFD5] rounded-lg space-y-1.5">
+                  <div className="font-bold text-[#162A47]">Perbaikan Diterapkan</div>
+                  <ul className="space-y-1 text-[#334155] list-disc pl-4 leading-relaxed">
+                    {result.manualAudit.improvementsApplied.map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="p-3 bg-white border border-[#E6DFD5] rounded-lg space-y-1.5">
+                  <div className="font-bold text-[#D26D14]">Catatan Editor Lanjutan</div>
+                  <ul className="space-y-1 text-[#334155] list-disc pl-4 leading-relaxed">
+                    {result.manualAudit.editorialNotes.map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </div>
           )}
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

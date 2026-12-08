@@ -64,6 +64,8 @@ import {
   type RepurposeTargetChannel,
   type RepurposedAssetItem,
   type SeoContentOutput,
+  type SeoManualAuditReport,
+  type SeoManualOptimizeMode,
   type SeoOutputFormat,
   type SeoSourceQueueDraft,
   type UrlIngestResult,
@@ -105,6 +107,7 @@ import {
   photoPromptDirectorSchema,
   photoToVideoPromptSchema,
   reelsLeadCopySchema,
+  seoManualOptimizeSchema,
   visualIdentityExtractSchema,
   visualIdentityRecommendationsSchema,
 } from './agentSchemas.ts';
@@ -1372,6 +1375,116 @@ export async function runSeoWriter(params: {
     ...result,
     outputFormat: format,
     evidencePack,
+  };
+}
+
+export async function runManualArticleSeoOptimizer(params: {
+  brand: BrandBrain;
+  manualTitle?: string;
+  manualArticleText: string;
+  targetKeyword?: string;
+  searchIntent?: string;
+  optimizeMode: SeoManualOptimizeMode;
+  outputFormat?: SeoOutputFormat;
+  reframeAuthority?: boolean;
+  language: OutputLanguage;
+}): Promise<SeoContentOutput> {
+  const format: SeoOutputFormat = params.outputFormat ?? 'blog-article';
+  const mode: SeoManualOptimizeMode =
+    params.optimizeMode === 'deep-rewrite' ? 'deep-rewrite' : 'light-polish';
+  const safeDraft = params.manualArticleText.trim().slice(0, 18_000);
+  const safeTitle = (params.manualTitle || '').trim().slice(0, 200);
+  const safeKeyword = (params.targetKeyword || '').trim().slice(0, 180);
+  const safeIntent =
+    (params.searchIntent || '').trim() || 'Informational (Edukasi & Panduan)';
+
+  const systemInstruction = [
+    buildSystemInstruction('seo', params.brand, params.language, { compact: true }),
+    '',
+    'MANUAL DRAFT SEO ANALYSIS & OPTIMIZATION RULES:',
+    '- You are acting as a Senior SEO Editor auditing and optimizing an ORIGINAL manual draft written by the user outside the app.',
+    '- ABSOLUTE FACTUAL INTEGRITY: Preserve EVERY real story, field observation, personal experience, entity name, date, and verified number from the user draft. NEVER invent fake statistics, fake quotes, or unverified claims.',
+    mode === 'light-polish'
+      ? [
+          'OPTIMIZATION MODE: LIGHT POLISH & SEO AUDIT (PRESERVE AUTHOR ORIGINAL VOICE ~90%+):',
+          '- Keep the author\'s original voice, phrasing, structure, and soul intact.',
+          '- Only fix awkward typos/flow, break dense walls of text into scannable short paragraphs, add clean logical H1/H2/H3 Markdown headings where helpful, and weave the primary keyword naturally into Title Tag, intro, 1-2 subheadings, and conclusion without keyword stuffing.',
+          '- Do NOT delete the author\'s original stories or replace their style with generic AI prose.',
+        ].join('\n')
+      : [
+          'OPTIMIZATION MODE: DEEP EDITORIAL REWRITE (PUBLICATION-READY FULL SEO):',
+          '- Elevate and restructure the author\'s manual draft into a sharp, cohesive, publication-ready piece with stronger opening hook, logical H1/H2/H3 flow, crisp bullet takeaways/checklists where useful, and a natural Brand Brain-aligned closing CTA.',
+          '- Retain 100% of the author\'s core thesis, real stories, and factual insights — elevate clarity and SEO depth without turning it into generic corporate fluff.',
+        ].join('\n'),
+    params.reframeAuthority
+      ? '- AUTHORITY REFRAMER ACTIVE: Sharpen the angle into a credible practitioner / strategic perspective while respecting the Brand Brain account mode (Business / Personal / Community).'
+      : '',
+    format === 'youtube-script'
+      ? '- TARGET OUTPUT FORMAT: Adapt the analyzed manual draft into a natural spoken YouTube script (5–10 min) with timestamped outline chapters, [B-ROLL / VISUAL: ...] cues, and [ON-SCREEN TEXT: ...] markers inside fullArticleMarkdown.'
+      : format === 'short-video-script'
+        ? '- TARGET OUTPUT FORMAT: Adapt the analyzed manual draft into a crisp 60–90s talking-head Reels/TikTok/Shorts script (~220–360 words) with [HOOK], [BODY], [VISUAL / CAMERA CUE: ...], and [CTA] inside fullArticleMarkdown.'
+        : '- TARGET OUTPUT FORMAT: Clean Markdown SEO Blog Article ready to publish, complete with 3 topical keyword clusters (4–6 keywords each), optimized metaTags (titleTag ~50–60 chars, metaDescription ~140–155 chars, clean slug), and H1/H2/H3 outline.',
+    '- In `manualAudit`: give an honest, practical editorial audit of the manual draft (seoScore 45–98, crisp 1-sentence readabilityVerdict, 2–4 concrete strengths kept from the draft, 3–5 specific improvements applied, and 2–4 actionable next editorial notes).',
+    `- Write ALL outputs strictly in ${languageLabel(params.language)}.`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const userPrompt = [
+    safeTitle ? `AUTHOR DRAFT TITLE: ${safeTitle}` : 'AUTHOR DRAFT TITLE: (Not provided — craft an optimal title from the draft)',
+    safeKeyword
+      ? `REQUESTED TARGET KEYWORD: ${safeKeyword}`
+      : 'REQUESTED TARGET KEYWORD: (Auto-detect the strongest primary search keyword from the draft)',
+    `TARGET SEARCH INTENT: ${safeIntent}`,
+    `REQUESTED OPTIMIZATION MODE: ${mode === 'light-polish' ? 'Audit & Poles Ringan (Jaga Gaya Asli)' : 'Tulis Ulang Lebih Matang (SEO Full)'}`,
+    `ORIGINAL MANUAL DRAFT TO ANALYZE & OPTIMIZE:\n"""\n${safeDraft}\n"""`,
+  ].join('\n\n');
+
+  const raw = await generateStructuredJson<
+    SeoContentOutput & {
+      manualAudit?: Omit<SeoManualAuditReport, 'mode'>;
+    }
+  >({
+    agent: 'seo',
+    model: AGENT_MODELS.seo,
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    primaryTimeoutMs: 36_000,
+    fallbackTimeoutMs: 26_000,
+    totalBudgetMs: 52_000,
+    systemInstruction,
+    userPrompt,
+    schema: seoManualOptimizeSchema,
+  });
+
+  const rawScore = Number(raw.manualAudit?.seoScore);
+  const clampedScore = Number.isFinite(rawScore)
+    ? Math.max(40, Math.min(99, Math.round(rawScore)))
+    : 82;
+
+  const manualAudit: SeoManualAuditReport = {
+    mode,
+    seoScore: clampedScore,
+    readabilityVerdict:
+      (raw.manualAudit?.readabilityVerdict || '').trim().slice(0, 260) ||
+      'Naskah manual telah dianalisis dan dioptimalkan sesuai struktur SEO & Brand Brain.',
+    strengths: cleanStringList(raw.manualAudit?.strengths, 4, 200),
+    improvementsApplied: cleanStringList(raw.manualAudit?.improvementsApplied, 5, 220),
+    editorialNotes: cleanStringList(raw.manualAudit?.editorialNotes, 4, 220),
+  };
+
+  return {
+    seedKeyword: (raw.seedKeyword || safeKeyword || safeTitle || 'Artikel Manual').trim(),
+    searchIntent: (raw.searchIntent || safeIntent).trim(),
+    outputFormat: format,
+    keywordClusters: Array.isArray(raw.keywordClusters) ? raw.keywordClusters : [],
+    metaTags: {
+      titleTag: (raw.metaTags?.titleTag || safeTitle || 'Artikel SEO').trim(),
+      metaDescription: (raw.metaTags?.metaDescription || '').trim(),
+      slug: (raw.metaTags?.slug || 'artikel-seo').trim(),
+    },
+    outline: Array.isArray(raw.outline) ? raw.outline : [],
+    fullArticleMarkdown: (raw.fullArticleMarkdown || safeDraft).trim(),
+    manualAudit,
   };
 }
 

@@ -685,6 +685,17 @@ export interface KeywordCluster {
 
 export type SeoOutputFormat = 'blog-article' | 'youtube-script' | 'short-video-script';
 
+export type SeoManualOptimizeMode = 'light-polish' | 'deep-rewrite';
+
+export interface SeoManualAuditReport {
+  mode: SeoManualOptimizeMode;
+  seoScore: number;
+  readabilityVerdict: string;
+  strengths: string[];
+  improvementsApplied: string[];
+  editorialNotes: string[];
+}
+
 export interface SeoSourceQueueDraft {
   id?: string;
   title: string;
@@ -706,6 +717,7 @@ export interface SeoContentOutput {
   outline: string[];
   fullArticleMarkdown: string;
   evidencePack?: ContentEvidencePack;
+  manualAudit?: SeoManualAuditReport;
 }
 
 export interface CampaignMetricsInput {

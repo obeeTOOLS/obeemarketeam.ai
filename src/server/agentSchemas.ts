@@ -361,6 +361,83 @@ export const seoContentSchema: Schema = {
   required: ['seedKeyword', 'searchIntent', 'keywordClusters', 'metaTags', 'outline', 'fullArticleMarkdown'],
 };
 
+export const seoManualOptimizeSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    seedKeyword: {
+      type: Type.STRING,
+      description: 'Primary SEO target keyword detected from or refined for the manual draft.',
+    },
+    searchIntent: { type: Type.STRING },
+    keywordClusters: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          clusterName: { type: Type.STRING },
+          keywords: { type: Type.ARRAY, items: { type: Type.STRING } },
+        },
+        required: ['clusterName', 'keywords'],
+      },
+    },
+    metaTags: {
+      type: Type.OBJECT,
+      properties: {
+        titleTag: { type: Type.STRING },
+        metaDescription: { type: Type.STRING },
+        slug: { type: Type.STRING },
+      },
+      required: ['titleTag', 'metaDescription', 'slug'],
+    },
+    outline: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+    },
+    fullArticleMarkdown: {
+      type: Type.STRING,
+      description: 'Optimized version of the manual draft formatted in clean Markdown.',
+    },
+    manualAudit: {
+      type: Type.OBJECT,
+      properties: {
+        seoScore: {
+          type: Type.INTEGER,
+          description: 'Realistic SEO & readability readiness score from 45 to 98.',
+        },
+        readabilityVerdict: {
+          type: Type.STRING,
+          description: 'Concise 1-sentence editorial verdict on the draft strength and optimization result.',
+        },
+        strengths: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: '2 to 4 concrete strengths preserved from the author manual draft.',
+        },
+        improvementsApplied: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: '3 to 5 specific SEO, heading, or clarity improvements applied.',
+        },
+        editorialNotes: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: '2 to 4 practical follow-up suggestions (e.g. internal links, visuals, FAQ, or next Reels angle).',
+        },
+      },
+      required: ['seoScore', 'readabilityVerdict', 'strengths', 'improvementsApplied', 'editorialNotes'],
+    },
+  },
+  required: [
+    'seedKeyword',
+    'searchIntent',
+    'keywordClusters',
+    'metaTags',
+    'outline',
+    'fullArticleMarkdown',
+    'manualAudit',
+  ],
+};
+
 export const campaignAnalysisSchema: Schema = {
   type: Type.OBJECT,
   properties: {

@@ -4,10 +4,12 @@ import {
   Crown,
   ExternalLink,
   Eye,
+  Link2,
   Loader2,
   LogOut,
   Mail,
   PenTool,
+  RefreshCw,
   ShieldCheck,
   Trash2,
   UserPlus,
@@ -16,7 +18,12 @@ import {
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { getGoogleOAuthAudienceUrl } from '../lib/googleDriveAuth';
-import type { TeamRole, WorkspaceMembership, WorkspaceRole } from '../lib/teamSync';
+import {
+  isInviteExpired,
+  type TeamRole,
+  type WorkspaceMembership,
+  type WorkspaceRole,
+} from '../lib/teamSync';
 
 interface TeamWorkspaceModalProps {
   currentUser: {
@@ -35,7 +42,8 @@ interface TeamWorkspaceModalProps {
     memberName: string;
     role: TeamRole;
     strictEmailMatch?: boolean;
-  }) => Promise<void>;
+  }) => Promise<WorkspaceMembership | void>;
+  onResendInvite?: (membership: WorkspaceMembership) => Promise<WorkspaceMembership | null>;
   onUpdateMemberRole: (membership: WorkspaceMembership, newRole: TeamRole) => Promise<void>;
   onRevokeMember: (membership: WorkspaceMembership) => Promise<void>;
   onAcceptInvite: (membership: WorkspaceMembership) => Promise<void>;
@@ -56,6 +64,7 @@ export function TeamWorkspaceModal({
   incomingMemberships,
   onSaveWorkspaceName,
   onInviteMember,
+  onResendInvite,
   onUpdateMemberRole,
   onRevokeMember,
   onAcceptInvite,
@@ -79,6 +88,7 @@ export function TeamWorkspaceModal({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copiedInviteMsg, setCopiedInviteMsg] = useState(false);
+  const [copiedActionKey, setCopiedActionKey] = useState<string | null>(null);
 
   useEffect(() => {
     setStudioNameDraft(ownWorkspaceName);
@@ -135,39 +145,129 @@ export function TeamWorkspaceModal({
     }
   }
 
-  async function handleCopyWhatsAppInvite(member?: WorkspaceMembership) {
+  function getMemberDirectUrl(member?: WorkspaceMembership): string {
     const appUrl = window.location.origin;
+    if (!member) return appUrl;
+    if (member.status === 'pending' && member.id.startsWith('inv_')) {
+      return `${appUrl}/?invite=${encodeURIComponent(member.id)}`;
+    }
+    const targetWorkspaceId = member.workspaceId || currentUser.uid;
+    return `${appUrl}/?workspace=${encodeURIComponent(targetWorkspaceId)}`;
+  }
+
+  function markCopiedAction(key: string) {
+    setCopiedActionKey(key);
+    window.setTimeout(() => {
+      setCopiedActionKey((prev) => (prev === key ? null : prev));
+    }, 2400);
+  }
+
+  async function handleCopyDirectLink(member: WorkspaceMembership) {
+    const joinUrl = getMemberDirectUrl(member);
+    try {
+      await navigator.clipboard.writeText(joinUrl);
+      markCopiedAction(`link:${member.id}`);
+      onNotify(
+        member.status === 'active'
+          ? `Link akses langsung workspace untuk ${member.memberEmail} berhasil disalin.`
+          : `Link undangan 1-klik untuk ${member.memberEmail} berhasil disalin.`
+      );
+    } catch {
+      onNotify(`Bagikan tautan ini ke ${member.memberEmail}: ${joinUrl}`);
+    }
+  }
+
+  async function handleCopyWhatsAppInvite(member?: WorkspaceMembership) {
     const targetMember =
-      member ?? ownedMembers.find((m) => m.status === 'pending' && m.id.startsWith('inv_'));
-    const joinUrl =
-      targetMember && targetMember.id.startsWith('inv_')
-        ? `${appUrl}/?invite=${encodeURIComponent(targetMember.id)}`
-        : appUrl;
-    const text = [
-      `Halo! Aku sudah mengundangmu ke Workspace "${ownWorkspaceName}" di Marketeam AI.`,
-      targetMember?.memberEmail ? `Email terdaftar: ${targetMember.memberEmail}` : '',
-      '',
-      `Cara bergabung:`,
-      `1. Buka link undangan ini: ${joinUrl}`,
-      `2. Klik "Sign in with Google" memakai akun Google kamu.`,
-      `3. Klik "Terima & Buka Workspace" pada undangan yang langsung muncul (atau lewat tombol "Mode Tim").`,
-      '',
-      'Semua jadwal Content Queue, Kalender Bulanan, & Visual Studio otomatis tersinkronisasi real-time!',
-    ]
-      .filter(Boolean)
-      .join('\n');
+      member ??
+      ownedMembers.find(
+        (m) => m.status === 'pending' && m.id.startsWith('inv_') && !isInviteExpired(m)
+      ) ??
+      ownedMembers.find((m) => m.status === 'active');
+    const joinUrl = getMemberDirectUrl(targetMember);
+    const isActiveMember = targetMember?.status === 'active';
+    const text = isActiveMember
+      ? [
+          `Halo! Ini link akses Workspace "${ownWorkspaceName}" di Marketeam AI.`,
+          targetMember?.memberEmail ? `Login memakai akun Google: ${targetMember.memberEmail}` : '',
+          '',
+          `Cara membuka kembali workspace:`,
+          `1. Buka link akses ini: ${joinUrl}`,
+          `2. Klik "Sign in with Google" memakai email di atas.`,
+          `3. Workspace "${ownWorkspaceName}" akan langsung terbuka otomatis (atau pilih lewat tombol "Mode Tim").`,
+          '',
+          'Semua jadwal Content Queue, Kalender Bulanan, & Visual Studio otomatis tersinkronisasi real-time!',
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : [
+          `Halo! Aku sudah mengundangmu ke Workspace "${ownWorkspaceName}" di Marketeam AI.`,
+          targetMember?.memberEmail ? `Email terdaftar: ${targetMember.memberEmail}` : '',
+          '',
+          `Cara bergabung:`,
+          `1. Buka link undangan ini: ${joinUrl}`,
+          `2. Klik "Sign in with Google" memakai akun Google kamu.`,
+          `3. Klik "Terima & Buka Workspace" pada undangan yang langsung muncul (atau lewat tombol "Mode Tim").`,
+          '',
+          'Semua jadwal Content Queue, Kalender Bulanan, & Visual Studio otomatis tersinkronisasi real-time!',
+        ]
+          .filter(Boolean)
+          .join('\n');
 
     try {
       await navigator.clipboard.writeText(text);
-      setCopiedInviteMsg(true);
+      if (member) {
+        markCopiedAction(`wa:${member.id}`);
+      } else {
+        setCopiedInviteMsg(true);
+        window.setTimeout(() => setCopiedInviteMsg(false), 2500);
+      }
       onNotify(
-        targetMember && targetMember.id.startsWith('inv_')
-          ? `Link undangan 1-klik untuk ${targetMember.memberEmail} berhasil disalin (siap kirim ke WA).`
-          : 'Pesan undangan siap kirim ke WhatsApp berhasil disalin.'
+        isActiveMember && targetMember
+          ? `Pesan & link akses workspace untuk ${targetMember.memberEmail} berhasil disalin (siap kirim ke WA).`
+          : targetMember && targetMember.id.startsWith('inv_')
+            ? `Pesan & link undangan 1-klik untuk ${targetMember.memberEmail} berhasil disalin (siap kirim ke WA).`
+            : 'Pesan undangan siap kirim ke WhatsApp berhasil disalin.'
       );
-      window.setTimeout(() => setCopiedInviteMsg(false), 2500);
     } catch {
       onNotify(`Bagikan tautan ini ke asisten: ${joinUrl}`);
+    }
+  }
+
+  async function handleResendInviteClick(member: WorkspaceMembership) {
+    setBusyId(member.id);
+    setError(null);
+    try {
+      let freshInvite: WorkspaceMembership | null | void = null;
+      if (onResendInvite) {
+        freshInvite = await onResendInvite(member);
+      } else {
+        await onRevokeMember(member);
+        freshInvite = await onInviteMember({
+          memberEmail: member.memberEmail,
+          memberName: member.memberName,
+          role: member.role,
+          strictEmailMatch: member.strictEmailMatch !== false,
+        });
+      }
+      if (freshInvite && freshInvite.id.startsWith('inv_')) {
+        const freshUrl = `${window.location.origin}/?invite=${encodeURIComponent(freshInvite.id)}`;
+        try {
+          await navigator.clipboard.writeText(freshUrl);
+          markCopiedAction(`link:${freshInvite.id}`);
+          onNotify(
+            `Link undangan baru untuk ${member.memberEmail} dibuat & langsung disalin ke clipboard!`
+          );
+        } catch {
+          onNotify(`Link undangan baru untuk ${member.memberEmail}: ${freshUrl}`);
+        }
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Gagal membuat link undangan ulang.'
+      );
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -646,6 +746,11 @@ export function TeamWorkspaceModal({
                 <div className="space-y-2">
                   {ownedMembers.map((member) => {
                     const isBusy = busyId === member.id;
+                    const expired = member.status === 'pending' && isInviteExpired(member);
+                    const hasValidInviteLink =
+                      member.status === 'pending' && member.id.startsWith('inv_') && !expired;
+                    const isLinkCopied = copiedActionKey === `link:${member.id}`;
+                    const isWaCopied = copiedActionKey === `wa:${member.id}`;
                     return (
                       <div
                         key={member.id}
@@ -660,10 +765,16 @@ export function TeamWorkspaceModal({
                               className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold ${
                                 member.status === 'active'
                                   ? 'bg-[#EEF7F4] text-[#1A7A62] border border-[#1A7A62]/30'
-                                  : 'bg-[#FFF7ED] text-[#C65F0E] border border-[#E87D1E]/30'
+                                  : expired
+                                    ? 'bg-[#FEF2F0] text-[#DF5B42] border border-[#DF5B42]/30'
+                                    : 'bg-[#FFF7ED] text-[#C65F0E] border border-[#E87D1E]/30'
                               }`}
                             >
-                              {member.status === 'active' ? 'Aktif Terhubung' : 'Menunggu Gabung'}
+                              {member.status === 'active'
+                                ? 'Aktif Terhubung'
+                                : expired
+                                  ? 'Link Kedaluwarsa'
+                                  : 'Menunggu Gabung'}
                             </span>
                           </div>
                           <div className="text-[11px] font-mono text-[#64748B] truncate mt-0.5">
@@ -672,14 +783,15 @@ export function TeamWorkspaceModal({
                               <span className="ml-2 text-[#1A7A62]">· Email Terkunci</span>
                             )}
                             {member.status === 'pending' && member.expiresAt && (
-                              <span className="ml-2 text-[#9A3412]">
-                                · Berlaku s/d {new Date(member.expiresAt).toLocaleDateString('id-ID')}
+                              <span className={`ml-2 ${expired ? 'text-[#DF5B42]' : 'text-[#9A3412]'}`}>
+                                · {expired ? 'Berakhir' : 'Berlaku s/d'}{' '}
+                                {new Date(member.expiresAt).toLocaleDateString('id-ID')}
                               </span>
                             )}
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <select
                             aria-label={`Ubah peran ${member.memberEmail}`}
                             disabled={Boolean(busyId)}
@@ -704,45 +816,72 @@ export function TeamWorkspaceModal({
                             <option value="viewer">Viewer (Baca Saja)</option>
                           </select>
 
-                          {member.status === 'pending' &&
-                            (member.id.startsWith('inv_') ? (
-                              <button
-                                type="button"
-                                onClick={() => void handleCopyWhatsAppInvite(member)}
-                                className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg"
-                              >
-                                <Copy className="w-3.5 h-3.5" />
-                                <span>Salin Link WA</span>
-                              </button>
-                            ) : (
+                          {(member.status === 'active' || hasValidInviteLink) && (
+                            <>
                               <button
                                 type="button"
                                 disabled={Boolean(busyId)}
-                                onClick={async () => {
-                                  setBusyId(member.id);
-                                  setError(null);
-                                  try {
-                                    await onRevokeMember(member);
-                                    await onInviteMember({
-                                      memberEmail: member.memberEmail,
-                                      memberName: member.memberName,
-                                      role: member.role,
-                                    });
-                                  } catch (err) {
-                                    setError(
-                                      err instanceof Error
-                                        ? err.message
-                                        : 'Gagal memperbarui link undangan.'
-                                    );
-                                  } finally {
-                                    setBusyId(null);
-                                  }
-                                }}
-                                className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg disabled:opacity-60"
+                                onClick={() => void handleCopyDirectLink(member)}
+                                title={
+                                  member.status === 'active'
+                                    ? 'Salin link akses langsung ke workspace (tanpa memutus akses aktif)'
+                                    : 'Salin URL undangan 1-klik'
+                                }
+                                className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg disabled:opacity-60"
                               >
-                                <span>Buat Link 1-Klik</span>
+                                {isLinkCopied ? (
+                                  <Check className="w-3.5 h-3.5 text-[#1A7A62]" />
+                                ) : (
+                                  <Link2 className="w-3.5 h-3.5" />
+                                )}
+                                <span>{isLinkCopied ? 'Link Disalin' : 'Salin Link'}</span>
                               </button>
-                            ))}
+
+                              <button
+                                type="button"
+                                disabled={Boolean(busyId)}
+                                onClick={() => void handleCopyWhatsAppInvite(member)}
+                                title="Salin pesan panduan lengkap + link siap kirim ke WhatsApp"
+                                className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#1A7A62] bg-[#EEF7F4] hover:bg-[#DCF0E9] border border-[#1A7A62]/25 rounded-lg disabled:opacity-60"
+                              >
+                                {isWaCopied ? (
+                                  <Check className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                                <span>{isWaCopied ? 'WA Disalin' : 'Pesan WA'}</span>
+                              </button>
+                            </>
+                          )}
+
+                          <button
+                            type="button"
+                            disabled={Boolean(busyId)}
+                            onClick={() => void handleResendInviteClick(member)}
+                            title={
+                              member.status === 'active'
+                                ? 'Reset & buat link undangan 1-klik baru (berlaku 7 hari) lalu langsung salin'
+                                : 'Buat link undangan 1-klik baru (berlaku 7 hari) lalu langsung salin'
+                            }
+                            className={`inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold rounded-lg disabled:opacity-60 ${
+                              member.status === 'pending' && !hasValidInviteLink
+                                ? 'text-white bg-[#E87D1E] hover:bg-[#D26D14]'
+                                : 'text-[#9A3412] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/30'
+                            }`}
+                          >
+                            {isBusy ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <RefreshCw className="w-3.5 h-3.5" />
+                            )}
+                            <span>
+                              {member.status === 'active'
+                                ? 'Undang Ulang'
+                                : hasValidInviteLink
+                                  ? 'Link Baru'
+                                  : 'Buat Link Baru'}
+                            </span>
+                          </button>
 
                           <button
                             type="button"

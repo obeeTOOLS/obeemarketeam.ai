@@ -205,6 +205,20 @@ export default function App() {
       return null;
     }
   });
+  const [pendingWorkspaceId, setPendingWorkspaceId] = useState<string | null>(() => {
+    try {
+      const fromUrl = new URLSearchParams(window.location.search).get('workspace')?.trim() || '';
+      if (/^[a-zA-Z0-9_-]{8,128}$/.test(fromUrl)) {
+        window.sessionStorage.setItem('marketeam_pending_workspace_id', fromUrl);
+        return fromUrl;
+      }
+      const fromSession =
+        window.sessionStorage.getItem('marketeam_pending_workspace_id')?.trim() || '';
+      return /^[a-zA-Z0-9_-]{8,128}$/.test(fromSession) ? fromSession : null;
+    } catch {
+      return null;
+    }
+  });
   const [incomingLoaded, setIncomingLoaded] = useState(false);
   const [teamModalOpen, setTeamModalOpen] = useState(false);
   const [remoteScannerOpen, setRemoteScannerOpen] = useState(false);
@@ -548,6 +562,68 @@ export default function App() {
       cancelled = true;
     };
   }, [cloudUser?.uid, cloudIdentity.isVerified, pendingInviteTokenId]);
+
+  // Resolve direct /?workspace=<ownerId> link for already-active team members
+  useEffect(() => {
+    if (!cloudUser || !cloudIdentity.isVerified || !incomingLoaded || !pendingWorkspaceId) return;
+
+    const clearPendingWorkspace = () => {
+      setPendingWorkspaceId(null);
+      try {
+        window.sessionStorage.removeItem('marketeam_pending_workspace_id');
+        if (window.location.search.includes('workspace=')) {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('workspace');
+          const cleanSearch = url.searchParams.toString();
+          window.history.replaceState(
+            {},
+            '',
+            `${url.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${url.hash}`
+          );
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    if (pendingWorkspaceId === cloudUser.uid) {
+      setActiveWorkspaceId(cloudUser.uid);
+      clearPendingWorkspace();
+      return;
+    }
+
+    const activeMatch = incomingMemberships.find(
+      (m) => m.workspaceId === pendingWorkspaceId && m.status === 'active'
+    );
+    if (activeMatch) {
+      setActiveWorkspaceId(activeMatch.workspaceId);
+      try {
+        window.localStorage.setItem(
+          `marketeam_active_workspace_v1_${cloudUser.uid}`,
+          activeMatch.workspaceId
+        );
+      } catch {
+        // ignore
+      }
+      clearPendingWorkspace();
+      notify(`Terhubung langsung ke Workspace "${activeMatch.workspaceName}"!`);
+      return;
+    }
+
+    const pendingMatch = incomingMemberships.find(
+      (m) => m.workspaceId === pendingWorkspaceId && m.status === 'pending'
+    );
+    if (pendingMatch) {
+      setTeamModalOpen(true);
+      clearPendingWorkspace();
+      return;
+    }
+
+    clearPendingWorkspace();
+    notify(
+      'Akun Google ini belum terdaftar di workspace pada link tersebut. Pastikan login memakai email yang diundang.'
+    );
+  }, [cloudUser?.uid, cloudIdentity.isVerified, incomingLoaded, pendingWorkspaceId, incomingMemberships]);
 
   // Auto-fallback to own workspace if shared access is revoked while inside a shared workspace
   useEffect(() => {
@@ -1392,7 +1468,7 @@ export default function App() {
       openUpgradeModal(limitMsg);
       throw new Error(limitMsg);
     }
-    await inviteTeamMember({
+    const created = await inviteTeamMember({
       ownerUid: cloudUser.uid,
       ownerEmail: cloudIdentity.email,
       ownerName: cloudIdentity.displayName || cloudIdentity.email,
@@ -1404,8 +1480,35 @@ export default function App() {
       existingMembers: ownedMembers,
     });
     notify(
-      `Undangan dibuat untuk ${params.memberEmail.toLowerCase()} (berlaku 7 hari)! Klik "Salin Link WA" di daftar anggota untuk mengirim link gabung.`
+      `Undangan dibuat untuk ${params.memberEmail.toLowerCase()} (berlaku 7 hari)! Klik "Salin Link" atau "Pesan WA" di daftar anggota.`
     );
+    return created;
+  }
+
+  async function handleResendTeamInvite(
+    membership: WorkspaceMembership
+  ): Promise<WorkspaceMembership | null> {
+    if (!cloudUser || !cloudIdentity.isVerified || !cloudIdentity.email) return null;
+    if (isSubscriptionLocked) {
+      openUpgradeModal(subscriptionAccess.lockDescription);
+      throw new Error(subscriptionAccess.lockTitle);
+    }
+    await revokeTeamMemberAccess(cloudUser.uid, membership);
+    const fresh = await inviteTeamMember({
+      ownerUid: cloudUser.uid,
+      ownerEmail: cloudIdentity.email,
+      ownerName: cloudIdentity.displayName || cloudIdentity.email,
+      workspaceName: ownWorkspaceName,
+      memberEmail: membership.memberEmail,
+      memberName: membership.memberName,
+      role: membership.role,
+      strictEmailMatch: membership.strictEmailMatch !== false,
+      existingMembers: ownedMembers.filter((m) => m.id !== membership.id),
+    });
+    notify(
+      `Link undangan baru (berlaku 7 hari) berhasil dibuat untuk ${membership.memberEmail}!`
+    );
+    return fresh;
   }
 
   async function handleUpdateTeamMemberRole(membership: WorkspaceMembership, newRole: TeamRole) {
@@ -1930,6 +2033,7 @@ export default function App() {
           onRefreshAuth={() => void handleCloudSignIn(true)}
           onSaveWorkspaceName={handleSaveStudioWorkspaceName}
           onInviteMember={handleInviteTeamMember}
+          onResendInvite={handleResendTeamInvite}
           onUpdateMemberRole={handleUpdateTeamMemberRole}
           onRevokeMember={handleRevokeTeamMember}
           onAcceptInvite={handleAcceptWorkspaceInvite}

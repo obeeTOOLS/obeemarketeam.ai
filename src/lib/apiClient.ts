@@ -50,6 +50,7 @@ import type {
   ReelsLeadCopyOutput,
   RepurposeTargetChannel,
   SeoContentOutput,
+  SeoManualOptimizeMode,
   SeoOutputFormat,
   SeoSourceQueueDraft,
   UploadedMediaResult,
@@ -412,6 +413,20 @@ export function requestSeoArticle(params: {
   language: OutputLanguage;
 }) {
   return postJson<SeoContentOutput>('/api/agents/seo', params);
+}
+
+export function requestManualArticleSeoOptimize(params: {
+  brand: BrandBrain;
+  manualTitle?: string;
+  manualArticleText: string;
+  targetKeyword?: string;
+  searchIntent?: string;
+  optimizeMode: SeoManualOptimizeMode;
+  outputFormat?: SeoOutputFormat;
+  reframeAuthority?: boolean;
+  language: OutputLanguage;
+}) {
+  return postJson<SeoContentOutput>('/api/agents/seo-optimize-manual', params);
 }
 
 export function requestArticleToReels(params: {
