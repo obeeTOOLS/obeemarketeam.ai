@@ -1,4 +1,5 @@
 import { onAuthStateChanged, type User } from 'firebase/auth';
+import { AlertTriangle, Download, Lock } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { AnalystView } from './components/AnalystView';
 import { BlueprintView } from './components/BlueprintView';
@@ -7,13 +8,24 @@ import { CampaignStudioView } from './components/CampaignStudioView';
 import { ContentQueueView } from './components/ContentQueueView';
 import { GuideView } from './components/GuideView';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { SaasAdminView } from './components/SaasAdminView';
 import { SeoStudioView } from './components/SeoStudioView';
+import { SubscriptionUpgradeModal } from './components/SubscriptionUpgradeModal';
 import { TeamWorkspaceModal } from './components/TeamWorkspaceModal';
 import { TeleprompterRemoteScannerModal } from './components/TeleprompterRemoteScannerModal';
 import { TeleprompterRemoteView } from './components/TeleprompterRemoteView';
 import { TopNav, type CloudSyncStatus, type WorkspaceTab } from './components/TopNav';
 import { useAutoPublishScheduler } from './hooks/useAutoPublishScheduler';
 import { useAutoRotateSupport } from './hooks/useAutoRotateSupport';
+import {
+  setActiveBillingWorkspaceId,
+  subscribeSubscriptionLimitEvents,
+} from './lib/apiClient';
+import {
+  ensureUserSubscriptionInitialized,
+  subscribeSaasBillingConfig,
+  subscribeUserSubscription,
+} from './lib/subscriptionSync';
 import {
   parseRemoteParamsFromSearch,
   type ParsedRemoteTarget,
@@ -101,6 +113,14 @@ import type {
   WebhookDispatchLog,
   WebhookProfilesStore,
 } from './shared/marketingTypes';
+import {
+  DEFAULT_SAAS_BILLING_CONFIG,
+  evaluateSubscriptionAccess,
+  getPlanDisplayName,
+  isSuperAdminEmail,
+  type SaasBillingConfig,
+  type UserSubscriptionRecord,
+} from './shared/saasTypes';
 
 function formatCloudErrorMessage(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err ?? '');
@@ -158,6 +178,12 @@ export default function App() {
   const [cloudDomainIssue, setCloudDomainIssue] = useState<GoogleAuthErrorDetail | null>(null);
   const [popupHelpNeeded, setPopupHelpNeeded] = useState(false);
   const [isCloudBusy, setIsCloudBusy] = useState(false);
+
+  // SaaS Subscription, Credits & Super Admin Billing State
+  const [userSubscription, setUserSubscription] = useState<UserSubscriptionRecord | null>(null);
+  const [billingConfig, setBillingConfig] = useState<SaasBillingConfig>(DEFAULT_SAAS_BILLING_CONFIG);
+  const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
+  const [upgradeModalReason, setUpgradeModalReason] = useState<string | null>(null);
 
   // Team & Shared Workspace RBAC State
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
@@ -224,6 +250,18 @@ export default function App() {
     ? activeSharedMembership.role
     : 'owner';
   const pendingInvites = mergedIncomingMemberships.filter((m) => m.status === 'pending');
+
+  const isSuperAdmin = Boolean(
+    cloudUser && cloudIdentity.isVerified && isSuperAdminEmail(cloudIdentity.email)
+  );
+  const subscriptionAccess = evaluateSubscriptionAccess(userSubscription, isSuperAdmin);
+  const isSubscriptionLocked = Boolean(cloudUser && !isSuperAdmin && subscriptionAccess.isLocked);
+  const effectiveWorkspaceRole: WorkspaceRole = isSubscriptionLocked ? 'viewer' : activeWorkspaceRole;
+
+  function openUpgradeModal(reason?: string) {
+    setUpgradeModalReason(reason?.trim() ? reason.trim() : null);
+    setUpgradeModalOpen(true);
+  }
 
   const debouncedTimersRef = useRef<
     Map<string, { timerId: number; run: () => Promise<void> }>
@@ -351,6 +389,11 @@ export default function App() {
   }
 
   function guardCanEdit(requireOwner = false): boolean {
+    if (isSubscriptionLocked) {
+      openUpgradeModal(subscriptionAccess.lockDescription);
+      notify(subscriptionAccess.lockTitle);
+      return false;
+    }
     if (!cloudUser || isOwnWorkspace) return true;
     if (activeWorkspaceRole === 'viewer') {
       notify('Mode Viewer (Baca Saja) — Anda tidak memiliki izin mengubah data di workspace ini.');
@@ -407,6 +450,8 @@ export default function App() {
         clearKnownCloudTimestamps();
         setCloudUser(null);
         setActiveWorkspaceId(null);
+        setUserSubscription(null);
+        setBillingConfig(DEFAULT_SAAS_BILLING_CONFIG);
         setOwnedMembers([]);
         setIncomingMemberships([]);
         setIncomingLoaded(false);
@@ -521,6 +566,49 @@ export default function App() {
     }
   }, [cloudUser, incomingLoaded, activeWorkspaceId, incomingMemberships]);
 
+  // Keep backend billing header synced with active workspace owner UID & open upgrade modal on HTTP 402
+  useEffect(() => {
+    setActiveBillingWorkspaceId(effectiveWorkspaceId);
+  }, [effectiveWorkspaceId]);
+
+  useEffect(() => {
+    return subscribeSubscriptionLimitEvents((event) => {
+      openUpgradeModal(event.message);
+      notify(event.message);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isSuperAdmin && activeTab === 'admin') {
+      setActiveTab('campaign');
+    }
+  }, [isSuperAdmin, activeTab]);
+
+  // Subscribe to SaaS Billing Config & Active Workspace Subscription Document
+  useEffect(() => {
+    if (!cloudUser || !cloudIdentity.isVerified) {
+      setBillingConfig(DEFAULT_SAAS_BILLING_CONFIG);
+      return;
+    }
+    return subscribeSaasBillingConfig((cfg) => {
+      setBillingConfig(cfg);
+    });
+  }, [cloudUser?.uid, cloudIdentity.isVerified]);
+
+  useEffect(() => {
+    if (!cloudUser || !cloudIdentity.isVerified || !effectiveWorkspaceId) {
+      setUserSubscription(null);
+      return;
+    }
+    if (isSuperAdmin && effectiveWorkspaceId === cloudUser.uid) {
+      setUserSubscription(null);
+      return;
+    }
+    return subscribeUserSubscription(effectiveWorkspaceId, (sub) => {
+      setUserSubscription(sub);
+    });
+  }, [cloudUser?.uid, cloudIdentity.isVerified, effectiveWorkspaceId, isSuperAdmin]);
+
   // 2. Subscribe to Active Firestore Workspace (Own Workspace or Shared Team Workspace)
   useEffect(() => {
     if (!cloudUser || !cloudIdentity.isVerified || !effectiveWorkspaceId) return;
@@ -537,6 +625,29 @@ export default function App() {
     void (async () => {
       try {
         if (viewingOwn) {
+          try {
+            const subInit = await ensureUserSubscriptionInitialized({
+              uid: cloudUser.uid,
+              email: cloudIdentity.email || '',
+              displayName: cloudIdentity.displayName || '',
+            });
+            if (!cancelled) {
+              if (subInit.claimedGrantPlan) {
+                notify(
+                  `Paket ${getPlanDisplayName(subInit.claimedGrantPlan)} Anda otomatis aktif! Selamat menggunakan Marketeam AI.`
+                );
+              } else if (subInit.createdTrial) {
+                notify(
+                  'Trial Gratis 7 Hari (10 Kredit AI) aktif! Anda siap mencoba seluruh agen Marketeam AI.'
+                );
+              }
+            }
+          } catch (subErr) {
+            console.error('Subscription bootstrap warning:', subErr);
+          }
+
+          if (cancelled) return;
+
           const initResult = await ensureCloudWorkspaceInitialized(
             targetWsId,
             latestBundleRef.current
@@ -737,6 +848,11 @@ export default function App() {
 
   async function handleForceSyncLocalToCloud() {
     if (!cloudUser || !cloudIdentity.isVerified) return;
+    if (isSubscriptionLocked) {
+      openUpgradeModal(subscriptionAccess.lockDescription);
+      notify(subscriptionAccess.lockTitle);
+      return;
+    }
     if (!isOwnWorkspace) {
       notify('Sinkronisasi paksa lokal → Cloud hanya tersedia di Workspace Utama Anda.');
       return;
@@ -806,6 +922,12 @@ export default function App() {
 
   function handleCreateBrand(brand: BrandBrain) {
     if (!guardCanEdit(true)) return;
+    if (cloudUser && !isSuperAdmin && brands.length >= subscriptionAccess.maxBrands) {
+      const msg = `Batas Brand Brain paket ${subscriptionAccess.planLabel} (${subscriptionAccess.maxBrands} Brand) telah tercapai. Upgrade paket untuk menambah Brand klien baru.`;
+      openUpgradeModal(msg);
+      notify(msg);
+      return;
+    }
     setBrands((prev) => [brand, ...prev]);
     setActiveBrandId(brand.id);
     pendingCloudActiveBrandRef.current = brand.id;
@@ -824,6 +946,12 @@ export default function App() {
     if (!guardCanEdit(true)) return;
 
     const existingBrand = brands.find((b) => b.id === FEEDKREATIF_BRAND_ID);
+    if (!existingBrand && cloudUser && !isSuperAdmin && brands.length >= subscriptionAccess.maxBrands) {
+      const msg = `Batas Brand Brain paket ${subscriptionAccess.planLabel} (${subscriptionAccess.maxBrands} Brand) telah tercapai. Upgrade paket untuk menambahkan Starter Kit FeedKreatif.`;
+      openUpgradeModal(msg);
+      notify(msg);
+      return;
+    }
     const starterBrand = existingBrand ?? buildFeedKreatifBrandBrain();
     const existingIds = new Set(queueItems.map((q) => q.id));
     const missingItems = buildFeedKreatifStarterCarousels().filter(
@@ -1087,6 +1215,11 @@ export default function App() {
     }
   ) {
     const now = new Date().toISOString();
+    if (isSubscriptionLocked) {
+      openUpgradeModal(subscriptionAccess.lockDescription);
+      notify(subscriptionAccess.lockTitle);
+      return;
+    }
     const reviewer =
       cloudIdentity.displayName || cloudIdentity.email || 'Reviewer';
     const existing = queueItems.find((it) => it.id === itemId);
@@ -1207,7 +1340,9 @@ export default function App() {
     webhookProfiles,
     authTokensByScope,
     cloudWorkspaceId: cloudUser && cloudIdentity.isVerified && isOwnWorkspace ? cloudUser.uid : null,
-    enabled: !cloudUser || isOwnWorkspace,
+    enabled:
+      !cloudUser ||
+      (isOwnWorkspace && !isSubscriptionLocked && subscriptionAccess.allowsAutoWebhook),
     onUpdateItem: handleUpdateQueueItem,
     onUpdateItemImmediate: handleUpdateQueueItemImmediate,
     onAppendWebhookLog: handleAppendWebhookLog,
@@ -1216,6 +1351,10 @@ export default function App() {
 
   async function handleSaveStudioWorkspaceName(nextName: string) {
     if (!cloudUser || !cloudIdentity.isVerified) return;
+    if (isSubscriptionLocked) {
+      openUpgradeModal(subscriptionAccess.lockDescription);
+      throw new Error(subscriptionAccess.lockTitle);
+    }
     await saveWorkspaceDisplayName(cloudUser.uid, nextName);
     setOwnWorkspaceName(nextName);
     notify(`Nama Workspace diperbarui menjadi "${nextName}".`);
@@ -1228,6 +1367,21 @@ export default function App() {
     strictEmailMatch?: boolean;
   }) {
     if (!cloudUser || !cloudIdentity.isVerified || !cloudIdentity.email) return;
+    if (isSubscriptionLocked) {
+      openUpgradeModal(subscriptionAccess.lockDescription);
+      throw new Error(subscriptionAccess.lockTitle);
+    }
+    const activeOrPendingCount = ownedMembers.filter(
+      (m) => m.status === 'active' || m.status === 'pending'
+    ).length;
+    if (!isSuperAdmin && activeOrPendingCount >= subscriptionAccess.maxTeamMembers) {
+      const limitMsg =
+        subscriptionAccess.maxTeamMembers === 0
+          ? 'Paket Trial Gratis belum mencakup kursi anggota tim. Upgrade ke Starter (1 tim), Pro (3 tim), atau Agensi (10 tim).'
+          : `Batas anggota tim paket ${subscriptionAccess.planLabel} (${subscriptionAccess.maxTeamMembers} orang) telah tercapai. Upgrade paket untuk menambah kursi tim.`;
+      openUpgradeModal(limitMsg);
+      throw new Error(limitMsg);
+    }
     await inviteTeamMember({
       ownerUid: cloudUser.uid,
       ownerEmail: cloudIdentity.email,
@@ -1490,9 +1644,89 @@ export default function App() {
           teamPendingInvites: pendingInvites.length,
           teamMembersCount: ownedMembers.length,
           sharedWorkspaceLabel: activeSharedMembership?.workspaceName ?? null,
-          sharedWorkspaceRole: activeWorkspaceRole,
+          sharedWorkspaceRole: effectiveWorkspaceRole,
+        }}
+        saas={{
+          isSuperAdmin,
+          isSignedIn: Boolean(cloudUser && cloudIdentity.isVerified),
+          access: subscriptionAccess,
+          onOpenUpgrade: openUpgradeModal,
         }}
       />
+
+      {/* SaaS Subscription Read-Only Lockout & Low-Credit / Expiring Reminder Banner */}
+      {cloudUser && !isSuperAdmin && (isSubscriptionLocked || subscriptionAccess.isLowCredit || subscriptionAccess.isExpiringSoon) && (
+        <div className="pwa-safe-x w-full max-w-[1600px] mx-auto pt-3">
+          {isSubscriptionLocked ? (
+            <div className="px-4 py-3 bg-[#FEF2F2] border border-[#FECACA] rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <Lock className="w-4 h-4 text-[#B91C1C] shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-[#991B1B]">
+                    {subscriptionAccess.lockTitle}
+                  </div>
+                  <p className="text-xs text-[#7F1D1D] mt-0.5 leading-relaxed">
+                    {subscriptionAccess.lockDescription}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleExportWorkspaceBackup}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Ekspor Backup JSON</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openUpgradeModal(subscriptionAccess.lockDescription)}
+                  className="inline-flex items-center gap-1.5 h-8 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg whitespace-nowrap"
+                >
+                  <span>Upgrade / Perpanjang Paket</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="px-4 py-2.5 bg-[#FFF7ED] border border-[#F59E3F]/50 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs text-[#9A3412]">
+              <span className="inline-flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-[#E87D1E] shrink-0" />
+                <span>
+                  <strong>Paket {subscriptionAccess.planLabel}:</strong>{' '}
+                  {subscriptionAccess.isLowCredit && (
+                    <>
+                      sisa{' '}
+                      <span className="font-mono font-bold tabular-nums">
+                        {subscriptionAccess.remainingCredits}/{subscriptionAccess.monthlyCreditLimit}
+                      </span>{' '}
+                      kredit AI
+                    </>
+                  )}
+                  {subscriptionAccess.isLowCredit && subscriptionAccess.isExpiringSoon && ' · '}
+                  {subscriptionAccess.isExpiringSoon && (
+                    <>
+                      berakhir dalam{' '}
+                      <span className="font-mono font-bold tabular-nums">
+                        {subscriptionAccess.daysRemaining}
+                      </span>{' '}
+                      hari
+                    </>
+                  )}
+                  . Upgrade lebih awal agar produksi konten tidak terhenti.
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => openUpgradeModal()}
+                className="h-7 px-3 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg whitespace-nowrap"
+              >
+                Lihat Paket Upgrade
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Live Shared Workspace Context & Pending Invite Banners */}
       {cloudUser && (activeSharedMembership || pendingInvites.length > 0) && (
@@ -1578,7 +1812,7 @@ export default function App() {
           <BrandBrainView
             brands={brands}
             activeBrand={activeBrand}
-            workspaceRole={activeWorkspaceRole}
+            workspaceRole={effectiveWorkspaceRole}
             workspaceCounts={{
               campaigns: campaigns.length,
               queue: queueItems.length,
@@ -1619,7 +1853,7 @@ export default function App() {
             queueItems={queueItems}
             performanceReports={performanceReports}
             workspaceName={activeSharedMembership?.workspaceName || ownWorkspaceName}
-            canEdit={activeWorkspaceRole !== 'viewer'}
+            canEdit={effectiveWorkspaceRole !== 'viewer'}
             onSavePerformanceReport={handleSavePerformanceReport}
             onDeletePerformanceReport={handleDeletePerformanceReport}
             onAddQueueItems={handleAddQueueItems}
@@ -1635,7 +1869,7 @@ export default function App() {
             onSaveBrand={handleSaveBrand}
             campaigns={campaigns}
             items={queueItems}
-            workspaceRole={activeWorkspaceRole}
+            workspaceRole={effectiveWorkspaceRole}
             reviewerLabel={cloudIdentity.displayName || cloudIdentity.email || 'Tim / Klien'}
             onUpdateItem={handleUpdateQueueItem}
             onBulkUpdateItems={handleBulkUpdateQueueItems}
@@ -1663,6 +1897,10 @@ export default function App() {
         {activeTab === 'blueprint' && <BlueprintView />}
 
         {activeTab === 'guide' && <GuideView onNavigate={setActiveTab} />}
+
+        {activeTab === 'admin' && isSuperAdmin && (
+          <SaasAdminView billingConfig={billingConfig} onNotify={notify} />
+        )}
       </main>
 
       <OfflineIndicator />
@@ -1723,6 +1961,19 @@ export default function App() {
           onClose={() => setRemoteScannerOpen(false)}
         />
       )}
+
+      <SubscriptionUpgradeModal
+        isOpen={upgradeModalOpen}
+        onClose={() => setUpgradeModalOpen(false)}
+        access={subscriptionAccess}
+        billingConfig={billingConfig}
+        userEmail={cloudIdentity.email || ''}
+        reasonMessage={upgradeModalReason}
+        onSignInGoogle={() => {
+          setUpgradeModalOpen(false);
+          void handleCloudSignIn();
+        }}
+      />
 
       {toastMessage && (
         <div

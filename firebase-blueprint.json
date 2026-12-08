@@ -833,6 +833,180 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "UserSubscriptionDoc": {
+      "title": "UserSubscriptionDoc",
+      "description": "SaaS subscription tier, expiration timestamp, brand/team caps, and monthly AI credit consumption keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "planId": {
+          "type": "string",
+          "enum": ["trial", "starter", "pro", "agency"]
+        },
+        "billingCycle": {
+          "type": "string",
+          "enum": ["trial", "monthly", "yearly"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "suspended"]
+        },
+        "monthlyCreditLimit": {
+          "type": "number"
+        },
+        "creditsUsed": {
+          "type": "number"
+        },
+        "maxBrands": {
+          "type": "number"
+        },
+        "maxTeamMembers": {
+          "type": "number"
+        },
+        "periodStartedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "planId",
+        "billingCycle",
+        "status",
+        "monthlyCreditLimit",
+        "creditsUsed",
+        "maxBrands",
+        "maxTeamMembers",
+        "periodStartedAt",
+        "expiresAt",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SubscriptionGrantDoc": {
+      "title": "SubscriptionGrantDoc",
+      "description": "Admin-created pre-login paid subscription grant keyed by lowercase buyer email, atomically claimed when the buyer signs in with Google.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 200
+        },
+        "planId": {
+          "type": "string",
+          "enum": ["starter", "pro", "agency"]
+        },
+        "billingCycle": {
+          "type": "string",
+          "enum": ["monthly", "yearly"]
+        },
+        "durationDays": {
+          "type": "number"
+        },
+        "monthlyCreditLimit": {
+          "type": "number"
+        },
+        "maxBrands": {
+          "type": "number"
+        },
+        "maxTeamMembers": {
+          "type": "number"
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "claimedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "claimedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "email",
+        "planId",
+        "billingCycle",
+        "durationDays",
+        "monthlyCreditLimit",
+        "maxBrands",
+        "maxTeamMembers",
+        "adminNote",
+        "claimedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SaasBillingConfigDoc": {
+      "title": "SaasBillingConfigDoc",
+      "description": "Global SaaS plan pricing, Mayar/Lynk.id checkout URLs, and WhatsApp upgrade confirmation settings managed exclusively by Super Admin.",
+      "type": "object",
+      "properties": {
+        "plans": {
+          "type": "object"
+        },
+        "whatsappNumber": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "whatsappTemplate": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "announcementNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["plans", "whatsappNumber", "whatsappTemplate", "announcementNote", "updatedAt"]
     }
   },
   "firestore": {
@@ -871,6 +1045,18 @@
     "/workspaceMemberships/{membershipId}": {
       "schema": { "$ref": "#/entities/WorkspaceMembershipDoc" },
       "description": "PII-isolated invitation and membership directory for discovering shared workspaces by verified email."
+    },
+    "/subscriptions/{userId}": {
+      "schema": { "$ref": "#/entities/UserSubscriptionDoc" },
+      "description": "Per-user SaaS subscription entitlement, expiration timestamp, and AI credit usage ledger."
+    },
+    "/subscriptionGrants/{grantEmail}": {
+      "schema": { "$ref": "#/entities/SubscriptionGrantDoc" },
+      "description": "Admin-issued pre-login paid plan activation grant keyed by normalized buyer email."
+    },
+    "/saasConfig/{configId}": {
+      "schema": { "$ref": "#/entities/SaasBillingConfigDoc" },
+      "description": "Global SaaS pricing and Mayar/Lynk.id/WhatsApp payment link configuration (doc ID: billing)."
     }
   }
 }

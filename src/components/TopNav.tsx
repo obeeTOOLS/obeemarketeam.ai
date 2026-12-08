@@ -3,19 +3,23 @@ import {
   BookOpen,
   CheckCircle2,
   Cloud,
+  CreditCard,
   Download,
   ExternalLink,
   Loader2,
+  Lock,
   LogOut,
   Menu,
   QrCode,
   RefreshCw,
+  ShieldCheck,
   User,
   Users,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { isPersonalBrand, type BrandBrain } from '../shared/marketingTypes';
+import type { SubscriptionAccessEvaluation } from '../shared/saasTypes';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export type WorkspaceTab =
@@ -25,7 +29,8 @@ export type WorkspaceTab =
   | 'analyst'
   | 'queue'
   | 'blueprint'
-  | 'guide';
+  | 'guide'
+  | 'admin';
 
 export type CloudSyncStatus = 'signed-out' | 'syncing' | 'synced' | 'error';
 
@@ -55,6 +60,13 @@ export interface CloudSyncNavProps {
   sharedWorkspaceRole?: 'owner' | 'editor' | 'viewer';
 }
 
+export interface SaasNavProps {
+  isSuperAdmin: boolean;
+  isSignedIn: boolean;
+  access: SubscriptionAccessEvaluation;
+  onOpenUpgrade: (reason?: string) => void;
+}
+
 interface TopNavProps {
   activeTab: WorkspaceTab;
   onSelectTab: (tab: WorkspaceTab) => void;
@@ -68,6 +80,7 @@ interface TopNavProps {
   onOpenRemoteScanner?: () => void;
   onNotify?: (message: string) => void;
   cloudSync: CloudSyncNavProps;
+  saas?: SaasNavProps;
 }
 
 const PRIMARY_NAV_ITEMS: Array<{ id: WorkspaceTab; label: string }> = [
@@ -115,6 +128,7 @@ export function TopNav({
   onOpenRemoteScanner,
   onNotify,
   cloudSync,
+  saas,
 }: TopNavProps) {
   const [cloudMenuOpen, setCloudMenuOpen] = useState(false);
   const cloudMenuRef = useRef<HTMLDivElement | null>(null);
@@ -498,6 +512,85 @@ export function TopNav({
               </button>
             )}
 
+            {saas && (
+              saas.isSuperAdmin ? (
+                <div className="inline-flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onSelectTab('admin')}
+                    title="Panel Super Admin SaaS — Kelola langganan klien, pre-login grant, dan harga paket"
+                    className={`inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                      activeTab === 'admin'
+                        ? 'bg-[#162A47] text-white border-[#162A47]'
+                        : 'bg-[#FAF6F0] text-[#162A47] border-[#CBD5E1] hover:bg-[#F2EAE0]'
+                    }`}
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#E87D1E]" />
+                    <span>Admin SaaS</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => saas.onOpenUpgrade()}
+                    title="Pratinjau modal daftar paket & link pembayaran klien"
+                    className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium text-[#475569] bg-white hover:bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <CreditCard className="w-3.5 h-3.5" />
+                    <span className="hidden xl:inline">Paket</span>
+                  </button>
+                </div>
+              ) : saas.isSignedIn ? (
+                <button
+                  type="button"
+                  onClick={() => saas.onOpenUpgrade()}
+                  title={
+                    saas.access.isLocked
+                      ? `${saas.access.lockTitle} — Klik untuk upgrade atau perpanjang paket`
+                      : `Paket ${saas.access.planLabel}: sisa ${saas.access.remainingCredits} dari ${saas.access.monthlyCreditLimit} kredit AI · ${saas.access.daysRemaining} hari tersisa`
+                  }
+                  className={`inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                    saas.access.isLocked
+                      ? 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA] hover:bg-[#FEE2E2]'
+                      : saas.access.isLowCredit || saas.access.isExpiringSoon
+                      ? 'bg-[#FFF7ED] text-[#C65F0E] border-[#F59E3F]/60 hover:bg-[#FFEDD5]'
+                      : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:border-[#E87D1E]'
+                  }`}
+                >
+                  {saas.access.isLocked ? (
+                    <>
+                      <Lock className="w-3.5 h-3.5 shrink-0" />
+                      <span>Terkunci</span>
+                      <span className="text-[#991B1B] underline underline-offset-2 ml-0.5">
+                        Upgrade
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <CreditCard className="w-3.5 h-3.5 shrink-0 text-[#E87D1E]" />
+                      <span>{saas.access.planLabel}</span>
+                      <span className="text-[#94A3B8]" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="font-mono tabular-nums">
+                        {saas.access.remainingCredits}/{saas.access.monthlyCreditLimit}
+                      </span>
+                      <span className="hidden xl:inline text-[11px] font-medium text-[#64748B]">
+                        kredit
+                      </span>
+                    </>
+                  )}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => saas.onOpenUpgrade()}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                >
+                  <CreditCard className="w-3.5 h-3.5 text-[#E87D1E]" />
+                  <span>Paket &amp; Harga</span>
+                </button>
+              )
+            )}
+
             <button
               type="button"
               onClick={() => onSelectTab('brand')}
@@ -540,33 +633,63 @@ export function TopNav({
               </button>
             </div>
             <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-              {[...PRIMARY_NAV_ITEMS, { id: 'guide' as WorkspaceTab, label: 'Buku Panduan' }].map(
-                (item) => {
-                  const isActive = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        onSelectTab(item.id);
-                        onCloseMobile();
-                      }}
-                      className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                        isActive
-                          ? 'bg-[#E87D1E] text-white'
-                          : 'text-slate-200 hover:bg-[#1E385D]'
-                      }`}
-                    >
-                      <span>{item.label}</span>
-                      {item.id === 'queue' && queueCount > 0 && (
-                        <span className="font-mono text-xs tabular-nums">{queueCount}</span>
-                      )}
-                    </button>
-                  );
-                }
-              )}
+              {[
+                ...PRIMARY_NAV_ITEMS,
+                { id: 'guide' as WorkspaceTab, label: 'Buku Panduan' },
+                ...(saas?.isSuperAdmin
+                  ? [{ id: 'admin' as WorkspaceTab, label: 'Admin SaaS' }]
+                  : []),
+              ].map((item) => {
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectTab(item.id);
+                      onCloseMobile();
+                    }}
+                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                      isActive
+                        ? 'bg-[#E87D1E] text-white'
+                        : 'text-slate-200 hover:bg-[#1E385D]'
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    {item.id === 'queue' && queueCount > 0 && (
+                      <span className="font-mono text-xs tabular-nums">{queueCount}</span>
+                    )}
+                  </button>
+                );
+              })}
             </nav>
             <div className="p-3 border-t border-[#243E63] shrink-0 space-y-2 pwa-safe-bottom">
+              {saas && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCloseMobile();
+                    saas.onOpenUpgrade();
+                  }}
+                  className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-xs font-semibold text-white bg-[#1E385D] hover:bg-[#274775] border border-[#325484] transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <CreditCard className="w-4 h-4 text-[#F59E3F]" />
+                    <span>
+                      {saas.isSuperAdmin
+                        ? 'Pratinjau Paket SaaS'
+                        : saas.isSignedIn
+                        ? `Paket ${saas.access.planLabel}`
+                        : 'Lihat Paket & Harga'}
+                    </span>
+                  </span>
+                  {saas.isSignedIn && !saas.isSuperAdmin && (
+                    <span className="font-mono tabular-nums text-[#5EEAD4]">
+                      {saas.access.remainingCredits}/{saas.access.monthlyCreditLimit}
+                    </span>
+                  )}
+                </button>
+              )}
               {onOpenRemoteScanner && (
                 <button
                   type="button"

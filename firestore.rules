@@ -58,12 +58,36 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/workspaces/$(userId)/members/$(request.auth.uid)).data.role == 'editor';
     }
 
+    function isSuperAdmin() {
+      return isVerifiedUser()
+        && hasTokenEmail()
+        && authEmailLower() == 'obeetools@gmail.com';
+    }
+
+    function isValidEmailDocId(id) {
+      return id is string
+        && id.size() >= 5
+        && id.size() <= 200
+        && id.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
     function canReadWorkspace(userId) {
       return isVerifiedOwner(userId) || isWorkspaceMember(userId);
     }
 
     function canEditWorkspace(userId) {
       return isVerifiedOwner(userId) || isWorkspaceEditor(userId);
+    }
+
+    function hasActiveWorkspaceEntitlement(userId) {
+      return isSuperAdmin()
+        || !exists(/databases/$(database)/documents/subscriptions/$(userId))
+        || (
+          get(/databases/$(database)/documents/subscriptions/$(userId)).data.status == 'active'
+          && request.time < get(/databases/$(database)/documents/subscriptions/$(userId)).data.expiresAt
+          && get(/databases/$(database)/documents/subscriptions/$(userId)).data.creditsUsed
+             < get(/databases/$(database)/documents/subscriptions/$(userId)).data.monthlyCreditLimit
+        );
     }
 
     function incoming() {
@@ -605,6 +629,313 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidUserSubscription(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'planId',
+          'billingCycle',
+          'status',
+          'monthlyCreditLimit',
+          'creditsUsed',
+          'maxBrands',
+          'maxTeamMembers',
+          'periodStartedAt',
+          'expiresAt',
+          'adminNote',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'planId',
+          'billingCycle',
+          'status',
+          'monthlyCreditLimit',
+          'creditsUsed',
+          'maxBrands',
+          'maxTeamMembers',
+          'periodStartedAt',
+          'expiresAt',
+          'adminNote',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.email is string && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.planId in ['trial', 'starter', 'pro', 'agency']
+        && data.billingCycle in ['trial', 'monthly', 'yearly']
+        && data.status in ['active', 'suspended']
+        && data.monthlyCreditLimit is number && data.monthlyCreditLimit >= 0 && data.monthlyCreditLimit <= 100000
+        && data.creditsUsed is number && data.creditsUsed >= 0 && data.creditsUsed <= 100000
+        && data.maxBrands is number && data.maxBrands >= 1 && data.maxBrands <= 500
+        && data.maxTeamMembers is number && data.maxTeamMembers >= 0 && data.maxTeamMembers <= 200
+        && data.periodStartedAt is timestamp
+        && data.expiresAt is timestamp
+        && data.adminNote is string && data.adminNote.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubscriptionGrant(data, grantEmail) {
+      return data.keys().hasAll([
+          'email',
+          'planId',
+          'billingCycle',
+          'durationDays',
+          'monthlyCreditLimit',
+          'maxBrands',
+          'maxTeamMembers',
+          'adminNote',
+          'claimedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'email',
+          'planId',
+          'billingCycle',
+          'durationDays',
+          'monthlyCreditLimit',
+          'maxBrands',
+          'maxTeamMembers',
+          'adminNote',
+          'claimedByUid',
+          'claimedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidEmailDocId(grantEmail)
+        && data.email is string && data.email == grantEmail
+        && data.planId in ['starter', 'pro', 'agency']
+        && data.billingCycle in ['monthly', 'yearly']
+        && data.durationDays is number && data.durationDays >= 1 && data.durationDays <= 1825
+        && data.monthlyCreditLimit is number && data.monthlyCreditLimit >= 1 && data.monthlyCreditLimit <= 100000
+        && data.maxBrands is number && data.maxBrands >= 1 && data.maxBrands <= 500
+        && data.maxTeamMembers is number && data.maxTeamMembers >= 0 && data.maxTeamMembers <= 200
+        && data.adminNote is string && data.adminNote.size() <= 400
+        && data.claimedByUid is string && data.claimedByUid.size() <= 128
+        && (!('claimedAt' in data) || data.claimedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSaasBillingConfig(data) {
+      return data.keys().hasAll([
+          'plans',
+          'whatsappNumber',
+          'whatsappTemplate',
+          'announcementNote',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'plans',
+          'whatsappNumber',
+          'whatsappTemplate',
+          'announcementNote',
+          'updatedAt'
+        ])
+        && data.plans is map
+        && data.whatsappNumber is string && data.whatsappNumber.size() <= 32
+        && data.whatsappTemplate is string && data.whatsappTemplate.size() <= 600
+        && data.announcementNote is string && data.announcementNote.size() <= 400
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Top-Level SaaS Subscriptions, Pre-Login Grants & Billing Config ---
+    match /subscriptions/{userId} {
+      allow get: if isValidId(userId) && (
+        isVerifiedOwner(userId) || isSuperAdmin() || isWorkspaceMember(userId)
+      );
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(userId)
+        && isValidUserSubscription(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          // Path A: Super Admin directly creates a user's subscription
+          isSuperAdmin() ||
+          // Path B: First-time user self-provisions a strict 7-day / 10-credit Free Trial
+          (
+            isVerifiedOwner(userId)
+            && incoming().planId == 'trial'
+            && incoming().billingCycle == 'trial'
+            && incoming().status == 'active'
+            && incoming().monthlyCreditLimit == 10
+            && incoming().creditsUsed == 0
+            && incoming().maxBrands == 1
+            && incoming().maxTeamMembers == 0
+            && incoming().adminNote == ''
+            && incoming().periodStartedAt == request.time
+            && incoming().expiresAt > request.time
+            && incoming().expiresAt.toMillis() <= request.time.toMillis() + (7 * 86400000) + 3600000
+          ) ||
+          // Path C: First-time user atomically claims a Super Admin Pre-Login Paid Grant
+          (
+            isVerifiedOwner(userId)
+            && hasTokenEmail()
+            && exists(/databases/$(database)/documents/subscriptionGrants/$(authEmailLower()))
+            && get(/databases/$(database)/documents/subscriptionGrants/$(authEmailLower())).data.claimedByUid == ''
+            && incoming().planId == get(/databases/$(database)/documents/subscriptionGrants/$(authEmailLower())).data.planId
+            && incoming().billingCycle == get(/databases/$(database)/documents/subscriptionGrants/$(authEmailLower())).data.billingCycle
+            && incoming().status == 'active'
+            && incoming().monthlyCreditLimit == get(/databases/$(database)/documents/subscriptionGrants/$(authEmailLower())).data.monthlyCreditLimit
+            && incoming().creditsUsed == 0
+            && incoming().maxBrands == get(/databases/$(database)/documents/subscriptionGrants/$(authEmailLower())).data.maxBrands
+            && incoming().maxTeamMembers == get(/databases/$(database)/documents/subscriptionGrants/$(authEmailLower())).data.maxTeamMembers
+            && incoming().adminNote == get(/databases/$(database)/documents/subscriptionGrants/$(authEmailLower())).data.adminNote
+            && incoming().periodStartedAt == request.time
+            && incoming().expiresAt > request.time
+            && incoming().expiresAt.toMillis() <= request.time.toMillis() + (get(/databases/$(database)/documents/subscriptionGrants/$(authEmailLower())).data.durationDays * 86400000) + 3600000
+            && getAfter(/databases/$(database)/documents/subscriptionGrants/$(authEmailLower())).data.claimedByUid == request.auth.uid
+          )
+        );
+      allow update: if isValidId(userId)
+        && isValidUserSubscription(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Super Admin full lifecycle management (upgrade, extend, top-up, suspend)
+          (
+            isSuperAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'email',
+              'displayName',
+              'planId',
+              'billingCycle',
+              'status',
+              'monthlyCreditLimit',
+              'creditsUsed',
+              'maxBrands',
+              'maxTeamMembers',
+              'periodStartedAt',
+              'expiresAt',
+              'adminNote',
+              'updatedAt'
+            ])
+          ) ||
+          // Tier 2: Monotonic AI credit deduction only (owner or active workspace editor via server guard)
+          (
+            canEditWorkspace(userId)
+            && existing().status == 'active'
+            && request.time < existing().expiresAt
+            && incoming().diff(existing()).affectedKeys().hasOnly(['creditsUsed', 'updatedAt'])
+            && incoming().creditsUsed > existing().creditsUsed
+            && incoming().creditsUsed <= existing().creditsUsed + 5
+            && incoming().creditsUsed <= existing().monthlyCreditLimit
+          ) ||
+          // Tier 3: Existing user atomically claims a newly issued Super Admin Pre-Login Grant
+          (
+            isVerifiedOwner(userId)
+            && hasTokenEmail()
+            && exists(/databases/$(database)/documents/subscriptionGrants/$(authEmailLower()))
+            && get(/databases/$(database)/documents/subscriptionGrants/$(authEmailLower())).data.claimedByUid == ''
+            && incoming().planId == get(/databases/$(database)/documents/subscriptionGrants/$(authEmailLower())).data.planId
+            && incoming().billingCycle == get(/databases/$(database)/documents/subscriptionGrants/$(authEmailLower())).data.billingCycle
+            && incoming().status == 'active'
+            && incoming().monthlyCreditLimit == get(/databases/$(database)/documents/subscriptionGrants/$(authEmailLower())).data.monthlyCreditLimit
+            && incoming().creditsUsed == 0
+            && incoming().maxBrands == get(/databases/$(database)/documents/subscriptionGrants/$(authEmailLower())).data.maxBrands
+            && incoming().maxTeamMembers == get(/databases/$(database)/documents/subscriptionGrants/$(authEmailLower())).data.maxTeamMembers
+            && incoming().adminNote == get(/databases/$(database)/documents/subscriptionGrants/$(authEmailLower())).data.adminNote
+            && incoming().periodStartedAt == request.time
+            && incoming().expiresAt > request.time
+            && incoming().expiresAt.toMillis() <= request.time.toMillis() + (get(/databases/$(database)/documents/subscriptionGrants/$(authEmailLower())).data.durationDays * 86400000) + 3600000
+            && getAfter(/databases/$(database)/documents/subscriptionGrants/$(authEmailLower())).data.claimedByUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'planId',
+              'billingCycle',
+              'status',
+              'monthlyCreditLimit',
+              'creditsUsed',
+              'maxBrands',
+              'maxTeamMembers',
+              'periodStartedAt',
+              'expiresAt',
+              'adminNote',
+              'updatedAt'
+            ])
+          ) ||
+          // Tier 4: Owner syncs displayName/email profile metadata only
+          (
+            isVerifiedOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'updatedAt'])
+          )
+        );
+      allow delete: if isSuperAdmin() && isValidId(userId);
+    }
+
+    match /subscriptionGrants/{grantEmail} {
+      allow get: if isValidEmailDocId(grantEmail) && (
+        isSuperAdmin() || (isVerifiedUser() && hasTokenEmail() && grantEmail == authEmailLower())
+      );
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin()
+        && isValidSubscriptionGrant(incoming(), grantEmail)
+        && incoming().claimedByUid == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidEmailDocId(grantEmail)
+        && isValidSubscriptionGrant(incoming(), grantEmail)
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Super Admin updates grant terms or resets claim state
+          (
+            isSuperAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'planId',
+              'billingCycle',
+              'durationDays',
+              'monthlyCreditLimit',
+              'maxBrands',
+              'maxTeamMembers',
+              'adminNote',
+              'claimedByUid',
+              'claimedAt',
+              'updatedAt'
+            ])
+          ) ||
+          // Tier 2: Matching verified buyer atomically marks grant as claimed alongside subscription write
+          (
+            isVerifiedUser()
+            && hasTokenEmail()
+            && grantEmail == authEmailLower()
+            && existing().claimedByUid == ''
+            && incoming().claimedByUid == request.auth.uid
+            && incoming().claimedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'claimedByUid',
+              'claimedAt',
+              'updatedAt'
+            ])
+            && existsAfter(/databases/$(database)/documents/subscriptions/$(request.auth.uid))
+          )
+        );
+      allow delete: if isSuperAdmin() && isValidEmailDocId(grantEmail);
+    }
+
+    match /saasConfig/{configId} {
+      allow get: if isSignedIn() && configId == 'billing';
+      allow list: if false;
+      allow create: if isSuperAdmin()
+        && configId == 'billing'
+        && isValidSaasBillingConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isSuperAdmin()
+        && configId == 'billing'
+        && isValidSaasBillingConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
     // --- Top-Level PII-Isolated Workspace Memberships & Invites ---
     match /workspaceMemberships/{membershipId} {
       allow get: if isVerifiedUser()
@@ -644,7 +975,8 @@ service cloud.firestore {
         )
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && workspaceExists(request.auth.uid);
+        && workspaceExists(request.auth.uid)
+        && hasActiveWorkspaceEntitlement(request.auth.uid);
       allow update: if isVerifiedUser()
         && isValidId(membershipId)
         && existing().status != 'revoked'
@@ -774,12 +1106,14 @@ service cloud.firestore {
         allow get: if canReadWorkspace(userId) && isValidId(brandId) && existing().ownerId == userId;
         allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
         allow create: if isVerifiedOwner(userId)
+          && hasActiveWorkspaceEntitlement(userId)
           && isValidId(brandId)
           && isValidBrandBrain(incoming(), userId, brandId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && workspaceExistsOrCreated(userId);
         allow update: if canEditWorkspace(userId)
+          && hasActiveWorkspaceEntitlement(userId)
           && isValidId(brandId)
           && isValidBrandBrain(incoming(), userId, brandId)
           && incoming().ownerId == existing().ownerId
@@ -821,6 +1155,7 @@ service cloud.firestore {
             )
           );
         allow delete: if isVerifiedOwner(userId)
+          && hasActiveWorkspaceEntitlement(userId)
           && isValidId(brandId)
           && existing().ownerId == request.auth.uid
           && workspaceExists(userId);
@@ -831,12 +1166,14 @@ service cloud.firestore {
         allow get: if canReadWorkspace(userId) && isValidId(itemId) && existing().ownerId == userId;
         allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
         allow create: if canEditWorkspace(userId)
+          && hasActiveWorkspaceEntitlement(userId)
           && isValidId(itemId)
           && isValidQueueItem(incoming(), userId, itemId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && workspaceExistsOrCreated(userId);
         allow update: if isValidId(itemId)
+          && hasActiveWorkspaceEntitlement(userId)
           && isValidQueueItem(incoming(), userId, itemId)
           && incoming().ownerId == existing().ownerId
           && incoming().id == existing().id
@@ -925,6 +1262,7 @@ service cloud.firestore {
             ]))
           );
         allow delete: if canEditWorkspace(userId)
+          && hasActiveWorkspaceEntitlement(userId)
           && isValidId(itemId)
           && existing().ownerId == userId
           && workspaceExists(userId);
@@ -935,12 +1273,14 @@ service cloud.firestore {
         allow get: if canReadWorkspace(userId) && isValidId(campaignId) && existing().ownerId == userId;
         allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
         allow create: if canEditWorkspace(userId)
+          && hasActiveWorkspaceEntitlement(userId)
           && isValidId(campaignId)
           && isValidCampaignKit(incoming(), userId, campaignId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && workspaceExistsOrCreated(userId);
         allow update: if canEditWorkspace(userId)
+          && hasActiveWorkspaceEntitlement(userId)
           && isValidId(campaignId)
           && isValidCampaignKit(incoming(), userId, campaignId)
           && incoming().ownerId == existing().ownerId
@@ -963,6 +1303,7 @@ service cloud.firestore {
             'updatedAt'
           ]);
         allow delete: if isVerifiedOwner(userId)
+          && hasActiveWorkspaceEntitlement(userId)
           && isValidId(campaignId)
           && existing().ownerId == request.auth.uid
           && workspaceExists(userId);
@@ -973,12 +1314,14 @@ service cloud.firestore {
         allow get: if canReadWorkspace(userId) && isValidId(brandId) && existing().ownerId == userId;
         allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
         allow create: if canEditWorkspace(userId)
+          && hasActiveWorkspaceEntitlement(userId)
           && isValidId(brandId)
           && isValidCalendar(incoming(), userId, brandId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && workspaceExistsOrCreated(userId);
         allow update: if canEditWorkspace(userId)
+          && hasActiveWorkspaceEntitlement(userId)
           && isValidId(brandId)
           && isValidCalendar(incoming(), userId, brandId)
           && incoming().ownerId == existing().ownerId
@@ -994,6 +1337,7 @@ service cloud.firestore {
             'updatedAt'
           ]);
         allow delete: if isVerifiedOwner(userId)
+          && hasActiveWorkspaceEntitlement(userId)
           && isValidId(brandId)
           && existing().ownerId == request.auth.uid
           && workspaceExists(userId);
@@ -1004,12 +1348,14 @@ service cloud.firestore {
         allow get: if canReadWorkspace(userId) && isValidId(reportId) && existing().ownerId == userId;
         allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
         allow create: if canEditWorkspace(userId)
+          && hasActiveWorkspaceEntitlement(userId)
           && isValidId(reportId)
           && isValidPerformanceReport(incoming(), userId, reportId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && workspaceExistsOrCreated(userId);
         allow update: if canEditWorkspace(userId)
+          && hasActiveWorkspaceEntitlement(userId)
           && isValidId(reportId)
           && isValidPerformanceReport(incoming(), userId, reportId)
           && incoming().ownerId == existing().ownerId
@@ -1031,6 +1377,7 @@ service cloud.firestore {
             'updatedAt'
           ]);
         allow delete: if canEditWorkspace(userId)
+          && hasActiveWorkspaceEntitlement(userId)
           && isValidId(reportId)
           && existing().ownerId == userId
           && workspaceExists(userId);
@@ -1041,6 +1388,7 @@ service cloud.firestore {
         allow get: if canReadWorkspace(userId) && isValidId(sessionId) && existing().ownerId == userId;
         allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
         allow create: if canEditWorkspace(userId)
+          && hasActiveWorkspaceEntitlement(userId)
           && isValidId(sessionId)
           && isValidTeleprompterRemote(incoming(), userId, sessionId)
           && incoming().active == true
@@ -1048,6 +1396,7 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && workspaceExistsOrCreated(userId);
         allow update: if canEditWorkspace(userId)
+          && hasActiveWorkspaceEntitlement(userId)
           && isValidId(sessionId)
           && isValidTeleprompterRemote(incoming(), userId, sessionId)
           && existing().active == true
@@ -1097,6 +1446,7 @@ service cloud.firestore {
             )
           );
         allow delete: if canEditWorkspace(userId)
+          && hasActiveWorkspaceEntitlement(userId)
           && isValidId(sessionId)
           && existing().ownerId == userId
           && workspaceExists(userId);

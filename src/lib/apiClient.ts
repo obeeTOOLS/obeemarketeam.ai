@@ -108,6 +108,40 @@ function emitRetryStatus(status: ApiRetryStatus | null, token: number): void {
   });
 }
 
+export interface SubscriptionLimitEvent {
+  code: string;
+  message: string;
+  requiredCredits?: number;
+}
+
+type SubscriptionLimitListener = (event: SubscriptionLimitEvent) => void;
+
+const subscriptionLimitListeners = new Set<SubscriptionLimitListener>();
+let activeBillingWorkspaceId: string | null = null;
+
+export function setActiveBillingWorkspaceId(uid: string | null): void {
+  activeBillingWorkspaceId = uid && uid.trim() ? uid.trim() : null;
+}
+
+export function subscribeSubscriptionLimitEvents(
+  listener: SubscriptionLimitListener
+): () => void {
+  subscriptionLimitListeners.add(listener);
+  return () => {
+    subscriptionLimitListeners.delete(listener);
+  };
+}
+
+function emitSubscriptionLimitEvent(event: SubscriptionLimitEvent): void {
+  subscriptionLimitListeners.forEach((listener) => {
+    try {
+      listener(event);
+    } catch {
+      // ignore subscriber errors
+    }
+  });
+}
+
 export function subscribeApiRetryStatus(listener: RetryStatusListener): () => void {
   retryStatusListeners.add(listener);
   listener(currentRetryStatus);
@@ -164,6 +198,9 @@ async function postJson<T>(url: string, body: unknown): Promise<{ data: T; model
       if (idToken) {
         headers.Authorization = `Bearer ${idToken}`;
       }
+      if (activeBillingWorkspaceId) {
+        headers['X-Workspace-Owner-Id'] = activeBillingWorkspaceId;
+      }
 
       let response: Response;
       try {
@@ -175,7 +212,7 @@ async function postJson<T>(url: string, body: unknown): Promise<{ data: T; model
       } catch (networkErr) {
         if (attempt < maxRetries) {
           const jitter = Math.floor(Math.random() * 600);
-          const delayMs = (retryDelaysMs[attempt] ?? 8_000) + jitter;
+          const delayMs = (retryDelaysMs[attempt] ?? 8_500) + jitter;
           await waitWithCountdown(
             delayMs,
             {
@@ -211,12 +248,16 @@ async function postJson<T>(url: string, body: unknown): Promise<{ data: T; model
         refreshedAuthOnce = true;
         const freshToken = await getFirebaseBearerToken(true);
         if (freshToken) {
+          const retryHeaders: Record<string, string> = {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${freshToken}`,
+          };
+          if (activeBillingWorkspaceId) {
+            retryHeaders['X-Workspace-Owner-Id'] = activeBillingWorkspaceId;
+          }
           const retryResp = await fetch(url, {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${freshToken}`,
-            },
+            headers: retryHeaders,
             body: JSON.stringify(body),
           });
           let retryPayload: Record<string, unknown> = {};
@@ -238,6 +279,18 @@ async function postJson<T>(url: string, body: unknown): Promise<{ data: T; model
           typeof payload.error === 'string'
             ? payload.error
             : 'Sesi login Google dibutuhkan. Klik tombol "Masuk Google" di pojok kanan atas untuk melanjutkan.';
+        throw new Error(message);
+      }
+
+      if (response.status === 402) {
+        const code = typeof payload.code === 'string' ? payload.code : 'QUOTA_EXCEEDED';
+        const message =
+          typeof payload.error === 'string'
+            ? payload.error
+            : 'Kuota Kredit AI atau masa aktif paket Anda telah habis. Silakan upgrade paket untuk melanjutkan.';
+        const requiredCredits =
+          typeof payload.requiredCredits === 'number' ? payload.requiredCredits : undefined;
+        emitSubscriptionLimitEvent({ code, message, requiredCredits });
         throw new Error(message);
       }
 

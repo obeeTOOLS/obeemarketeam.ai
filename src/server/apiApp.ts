@@ -22,6 +22,7 @@ import {
   requireFirebaseAuth,
   type AuthenticatedApiRequest,
 } from './firebaseAuthGuard.ts';
+import { requireActiveSubscriptionAndCredits } from './subscriptionGuard.ts';
 import {
   GeminiApiError,
   runAdsFromAnalysis,
@@ -500,10 +501,25 @@ export function createApiApp(): Express {
     message: 'Batas pengiriman webhook per menit tercapai.',
   });
 
-  // Protect all AI orchestration, agent generation, and outbound webhook routes with verified Firebase Auth + rate limits
-  app.use('/api/orchestrator', requireFirebaseAuth, aiRateLimiter);
-  app.use('/api/agents', requireFirebaseAuth, aiRateLimiter);
-  app.use('/api/webhook/publish', requireFirebaseAuth, webhookRateLimiter);
+  // Protect all AI orchestration, agent generation, and outbound webhook routes with verified Firebase Auth, SaaS quota/entitlement guard & rate limits
+  app.use(
+    '/api/orchestrator',
+    requireFirebaseAuth,
+    aiRateLimiter,
+    requireActiveSubscriptionAndCredits
+  );
+  app.use(
+    '/api/agents',
+    requireFirebaseAuth,
+    aiRateLimiter,
+    requireActiveSubscriptionAndCredits
+  );
+  app.use(
+    '/api/webhook/publish',
+    requireFirebaseAuth,
+    webhookRateLimiter,
+    requireActiveSubscriptionAndCredits
+  );
 
   app.get('/api/health', (_req: Request, res: Response) => {
     const hasBlob = Boolean(
@@ -520,6 +536,7 @@ export function createApiApp(): Express {
     '/api/media/upload',
     requireFirebaseAuth,
     mediaRateLimiter,
+    requireActiveSubscriptionAndCredits,
     async (req: AuthenticatedApiRequest, res: Response) => {
     try {
       const { dataUrl, aspectRatio } = req.body ?? {};
