@@ -4,6 +4,7 @@ import {
   getBrandVisualIdentity,
   isCommunityBrand,
   isPersonalBrand,
+  sanitizeCampaignChannelMix,
   sanitizeHexColor,
   type AbTestRecommendation,
   type AdObjective,
@@ -23,6 +24,7 @@ import {
   type BrandKnowledgeDocCategory,
   type BrandMode,
   type CampaignAnalysisOutput,
+  type CampaignChannelMix,
   type CampaignMetricsInput,
   type CarouselSlideDraft,
   type CarouselSlideSubtitleItem,
@@ -659,6 +661,23 @@ function formatPerformanceMemoryContext(snippets?: PerformanceMemorySnippet[]): 
   return lines.filter(Boolean).join('\n');
 }
 
+function formatChannelMixBriefHint(mix?: CampaignChannelMix): string {
+  if (!mix) return '';
+  const m = sanitizeCampaignChannelMix(mix);
+  const activeLines: string[] = [];
+  if (m.instagramCarousel > 0) activeLines.push(`${m.instagramCarousel}x Instagram Carousel (4:5)`);
+  if (m.instagramReels > 0) activeLines.push(`${m.instagramReels}x Instagram Reels (9:16 short video)`);
+  if (m.tiktokVideo > 0) activeLines.push(`${m.tiktokVideo}x TikTok Video (9:16 short video)`);
+  if (m.linkedinAuthority > 0) activeLines.push(`${m.linkedinAuthority}x LinkedIn Authority Post`);
+  if (m.emailSequenceCount > 0) activeLines.push(`${m.emailSequenceCount}x Email Sequence`);
+  if (m.includeLandingPage) activeLines.push('1x Landing Page Conversion Copy');
+  return [
+    'USER-SELECTED CHANNEL & FORMAT FOCUS (MUST PRIORITIZE):',
+    `- Requested deliverable mix (${m.preset}): ${activeLines.join(', ')}.`,
+    '- Rank these selected formats as Primary in channelPriority and align funnelMap & copywriter directives to maximize results on these exact channels instead of splitting effort across unused channels.',
+  ].join('\n');
+}
+
 export async function runOrchestratorBrief(params: {
   brand: BrandBrain;
   goal: string;
@@ -666,14 +685,17 @@ export async function runOrchestratorBrief(params: {
   language: OutputLanguage;
   marketRegion?: string;
   performanceMemory?: PerformanceMemorySnippet[];
+  channelMix?: CampaignChannelMix;
 }): Promise<OrchestratorBrief> {
   const systemInstruction = buildSystemInstruction('orchestrator', params.brand, params.language);
   const temporalContext = buildTemporalContext(params.language, params.marketRegion);
   const perfMemory = formatPerformanceMemoryContext(params.performanceMemory);
+  const channelFocusContext = formatChannelMixBriefHint(params.channelMix);
 
   const userPrompt = [
     temporalContext,
     perfMemory,
+    channelFocusContext,
     `CAMPAIGN GOAL: ${params.goal}`,
     `PRIMARY AD OBJECTIVE: ${params.adObjective}`,
     '',
@@ -1193,6 +1215,7 @@ export async function runContentCopywriter(params: {
   evidenceAngle?: ContentEvidenceAngle;
   marketRegion?: string;
   language: OutputLanguage;
+  channelMix?: CampaignChannelMix;
 }): Promise<ContentStrategyOutput> {
   const evidencePack = await buildContentEvidencePack({
     brand: params.brand,
@@ -1203,6 +1226,44 @@ export async function runContentCopywriter(params: {
     marketRegion: params.marketRegion,
     language: params.language,
   });
+
+  const mix = sanitizeCampaignChannelMix(params.channelMix);
+  const totalSocial =
+    mix.instagramCarousel +
+    mix.instagramReels +
+    mix.tiktokVideo +
+    mix.linkedinAuthority;
+
+  const socialQuotaLines: string[] = [];
+  if (mix.instagramCarousel > 0) {
+    socialQuotaLines.push(
+      `  • EXACTLY ${mix.instagramCarousel} post(s) with platform: "Instagram" and format: "Instagram Carousel (4:5)" — structure body clearly into numbered slides (SLIDE 1..SLIDE 5/6) with distinct educational/case-study/conversion angles (no duplicate topics).`
+    );
+  }
+  if (mix.instagramReels > 0) {
+    socialQuotaLines.push(
+      `  • EXACTLY ${mix.instagramReels} post(s) with platform: "Instagram" and format: "Instagram Reels (30-45s Script)" — include [HOOK 0-3s], spoken body with [B-Roll] cues, and closing [CTA].`
+    );
+  }
+  if (mix.tiktokVideo > 0) {
+    socialQuotaLines.push(
+      `  • EXACTLY ${mix.tiktokVideo} post(s) with platform: "TikTok" and format: "TikTok Video Script (30-45s)" — crisp conversational hook in first 2 seconds, fast pacing, visual cues, and interactive CTA.`
+    );
+  }
+  if (mix.linkedinAuthority > 0) {
+    socialQuotaLines.push(
+      `  • EXACTLY ${mix.linkedinAuthority} post(s) with platform: "LinkedIn" and format: "LinkedIn Authority Post" — insight-led B2B/practitioner storytelling with scannable spacing.`
+    );
+  }
+
+  const emailInstruction =
+    mix.emailSequenceCount > 0
+      ? `- EXACTLY ${mix.emailSequenceCount} sequential email(s) in emailSequence (progressive angles: Teaser/Pain Agitation → Proof & Solution → Final Call).`
+      : '- emailSequence MUST be an empty array [] because the user explicitly set Email quota to 0.';
+
+  const landingInstruction = mix.includeLandingPage
+    ? '- 1 full landing page copy wireframe in landingPage with 3 FAQ objections answered.'
+    : '- User disabled Landing Page copy: set landingPage.heroHeadline, heroSubheadline, socialProofPrompt, primaryCta to "" and valueBullets, faqItems to [].';
 
   const systemInstruction = buildSystemInstruction('copywriter', params.brand, params.language);
   const userPrompt = [
@@ -1217,23 +1278,42 @@ export async function runContentCopywriter(params: {
     '',
     'EXECUTION ALIGNMENT RULES:',
     '- Align each piece with the Orchestrator Brief funnelMap, messagingPillars, and campaignGuardrails (strictly follow doEmphasize and avoidAngles).',
-    '- Reuse authentic phrases from voiceOfCustomer, open videos/carousels with the strongest categorizedHooks & visualOpening3Sec cues, and explicitly answer top objections from objectionMatrix in the Email Sequence and Landing Page FAQs.',
+    '- Reuse authentic phrases from voiceOfCustomer, open videos/carousels with the strongest categorizedHooks & visualOpening3Sec cues, and ensure every single post in socialPosts tackles a DIFFERENT sub-angle/pillar so there is zero repetition.',
     '',
-    'Produce:',
-    '- 3 ready-to-publish social posts: 1 Instagram Carousel/Caption, 1 TikTok 30-45s script, and 1 LinkedIn authority post.',
-    '- 3 sequential emails (Teaser/Pain Agitation, Proof & Solution, Urgency/Final Call).',
-    '- 1 full landing page copy wireframe with 3 FAQ objections answered.',
+    `STRICT DELIVERABLE QUOTAS (DO NOT DEVIATE — TOTAL ${totalSocial} ITEMS IN socialPosts):`,
+    ...socialQuotaLines,
+    emailInstruction,
+    landingInstruction,
   ]
     .filter(Boolean)
     .join('\n\n');
 
-  const copyOutput = await generateStructuredJson<ContentStrategyOutput>({
+  const rawCopyOutput = await generateStructuredJson<ContentStrategyOutput>({
     agent: 'copywriter',
     model: AGENT_MODELS.copywriter,
     systemInstruction,
     userPrompt,
     schema: AGENT_RESPONSE_SCHEMAS.copywriter,
   });
+
+  // Deterministic guard so disabled channels (0 quota) never leak stray items
+  const copyOutput: ContentStrategyOutput = {
+    ...rawCopyOutput,
+    emailSequence:
+      mix.emailSequenceCount > 0
+        ? (rawCopyOutput.emailSequence || []).slice(0, mix.emailSequenceCount)
+        : [],
+    landingPage: mix.includeLandingPage
+      ? rawCopyOutput.landingPage
+      : {
+          heroHeadline: '',
+          heroSubheadline: '',
+          valueBullets: [],
+          socialProofPrompt: '',
+          faqItems: [],
+          primaryCta: '',
+        },
+  };
 
   return evidencePack ? { ...copyOutput, evidencePack } : copyOutput;
 }

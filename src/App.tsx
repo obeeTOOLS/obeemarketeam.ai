@@ -61,9 +61,11 @@ import {
 import {
   applyObeeAcademyVisualUpgrade,
   buildObeeAcademyBrandBrain,
+  buildObeeAcademyRebrandLaunchQueue,
   buildObeeAcademyStarterCarousels,
   needsObeeAcademyVisualUpgrade,
   OBEE_ACADEMY_BRAND_ID,
+  OBEE_ACADEMY_REBRAND_QUEUE_IDS,
   OBEE_ACADEMY_STARTER_QUEUE_IDS,
 } from './lib/obeeAcademyStarterKit';
 import { auth } from './lib/firebase';
@@ -1101,9 +1103,10 @@ export default function App() {
         : existingBrand
       : buildObeeAcademyBrandBrain();
     const existingIds = new Set(queueItems.map((q) => q.id));
-    const missingItems = buildObeeAcademyStarterCarousels().filter(
-      (item) => !existingIds.has(item.id)
-    );
+    const missingItems = [
+      ...buildObeeAcademyRebrandLaunchQueue(),
+      ...buildObeeAcademyStarterCarousels(),
+    ].filter((item) => !existingIds.has(item.id));
 
     if (!existingBrand) {
       setBrands((prev) => [starterBrand, ...prev]);
@@ -1117,6 +1120,11 @@ export default function App() {
 
     if (missingItems.length > 0) {
       setQueueItems((prev) => [...missingItems, ...prev]);
+      try {
+        window.localStorage.setItem('marketeam_obee_rebrand_7_seeded_v1', '1');
+      } catch {
+        // ignore storage restrictions
+      }
     }
 
     runImmediateCloudWrite(async (uid) => {
@@ -1140,14 +1148,48 @@ export default function App() {
 
     notify(
       !existingBrand && missingItems.length > 0
-        ? `Starter Kit Hybrid obeeAcademy aktif! Brand Brain + Logo Monogram + ${missingItems.length} Pin Carousel 4:5 siap diproduksi.`
+        ? `Starter Kit Hybrid obeeAcademy aktif! Brand Brain + Logo Monogram + ${missingItems.length} Naskah Pin & Rebranding siap di Content Queue.`
+        : shouldUpgradeVisual && missingItems.length > 0
+        ? `Upgrade Visual & Logo obeeAcademy diterapkan + ${missingItems.length} Naskah Rebranding masuk ke Content Queue!`
         : shouldUpgradeVisual
         ? 'Upgrade Identitas Visual obeeAcademy (Logo Monogram, Watermark by Obeecreatives, Aturan Porsi Warna B2C/B2B & 3 Standar Foto Autentik) berhasil diterapkan!'
         : missingItems.length > 0
-        ? `${missingItems.length} Pin Carousel 4:5 obeeAcademy ditambahkan ke Content Queue.`
+        ? `${missingItems.length} Naskah Peluncuran obeeAcademy ditambahkan ke Content Queue.`
         : 'Brand Brain obeeAcademy sudah aktif dengan sistem visual terbaru.'
     );
   }
+
+  // One-time guarded sync of the 7 Rebranding Launch scripts into Content Queue
+  // once obeeAcademy is present in the workspace (never resurrects deleted items).
+  useEffect(() => {
+    if (activeWorkspaceRole !== 'owner') return;
+    if (cloudStatus !== 'synced' && cloudStatus !== 'signed-out') return;
+    const hasObeeBrand = brands.some((b) => b.id === OBEE_ACADEMY_BRAND_ID);
+    if (!hasObeeBrand) return;
+
+    try {
+      if (window.localStorage.getItem('marketeam_obee_rebrand_7_seeded_v1') === '1') {
+        return;
+      }
+      window.localStorage.setItem('marketeam_obee_rebrand_7_seeded_v1', '1');
+    } catch {
+      return;
+    }
+
+    const existingIds = new Set(queueItems.map((q) => q.id));
+    const missingRebrand = buildObeeAcademyRebrandLaunchQueue().filter(
+      (item) => !existingIds.has(item.id)
+    );
+    if (missingRebrand.length === 0) return;
+
+    setQueueItems((prev) => [...missingRebrand, ...prev]);
+    runImmediateCloudWrite(async (uid) => {
+      await upsertCloudQueueItems(uid, missingRebrand);
+    });
+    notify(
+      `${missingRebrand.length} Naskah Peluncuran Rebranding obeeAcademy (Hari 1–14) otomatis masuk ke Content Queue!`
+    );
+  }, [activeWorkspaceRole, brands, cloudStatus, queueItems]);
 
   function handleDeleteBrand(id: string) {
     if (!guardCanEdit(true)) return;
@@ -2016,9 +2058,10 @@ export default function App() {
             onInstallFeedKreatifStarterKit={handleInstallFeedKreatifStarterKit}
             obeeAcademyStarterReady={{
               hasBrand: brands.some((b) => b.id === OBEE_ACADEMY_BRAND_ID),
-              missingCarouselCount: OBEE_ACADEMY_STARTER_QUEUE_IDS.filter(
-                (id) => !queueItems.some((q) => q.id === id)
-              ).length,
+              missingCarouselCount: [
+                ...OBEE_ACADEMY_STARTER_QUEUE_IDS,
+                ...OBEE_ACADEMY_REBRAND_QUEUE_IDS,
+              ].filter((id) => !queueItems.some((q) => q.id === id)).length,
               needsVisualUpgrade: needsObeeAcademyVisualUpgrade(
                 brands.find((b) => b.id === OBEE_ACADEMY_BRAND_ID)
               ),

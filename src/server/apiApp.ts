@@ -59,6 +59,7 @@ import {
 import {
   BRAND_BRAIN_PRESETS,
   resolveVideoPublishTargets,
+  sanitizeCampaignChannelMix,
   type AbTestRecommendation,
   type AdObjective,
   type AgentKey,
@@ -889,7 +890,8 @@ export function createApiApp(): Express {
 
   app.post('/api/orchestrator/brief', async (req: Request, res: Response) => {
     try {
-      const { brand, goal, adObjective, language, marketRegion, performanceMemory } = req.body ?? {};
+      const { brand, goal, adObjective, language, marketRegion, performanceMemory, channelMix } =
+        req.body ?? {};
       if (!isValidBrand(brand)) {
         res.status(400).json({ error: 'Brand Brain configuration with brandName is required.' });
         return;
@@ -905,6 +907,7 @@ export function createApiApp(): Express {
         language: normalizeLanguage(language),
         marketRegion: sanitizeMarketRegion(marketRegion),
         performanceMemory: sanitizePerformanceMemory(performanceMemory),
+        channelMix: channelMix ? sanitizeCampaignChannelMix(channelMix) : undefined,
       });
       res.json({ data, model: AGENT_MODELS.orchestrator });
     } catch (err) {
@@ -978,6 +981,7 @@ export function createApiApp(): Express {
         evidenceAngle,
         marketRegion,
         language,
+        channelMix,
       } = req.body ?? {};
       if (!isValidBrand(brand)) {
         res.status(400).json({ error: 'Brand Brain configuration is required.' });
@@ -1000,6 +1004,7 @@ export function createApiApp(): Express {
             ? marketRegion.trim().slice(0, 80)
             : undefined,
         language: normalizeLanguage(language),
+        channelMix: channelMix ? sanitizeCampaignChannelMix(channelMix) : undefined,
       });
       res.json({ data, model: AGENT_MODELS.copywriter });
     } catch (err) {

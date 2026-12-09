@@ -17,6 +17,7 @@ import type {
   BrandKnowledgeDocCategory,
   BrandMode,
   CampaignAnalysisOutput,
+  CampaignChannelMix,
   CampaignMetricsInput,
   CarouselSlideDraft,
   CarouselSlideSubtitlesOutput,
@@ -356,6 +357,7 @@ export function requestOrchestratorBrief(params: {
   language: OutputLanguage;
   marketRegion?: string;
   performanceMemory?: PerformanceMemorySnippet[];
+  channelMix?: CampaignChannelMix;
 }) {
   return postJson<OrchestratorBrief>('/api/orchestrator/brief', params);
 }
@@ -383,6 +385,7 @@ export function requestContentCopy(params: {
   evidenceAngle?: ContentEvidenceAngle;
   marketRegion?: string;
   language: OutputLanguage;
+  channelMix?: CampaignChannelMix;
 }) {
   return postJson<ContentStrategyOutput>('/api/agents/copywriter', params);
 }

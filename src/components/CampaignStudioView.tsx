@@ -17,6 +17,7 @@ import {
   RotateCw,
   Save,
   ShieldCheck,
+  SlidersHorizontal,
   TrendingUp,
   X,
 } from 'lucide-react';
@@ -42,11 +43,17 @@ import {
   exportJsonFile,
 } from '../lib/exporters';
 import {
+  CAMPAIGN_CHANNEL_PRESETS,
+  DEFAULT_CAMPAIGN_CHANNEL_MIX,
+  getCampaignChannelMixTotalPosts,
   isCommunityBrand,
   isPersonalBrand,
+  sanitizeCampaignChannelMix,
   type AdObjective,
   type AgentKey,
   type BrandBrain,
+  type CampaignChannelMix,
+  type CampaignChannelPresetOption,
   type CampaignKit,
   type ContentEvidenceAngle,
   type ContentQueueItem,
@@ -130,6 +137,51 @@ export function CampaignStudioView({
   const [includeDataComparison, setIncludeDataComparison] = useState(false);
   const [evidenceAngle, setEvidenceAngle] = useState<ContentEvidenceAngle>('balanced');
   const [usePerformanceMemory, setUsePerformanceMemory] = useState(true);
+  const [channelMix, setChannelMix] = useState<CampaignChannelMix>(() =>
+    activeKit?.channelMix
+      ? sanitizeCampaignChannelMix(activeKit.channelMix, DEFAULT_CAMPAIGN_CHANNEL_MIX)
+      : { ...DEFAULT_CAMPAIGN_CHANNEL_MIX }
+  );
+
+  const totalSelectedSocialPosts = getCampaignChannelMixTotalPosts(channelMix);
+
+  function handleSelectChannelPreset(preset: CampaignChannelPresetOption) {
+    setChannelMix({
+      preset: preset.id,
+      ...preset.mix,
+    });
+  }
+
+  function handleAdjustSocialQuota(
+    field: 'instagramCarousel' | 'instagramReels' | 'tiktokVideo' | 'linkedinAuthority',
+    delta: number
+  ) {
+    setChannelMix((prev) => {
+      const maxPerField = field === 'linkedinAuthority' ? 6 : 8;
+      const nextVal = Math.max(0, Math.min(maxPerField, prev[field] + delta));
+      if (nextVal === prev[field]) return prev;
+      const candidate: CampaignChannelMix = {
+        ...prev,
+        preset: 'custom',
+        [field]: nextVal,
+      };
+      const nextTotal = getCampaignChannelMixTotalPosts(candidate);
+      if (nextTotal < 1 || nextTotal > 10) return prev;
+      return candidate;
+    });
+  }
+
+  function handleAdjustEmailQuota(delta: number) {
+    setChannelMix((prev) => {
+      const nextVal = Math.max(0, Math.min(3, prev.emailSequenceCount + delta));
+      if (nextVal === prev.emailSequenceCount) return prev;
+      return {
+        ...prev,
+        preset: 'custom',
+        emailSequenceCount: nextVal,
+      };
+    });
+  }
 
   const [isPipelineRunning, setIsPipelineRunning] = useState(false);
   const [stepStatuses, setStepStatuses] = useState<Record<ResultTab, StepStatus>>({
@@ -202,6 +254,9 @@ export function CampaignStudioView({
     setBriefDraft(null);
     setIsEditingResearch(false);
     setResearchDraft(null);
+    if (activeKit?.channelMix) {
+      setChannelMix(sanitizeCampaignChannelMix(activeKit.channelMix, DEFAULT_CAMPAIGN_CHANNEL_MIX));
+    }
   }, [activeKit?.id]);
 
   function copyText(id: string, text: string) {
@@ -328,6 +383,8 @@ export function CampaignStudioView({
     });
     setActiveResultTab('brief');
 
+    const cleanChannelMix = sanitizeCampaignChannelMix(channelMix, DEFAULT_CAMPAIGN_CHANNEL_MIX);
+
     const newKit: CampaignKit = {
       id: `cmp_${Date.now()}`,
       brandId: activeBrand.id,
@@ -337,6 +394,7 @@ export function CampaignStudioView({
       language,
       useSearchGrounding,
       includeSeo,
+      channelMix: cleanChannelMix,
       createdAt: new Date().toISOString(),
       revisionCounts: {},
     };
@@ -355,6 +413,7 @@ export function CampaignStudioView({
         language,
         marketRegion: cleanRegion,
         performanceMemory: perfMemory,
+        channelMix: cleanChannelMix,
       });
       workingKit = { ...workingKit, orchestratorBrief: briefRes.data };
       onUpsertCampaign(workingKit);
@@ -397,6 +456,7 @@ export function CampaignStudioView({
         includeDataComparison,
         evidenceAngle,
         marketRegion: cleanRegion,
+        channelMix: cleanChannelMix,
       });
       workingKit = { ...workingKit, contentStrategy: copyRes.data };
       onUpsertCampaign(workingKit);
@@ -505,6 +565,7 @@ export function CampaignStudioView({
               updated.marketResearch?.marketRegion ||
               (updated.language === 'id' ? 'Indonesia' : 'Global'),
             performanceMemory: getActivePerformanceMemory(),
+            channelMix: updated.channelMix ?? sanitizeCampaignChannelMix(channelMix, DEFAULT_CAMPAIGN_CHANNEL_MIX),
           });
           updated = { ...updated, orchestratorBrief: res.data };
         } else if (step === 'research') {
@@ -534,6 +595,10 @@ export function CampaignStudioView({
             marketRegion.trim() ||
             updated.marketResearch?.marketRegion ||
             (updated.language === 'id' ? 'Indonesia' : 'Global');
+          const retryMix = sanitizeCampaignChannelMix(
+            updated.channelMix ?? channelMix,
+            DEFAULT_CAMPAIGN_CHANNEL_MIX
+          );
           const res = await requestContentCopy({
             brand: activeBrand,
             goal: updated.goal,
@@ -544,8 +609,9 @@ export function CampaignStudioView({
             includeDataComparison,
             evidenceAngle,
             marketRegion: retryRegion,
+            channelMix: retryMix,
           });
-          updated = { ...updated, contentStrategy: res.data };
+          updated = { ...updated, channelMix: retryMix, contentStrategy: res.data };
         } else if (step === 'ads') {
           const res = await requestPerformanceAds({
             brand: activeBrand,
@@ -714,12 +780,14 @@ export function CampaignStudioView({
       activeKit.contentStrategy.emailSequence.forEach((em) =>
         items.push(buildQueueItemFromEmail(em, { ...meta, revisionCount: rev }))
       );
-      items.push(
-        buildQueueItemFromLandingPage(activeKit.contentStrategy.landingPage, {
-          ...meta,
-          revisionCount: rev,
-        })
-      );
+      if (activeKit.contentStrategy.landingPage?.heroHeadline?.trim()) {
+        items.push(
+          buildQueueItemFromLandingPage(activeKit.contentStrategy.landingPage, {
+            ...meta,
+            revisionCount: rev,
+          })
+        );
+      }
     }
 
     if (activeKit.performanceAds) {
@@ -993,6 +1061,176 @@ export function CampaignStudioView({
                   </>
                 )}
               </button>
+            </div>
+          </div>
+
+          {/* Fokus Kanal & Kuota Format Konten */}
+          <div className="p-4 bg-[#FAF6F0]/80 border border-[#E6DFD5] rounded-xl space-y-3.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-[#E87D1E] shrink-0" />
+                <span className="text-xs font-bold text-[#162A47] uppercase tracking-wide">
+                  Fokus Kanal &amp; Kuota Format Konten
+                </span>
+              </div>
+              <span className="text-[11px] font-semibold text-[#1A7A62] tabular-nums">
+                Total Output: {totalSelectedSocialPosts} Naskah Sosmed
+                {channelMix.emailSequenceCount > 0 ? ` · ${channelMix.emailSequenceCount} Email` : ''}
+                {channelMix.includeLandingPage ? ' · 1 Landing Page' : ''}
+              </span>
+            </div>
+
+            {/* 4 Quick Strategy Presets */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              {CAMPAIGN_CHANNEL_PRESETS.map((preset) => {
+                const isSelected = channelMix.preset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    disabled={isPipelineRunning}
+                    onClick={() => handleSelectChannelPreset(preset)}
+                    className={`p-2.5 text-left rounded-lg border transition-colors disabled:opacity-60 ${
+                      isSelected
+                        ? 'bg-[#162A47] text-white border-[#162A47]'
+                        : 'bg-white text-[#162A47] border-[#DDD4C7] hover:border-[#162A47]/40'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-xs font-bold">{preset.label}</span>
+                      {preset.badge && (
+                        <span
+                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                            isSelected
+                              ? 'bg-[#E87D1E] text-white'
+                              : 'bg-[#FFF3E6] text-[#C25E0A]'
+                          }`}
+                        >
+                          {preset.badge}
+                        </span>
+                      )}
+                    </div>
+                    <p
+                      className={`text-[11px] mt-1 leading-snug ${
+                        isSelected ? 'text-[#CBD5E1]' : 'text-[#64748B]'
+                      }`}
+                    >
+                      {preset.description}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Custom Per-Format Quota Steppers */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 pt-1">
+              {(
+                [
+                  {
+                    key: 'instagramCarousel',
+                    label: 'IG Carousel (4:5)',
+                    val: channelMix.instagramCarousel,
+                    max: 8,
+                    onStep: (d: number) => handleAdjustSocialQuota('instagramCarousel', d),
+                  },
+                  {
+                    key: 'instagramReels',
+                    label: 'IG Reels (9:16)',
+                    val: channelMix.instagramReels,
+                    max: 8,
+                    onStep: (d: number) => handleAdjustSocialQuota('instagramReels', d),
+                  },
+                  {
+                    key: 'tiktokVideo',
+                    label: 'TikTok Video',
+                    val: channelMix.tiktokVideo,
+                    max: 8,
+                    onStep: (d: number) => handleAdjustSocialQuota('tiktokVideo', d),
+                  },
+                  {
+                    key: 'linkedinAuthority',
+                    label: 'LinkedIn B2B',
+                    val: channelMix.linkedinAuthority,
+                    max: 6,
+                    onStep: (d: number) => handleAdjustSocialQuota('linkedinAuthority', d),
+                  },
+                  {
+                    key: 'emailSequenceCount',
+                    label: 'Email Sequence',
+                    val: channelMix.emailSequenceCount,
+                    max: 3,
+                    onStep: (d: number) => handleAdjustEmailQuota(d),
+                  },
+                ] as const
+              ).map((item) => (
+                <div
+                  key={item.key}
+                  className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border ${
+                    item.val > 0
+                      ? 'bg-white border-[#162A47]/25'
+                      : 'bg-[#F7F3EC]/70 border-[#E6DFD5] opacity-75'
+                  }`}
+                >
+                  <span className="text-[11px] font-semibold text-[#162A47] leading-tight">
+                    {item.label}
+                  </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      disabled={
+                        isPipelineRunning ||
+                        item.val <= 0 ||
+                        (item.key !== 'emailSequenceCount' && totalSelectedSocialPosts <= 1)
+                      }
+                      onClick={() => item.onStep(-1)}
+                      className="w-6 h-6 inline-flex items-center justify-center text-xs font-bold text-[#162A47] bg-[#F2EAE0] hover:bg-[#E6DFD5] disabled:opacity-35 rounded"
+                      aria-label={`Kurangi ${item.label}`}
+                    >
+                      −
+                    </button>
+                    <span className="w-5 text-center text-xs font-mono font-bold text-[#162A47] tabular-nums">
+                      {item.val}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={
+                        isPipelineRunning ||
+                        item.val >= item.max ||
+                        (item.key !== 'emailSequenceCount' && totalSelectedSocialPosts >= 10)
+                      }
+                      onClick={() => item.onStep(1)}
+                      className="w-6 h-6 inline-flex items-center justify-center text-xs font-bold text-white bg-[#162A47] hover:bg-[#223E66] disabled:opacity-35 rounded"
+                      aria-label={`Tambah ${item.label}`}
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-[#475569]">
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={channelMix.includeLandingPage}
+                  disabled={isPipelineRunning}
+                  onChange={(e) =>
+                    setChannelMix((prev) => ({
+                      ...prev,
+                      preset: 'custom',
+                      includeLandingPage: e.target.checked,
+                    }))
+                  }
+                  className="w-3.5 h-3.5 rounded border-[#CBD5E1] accent-[#1A7A62]"
+                />
+                <span className="font-medium text-[#162A47]">
+                  Sertakan Copy Landing Page (Headline, Bullets &amp; FAQ)
+                </span>
+              </label>
+              <span className="text-[#64748B]">
+                Maks. 10 naskah sosmed per kampanye agar kualitas hook &amp; sudut pandang tetap tajam.
+              </span>
             </div>
           </div>
 
@@ -2120,7 +2358,7 @@ export function CampaignStudioView({
 
                   <div>
                     <h3 className="text-sm font-bold text-[#162A47] mb-3">
-                      Social Media Scripts & Captions
+                      Social Media Scripts &amp; Captions ({activeKit.contentStrategy.socialPosts.length} Naskah)
                     </h3>
                     <div className="space-y-4">
                       {activeKit.contentStrategy.socialPosts.map((post, idx) => {
@@ -2194,112 +2432,116 @@ export function CampaignStudioView({
                     </div>
                   </div>
 
-                  <div className="pt-6 border-t border-[#E6DFD5]">
-                    <h3 className="text-sm font-bold text-[#162A47] mb-3">
-                      Email Sequence (3-Part Drip)
-                    </h3>
-                    <div className="space-y-4">
-                      {activeKit.contentStrategy.emailSequence.map((email) => (
-                        <div
-                          key={email.emailNumber}
-                          className="p-5 bg-[#FAF6F0]/60 border border-[#E6DFD5] rounded-xl space-y-2.5"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 text-xs text-[#475569]">
-                              <span className="font-mono font-bold text-[#162A47] tabular-nums">
-                                Email #{email.emailNumber}
-                              </span>
-                              <span aria-hidden="true">·</span>
-                              <span>{email.stage}</span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onAddQueueItems([
-                                  buildQueueItemFromEmail(email, {
-                                    campaignId: activeKit.id,
-                                    brandName: activeKit.brandName,
-                                    revisionCount: activeKit.revisionCounts.copywriter ?? 0,
-                                  }),
-                                ]);
-                                onNotify(`Email #${email.emailNumber} ditambahkan ke Content Queue.`);
-                              }}
-                              className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md whitespace-nowrap"
-                            >
-                              <PlusCircle className="w-3.5 h-3.5" />
-                              <span>Ke Queue</span>
-                            </button>
-                          </div>
-                          <div className="text-sm font-bold text-[#162A47]">
-                            Subject: {email.subjectLine}
-                          </div>
-                          <div className="text-xs text-[#64748B]">Preview: {email.previewText}</div>
-                          <p className="text-sm text-[#334155] whitespace-pre-line leading-relaxed pt-1">
-                            {email.bodyMarkdown}
-                          </p>
-                          <div className="text-xs font-semibold text-[#D26D14] pt-2 border-t border-[#E6DFD5]">
-                            Tombol CTA: {email.ctaLabel}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="pt-6 border-t border-[#E6DFD5]">
-                    <div className="flex items-center justify-between gap-2 mb-3">
-                      <h3 className="text-sm font-bold text-[#162A47]">
-                        Landing Page Conversion Copy
+                  {activeKit.contentStrategy.emailSequence.length > 0 ? (
+                    <div className="pt-6 border-t border-[#E6DFD5]">
+                      <h3 className="text-sm font-bold text-[#162A47] mb-3">
+                        Email Sequence ({activeKit.contentStrategy.emailSequence.length}-Part Drip)
                       </h3>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onAddQueueItems([
-                            buildQueueItemFromLandingPage(activeKit.contentStrategy!.landingPage, {
-                              campaignId: activeKit.id,
-                              brandName: activeKit.brandName,
-                              revisionCount: activeKit.revisionCounts.copywriter ?? 0,
-                            }),
-                          ]);
-                          onNotify('Copy Landing Page ditambahkan ke Content Queue.');
-                        }}
-                        className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md whitespace-nowrap"
-                      >
-                        <PlusCircle className="w-3.5 h-3.5" />
-                        <span>Ke Queue</span>
-                      </button>
-                    </div>
-                    <div className="p-5 bg-[#FAF6F0]/60 border border-[#E6DFD5] rounded-xl space-y-4">
-                      <div>
-                        <div className="text-base font-bold text-[#162A47]">
-                          {activeKit.contentStrategy.landingPage.heroHeadline}
-                        </div>
-                        <p className="text-sm text-[#475569] mt-1 leading-relaxed">
-                          {activeKit.contentStrategy.landingPage.heroSubheadline}
-                        </p>
-                      </div>
-                      <ul className="space-y-1.5 text-sm text-[#162A47]">
-                        {activeKit.contentStrategy.landingPage.valueBullets.map((b, i) => (
-                          <li key={i}>• {b}</li>
-                        ))}
-                      </ul>
-                      <div className="text-xs text-[#475569]">
-                        <strong className="text-[#162A47]">Arahan Social Proof:</strong>{' '}
-                        {activeKit.contentStrategy.landingPage.socialProofPrompt}
-                      </div>
-                      <div className="pt-3 border-t border-[#E6DFD5] space-y-2.5">
-                        <div className="text-xs font-bold text-[#162A47]">FAQ Penjawab Keraguan</div>
-                        {activeKit.contentStrategy.landingPage.faqItems.map((faq, idx) => (
-                          <div key={idx} className="text-xs">
-                            <div className="font-semibold text-[#162A47]">{faq.question}</div>
-                            <div className="text-[#475569] mt-0.5">{faq.answer}</div>
+                      <div className="space-y-4">
+                        {activeKit.contentStrategy.emailSequence.map((email) => (
+                          <div
+                            key={email.emailNumber}
+                            className="p-5 bg-[#FAF6F0]/60 border border-[#E6DFD5] rounded-xl space-y-2.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 text-xs text-[#475569]">
+                                <span className="font-mono font-bold text-[#162A47] tabular-nums">
+                                  Email #{email.emailNumber}
+                                </span>
+                                <span aria-hidden="true">·</span>
+                                <span>{email.stage}</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onAddQueueItems([
+                                    buildQueueItemFromEmail(email, {
+                                      campaignId: activeKit.id,
+                                      brandName: activeKit.brandName,
+                                      revisionCount: activeKit.revisionCounts.copywriter ?? 0,
+                                    }),
+                                  ]);
+                                  onNotify(`Email #${email.emailNumber} ditambahkan ke Content Queue.`);
+                                }}
+                                className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md whitespace-nowrap"
+                              >
+                                <PlusCircle className="w-3.5 h-3.5" />
+                                <span>Ke Queue</span>
+                              </button>
+                            </div>
+                            <div className="text-sm font-bold text-[#162A47]">
+                              Subject: {email.subjectLine}
+                            </div>
+                            <div className="text-xs text-[#64748B]">Preview: {email.previewText}</div>
+                            <p className="text-sm text-[#334155] whitespace-pre-line leading-relaxed pt-1">
+                              {email.bodyMarkdown}
+                            </p>
+                            <div className="text-xs font-semibold text-[#D26D14] pt-2 border-t border-[#E6DFD5]">
+                              Tombol CTA: {email.ctaLabel}
+                            </div>
                           </div>
                         ))}
                       </div>
-                      <div className="text-xs font-bold text-[#D26D14]">
-                        Primary CTA: {activeKit.contentStrategy.landingPage.primaryCta}
+                    </div>
+                  ) : null}
+
+                  {activeKit.contentStrategy.landingPage?.heroHeadline?.trim() ? (
+                    <div className="pt-6 border-t border-[#E6DFD5]">
+                      <div className="flex items-center justify-between gap-2 mb-3">
+                        <h3 className="text-sm font-bold text-[#162A47]">
+                          Landing Page Conversion Copy
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onAddQueueItems([
+                              buildQueueItemFromLandingPage(activeKit.contentStrategy!.landingPage, {
+                                campaignId: activeKit.id,
+                                brandName: activeKit.brandName,
+                                revisionCount: activeKit.revisionCounts.copywriter ?? 0,
+                              }),
+                            ]);
+                            onNotify('Copy Landing Page ditambahkan ke Content Queue.');
+                          }}
+                          className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md whitespace-nowrap"
+                        >
+                          <PlusCircle className="w-3.5 h-3.5" />
+                          <span>Ke Queue</span>
+                        </button>
+                      </div>
+                      <div className="p-5 bg-[#FAF6F0]/60 border border-[#E6DFD5] rounded-xl space-y-4">
+                        <div>
+                          <div className="text-base font-bold text-[#162A47]">
+                            {activeKit.contentStrategy.landingPage.heroHeadline}
+                          </div>
+                          <p className="text-sm text-[#475569] mt-1 leading-relaxed">
+                            {activeKit.contentStrategy.landingPage.heroSubheadline}
+                          </p>
+                        </div>
+                        <ul className="space-y-1.5 text-sm text-[#162A47]">
+                          {activeKit.contentStrategy.landingPage.valueBullets.map((b, i) => (
+                            <li key={i}>• {b}</li>
+                          ))}
+                        </ul>
+                        <div className="text-xs text-[#475569]">
+                          <strong className="text-[#162A47]">Arahan Social Proof:</strong>{' '}
+                          {activeKit.contentStrategy.landingPage.socialProofPrompt}
+                        </div>
+                        <div className="pt-3 border-t border-[#E6DFD5] space-y-2.5">
+                          <div className="text-xs font-bold text-[#162A47]">FAQ Penjawab Keraguan</div>
+                          {activeKit.contentStrategy.landingPage.faqItems.map((faq, idx) => (
+                            <div key={idx} className="text-xs">
+                              <div className="font-semibold text-[#162A47]">{faq.question}</div>
+                              <div className="text-[#475569] mt-0.5">{faq.answer}</div>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="text-xs font-bold text-[#D26D14]">
+                          Primary CTA: {activeKit.contentStrategy.landingPage.primaryCta}
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  ) : null}
 
                   <RefineBar
                     agentLabel="Content Strategist & Copywriter"

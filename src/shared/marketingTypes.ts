@@ -802,6 +802,167 @@ export interface PerformanceReportRecord {
   updatedAt: string;
 }
 
+export type CampaignChannelFocusPreset =
+  | 'hybrid-growth'
+  | 'carousel-heavy'
+  | 'short-video-heavy'
+  | 'omnichannel'
+  | 'custom';
+
+export interface CampaignChannelMix {
+  preset: CampaignChannelFocusPreset;
+  instagramCarousel: number;
+  instagramReels: number;
+  tiktokVideo: number;
+  linkedinAuthority: number;
+  emailSequenceCount: number;
+  includeLandingPage: boolean;
+}
+
+export interface CampaignChannelPresetOption {
+  id: Exclude<CampaignChannelFocusPreset, 'custom'>;
+  label: string;
+  badge?: string;
+  description: string;
+  mix: Omit<CampaignChannelMix, 'preset'>;
+}
+
+export const CAMPAIGN_CHANNEL_PRESETS: CampaignChannelPresetOption[] = [
+  {
+    id: 'hybrid-growth',
+    label: 'Hybrid IG + TikTok',
+    badge: 'Rekomendasi',
+    description: 'Fokus pertumbuhan cepat: dominan IG Carousel (edukasi/save) + Reels/TikTok (jangkauan) + 1 LinkedIn B2B.',
+    mix: {
+      instagramCarousel: 3,
+      instagramReels: 2,
+      tiktokVideo: 2,
+      linkedinAuthority: 1,
+      emailSequenceCount: 0,
+      includeLandingPage: false,
+    },
+  },
+  {
+    id: 'carousel-heavy',
+    label: 'Fokus IG Carousel',
+    description: 'Ideal untuk bedah kasus, framework 1 halaman, edukasi mendalam & magnet Save/DM lewat Visual Studio.',
+    mix: {
+      instagramCarousel: 5,
+      instagramReels: 1,
+      tiktokVideo: 0,
+      linkedinAuthority: 0,
+      emailSequenceCount: 0,
+      includeLandingPage: false,
+    },
+  },
+  {
+    id: 'short-video-heavy',
+    label: 'Fokus TikTok & Reels',
+    description: 'Kejar jangkauan organik (discovery) lewat video pendek 30–45 detik yang siap rekam di Teleprompter.',
+    mix: {
+      instagramCarousel: 1,
+      instagramReels: 2,
+      tiktokVideo: 4,
+      linkedinAuthority: 0,
+      emailSequenceCount: 0,
+      includeLandingPage: false,
+    },
+  },
+  {
+    id: 'omnichannel',
+    label: 'Omnichannel Lengkap',
+    description: 'Paket lengkap terbagi rata: IG, TikTok, LinkedIn, 3 Email Drip, dan Copy Landing Page.',
+    mix: {
+      instagramCarousel: 1,
+      instagramReels: 0,
+      tiktokVideo: 1,
+      linkedinAuthority: 1,
+      emailSequenceCount: 3,
+      includeLandingPage: true,
+    },
+  },
+];
+
+export const DEFAULT_CAMPAIGN_CHANNEL_MIX: CampaignChannelMix = {
+  preset: 'hybrid-growth',
+  ...CAMPAIGN_CHANNEL_PRESETS[0].mix,
+};
+
+function clampInt(raw: unknown, min: number, max: number, fallback: number): number {
+  const num = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(num)));
+}
+
+export function getCampaignChannelMixTotalPosts(mix: CampaignChannelMix): number {
+  return (
+    mix.instagramCarousel +
+    mix.instagramReels +
+    mix.tiktokVideo +
+    mix.linkedinAuthority
+  );
+}
+
+export function sanitizeCampaignChannelMix(
+  raw: unknown,
+  fallback: CampaignChannelMix = {
+    preset: 'omnichannel',
+    ...CAMPAIGN_CHANNEL_PRESETS[3].mix,
+  }
+): CampaignChannelMix {
+  if (!raw || typeof raw !== 'object') {
+    return { ...fallback };
+  }
+  const obj = raw as Record<string, unknown>;
+  const presetRaw = obj.preset;
+  const preset: CampaignChannelFocusPreset =
+    presetRaw === 'hybrid-growth' ||
+    presetRaw === 'carousel-heavy' ||
+    presetRaw === 'short-video-heavy' ||
+    presetRaw === 'omnichannel' ||
+    presetRaw === 'custom'
+      ? presetRaw
+      : 'custom';
+
+  const instagramCarousel = clampInt(obj.instagramCarousel, 0, 8, fallback.instagramCarousel);
+  const instagramReels = clampInt(obj.instagramReels, 0, 8, fallback.instagramReels);
+  const tiktokVideo = clampInt(obj.tiktokVideo, 0, 8, fallback.tiktokVideo);
+  const linkedinAuthority = clampInt(obj.linkedinAuthority, 0, 6, fallback.linkedinAuthority);
+  const emailSequenceCount = clampInt(obj.emailSequenceCount, 0, 3, fallback.emailSequenceCount);
+  const includeLandingPage =
+    typeof obj.includeLandingPage === 'boolean'
+      ? obj.includeLandingPage
+      : fallback.includeLandingPage;
+
+  // Ensure total social posts is at least 1 and capped reasonably (<= 10) for reliable JSON output
+  let igC = instagramCarousel;
+  let igR = instagramReels;
+  let tt = tiktokVideo;
+  let li = linkedinAuthority;
+
+  const total = igC + igR + tt + li;
+  if (total === 0) {
+    igC = 3;
+  } else if (total > 10) {
+    const scale = 10 / total;
+    igC = Math.round(igC * scale);
+    igR = Math.round(igR * scale);
+    tt = Math.round(tt * scale);
+    li = Math.round(li * scale);
+    if (igC + igR + tt + li === 0) igC = 1;
+  }
+
+  return {
+    preset,
+    instagramCarousel: igC,
+    instagramReels: igR,
+    tiktokVideo: tt,
+    linkedinAuthority: li,
+    emailSequenceCount,
+    includeLandingPage,
+  };
+}
+
 export interface CampaignKit {
   id: string;
   brandId: string;
@@ -811,6 +972,7 @@ export interface CampaignKit {
   language: OutputLanguage;
   useSearchGrounding: boolean;
   includeSeo: boolean;
+  channelMix?: CampaignChannelMix;
   createdAt: string;
   orchestratorBrief?: OrchestratorBrief;
   marketResearch?: MarketResearchOutput;

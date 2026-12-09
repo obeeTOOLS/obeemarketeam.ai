@@ -267,6 +267,15 @@ export function buildQueueItemFromSocial(
   post: SocialPostItem,
   meta: { campaignId?: string; brandName: string; revisionCount?: number }
 ): ContentQueueItem {
+  const combined = `${post.platform} ${post.format}`.toLowerCase();
+  const isCarousel = combined.includes('carousel') || combined.includes('slide');
+  const isVideo =
+    !isCarousel &&
+    (combined.includes('tiktok') ||
+      combined.includes('reels') ||
+      combined.includes('video') ||
+      combined.includes('shorts'));
+
   return {
     id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     campaignId: meta.campaignId,
@@ -275,6 +284,8 @@ export function buildQueueItemFromSocial(
     agentSource: 'copywriter',
     channel: post.platform,
     contentType: post.format,
+    mediaType: isCarousel ? 'carousel' : isVideo ? 'video' : 'image',
+    imageAspectRatio: isVideo ? '9:16' : '4:5',
     body: [
       `HOOK:\n${post.hook}`,
       `BODY:\n${post.body}`,
