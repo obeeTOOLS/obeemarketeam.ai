@@ -195,6 +195,7 @@ export default function App() {
 
   // SaaS Subscription, Credits & Super Admin Billing State
   const [userSubscription, setUserSubscription] = useState<UserSubscriptionRecord | null>(null);
+  const [ownSubscription, setOwnSubscription] = useState<UserSubscriptionRecord | null>(null);
   const [billingConfig, setBillingConfig] = useState<SaasBillingConfig>(DEFAULT_SAAS_BILLING_CONFIG);
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
   const [upgradeModalReason, setUpgradeModalReason] = useState<string | null>(null);
@@ -288,6 +289,16 @@ export default function App() {
   const isSuperAdmin = Boolean(
     cloudUser && cloudIdentity.isVerified && isSuperAdminEmail(cloudIdentity.email)
   );
+  const hasOwnPaidPlan = Boolean(
+    ownSubscription && ownSubscription.planId !== 'trial' && ownSubscription.status === 'active'
+  );
+  // Pure Team Assistant: registered in workspaceMemberships without their own paid SaaS plan.
+  // Strictly sandboxed so they can ONLY operate inside assigned team workspace(s).
+  const isPureTeamAssistant = Boolean(
+    cloudUser && cloudIdentity.isVerified && !isSuperAdmin && hasTeamAffiliation && !hasOwnPaidPlan
+  );
+  const isAssistantOutsideAssignedWorkspace = Boolean(isPureTeamAssistant && isOwnWorkspace);
+
   // Seat-Follows-Owner: assistants working inside a Super Admin workspace inherit unlimited access
   const isEffectiveUnlimited = isSuperAdmin || (!isOwnWorkspace && workspaceIsSuperAdminOwned);
   const subscriptionAccess = evaluateSubscriptionAccess(userSubscription, isEffectiveUnlimited);
@@ -296,9 +307,11 @@ export default function App() {
       !isEffectiveUnlimited &&
       (isOwnWorkspace ? subscriptionAccess.isLocked : Boolean(userSubscription) && subscriptionAccess.isLocked)
   );
-  const effectiveWorkspaceRole: WorkspaceRole = isSubscriptionLocked ? 'viewer' : activeWorkspaceRole;
+  const effectiveWorkspaceRole: WorkspaceRole =
+    isSubscriptionLocked || isAssistantOutsideAssignedWorkspace ? 'viewer' : activeWorkspaceRole;
 
   function openUpgradeModal(reason?: string) {
+    if (isPureTeamAssistant) return;
     setUpgradeModalReason(reason?.trim() ? reason.trim() : null);
     setUpgradeModalOpen(true);
   }
@@ -495,6 +508,7 @@ export default function App() {
         setCloudUser(null);
         setActiveWorkspaceId(null);
         setUserSubscription(null);
+        setOwnSubscription(null);
         setWorkspaceIsSuperAdminOwned(false);
         setExplicitOwnWorkspace(false);
         autoPromptedInviteRef.current = null;
@@ -678,10 +692,19 @@ export default function App() {
       return;
     }
     if (activeWorkspaceId && activeWorkspaceId !== cloudUser.uid) return;
-    if (explicitOwnWorkspace) return;
+    // Pure team assistants are ALWAYS routed into their assigned workspace (never allowed to escape to personal workspace)
+    if (explicitOwnWorkspace && !isPureTeamAssistant) return;
 
     const activeShared = mergedIncomingMemberships.find((m) => m.status === 'active');
     if (activeShared) {
+      if (explicitOwnWorkspace) {
+        setExplicitOwnWorkspace(false);
+        try {
+          window.localStorage.removeItem(`marketeam_explicit_own_ws_v1_${cloudUser.uid}`);
+        } catch {
+          // ignore
+        }
+      }
       setActiveWorkspaceId(activeShared.workspaceId);
       try {
         window.localStorage.setItem(
@@ -707,6 +730,7 @@ export default function App() {
     cloudIdentity.isVerified,
     incomingLoaded,
     isSuperAdmin,
+    isPureTeamAssistant,
     pendingInviteTokenId,
     pendingWorkspaceId,
     activeWorkspaceId,
@@ -762,6 +786,16 @@ export default function App() {
   }, [cloudUser?.uid, cloudIdentity.isVerified]);
 
   useEffect(() => {
+    if (!cloudUser || !cloudIdentity.isVerified || isSuperAdmin) {
+      setOwnSubscription(null);
+      return;
+    }
+    return subscribeUserSubscription(cloudUser.uid, (sub) => {
+      setOwnSubscription(sub);
+    });
+  }, [cloudUser?.uid, cloudIdentity.isVerified, isSuperAdmin]);
+
+  useEffect(() => {
     if (!cloudUser || !cloudIdentity.isVerified || !effectiveWorkspaceId) {
       setUserSubscription(null);
       return;
@@ -787,7 +821,9 @@ export default function App() {
       return;
     }
 
-    const skipClientTrialBootstrap = !isSuperAdmin && hasTeamAffiliation && !explicitOwnWorkspace;
+    // Pure team assistants never bootstrap a personal Trial or personal cloud workspace
+    const skipClientTrialBootstrap =
+      isPureTeamAssistant || (!isSuperAdmin && hasTeamAffiliation && !explicitOwnWorkspace);
 
     let cancelled = false;
     let unsubCloud: (() => void) | null = null;
@@ -955,6 +991,7 @@ export default function App() {
     pendingInviteTokenId,
     pendingWorkspaceId,
     hasTeamAffiliation,
+    isPureTeamAssistant,
     explicitOwnWorkspace,
     isSuperAdmin,
   ]);
@@ -1050,6 +1087,10 @@ export default function App() {
 
   async function handleForceSyncLocalToCloud() {
     if (!cloudUser || !cloudIdentity.isVerified) return;
+    if (isPureTeamAssistant) {
+      notify('Akun Asisten hanya beroperasi di Workspace Tim yang disediakan pemilik.');
+      return;
+    }
     if (isSubscriptionLocked) {
       openUpgradeModal(subscriptionAccess.lockDescription);
       notify(subscriptionAccess.lockTitle);
@@ -1654,10 +1695,16 @@ export default function App() {
     brands,
     webhookProfiles,
     authTokensByScope,
-    cloudWorkspaceId: cloudUser && cloudIdentity.isVerified && isOwnWorkspace ? cloudUser.uid : null,
+    cloudWorkspaceId:
+      cloudUser && cloudIdentity.isVerified && isOwnWorkspace && !isPureTeamAssistant
+        ? cloudUser.uid
+        : null,
     enabled:
       !cloudUser ||
-      (isOwnWorkspace && !isSubscriptionLocked && subscriptionAccess.allowsAutoWebhook),
+      (isOwnWorkspace &&
+        !isPureTeamAssistant &&
+        !isSubscriptionLocked &&
+        subscriptionAccess.allowsAutoWebhook),
     onUpdateItem: handleUpdateQueueItem,
     onUpdateItemImmediate: handleUpdateQueueItemImmediate,
     onAppendWebhookLog: handleAppendWebhookLog,
@@ -1665,7 +1712,7 @@ export default function App() {
   });
 
   async function handleSaveStudioWorkspaceName(nextName: string) {
-    if (!cloudUser || !cloudIdentity.isVerified) return;
+    if (!cloudUser || !cloudIdentity.isVerified || isPureTeamAssistant) return;
     if (isSubscriptionLocked) {
       openUpgradeModal(subscriptionAccess.lockDescription);
       throw new Error(subscriptionAccess.lockTitle);
@@ -1681,7 +1728,7 @@ export default function App() {
     role: TeamRole;
     strictEmailMatch?: boolean;
   }) {
-    if (!cloudUser || !cloudIdentity.isVerified || !cloudIdentity.email) return;
+    if (!cloudUser || !cloudIdentity.isVerified || !cloudIdentity.email || isPureTeamAssistant) return;
     if (isSubscriptionLocked) {
       openUpgradeModal(subscriptionAccess.lockDescription);
       throw new Error(subscriptionAccess.lockTitle);
@@ -1717,7 +1764,7 @@ export default function App() {
   async function handleResendTeamInvite(
     membership: WorkspaceMembership
   ): Promise<WorkspaceMembership | null> {
-    if (!cloudUser || !cloudIdentity.isVerified || !cloudIdentity.email) return null;
+    if (!cloudUser || !cloudIdentity.isVerified || !cloudIdentity.email || isPureTeamAssistant) return null;
     if (isSubscriptionLocked) {
       openUpgradeModal(subscriptionAccess.lockDescription);
       throw new Error(subscriptionAccess.lockTitle);
@@ -1741,7 +1788,7 @@ export default function App() {
   }
 
   async function handleUpdateTeamMemberRole(membership: WorkspaceMembership, newRole: TeamRole) {
-    if (!cloudUser || !cloudIdentity.isVerified) return;
+    if (!cloudUser || !cloudIdentity.isVerified || isPureTeamAssistant) return;
     await updateTeamMemberRole(cloudUser.uid, membership, newRole);
     notify(
       `Peran ${membership.memberName || membership.memberEmail} diperbarui menjadi ${
@@ -1751,7 +1798,7 @@ export default function App() {
   }
 
   async function handleRevokeTeamMember(membership: WorkspaceMembership) {
-    if (!cloudUser || !cloudIdentity.isVerified) return;
+    if (!cloudUser || !cloudIdentity.isVerified || isPureTeamAssistant) return;
     await revokeTeamMemberAccess(cloudUser.uid, membership);
     notify(`Akses ${membership.memberEmail} langsung dicabut dari workspace Anda.`);
   }
@@ -1994,6 +2041,8 @@ export default function App() {
           isSuperAdmin,
           isSignedIn: Boolean(cloudUser && cloudIdentity.isVerified),
           isSharedWorkspace: !isOwnWorkspace,
+          isPureTeamAssistant,
+          isAssistantOutsideWorkspace: isAssistantOutsideAssignedWorkspace,
           sharedWorkspaceUnlimited: !isOwnWorkspace && workspaceIsSuperAdminOwned,
           sharedWorkspaceOwnerName: activeSharedMembership?.ownerName,
           access: subscriptionAccess,
@@ -2087,7 +2136,7 @@ export default function App() {
       {/* Live Shared Workspace Context & Pending Invite Banners */}
       {cloudUser && (activeSharedMembership || pendingInvites.length > 0) && (
         <div className="pwa-safe-x w-full max-w-[1600px] mx-auto pt-3 space-y-2">
-          {pendingInvites.length > 0 && (
+          {pendingInvites.length > 0 && !isAssistantOutsideAssignedWorkspace && (
             <div className="px-4 py-2.5 bg-[#FFF7ED] border border-[#E87D1E]/45 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs text-[#9A3412]">
               <span>
                 <strong>Undangan Workspace Masuk:</strong> Anda diundang ke{' '}
@@ -2115,7 +2164,7 @@ export default function App() {
                 (milik {activeSharedMembership.ownerName}) · Peran:{' '}
                 <strong>
                   {activeWorkspaceRole === 'editor'
-                    ? 'Asisten / Editor (dapat kelola Queue, Kalender, Visual & Kampanye)'
+                    ? 'Asisten / Editor (khusus di workspace ini)'
                     : 'Viewer / Klien (Mode Baca + Review & Persetujuan Konten)'}
                 </strong>
               </span>
@@ -2125,30 +2174,32 @@ export default function App() {
                   onClick={() => setTeamModalOpen(true)}
                   className="h-7 px-2.5 text-xs font-semibold text-[#1E3A8A] bg-white hover:bg-[#E0E7FF] border border-[#C7D2FE] rounded-lg"
                 >
-                  Pindah Workspace
+                  {isPureTeamAssistant ? 'Info Workspace Tim' : 'Pindah Workspace'}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setExplicitOwnWorkspace(true);
-                    setActiveWorkspaceId(cloudUser.uid);
-                    try {
-                      window.localStorage.setItem(
-                        `marketeam_explicit_own_ws_v1_${cloudUser.uid}`,
-                        '1'
-                      );
-                      window.localStorage.setItem(
-                        `marketeam_active_workspace_v1_${cloudUser.uid}`,
-                        cloudUser.uid
-                      );
-                    } catch {
-                      // ignore
-                    }
-                  }}
-                  className="h-7 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg"
-                >
-                  Kembali ke Workspace Saya
-                </button>
+                {!isPureTeamAssistant && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExplicitOwnWorkspace(true);
+                      setActiveWorkspaceId(cloudUser.uid);
+                      try {
+                        window.localStorage.setItem(
+                          `marketeam_explicit_own_ws_v1_${cloudUser.uid}`,
+                          '1'
+                        );
+                        window.localStorage.setItem(
+                          `marketeam_active_workspace_v1_${cloudUser.uid}`,
+                          cloudUser.uid
+                        );
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className="h-7 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg"
+                  >
+                    Kembali ke Workspace Saya
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -2156,6 +2207,91 @@ export default function App() {
       )}
 
       <main className="flex-1 w-full max-w-[1600px] mx-auto pwa-safe-x py-5 sm:py-6 pwa-safe-bottom">
+        {isAssistantOutsideAssignedWorkspace ? (
+          <section className="max-w-2xl mx-auto mt-6 bg-white border border-[#E6DFD5] rounded-2xl overflow-hidden shadow-[0_2px_12px_rgba(22,42,71,0.06)]">
+            <div className="bg-[#162A47] px-6 py-5 text-white">
+              <div className="text-xs font-mono text-[#5EEAD4]">
+                Mode Asisten Terbatas · Khusus Workspace Tim
+              </div>
+              <h1 className="text-lg sm:text-xl font-bold mt-1">
+                Masuk ke Workspace Tim untuk Mulai Bekerja
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-300 mt-1.5 leading-relaxed">
+                Akun <strong>{cloudIdentity.email}</strong> terdaftar sebagai Anggota Tim / Asisten.
+                Semua fitur produksi konten &amp; agen AI hanya diizinkan berjalan di dalam Workspace
+                Tim yang disediakan pemilik.
+              </p>
+            </div>
+
+            <div className="p-6 space-y-4">
+              {pendingInvites.length > 0 ? (
+                <div className="space-y-3">
+                  <div className="text-xs font-bold text-[#162A47]">
+                    Undangan Workspace Menunggu Konfirmasi ({pendingInvites.length})
+                  </div>
+                  {pendingInvites.map((inv) => {
+                    const expired = isInviteExpired(inv);
+                    return (
+                      <div
+                        key={inv.id}
+                        className="p-4 bg-[#FFF7ED] border border-[#E87D1E]/40 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-[#162A47]">
+                            {inv.workspaceName}
+                          </div>
+                          <div className="text-xs text-[#475569] mt-0.5">
+                            Pemilik: <strong>{inv.ownerName}</strong> · Peran:{' '}
+                            <strong className="text-[#1A7A62]">
+                              {inv.role === 'editor' ? 'Asisten / Editor' : 'Viewer (Baca Saja)'}
+                            </strong>
+                          </div>
+                          {expired && (
+                            <div className="text-xs font-semibold text-[#DC2626] mt-1">
+                              Link undangan ini sudah kedaluwarsa. Minta pemilik membuat link baru.
+                            </div>
+                          )}
+                        </div>
+                        {!expired && (
+                          <button
+                            type="button"
+                            onClick={() => void handleAcceptWorkspaceInvite(inv)}
+                            className="inline-flex items-center justify-center gap-1.5 h-9 px-4 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap shrink-0"
+                          >
+                            <span>Terima &amp; Masuk Workspace</span>
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="p-4 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl text-xs text-[#475569] leading-relaxed">
+                  Belum ada workspace tim aktif yang terbuka saat ini. Klik tombol di bawah untuk
+                  membuka daftar undangan atau menempelkan kode undangan dari pemilik workspace.
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#F0EAE1]">
+                <button
+                  type="button"
+                  onClick={() => setTeamModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg"
+                >
+                  <span>Buka Menu Workspace Tim</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCloudSignOut()}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#B91C1C] bg-[#FEF2F0] hover:bg-[#FDE4DF] rounded-lg"
+                >
+                  <span>Keluar / Ganti Akun Google</span>
+                </button>
+              </div>
+            </div>
+          </section>
+        ) : (
+          <>
         {activeTab === 'campaign' && (
           <CampaignStudioView
             activeBrand={activeBrand}
@@ -2273,6 +2409,8 @@ export default function App() {
         {activeTab === 'admin' && isSuperAdmin && (
           <SaasAdminView billingConfig={billingConfig} onNotify={notify} />
         )}
+          </>
+        )}
       </main>
 
       <OfflineIndicator />
@@ -2287,6 +2425,7 @@ export default function App() {
           ownWorkspaceName={ownWorkspaceName}
           activeWorkspaceId={effectiveWorkspaceId || cloudUser.uid}
           activeWorkspaceRole={activeWorkspaceRole}
+          isPureTeamAssistant={isPureTeamAssistant}
           ownedMembers={ownedMembers}
           incomingMemberships={mergedIncomingMemberships}
           onRefreshAuth={() => void handleCloudSignIn(true)}
@@ -2299,6 +2438,12 @@ export default function App() {
           onJoinByInviteCode={handleJoinByInviteInput}
           onSwitchWorkspace={(targetId) => {
             const goingOwn = targetId === cloudUser.uid;
+            if (goingOwn && isPureTeamAssistant) {
+              notify(
+                'Akun Asisten hanya diizinkan bekerja di dalam Workspace Tim yang disediakan pemilik.'
+              );
+              return;
+            }
             setExplicitOwnWorkspace(goingOwn);
             setActiveWorkspaceId(targetId);
             try {

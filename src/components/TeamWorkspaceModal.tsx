@@ -34,6 +34,7 @@ interface TeamWorkspaceModalProps {
   ownWorkspaceName: string;
   activeWorkspaceId: string;
   activeWorkspaceRole: WorkspaceRole;
+  isPureTeamAssistant?: boolean;
   ownedMembers: WorkspaceMembership[];
   incomingMemberships: WorkspaceMembership[];
   onSaveWorkspaceName: (name: string) => Promise<void>;
@@ -60,6 +61,7 @@ export function TeamWorkspaceModal({
   ownWorkspaceName,
   activeWorkspaceId,
   activeWorkspaceRole,
+  isPureTeamAssistant = false,
   ownedMembers,
   incomingMemberships,
   onSaveWorkspaceName,
@@ -397,52 +399,60 @@ export function TeamWorkspaceModal({
             </div>
 
             <div className="space-y-2">
-              {/* Own Workspace */}
-              <div
-                className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
-                  activeWorkspaceId === currentUser.uid
-                    ? 'bg-[#EEF7F4] border-[#1A7A62]/45'
-                    : 'bg-[#FAF6F0] border-[#E6DFD5]'
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-lg bg-[#162A47] text-[#F59E3F] flex items-center justify-center shrink-0">
-                    <Crown className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-[#162A47] truncate">
-                      {ownWorkspaceName}
-                    </div>
-                    <div className="text-[11px] text-[#64748B]">
-                      {activeWorkspaceRole !== 'owner' ? (
-                        <>
-                          Workspace Pribadi Anda (Opsional · terpisah dari workspace tim)
-                        </>
-                      ) : (
-                        <>
-                          Workspace Utama Anda · Peran: <strong>Pemilik (Akses Penuh)</strong>
-                        </>
-                      )}
-                    </div>
-                  </div>
+              {isPureTeamAssistant && (
+                <div className="p-3 bg-[#EEF7F4] border border-[#B6DDD2] rounded-xl text-xs text-[#14634F] leading-relaxed">
+                  <strong>Mode Asisten Terbatas:</strong> Akun Anda khusus bekerja di dalam Workspace Tim yang disediakan pemilik. Workspace pribadi &amp; pemakaian AI di luar workspace tim dinonaktifkan.
                 </div>
-                {activeWorkspaceId === currentUser.uid ? (
-                  <span className="px-2.5 py-1 rounded-md bg-[#1A7A62] text-white text-[11px] font-semibold">
-                    Sedang Aktif
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSwitchWorkspace(currentUser.uid);
-                      onClose();
-                    }}
-                    className="h-8 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg"
-                  >
-                    Buka Workspace Saya
-                  </button>
-                )}
-              </div>
+              )}
+
+              {/* Own Workspace (hidden for pure team assistants so they stay strictly inside assigned workspace) */}
+              {!isPureTeamAssistant && (
+                <div
+                  className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
+                    activeWorkspaceId === currentUser.uid
+                      ? 'bg-[#EEF7F4] border-[#1A7A62]/45'
+                      : 'bg-[#FAF6F0] border-[#E6DFD5]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-[#162A47] text-[#F59E3F] flex items-center justify-center shrink-0">
+                      <Crown className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-[#162A47] truncate">
+                        {ownWorkspaceName}
+                      </div>
+                      <div className="text-[11px] text-[#64748B]">
+                        {activeWorkspaceRole !== 'owner' ? (
+                          <>
+                            Workspace Pribadi Anda (Opsional · terpisah dari workspace tim)
+                          </>
+                        ) : (
+                          <>
+                            Workspace Utama Anda · Peran: <strong>Pemilik (Akses Penuh)</strong>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  {activeWorkspaceId === currentUser.uid ? (
+                    <span className="px-2.5 py-1 rounded-md bg-[#1A7A62] text-white text-[11px] font-semibold">
+                      Sedang Aktif
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSwitchWorkspace(currentUser.uid);
+                        onClose();
+                      }}
+                      className="h-8 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg"
+                    >
+                      Buka Workspace Saya
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Joined Shared Workspaces */}
               {activeSharedWorkspaces.map((ws) => {
@@ -570,7 +580,8 @@ export function TeamWorkspaceModal({
             )}
           </section>
 
-          {/* 3. Team Management for Owner */}
+          {/* 3. Team Management for Owner (hidden for pure team assistants) */}
+          {!isPureTeamAssistant && (
           <section className="p-4 bg-white border border-[#E6DFD5] rounded-xl space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
@@ -929,6 +940,7 @@ export function TeamWorkspaceModal({
               )}
             </div>
           </section>
+          )}
         </div>
       </div>
     </div>

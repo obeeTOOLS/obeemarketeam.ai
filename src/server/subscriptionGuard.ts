@@ -330,6 +330,89 @@ async function fetchWorkspaceIsSuperAdminViaRest(
   }
 }
 
+async function runTeamMembershipLookupViaRest(
+  fieldPath: 'memberUid' | 'memberEmail',
+  value: string,
+  idToken: string
+): Promise<{ status: 'ok'; hasMembership: boolean } | { status: 'error'; message: string }> {
+  const { projectId, databaseId } = resolveFirebaseRestConfig();
+  if (!projectId) {
+    return { status: 'error', message: 'Konfigurasi Firebase Project tidak tersedia.' };
+  }
+  if (!value) {
+    return { status: 'ok', hasMembership: false };
+  }
+
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    projectId
+  )}/databases/${encodeURIComponent(databaseId)}/documents:runQuery`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8_000);
+  try {
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'workspaceMemberships' }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath },
+              op: 'EQUAL',
+              value: { stringValue: value },
+            },
+          },
+          limit: 10,
+        },
+      }),
+      signal: controller.signal,
+    });
+    if (!resp.ok) {
+      return {
+        status: 'error',
+        message: `Gagal memverifikasi status keanggotaan tim (${resp.status}).`,
+      };
+    }
+    const rows = (await resp.json()) as Array<{
+      document?: { fields?: Record<string, unknown> };
+    }>;
+    if (!Array.isArray(rows)) {
+      return { status: 'ok', hasMembership: false };
+    }
+    const hasMembership = rows.some((row) => {
+      const fields = row.document?.fields;
+      if (!fields) return false;
+      const status = readFsString(fields, 'status', '');
+      return status === 'active' || status === 'pending';
+    });
+    return { status: 'ok', hasMembership };
+  } catch (err) {
+    return {
+      status: 'error',
+      message: err instanceof Error ? err.message : 'Koneksi verifikasi tim terputus.',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function checkUserHasTeamMembershipViaRest(
+  userUid: string,
+  userEmail: string | undefined,
+  idToken: string
+): Promise<{ status: 'ok'; hasMembership: boolean } | { status: 'error'; message: string }> {
+  const byUid = await runTeamMembershipLookupViaRest('memberUid', userUid, idToken);
+  if (byUid.status === 'error') return byUid;
+  if (byUid.hasMembership) return byUid;
+  const emailLower = (userEmail || '').trim().toLowerCase();
+  if (!emailLower) return { status: 'ok', hasMembership: false };
+  return runTeamMembershipLookupViaRest('memberEmail', emailLower, idToken);
+}
+
 export async function requireActiveSubscriptionAndCredits(
   req: AuthenticatedApiRequest,
   res: Response,
@@ -416,6 +499,33 @@ export async function requireActiveSubscriptionAndCredits(
       retryable: false,
     });
     return;
+  }
+
+  // Strict Assistant Quota Guard:
+  // If a pure team assistant (no paid personal SaaS plan) tries to run any API/AI call
+  // outside their assigned shared workspace, block it immediately to protect API quota.
+  if (
+    !isSharedWorkspaceCall &&
+    (fetched.status === 'not_found' || (fetched.status === 'ok' && fetched.doc.planId === 'trial'))
+  ) {
+    const teamCheck = await checkUserHasTeamMembershipViaRest(user.uid, user.email, idToken);
+    if (teamCheck.status === 'error') {
+      res.status(503).json({
+        error: `Tidak dapat memverifikasi izin workspace Anda saat ini: ${teamCheck.message}`,
+        code: 'ASSISTANT_CHECK_UNAVAILABLE',
+        retryable: true,
+      });
+      return;
+    }
+    if (teamCheck.hasMembership) {
+      res.status(403).json({
+        error:
+          'Akun Anda terdaftar sebagai Anggota Tim / Asisten. Fitur AI hanya diizinkan berjalan di dalam Workspace Tim yang disediakan pemilik — tidak dapat digunakan di workspace pribadi.',
+        code: 'ASSISTANT_WORKSPACE_ONLY',
+        retryable: false,
+      });
+      return;
+    }
   }
 
   if (fetched.status === 'not_found') {

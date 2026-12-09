@@ -536,7 +536,8 @@ export function createApiApp(): Express {
   app.use(
     '/api/webhook/schedule-cancel',
     requireFirebaseAuth,
-    webhookRateLimiter
+    webhookRateLimiter,
+    requireActiveSubscriptionAndCredits
   );
 
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -728,7 +729,9 @@ export function createApiApp(): Express {
         return;
       }
       await requireFirebaseAuth(req, res, () => {
-        mediaRateLimiter(req, res, next);
+        mediaRateLimiter(req, res, () => {
+          void requireActiveSubscriptionAndCredits(req, res, next);
+        });
       });
     },
     async (req: AuthenticatedApiRequest, res: Response) => {
