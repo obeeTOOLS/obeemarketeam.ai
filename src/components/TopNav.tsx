@@ -63,6 +63,9 @@ export interface CloudSyncNavProps {
 export interface SaasNavProps {
   isSuperAdmin: boolean;
   isSignedIn: boolean;
+  isSharedWorkspace?: boolean;
+  sharedWorkspaceUnlimited?: boolean;
+  sharedWorkspaceOwnerName?: string;
   access: SubscriptionAccessEvaluation;
   onOpenUpgrade: (reason?: string) => void;
 }
@@ -549,6 +552,46 @@ export function TopNav({
                     <span className="hidden xl:inline">Paket</span>
                   </button>
                 </div>
+              ) : saas.isSignedIn && saas.isSharedWorkspace ? (
+                <div
+                  title={
+                    saas.sharedWorkspaceUnlimited
+                      ? `Akses tim aktif mengikuti Workspace ${saas.sharedWorkspaceOwnerName || 'Pemilik'} (tanpa batas tanggal pribadi)`
+                      : saas.access.isLocked
+                      ? `Paket Pemilik Workspace (${saas.sharedWorkspaceOwnerName || 'Pemilik'}) sedang berakhir/kuota habis. Hubungi pemilik workspace.`
+                      : `Akses tim mengikuti paket ${saas.access.planLabel} milik ${saas.sharedWorkspaceOwnerName || 'Pemilik Workspace'}: sisa ${saas.access.remainingCredits}/${saas.access.monthlyCreditLimit} kredit AI`
+                  }
+                  className={`inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg border whitespace-nowrap shrink-0 ${
+                    saas.sharedWorkspaceUnlimited
+                      ? 'bg-[#EEF7F4] text-[#14634F] border-[#B6DDD2]'
+                      : saas.access.isLocked
+                      ? 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]'
+                      : 'bg-[#EEF2FF] text-[#1E3A8A] border-[#C7D2FE]'
+                  }`}
+                >
+                  {saas.sharedWorkspaceUnlimited ? (
+                    <>
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-[#1A7A62]" />
+                      <span>Akses Tim · Aktif</span>
+                    </>
+                  ) : saas.access.isLocked ? (
+                    <>
+                      <Lock className="w-3.5 h-3.5 shrink-0" />
+                      <span>Paket Pemilik Berakhir</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-[#1E3A8A]" />
+                      <span>Tim · {saas.access.planLabel}</span>
+                      <span className="text-[#94A3B8]" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="font-mono tabular-nums">
+                        {saas.access.remainingCredits}/{saas.access.monthlyCreditLimit}
+                      </span>
+                    </>
+                  )}
+                </div>
               ) : saas.isSignedIn ? (
                 <button
                   type="button"
@@ -675,7 +718,7 @@ export function TopNav({
               })}
             </nav>
             <div className="p-3 border-t border-[#243E63] shrink-0 space-y-2 pwa-safe-bottom">
-              {saas && (
+              {saas && !(saas.isSignedIn && saas.isSharedWorkspace) && (
                 <button
                   type="button"
                   onClick={() => {

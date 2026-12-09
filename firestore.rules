@@ -129,6 +129,7 @@ service cloud.firestore {
           'driveFolderId',
           'webhookProfiles',
           'webhookLogs',
+          'isSuperAdminWorkspace',
           'createdAt',
           'updatedAt'
         ])
@@ -139,6 +140,7 @@ service cloud.firestore {
         && isOptionalBoundedString(data, 'driveFolderId', 128)
         && isOptionalMap(data, 'webhookProfiles')
         && isOptionalBoundedList(data, 'webhookLogs', 40)
+        && (!('isSuperAdminWorkspace' in data) || data.isSuperAdminWorkspace is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -947,7 +949,8 @@ service cloud.firestore {
       allow get: if isVerifiedUser()
         && isValidId(membershipId)
         && (
-          existing().ownerId == request.auth.uid
+          isSuperAdmin()
+          || existing().ownerId == request.auth.uid
           || existing().memberUid == request.auth.uid
           || (hasTokenEmail() && existing().memberEmail == authEmailLower())
           || (
@@ -959,7 +962,8 @@ service cloud.firestore {
         );
       allow list: if isVerifiedUser()
         && (
-          resource.data.ownerId == request.auth.uid
+          isSuperAdmin()
+          || resource.data.ownerId == request.auth.uid
           || resource.data.memberUid == request.auth.uid
           || (hasTokenEmail() && resource.data.memberEmail == authEmailLower())
         );
@@ -1042,6 +1046,7 @@ service cloud.firestore {
       allow list: if false;
       allow create: if isVerifiedOwner(userId)
         && isValidWorkspaceMeta(incoming(), userId)
+        && (!('isSuperAdminWorkspace' in incoming()) || (isSuperAdmin() && incoming().isSuperAdminWorkspace == true))
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerifiedOwner(userId)
@@ -1055,7 +1060,15 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['driveFolderId', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['webhookProfiles', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['webhookLogs', 'updatedAt']) ||
-          incoming().diff(existing()).affectedKeys().hasOnly(['activeBrandId', 'workspaceName', 'driveFolderId', 'webhookProfiles', 'webhookLogs', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['activeBrandId', 'workspaceName', 'driveFolderId', 'webhookProfiles', 'webhookLogs', 'updatedAt']) ||
+          (
+            isSuperAdmin()
+            && incoming().isSuperAdminWorkspace == true
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['isSuperAdminWorkspace', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['activeBrandId', 'workspaceName', 'driveFolderId', 'webhookProfiles', 'webhookLogs', 'isSuperAdminWorkspace', 'updatedAt'])
+            )
+          )
         );
       allow delete: if isVerifiedOwner(userId) && existing().ownerId == request.auth.uid;
 

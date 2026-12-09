@@ -15,6 +15,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   adminDeleteSubscriptionGrant,
+  adminDeleteUserSubscription,
   adminSaveSaasBillingConfig,
   adminUpdateUserSubscription,
   adminUpsertSubscriptionGrant,
@@ -22,10 +23,16 @@ import {
   fetchAllSubscriptionsAdmin,
 } from '../lib/subscriptionSync';
 import {
+  fetchAllWorkspaceMembershipsAdmin,
+  isInviteExpired,
+  type WorkspaceMembership,
+} from '../lib/teamSync';
+import {
   evaluateSubscriptionAccess,
   formatIdr,
   formatShortIdDate,
   getPlanDisplayName,
+  normalizeEmail,
   type PaidPlanId,
   type SaasBillingConfig,
   type SubscriptionBillingCycle,
@@ -39,7 +46,7 @@ interface SaasAdminViewProps {
   onNotify: (message: string) => void;
 }
 
-type AdminSubTab = 'users' | 'grants' | 'billing';
+type AdminSubTab = 'users' | 'team' | 'grants' | 'billing';
 type UserFilterMode = 'all' | 'paid' | 'trial' | 'locked';
 
 const PAID_PLAN_IDS: PaidPlanId[] = ['starter', 'pro', 'agency'];
@@ -47,6 +54,7 @@ const PAID_PLAN_IDS: PaidPlanId[] = ['starter', 'pro', 'agency'];
 export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
   const [subTab, setSubTab] = useState<AdminSubTab>('users');
   const [subscriptions, setSubscriptions] = useState<UserSubscriptionRecord[]>([]);
+  const [teamMemberships, setTeamMemberships] = useState<WorkspaceMembership[]>([]);
   const [grants, setGrants] = useState<SubscriptionGrantRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -87,12 +95,14 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const [subsList, grantsList] = await Promise.all([
+      const [subsList, grantsList, membershipsList] = await Promise.all([
         fetchAllSubscriptionsAdmin(),
         fetchAllSubscriptionGrantsAdmin(),
+        fetchAllWorkspaceMembershipsAdmin().catch(() => [] as WorkspaceMembership[]),
       ]);
       setSubscriptions(subsList);
       setGrants(grantsList);
+      setTeamMemberships(membershipsList);
     } catch (err) {
       setLoadError(
         err instanceof Error ? err.message : 'Gagal memuat daftar pelanggan dari Firestore.'
@@ -106,14 +116,76 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
     void loadAdminData();
   }, [loadAdminData]);
 
-  // Derived KPI metrics
+  // Index team memberships by normalized email & memberUid so assistants are cleanly separated from SaaS clients
+  const teamMembershipIndex = useMemo(() => {
+    const byEmail = new Map<string, WorkspaceMembership[]>();
+    const byUid = new Map<string, WorkspaceMembership[]>();
+
+    for (const m of teamMemberships) {
+      if (m.status === 'revoked') continue;
+      const emailKey = normalizeEmail(m.memberEmail);
+      if (emailKey) {
+        const list = byEmail.get(emailKey) ?? [];
+        list.push(m);
+        byEmail.set(emailKey, list);
+      }
+      if (m.memberUid) {
+        const list = byUid.get(m.memberUid) ?? [];
+        list.push(m);
+        byUid.set(m.memberUid, list);
+      }
+    }
+    return { byEmail, byUid };
+  }, [teamMemberships]);
+
+  const subscriptionByUidOrEmail = useMemo(() => {
+    const byUid = new Map<string, UserSubscriptionRecord>();
+    const byEmail = new Map<string, UserSubscriptionRecord>();
+    for (const sub of subscriptions) {
+      byUid.set(sub.uid, sub);
+      const emailKey = normalizeEmail(sub.email);
+      if (emailKey) byEmail.set(emailKey, sub);
+    }
+    return { byUid, byEmail };
+  }, [subscriptions]);
+
+  const findMembershipsForSub = useCallback(
+    (sub: UserSubscriptionRecord): WorkspaceMembership[] => {
+      const matches = new Map<string, WorkspaceMembership>();
+      for (const m of teamMembershipIndex.byUid.get(sub.uid) ?? []) {
+        matches.set(m.id, m);
+      }
+      const emailKey = normalizeEmail(sub.email);
+      if (emailKey) {
+        for (const m of teamMembershipIndex.byEmail.get(emailKey) ?? []) {
+          matches.set(m.id, m);
+        }
+      }
+      return Array.from(matches.values());
+    },
+    [teamMembershipIndex]
+  );
+
+  // Genuine SaaS Clients: exclude trial-only team assistants so client metrics stay clean.
+  // Paying SaaS clients who also collaborate on another workspace remain in Manajemen Pelanggan.
+  const clientSubscriptions = useMemo(() => {
+    return subscriptions.filter((sub) => {
+      const memberships = findMembershipsForSub(sub);
+      if (memberships.length > 0 && sub.planId === 'trial') {
+        return false;
+      }
+      return true;
+    });
+  }, [subscriptions, findMembershipsForSub]);
+
+  // Derived KPI metrics (strictly separating SaaS clients vs Team Assistants)
   const stats = useMemo(() => {
     const nowMs = Date.now();
     let paidActive = 0;
     let trialActive = 0;
     let lockedCount = 0;
 
-    for (const sub of subscriptions) {
+    for (const sub of clientSubscriptions) {
       const evalRes = evaluateSubscriptionAccess(sub, false, nowMs);
       if (evalRes.isLocked) {
         lockedCount += 1;
@@ -124,19 +196,25 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
       }
     }
 
+    const activeTeamSeats = teamMemberships.filter((m) => m.status === 'active').length;
+    const pendingTeamInvites = teamMemberships.filter((m) => m.status === 'pending').length;
+
     return {
-      total: subscriptions.length,
+      totalClients: clientSubscriptions.length,
       paidActive,
       trialActive,
       lockedCount,
+      totalTeamSeats: teamMemberships.length,
+      activeTeamSeats,
+      pendingTeamInvites,
       pendingGrants: grants.filter((g) => !g.claimedByUid).length,
     };
-  }, [subscriptions, grants]);
+  }, [clientSubscriptions, teamMemberships, grants]);
 
   const filteredSubscriptions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const nowMs = Date.now();
-    return subscriptions.filter((sub) => {
+    return clientSubscriptions.filter((sub) => {
       const evalRes = evaluateSubscriptionAccess(sub, false, nowMs);
       if (userFilter === 'paid' && (sub.planId === 'trial' || evalRes.isLocked)) return false;
       if (userFilter === 'trial' && (sub.planId !== 'trial' || evalRes.isLocked)) return false;
@@ -149,7 +227,19 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
         sub.adminNote.toLowerCase().includes(q)
       );
     });
-  }, [subscriptions, searchQuery, userFilter]);
+  }, [clientSubscriptions, searchQuery, userFilter]);
+
+  const filteredTeamMemberships = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return teamMemberships;
+    return teamMemberships.filter(
+      (m) =>
+        m.memberEmail.toLowerCase().includes(q) ||
+        m.memberName.toLowerCase().includes(q) ||
+        m.workspaceName.toLowerCase().includes(q) ||
+        m.ownerName.toLowerCase().includes(q)
+    );
+  }, [teamMemberships, searchQuery]);
 
   function openEditUserRow(sub: UserSubscriptionRecord) {
     setEditingUid(sub.uid);
@@ -259,6 +349,21 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
     }
   }
 
+  async function handleCleanupAssistantTrial(sub: UserSubscriptionRecord) {
+    setBusyKey(`del-sub-${sub.uid}`);
+    try {
+      await adminDeleteUserSubscription(sub.uid);
+      await loadAdminData();
+      onNotify(
+        `Catatan Trial pribadi lama untuk ${sub.email} berhasil dibersihkan. Akses timnya tetap aktif mengikuti paket Pemilik Workspace.`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal membersihkan catatan trial asisten.');
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
   function handleGrantPlanSelect(planId: PaidPlanId, cycle: 'monthly' | 'yearly') {
     setGrantPlanId(planId);
     setGrantCycle(cycle);
@@ -351,9 +456,9 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
         {/* 4-Column Flat Tabular KPI Strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 divide-x divide-[#E6DFD5] border-b border-[#E6DFD5] bg-[#FAF6F0]/60">
           <div className="px-4 sm:px-6 py-3.5">
-            <div className="text-xs text-[#64748B] font-medium">Total Pengguna Terdaftar</div>
+            <div className="text-xs text-[#64748B] font-medium">Pelanggan SaaS (Klien)</div>
             <div className="mt-1 text-2xl font-bold font-mono tabular-nums text-[#162A47]">
-              {stats.total}
+              {stats.totalClients}
             </div>
           </div>
           <div className="px-4 sm:px-6 py-3.5">
@@ -363,22 +468,27 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
             </div>
           </div>
           <div className="px-4 sm:px-6 py-3.5">
-            <div className="text-xs text-[#64748B] font-medium">Akun Trial Aktif</div>
+            <div className="text-xs text-[#64748B] font-medium">Trial Klien Aktif</div>
             <div className="mt-1 text-2xl font-bold font-mono tabular-nums text-[#D97706]">
               {stats.trialActive}
             </div>
           </div>
           <div className="px-4 sm:px-6 py-3.5">
-            <div className="text-xs text-[#64748B] font-medium">Terkunci / Kuota Habis</div>
-            <div className="mt-1 text-2xl font-bold font-mono tabular-nums text-[#DC2626]">
-              {stats.lockedCount}
+            <div className="text-xs text-[#64748B] font-medium">Anggota Tim &amp; Asisten</div>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="text-2xl font-bold font-mono tabular-nums text-[#1E3A8A]">
+                {stats.totalTeamSeats}
+              </span>
+              <span className="text-[11px] text-[#64748B]">
+                ({stats.activeTeamSeats} aktif · {stats.pendingTeamInvites} undangan)
+              </span>
             </div>
           </div>
         </div>
 
         {/* Sub-Tabs */}
         <div className="px-3.5 sm:px-6 py-3 bg-white border-b border-[#E6DFD5] flex flex-wrap items-center justify-between gap-2">
-          <div className="w-full sm:w-auto grid grid-cols-3 sm:flex items-center gap-1 p-1 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg">
+          <div className="w-full sm:w-auto grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg">
             <button
               type="button"
               onClick={() => setSubTab('users')}
@@ -389,9 +499,23 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
               }`}
             >
               <Users className="w-3.5 h-3.5 shrink-0" />
-              <span className="sm:hidden">Pelanggan</span>
+              <span className="sm:hidden">Klien</span>
               <span className="hidden sm:inline">Manajemen Pelanggan</span>
-              <span className="font-mono tabular-nums opacity-80">({subscriptions.length})</span>
+              <span className="font-mono tabular-nums opacity-80">({clientSubscriptions.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('team')}
+              className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                subTab === 'team'
+                  ? 'bg-[#162A47] text-white'
+                  : 'text-[#475569] hover:text-[#162A47]'
+              }`}
+            >
+              <UserCheck className="w-3.5 h-3.5 shrink-0" />
+              <span className="sm:hidden">Tim</span>
+              <span className="hidden sm:inline">Tim &amp; Asisten</span>
+              <span className="font-mono tabular-nums opacity-80">({teamMemberships.length})</span>
             </button>
             <button
               type="button"
@@ -402,7 +526,7 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
                   : 'text-[#475569] hover:text-[#162A47]'
               }`}
             >
-              <UserCheck className="w-3.5 h-3.5 shrink-0" />
+              <CreditCard className="w-3.5 h-3.5 shrink-0" />
               <span className="sm:hidden">Prabayar</span>
               <span className="hidden sm:inline">Aktivasi Prabayar Email</span>
               {stats.pendingGrants > 0 && (
@@ -507,8 +631,13 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
                       return (
                         <tr key={sub.uid} className="hover:bg-[#FAF6F0]/50 align-top">
                           <td className="py-3 px-3.5">
-                            <div className="font-semibold text-[#162A47]">
-                              {sub.displayName || 'Tanpa Nama'}
+                            <div className="font-semibold text-[#162A47] flex flex-wrap items-center gap-1.5">
+                              <span>{sub.displayName || 'Tanpa Nama'}</span>
+                              {findMembershipsForSub(sub).length > 0 && (
+                                <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-[#EEF2FF] text-[#1E3A8A] border border-[#C7D2FE] rounded">
+                                  Juga Anggota Tim
+                                </span>
+                              )}
                             </div>
                             <div className="text-[11px] text-[#64748B] font-mono">{sub.email}</div>
                             {sub.adminNote && (
@@ -757,7 +886,141 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
           </div>
         )}
 
-        {/* TAB 2: Pre-Login Email Activation Grants */}
+        {/* TAB 2: Team Members & Assistants (Separated from SaaS Clients) */}
+        {subTab === 'team' && (
+          <div className="p-3.5 sm:p-6 space-y-4">
+            <div className="p-3.5 bg-[#EEF7F4] border border-[#B6DDD2] rounded-xl text-xs text-[#14634F] leading-relaxed">
+              <strong>Pemisahan Otomatis Tim vs Klien SaaS:</strong> Anggota tim &amp; asisten di bawah ini otomatis dipisahkan dari daftar <strong>Manajemen Pelanggan</strong> agar jumlah klien tetap bersih. Akses &amp; kuota AI asisten sepenuhnya mengikuti paket <strong>Pemilik Workspace</strong> tanpa batas tanggal Trial pribadi.
+            </div>
+
+            <div className="relative max-w-md">
+              <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari nama asisten, email, atau nama workspace..."
+                className="w-full h-9 pl-8 pr-3 text-xs text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+              />
+            </div>
+
+            {isLoading ? (
+              <div className="py-10 flex items-center justify-center gap-2 text-xs text-[#64748B]">
+                <Loader2 className="w-4 h-4 animate-spin text-[#1A7A62]" />
+                <span>Memuat daftar anggota tim &amp; asisten...</span>
+              </div>
+            ) : filteredTeamMemberships.length === 0 ? (
+              <div className="py-10 text-center text-xs text-[#64748B] border border-dashed border-[#DDD4C7] rounded-xl">
+                Belum ada anggota tim atau asisten yang cocok dengan pencarian saat ini.
+              </div>
+            ) : (
+              <div className="overflow-x-auto border border-[#E6DFD5] rounded-xl">
+                <table className="w-full text-left border-collapse min-w-[740px]">
+                  <thead>
+                    <tr className="bg-[#FAF6F0] border-b border-[#E6DFD5] text-[11px] font-semibold text-[#64748B]">
+                      <th className="py-2.5 px-3.5">Anggota Tim / Asisten</th>
+                      <th className="py-2.5 px-3">Workspace Tujuan</th>
+                      <th className="py-2.5 px-3">Peran</th>
+                      <th className="py-2.5 px-3">Status Akses</th>
+                      <th className="py-2.5 px-3.5 text-right">Status Catatan</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EFE9E0] text-xs">
+                    {filteredTeamMemberships.map((m) => {
+                      const expired = m.status === 'pending' && isInviteExpired(m);
+                      const matchedSub =
+                        (m.memberUid ? subscriptionByUidOrEmail.byUid.get(m.memberUid) : undefined) ??
+                        subscriptionByUidOrEmail.byEmail.get(normalizeEmail(m.memberEmail));
+                      const legacyTrialSub =
+                        matchedSub && matchedSub.planId === 'trial' ? matchedSub : null;
+                      const isCleaning = Boolean(legacyTrialSub && busyKey === `del-sub-${legacyTrialSub.uid}`);
+
+                      return (
+                        <tr key={m.id} className="hover:bg-[#FAF6F0]/50 align-top">
+                          <td className="py-3 px-3.5">
+                            <div className="font-semibold text-[#162A47]">
+                              {m.memberName || m.memberEmail}
+                            </div>
+                            <div className="text-[11px] text-[#64748B] font-mono">
+                              {m.memberEmail}
+                            </div>
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="font-semibold text-[#162A47]">{m.workspaceName}</div>
+                            <div className="text-[11px] text-[#64748B]">Milik {m.ownerName}</div>
+                          </td>
+                          <td className="py-3 px-3">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#EEF2FF] text-[#1E3A8A] border border-[#C7D2FE]">
+                              {m.role === 'editor' ? 'Asisten / Editor' : 'Viewer (Baca Saja)'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3">
+                            {m.status === 'active' ? (
+                              <div>
+                                <div className="font-semibold text-[#1A7A62]">Aktif Terhubung</div>
+                                <div className="text-[11px] text-[#64748B]">
+                                  Mengikuti paket Pemilik · Tanpa batas tanggal
+                                </div>
+                              </div>
+                            ) : (
+                              <div>
+                                <div
+                                  className={`font-semibold ${
+                                    expired ? 'text-[#DC2626]' : 'text-[#D97706]'
+                                  }`}
+                                >
+                                  {expired ? 'Link Undangan Kedaluwarsa' : 'Menunggu Gabung'}
+                                </div>
+                                {m.expiresAt && (
+                                  <div className="text-[11px] text-[#64748B] font-mono">
+                                    Link undangan aktif s/d {formatShortIdDate(m.expiresAt)}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-3.5 text-right">
+                            {legacyTrialSub ? (
+                              <div className="inline-flex flex-col items-end gap-1">
+                                <span className="text-[11px] font-semibold text-[#C65F0E]">
+                                  Ada catatan Trial lama
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={isCleaning}
+                                  onClick={() => void handleCleanupAssistantTrial(legacyTrialSub)}
+                                  className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-[#B91C1C] bg-[#FEF2F0] hover:bg-[#FDE4DF] border border-[#FECACA] rounded-md whitespace-nowrap disabled:opacity-60"
+                                >
+                                  {isCleaning ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="w-3 h-3" />
+                                  )}
+                                  <span>Bersihkan Trial Lama</span>
+                                </button>
+                              </div>
+                            ) : matchedSub ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#E6F4F0] text-[#1A7A62]">
+                                Juga Klien {getPlanDisplayName(matchedSub.planId)}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1A7A62]">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>Murni Anggota Tim</span>
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: Pre-Login Email Activation Grants */}
         {subTab === 'grants' && (
           <div className="p-3.5 sm:p-6 space-y-5">
             <form

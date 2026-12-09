@@ -485,6 +485,16 @@ export async function adminUpsertSubscriptionGrant(input: {
   }
 }
 
+export async function adminDeleteUserSubscription(uid: string): Promise<void> {
+  const cleanUid = uid.trim();
+  if (!cleanUid) return;
+  try {
+    await deleteDoc(doc(db, 'subscriptions', cleanUid));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `subscriptions/${cleanUid}`);
+  }
+}
+
 export async function adminDeleteSubscriptionGrant(email: string): Promise<void> {
   const emailLower = normalizeEmail(email);
   if (!emailLower) return;

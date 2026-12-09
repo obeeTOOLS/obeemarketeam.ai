@@ -37,6 +37,10 @@
           "type": "array",
           "description": "Recent webhook dispatch logs (bounded to 40 entries)."
         },
+        "isSuperAdminWorkspace": {
+          "type": "boolean",
+          "description": "True only on workspaces owned by the Super Admin so invited assistants inherit unlimited workspace access."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

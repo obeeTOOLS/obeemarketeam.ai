@@ -247,6 +247,89 @@ function releasePendingCredits(uid: string, cost: number): void {
   }
 }
 
+function readFsBoolean(fields: Record<string, unknown>, key: string): boolean {
+  const raw = fields[key] as { booleanValue?: unknown } | undefined;
+  return raw?.booleanValue === true;
+}
+
+async function fetchWorkspaceMemberRoleViaRest(
+  workspaceOwnerUid: string,
+  memberUid: string,
+  idToken: string
+): Promise<
+  | { status: 'ok'; role: 'editor' | 'viewer' }
+  | { status: 'forbidden' }
+  | { status: 'error'; message: string }
+> {
+  const { projectId, databaseId } = resolveFirebaseRestConfig();
+  if (!projectId) {
+    return { status: 'error', message: 'Konfigurasi Firebase Project tidak tersedia.' };
+  }
+
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    projectId
+  )}/databases/${encodeURIComponent(databaseId)}/documents/workspaces/${encodeURIComponent(
+    workspaceOwnerUid
+  )}/members/${encodeURIComponent(memberUid)}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8_000);
+  try {
+    const resp = await fetch(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${idToken}` },
+      signal: controller.signal,
+    });
+    if (resp.status === 404 || resp.status === 403 || resp.status === 401) {
+      return { status: 'forbidden' };
+    }
+    if (!resp.ok) {
+      return { status: 'error', message: `Gagal memverifikasi keanggotaan tim (${resp.status}).` };
+    }
+    const payload = (await resp.json()) as { fields?: Record<string, unknown> };
+    const role = readFsString(payload.fields ?? {}, 'role', 'viewer') === 'editor' ? 'editor' : 'viewer';
+    return { status: 'ok', role };
+  } catch (err) {
+    return {
+      status: 'error',
+      message: err instanceof Error ? err.message : 'Koneksi verifikasi anggota tim terputus.',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchWorkspaceIsSuperAdminViaRest(
+  workspaceOwnerUid: string,
+  idToken: string
+): Promise<boolean> {
+  const { projectId, databaseId } = resolveFirebaseRestConfig();
+  if (!projectId) return false;
+
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    projectId
+  )}/databases/${encodeURIComponent(databaseId)}/documents/workspaces/${encodeURIComponent(
+    workspaceOwnerUid
+  )}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8_000);
+  try {
+    const resp = await fetch(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${idToken}` },
+      signal: controller.signal,
+    });
+    if (!resp.ok) return false;
+    const payload = (await resp.json()) as { fields?: Record<string, unknown> };
+    return readFsBoolean(payload.fields ?? {}, 'isSuperAdminWorkspace');
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function requireActiveSubscriptionAndCredits(
   req: AuthenticatedApiRequest,
   res: Response,
@@ -281,6 +364,44 @@ export async function requireActiveSubscriptionAndCredits(
   const rawHeaderOwner = (req.get('x-workspace-owner-id') || '').trim();
   const billingUid =
     rawHeaderOwner && VALID_UID_RE.test(rawHeaderOwner) ? rawHeaderOwner : user.uid;
+  const isSharedWorkspaceCall = billingUid !== user.uid;
+
+  // Seat-Follows-Owner: verify active team membership & editor role when calling inside a shared workspace
+  if (isSharedWorkspaceCall) {
+    const memberCheck = await fetchWorkspaceMemberRoleViaRest(billingUid, user.uid, idToken);
+    if (memberCheck.status === 'forbidden') {
+      res.status(403).json({
+        error: 'Anda tidak terdaftar sebagai anggota aktif pada workspace ini.',
+        code: 'WORKSPACE_FORBIDDEN',
+        retryable: false,
+      });
+      return;
+    }
+    if (memberCheck.status === 'error') {
+      res.status(503).json({
+        error: `Tidak dapat memverifikasi keanggotaan workspace saat ini: ${memberCheck.message}`,
+        code: 'WORKSPACE_CHECK_UNAVAILABLE',
+        retryable: true,
+      });
+      return;
+    }
+    if (memberCheck.role !== 'editor') {
+      res.status(403).json({
+        error:
+          'Peran Anda di workspace ini adalah Viewer (Baca Saja) sehingga tidak dapat menjalankan agen AI.',
+        code: 'WORKSPACE_VIEWER_READ_ONLY',
+        retryable: false,
+      });
+      return;
+    }
+
+    // Active editor inside a Super Admin-owned workspace inherits unlimited entitlement automatically
+    const ownerIsSuperAdmin = await fetchWorkspaceIsSuperAdminViaRest(billingUid, idToken);
+    if (ownerIsSuperAdmin) {
+      next();
+      return;
+    }
+  }
 
   const pathname = (req.originalUrl || req.path || '').split('?')[0];
   const isWebhookRoute = pathname.startsWith('/api/webhook/');
@@ -299,8 +420,9 @@ export async function requireActiveSubscriptionAndCredits(
 
   if (fetched.status === 'not_found') {
     res.status(402).json({
-      error:
-        'Akun Trial Gratis Anda sedang disiapkan. Tunggu 1–2 detik atau muat ulang halaman lalu coba kembali.',
+      error: isSharedWorkspaceCall
+        ? 'Paket Pemilik Workspace belum aktif atau sedang disiapkan. Hubungi pemilik workspace untuk memverifikasi status paket.'
+        : 'Akun Trial Gratis Anda sedang disiapkan. Tunggu 1–2 detik atau muat ulang halaman lalu coba kembali.',
       code: 'SUBSCRIPTION_INITIALIZING',
       retryable: false,
     });
@@ -322,8 +444,9 @@ export async function requireActiveSubscriptionAndCredits(
 
   if (sub.status !== 'active') {
     res.status(402).json({
-      error:
-        'Akses akun sedang ditangguhkan (Mode Baca & Ekspor). Hubungi Admin Marketeam AI untuk mengaktifkan kembali.',
+      error: isSharedWorkspaceCall
+        ? 'Akses Pemilik Workspace sedang ditangguhkan (Mode Baca & Ekspor). Hubungi pemilik workspace.'
+        : 'Akses akun sedang ditangguhkan (Mode Baca & Ekspor). Hubungi Admin Marketeam AI untuk mengaktifkan kembali.',
       code: 'ACCOUNT_SUSPENDED',
       retryable: false,
     });
@@ -332,10 +455,11 @@ export async function requireActiveSubscriptionAndCredits(
 
   if (!sub.expiresAtMs || nowMs >= sub.expiresAtMs) {
     res.status(402).json({
-      error:
-        sub.planId === 'trial'
-          ? 'Masa Trial Gratis 7 hari Anda telah berakhir. Data tetap bisa dilihat & diekspor; silakan upgrade paket untuk melanjutkan.'
-          : `Masa aktif paket ${planLabel} telah berakhir. Data tetap bisa dilihat & diekspor; silakan perpanjang paket untuk melanjutkan.`,
+      error: isSharedWorkspaceCall
+        ? `Masa aktif paket ${planLabel} Pemilik Workspace telah berakhir. Hubungi pemilik workspace untuk memperpanjang paket.`
+        : sub.planId === 'trial'
+        ? 'Masa Trial Gratis 7 hari Anda telah berakhir. Data tetap bisa dilihat & diekspor; silakan upgrade paket untuk melanjutkan.'
+        : `Masa aktif paket ${planLabel} telah berakhir. Data tetap bisa dilihat & diekspor; silakan perpanjang paket untuk melanjutkan.`,
       code: sub.planId === 'trial' ? 'TRIAL_EXPIRED' : 'SUBSCRIPTION_EXPIRED',
       retryable: false,
     });
@@ -348,7 +472,9 @@ export async function requireActiveSubscriptionAndCredits(
 
   if (effectiveRemaining <= 0) {
     res.status(402).json({
-      error: `Kuota Kredit AI bulan ini telah habis (${sub.creditsUsed}/${sub.monthlyCreditLimit}). Seluruh fitur dikunci kecuali lihat & ekspor data — upgrade paket untuk melanjutkan.`,
+      error: isSharedWorkspaceCall
+        ? `Kuota Kredit AI paket ${planLabel} Pemilik Workspace telah habis (${sub.creditsUsed}/${sub.monthlyCreditLimit}). Hubungi pemilik workspace untuk top-up atau upgrade.`
+        : `Kuota Kredit AI bulan ini telah habis (${sub.creditsUsed}/${sub.monthlyCreditLimit}). Seluruh fitur dikunci kecuali lihat & ekspor data — upgrade paket untuk melanjutkan.`,
       code: 'QUOTA_EXCEEDED',
       retryable: false,
       creditsUsed: sub.creditsUsed,

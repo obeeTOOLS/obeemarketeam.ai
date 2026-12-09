@@ -2,6 +2,8 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -34,7 +36,8 @@ export interface WorkspaceMembership {
   updatedAt: string;
 }
 
-const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days default invite validity
+// 30 days invite link validity (minus 1 hour buffer so server-side <= 30d rule never rejects due to clock skew)
+const INVITE_TTL_MS = 29 * 24 * 60 * 60 * 1000 + 23 * 60 * 60 * 1000;
 
 const membershipCreatedAtCache = new Map<string, Timestamp>();
 
@@ -236,6 +239,24 @@ export function subscribeIncomingTeamMemberships(
   };
 }
 
+export async function fetchAllWorkspaceMembershipsAdmin(): Promise<WorkspaceMembership[]> {
+  const path = 'workspaceMemberships';
+  try {
+    const snap = await getDocs(query(collection(db, 'workspaceMemberships'), limit(250)));
+    const list: WorkspaceMembership[] = [];
+    snap.forEach((docSnap) => {
+      const mapped = mapMembershipDoc(docSnap.id, docSnap.data());
+      if (mapped.status !== 'revoked') {
+        list.push(mapped);
+      }
+    });
+    list.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return list;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
 export async function fetchPendingInviteById(
   inviteId: string
 ): Promise<WorkspaceMembership | null> {
@@ -359,7 +380,7 @@ export async function acceptWorkspaceInvite(
 
   if (isInviteExpired(membership)) {
     throw new Error(
-      'Link undangan ini sudah kedaluwarsa (melebihi 7 hari). Minta pemilik workspace membuat undangan baru.'
+      'Link undangan ini sudah kedaluwarsa (melebihi 30 hari). Minta pemilik workspace membuat link undangan baru.'
     );
   }
 

@@ -37,6 +37,7 @@ import {
 
 // Track original Firestore createdAt timestamps so updates preserve immutable createdAt verbatim
 const knownCreatedAt = new Map<string, Timestamp>();
+const knownSuperAdminWorkspaceUids = new Set<string>();
 
 const CLOUD_SYNCED_UID_STORAGE_KEY = 'marketeam_ai_cloud_synced_uid_v1';
 const STARTER_PRESET_BY_ID = new Map(BRAND_BRAIN_PRESETS.map((b) => [b.id, b]));
@@ -627,6 +628,7 @@ export interface WorkspaceMetaCloudData {
   driveFolderId?: string;
   webhookProfiles?: WebhookProfilesStore;
   webhookLogs?: WebhookDispatchLog[];
+  isSuperAdminWorkspace?: boolean;
 }
 
 export interface LocalWorkspaceBundle {
@@ -692,7 +694,8 @@ function hasConfiguredWebhooks(profiles?: WebhookProfilesStore): boolean {
 
 export async function ensureCloudWorkspaceInitialized(
   uid: string,
-  localData: LocalWorkspaceBundle
+  localData: LocalWorkspaceBundle,
+  options?: { isSuperAdmin?: boolean }
 ): Promise<{ migratedFromLocal: boolean; mergedFromLocal: boolean; itemCount: number }> {
   const rootPath = `workspaces/${uid}`;
   const rootRef = doc(db, 'workspaces', uid);
@@ -708,6 +711,19 @@ export async function ensureCloudWorkspaceInitialized(
     const data = existingRootSnap.data();
     if (data?.createdAt instanceof Timestamp) {
       knownCreatedAt.set(rootPath, data.createdAt);
+    }
+    if (data?.isSuperAdminWorkspace === true) {
+      knownSuperAdminWorkspaceUids.add(uid);
+    } else if (options?.isSuperAdmin) {
+      knownSuperAdminWorkspaceUids.add(uid);
+      try {
+        await updateDoc(rootRef, {
+          isSuperAdminWorkspace: true,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        console.warn('Could not stamp isSuperAdminWorkspace flag:', err);
+      }
     }
 
     // If this browser/device has already synced with this account before, Cloud is authoritative
@@ -815,6 +831,10 @@ export async function ensureCloudWorkspaceInitialized(
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
+  if (options?.isSuperAdmin) {
+    rootPayload.isSuperAdminWorkspace = true;
+    knownSuperAdminWorkspaceUids.add(uid);
+  }
 
   try {
     await setDoc(rootRef, rootPayload);
@@ -956,6 +976,9 @@ export async function saveCloudWorkspaceMeta(
   }
   if (meta.webhookLogs) {
     payload.webhookLogs = stripUndefinedDeep(meta.webhookLogs.slice(0, 40));
+  }
+  if (meta.isSuperAdminWorkspace || knownSuperAdminWorkspaceUids.has(uid)) {
+    payload.isSuperAdminWorkspace = true;
   }
 
   try {
@@ -1346,6 +1369,10 @@ export function subscribeCloudWorkspace(
         if (typeof data?.driveFolderId === 'string' && data.driveFolderId.trim()) {
           saveDriveFolderId(data.driveFolderId.trim());
         }
+        const isSuperAdminWs = data?.isSuperAdminWorkspace === true;
+        if (isSuperAdminWs) {
+          knownSuperAdminWorkspaceUids.add(uid);
+        }
         callbacks.onMeta({
           activeBrandId: String(data?.activeBrandId || ''),
           workspaceName:
@@ -1355,6 +1382,7 @@ export function subscribeCloudWorkspace(
           webhookLogs: Array.isArray(data?.webhookLogs)
             ? (data.webhookLogs as WebhookDispatchLog[])
             : undefined,
+          isSuperAdminWorkspace: isSuperAdminWs,
         });
       },
       (err) => handleErr(err, OperationType.GET, rootPath)

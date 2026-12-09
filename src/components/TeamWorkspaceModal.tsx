@@ -414,7 +414,15 @@ export function TeamWorkspaceModal({
                       {ownWorkspaceName}
                     </div>
                     <div className="text-[11px] text-[#64748B]">
-                      Workspace Utama Anda · Peran: <strong>Pemilik (Akses Penuh)</strong>
+                      {activeWorkspaceRole !== 'owner' ? (
+                        <>
+                          Workspace Pribadi Anda (Opsional · terpisah dari workspace tim)
+                        </>
+                      ) : (
+                        <>
+                          Workspace Utama Anda · Peran: <strong>Pemilik (Akses Penuh)</strong>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -690,7 +698,7 @@ export function TeamWorkspaceModal({
                   className="w-3.5 h-3.5 accent-[#1A7A62] rounded"
                 />
                 <span>
-                  <strong>Kunci ketat ke email Google tujuan</strong> (direkomendasikan · link otomatis kedaluwarsa dalam 7 hari)
+                  <strong>Kunci ketat ke email Google tujuan</strong> (direkomendasikan · link undangan aktif 30 hari sebelum diterima; setelah gabung, akses aktif tanpa batas tanggal)
                 </span>
               </label>
 
@@ -779,12 +787,17 @@ export function TeamWorkspaceModal({
                           </div>
                           <div className="text-[11px] font-mono text-[#64748B] truncate mt-0.5">
                             {member.memberEmail}
+                            {member.status === 'active' && (
+                              <span className="ml-2 text-[#1A7A62]">
+                                · Mengikuti paket Pemilik (tanpa batas tanggal)
+                              </span>
+                            )}
                             {member.status === 'pending' && member.strictEmailMatch && (
                               <span className="ml-2 text-[#1A7A62]">· Email Terkunci</span>
                             )}
                             {member.status === 'pending' && member.expiresAt && (
                               <span className={`ml-2 ${expired ? 'text-[#DF5B42]' : 'text-[#9A3412]'}`}>
-                                · {expired ? 'Berakhir' : 'Berlaku s/d'}{' '}
+                                · {expired ? 'Link undangan kedaluwarsa' : 'Link undangan aktif s/d'}{' '}
                                 {new Date(member.expiresAt).toLocaleDateString('id-ID')}
                               </span>
                             )}
@@ -860,8 +873,8 @@ export function TeamWorkspaceModal({
                             onClick={() => void handleResendInviteClick(member)}
                             title={
                               member.status === 'active'
-                                ? 'Reset & buat link undangan 1-klik baru (berlaku 7 hari) lalu langsung salin'
-                                : 'Buat link undangan 1-klik baru (berlaku 7 hari) lalu langsung salin'
+                                ? 'Reset & buat link undangan 1-klik baru (link aktif 30 hari) lalu langsung salin'
+                                : 'Buat link undangan 1-klik baru (link aktif 30 hari) lalu langsung salin'
                             }
                             className={`inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold rounded-lg disabled:opacity-60 ${
                               member.status === 'pending' && !hasValidInviteLink

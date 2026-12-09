@@ -73,6 +73,7 @@ import {
   acceptWorkspaceInvite,
   fetchPendingInviteById,
   inviteTeamMember,
+  isInviteExpired,
   isValidInviteTokenId,
   leaveSharedWorkspace,
   revokeTeamMemberAccess,
@@ -232,7 +233,10 @@ export default function App() {
     }
   });
   const [incomingLoaded, setIncomingLoaded] = useState(false);
+  const [workspaceIsSuperAdminOwned, setWorkspaceIsSuperAdminOwned] = useState(false);
+  const [explicitOwnWorkspace, setExplicitOwnWorkspace] = useState(false);
   const [teamModalOpen, setTeamModalOpen] = useState(false);
+  const autoPromptedInviteRef = useRef<string | null>(null);
   const [remoteScannerOpen, setRemoteScannerOpen] = useState(false);
   const [remoteTarget, setRemoteTarget] = useState<ParsedRemoteTarget | null>(() => {
     try {
@@ -277,12 +281,21 @@ export default function App() {
     ? activeSharedMembership.role
     : 'owner';
   const pendingInvites = mergedIncomingMemberships.filter((m) => m.status === 'pending');
+  const hasTeamAffiliation = mergedIncomingMemberships.some(
+    (m) => m.status === 'active' || (m.status === 'pending' && !isInviteExpired(m))
+  );
 
   const isSuperAdmin = Boolean(
     cloudUser && cloudIdentity.isVerified && isSuperAdminEmail(cloudIdentity.email)
   );
-  const subscriptionAccess = evaluateSubscriptionAccess(userSubscription, isSuperAdmin);
-  const isSubscriptionLocked = Boolean(cloudUser && !isSuperAdmin && subscriptionAccess.isLocked);
+  // Seat-Follows-Owner: assistants working inside a Super Admin workspace inherit unlimited access
+  const isEffectiveUnlimited = isSuperAdmin || (!isOwnWorkspace && workspaceIsSuperAdminOwned);
+  const subscriptionAccess = evaluateSubscriptionAccess(userSubscription, isEffectiveUnlimited);
+  const isSubscriptionLocked = Boolean(
+    cloudUser &&
+      !isEffectiveUnlimited &&
+      (isOwnWorkspace ? subscriptionAccess.isLocked : Boolean(userSubscription) && subscriptionAccess.isLocked)
+  );
   const effectiveWorkspaceRole: WorkspaceRole = isSubscriptionLocked ? 'viewer' : activeWorkspaceRole;
 
   function openUpgradeModal(reason?: string) {
@@ -482,6 +495,9 @@ export default function App() {
         setCloudUser(null);
         setActiveWorkspaceId(null);
         setUserSubscription(null);
+        setWorkspaceIsSuperAdminOwned(false);
+        setExplicitOwnWorkspace(false);
+        autoPromptedInviteRef.current = null;
         setBillingConfig(DEFAULT_SAAS_BILLING_CONFIG);
         setOwnedMembers([]);
         setIncomingMemberships([]);
@@ -493,6 +509,13 @@ export default function App() {
 
       const identity = resolveUserIdentity(user);
       setCloudUser(user);
+      try {
+        setExplicitOwnWorkspace(
+          window.localStorage.getItem(`marketeam_explicit_own_ws_v1_${user.uid}`) === '1'
+        );
+      } catch {
+        setExplicitOwnWorkspace(false);
+      }
       setActiveWorkspaceId((prev) => {
         if (prev) return prev;
         try {
@@ -641,6 +664,56 @@ export default function App() {
     );
   }, [cloudUser?.uid, cloudIdentity.isVerified, incomingLoaded, pendingWorkspaceId, incomingMemberships]);
 
+  // Auto-route team assistants directly into their active shared workspace (or pending invite prompt)
+  // so they never land on an empty personal workspace and accidentally trigger a client Trial.
+  useEffect(() => {
+    if (
+      !cloudUser ||
+      !cloudIdentity.isVerified ||
+      !incomingLoaded ||
+      isSuperAdmin ||
+      pendingInviteTokenId ||
+      pendingWorkspaceId
+    ) {
+      return;
+    }
+    if (activeWorkspaceId && activeWorkspaceId !== cloudUser.uid) return;
+    if (explicitOwnWorkspace) return;
+
+    const activeShared = mergedIncomingMemberships.find((m) => m.status === 'active');
+    if (activeShared) {
+      setActiveWorkspaceId(activeShared.workspaceId);
+      try {
+        window.localStorage.setItem(
+          `marketeam_active_workspace_v1_${cloudUser.uid}`,
+          activeShared.workspaceId
+        );
+      } catch {
+        // ignore
+      }
+      notify(`Masuk otomatis ke Workspace Tim "${activeShared.workspaceName}".`);
+      return;
+    }
+
+    const validPending = mergedIncomingMemberships.find(
+      (m) => m.status === 'pending' && !isInviteExpired(m)
+    );
+    if (validPending && autoPromptedInviteRef.current !== validPending.id) {
+      autoPromptedInviteRef.current = validPending.id;
+      setTeamModalOpen(true);
+    }
+  }, [
+    cloudUser?.uid,
+    cloudIdentity.isVerified,
+    incomingLoaded,
+    isSuperAdmin,
+    pendingInviteTokenId,
+    pendingWorkspaceId,
+    activeWorkspaceId,
+    explicitOwnWorkspace,
+    mergedIncomingMemberships,
+  ]);
+
   // Auto-fallback to own workspace if shared access is revoked while inside a shared workspace
   useEffect(() => {
     if (!cloudUser || !incomingLoaded || !activeWorkspaceId) return;
@@ -705,13 +778,23 @@ export default function App() {
   // 2. Subscribe to Active Firestore Workspace (Own Workspace or Shared Team Workspace)
   useEffect(() => {
     if (!cloudUser || !cloudIdentity.isVerified || !effectiveWorkspaceId) return;
-    let cancelled = false;
-    let unsubCloud: (() => void) | null = null;
     const targetWsId = effectiveWorkspaceId;
     const viewingOwn = targetWsId === cloudUser.uid;
 
+    // Wait until incoming team memberships & URL invite/workspace links resolve before
+    // bootstrapping a personal workspace or client Trial subscription.
+    if (viewingOwn && (!incomingLoaded || pendingInviteTokenId || pendingWorkspaceId)) {
+      return;
+    }
+
+    const skipClientTrialBootstrap = !isSuperAdmin && hasTeamAffiliation && !explicitOwnWorkspace;
+
+    let cancelled = false;
+    let unsubCloud: (() => void) | null = null;
+
     clearDebouncedTimers();
     clearKnownCloudTimestamps();
+    setWorkspaceIsSuperAdminOwned(viewingOwn && isSuperAdmin);
     setCloudStatus('syncing');
     setCloudError(null);
 
@@ -724,49 +807,55 @@ export default function App() {
     void (async () => {
       try {
         if (viewingOwn) {
-          try {
-            const subInit = await ensureUserSubscriptionInitialized({
-              uid: cloudUser.uid,
-              email: cloudIdentity.email || '',
-              displayName: cloudIdentity.displayName || '',
-            });
-            if (!cancelled) {
-              if (subInit.claimedGrantPlan) {
-                notify(
-                  `Paket ${getPlanDisplayName(subInit.claimedGrantPlan)} Anda otomatis aktif! Selamat menggunakan Marketeam AI.`
-                );
-              } else if (subInit.createdTrial) {
-                notify(
-                  'Trial Gratis 7 Hari (10 Kredit AI) aktif! Anda siap mencoba seluruh agen Marketeam AI.'
-                );
+          if (!skipClientTrialBootstrap) {
+            try {
+              const subInit = await ensureUserSubscriptionInitialized({
+                uid: cloudUser.uid,
+                email: cloudIdentity.email || '',
+                displayName: cloudIdentity.displayName || '',
+              });
+              if (!cancelled) {
+                if (subInit.claimedGrantPlan) {
+                  notify(
+                    `Paket ${getPlanDisplayName(subInit.claimedGrantPlan)} Anda otomatis aktif! Selamat menggunakan Marketeam AI.`
+                  );
+                } else if (subInit.createdTrial) {
+                  notify(
+                    'Trial Gratis 7 Hari (10 Kredit AI) aktif! Anda siap mencoba seluruh agen Marketeam AI.'
+                  );
+                }
               }
+            } catch (subErr) {
+              console.error('Subscription bootstrap warning:', subErr);
             }
-          } catch (subErr) {
-            console.error('Subscription bootstrap warning:', subErr);
           }
 
           if (cancelled) return;
 
-          const initResult = await ensureCloudWorkspaceInitialized(
-            targetWsId,
-            latestBundleRef.current
-          );
-          if (cancelled) return;
+          if (!skipClientTrialBootstrap) {
+            const initResult = await ensureCloudWorkspaceInitialized(
+              targetWsId,
+              latestBundleRef.current,
+              { isSuperAdmin }
+            );
+            if (cancelled) return;
 
-          if (initResult.migratedFromLocal) {
-            notify(
-              `Cloud Sync aktif! ${initResult.itemCount} data lokal dari perangkat ini berhasil diunggah ke Cloud.`
-            );
-          } else if (initResult.mergedFromLocal) {
-            notify(
-              `Cloud Sync aktif! ${initResult.itemCount} data lokal dari perangkat ini berhasil digabungkan ke Cloud.`
-            );
+            if (initResult.migratedFromLocal) {
+              notify(
+                `Cloud Sync aktif! ${initResult.itemCount} data lokal dari perangkat ini berhasil diunggah ke Cloud.`
+              );
+            } else if (initResult.mergedFromLocal) {
+              notify(
+                `Cloud Sync aktif! ${initResult.itemCount} data lokal dari perangkat ini berhasil digabungkan ke Cloud.`
+              );
+            }
           }
         }
 
         unsubCloud = subscribeCloudWorkspace(targetWsId, {
           onMeta: (meta) => {
             if (cancelled) return;
+            setWorkspaceIsSuperAdminOwned(Boolean(meta.isSuperAdminWorkspace));
             if (viewingOwn && meta.workspaceName) {
               setOwnWorkspaceName(meta.workspaceName);
             }
@@ -858,7 +947,17 @@ export default function App() {
       clearDebouncedTimers();
       if (unsubCloud) unsubCloud();
     };
-  }, [cloudUser?.uid, cloudIdentity.isVerified, effectiveWorkspaceId]);
+  }, [
+    cloudUser?.uid,
+    cloudIdentity.isVerified,
+    effectiveWorkspaceId,
+    incomingLoaded,
+    pendingInviteTokenId,
+    pendingWorkspaceId,
+    hasTeamAffiliation,
+    explicitOwnWorkspace,
+    isSuperAdmin,
+  ]);
 
   async function handleCloudSignIn(forceConsent = false) {
     setIsCloudBusy(true);
@@ -1610,7 +1709,7 @@ export default function App() {
       existingMembers: ownedMembers,
     });
     notify(
-      `Undangan dibuat untuk ${params.memberEmail.toLowerCase()} (berlaku 7 hari)! Klik "Salin Link" atau "Pesan WA" di daftar anggota.`
+      `Undangan dibuat untuk ${params.memberEmail.toLowerCase()} (link aktif 30 hari)! Klik "Salin Link" atau "Pesan WA" di daftar anggota.`
     );
     return created;
   }
@@ -1636,7 +1735,7 @@ export default function App() {
       existingMembers: ownedMembers.filter((m) => m.id !== membership.id),
     });
     notify(
-      `Link undangan baru (berlaku 7 hari) berhasil dibuat untuk ${membership.memberEmail}!`
+      `Link undangan baru (aktif 30 hari) berhasil dibuat untuk ${membership.memberEmail}!`
     );
     return fresh;
   }
@@ -1688,8 +1787,10 @@ export default function App() {
         ? prev.map((m) => (m.id === activated.id ? activated : m))
         : [activated, ...prev];
     });
+    setExplicitOwnWorkspace(false);
     setActiveWorkspaceId(membership.workspaceId);
     try {
+      window.localStorage.removeItem(`marketeam_explicit_own_ws_v1_${cloudUser.uid}`);
       window.localStorage.setItem(
         `marketeam_active_workspace_v1_${cloudUser.uid}`,
         membership.workspaceId
@@ -1892,13 +1993,19 @@ export default function App() {
         saas={{
           isSuperAdmin,
           isSignedIn: Boolean(cloudUser && cloudIdentity.isVerified),
+          isSharedWorkspace: !isOwnWorkspace,
+          sharedWorkspaceUnlimited: !isOwnWorkspace && workspaceIsSuperAdminOwned,
+          sharedWorkspaceOwnerName: activeSharedMembership?.ownerName,
           access: subscriptionAccess,
           onOpenUpgrade: openUpgradeModal,
         }}
       />
 
       {/* SaaS Subscription Read-Only Lockout & Low-Credit / Expiring Reminder Banner */}
-      {cloudUser && !isSuperAdmin && (isSubscriptionLocked || subscriptionAccess.isLowCredit || subscriptionAccess.isExpiringSoon) && (
+      {cloudUser &&
+        !isEffectiveUnlimited &&
+        (isSubscriptionLocked ||
+          (isOwnWorkspace && (subscriptionAccess.isLowCredit || subscriptionAccess.isExpiringSoon))) && (
         <div className="pwa-safe-x w-full max-w-[1600px] mx-auto pt-3">
           {isSubscriptionLocked ? (
             <div className="px-4 py-3 bg-[#FEF2F2] border border-[#FECACA] rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1906,10 +2013,14 @@ export default function App() {
                 <Lock className="w-4 h-4 text-[#B91C1C] shrink-0 mt-0.5" />
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-[#991B1B]">
-                    {subscriptionAccess.lockTitle}
+                    {!isOwnWorkspace
+                      ? `Paket Pemilik Workspace (${activeSharedMembership?.workspaceName || 'Tim'}) Sedang Terkunci`
+                      : subscriptionAccess.lockTitle}
                   </div>
                   <p className="text-xs text-[#7F1D1D] mt-0.5 leading-relaxed">
-                    {subscriptionAccess.lockDescription}
+                    {!isOwnWorkspace
+                      ? `Akses tim mengikuti paket milik ${activeSharedMembership?.ownerName || 'Pemilik Workspace'}. Hubungi pemilik workspace untuk memperpanjang atau menambah kuota kredit AI.`
+                      : subscriptionAccess.lockDescription}
                   </p>
                 </div>
               </div>
@@ -1922,13 +2033,15 @@ export default function App() {
                   <Download className="w-3.5 h-3.5" />
                   <span>Ekspor Backup JSON</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => openUpgradeModal(subscriptionAccess.lockDescription)}
-                  className="inline-flex items-center gap-1.5 h-8 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg whitespace-nowrap"
-                >
-                  <span>Upgrade / Perpanjang Paket</span>
-                </button>
+                {isOwnWorkspace && (
+                  <button
+                    type="button"
+                    onClick={() => openUpgradeModal(subscriptionAccess.lockDescription)}
+                    className="inline-flex items-center gap-1.5 h-8 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg whitespace-nowrap"
+                  >
+                    <span>Upgrade / Perpanjang Paket</span>
+                  </button>
+                )}
               </div>
             </div>
           ) : (
@@ -2017,8 +2130,13 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
+                    setExplicitOwnWorkspace(true);
                     setActiveWorkspaceId(cloudUser.uid);
                     try {
+                      window.localStorage.setItem(
+                        `marketeam_explicit_own_ws_v1_${cloudUser.uid}`,
+                        '1'
+                      );
                       window.localStorage.setItem(
                         `marketeam_active_workspace_v1_${cloudUser.uid}`,
                         cloudUser.uid
@@ -2180,8 +2298,15 @@ export default function App() {
           onAcceptInvite={handleAcceptWorkspaceInvite}
           onJoinByInviteCode={handleJoinByInviteInput}
           onSwitchWorkspace={(targetId) => {
+            const goingOwn = targetId === cloudUser.uid;
+            setExplicitOwnWorkspace(goingOwn);
             setActiveWorkspaceId(targetId);
             try {
+              if (goingOwn) {
+                window.localStorage.setItem(`marketeam_explicit_own_ws_v1_${cloudUser.uid}`, '1');
+              } else {
+                window.localStorage.removeItem(`marketeam_explicit_own_ws_v1_${cloudUser.uid}`);
+              }
               window.localStorage.setItem(
                 `marketeam_active_workspace_v1_${cloudUser.uid}`,
                 targetId
@@ -2190,7 +2315,7 @@ export default function App() {
               // ignore
             }
             const targetName =
-              targetId === cloudUser.uid
+              goingOwn
                 ? ownWorkspaceName
                 : mergedIncomingMemberships.find((m) => m.workspaceId === targetId)
                     ?.workspaceName || 'Workspace Bersama';
