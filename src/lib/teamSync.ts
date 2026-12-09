@@ -257,22 +257,67 @@ export async function fetchAllWorkspaceMembershipsAdmin(): Promise<WorkspaceMemb
   }
 }
 
-export async function fetchPendingInviteById(
-  inviteId: string
-): Promise<WorkspaceMembership | null> {
+export type InviteLookupResult =
+  | { status: 'pending'; invite: WorkspaceMembership }
+  | { status: 'already_active_self'; invite: WorkspaceMembership }
+  | { status: 'already_active_other'; invite: WorkspaceMembership }
+  | { status: 'expired'; invite: WorkspaceMembership }
+  | { status: 'revoked'; invite: WorkspaceMembership }
+  | { status: 'permission_denied'; errorCode: string }
+  | { status: 'not_found' }
+  | { status: 'invalid_format' };
+
+export async function lookupWorkspaceInviteById(
+  inviteId: string,
+  currentUserUid?: string
+): Promise<InviteLookupResult> {
   const cleanId = inviteId.trim();
-  if (!isValidInviteTokenId(cleanId)) return null;
+  if (!isValidInviteTokenId(cleanId)) {
+    return { status: 'invalid_format' };
+  }
   const path = `workspaceMemberships/${cleanId}`;
   try {
     const snap = await getDoc(doc(db, 'workspaceMemberships', cleanId));
-    if (!snap.exists()) return null;
+    if (!snap.exists()) {
+      return { status: 'not_found' };
+    }
     const mapped = mapMembershipDoc(snap.id, snap.data());
-    if (mapped.status !== 'pending' || isInviteExpired(mapped)) return null;
-    return mapped;
+    if (mapped.status === 'active') {
+      if (currentUserUid && mapped.memberUid === currentUserUid) {
+        return { status: 'already_active_self', invite: mapped };
+      }
+      return { status: 'already_active_other', invite: mapped };
+    }
+    if (mapped.status === 'revoked') {
+      return { status: 'revoked', invite: mapped };
+    }
+    if (isInviteExpired(mapped)) {
+      return { status: 'expired', invite: mapped };
+    }
+    return { status: 'pending', invite: mapped };
   } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code ?? '')
+        : '';
+    const msg = err instanceof Error ? err.message : String(err ?? '');
     console.warn(`Could not read invite ${path}:`, err);
-    return null;
+    if (
+      code.includes('permission-denied') ||
+      msg.includes('permission-denied') ||
+      msg.includes('Missing or insufficient permissions')
+    ) {
+      return { status: 'permission_denied', errorCode: code || 'permission-denied' };
+    }
+    return { status: 'not_found' };
   }
+}
+
+export async function fetchPendingInviteById(
+  inviteId: string
+): Promise<WorkspaceMembership | null> {
+  const res = await lookupWorkspaceInviteById(inviteId);
+  return res.status === 'pending' ? res.invite : null;
 }
 
 export async function inviteTeamMember(params: {
@@ -318,7 +363,8 @@ export async function inviteTeamMember(params: {
   const safeWorkspaceName = clampStr(params.workspaceName, 120, 'Workspace Studio') || 'Workspace Studio';
   const safeOwnerName = clampStr(params.ownerName, 120, 'Pemilik Workspace') || 'Pemilik Workspace';
   const safeMemberName = clampStr(params.memberName || '', 120, '');
-  const strictEmailMatch = params.strictEmailMatch !== false;
+  // Default to high-entropy 1-click token (false) unless owner explicitly requests strict email lock
+  const strictEmailMatch = params.strictEmailMatch === true;
   const expiresAtDate = new Date(Date.now() + INVITE_TTL_MS);
 
   const payload = {
@@ -362,16 +408,35 @@ export async function acceptWorkspaceInvite(
   const memberGateRef = doc(db, 'workspaces', membership.workspaceId, 'members', user.uid);
 
   let createdTs = membershipCreatedAtCache.get(membership.id);
-  if (!createdTs) {
-    try {
-      const snap = await getDoc(membershipRef);
-      if (snap.exists() && snap.data()?.createdAt instanceof Timestamp) {
-        createdTs = snap.data()?.createdAt as Timestamp;
-        membershipCreatedAtCache.set(membership.id, createdTs);
-      }
-    } catch (err) {
-      handleFirestoreError(err, OperationType.GET, membershipPath);
+  try {
+    const snap = await getDoc(membershipRef);
+    if (!snap.exists()) {
+      throw new Error('Undangan tidak ditemukan atau sudah dicabut oleh pemilik workspace.');
     }
+    const raw = snap.data();
+    if (raw?.status === 'active' && raw?.memberUid === user.uid) {
+      // Already accepted by this exact user — treat as idempotent success
+      return;
+    }
+    if (raw?.status === 'active') {
+      throw new Error(
+        'Link undangan ini sudah pernah dipakai oleh akun lain. Minta pemilik klik "Link Baru" di Mode Tim.'
+      );
+    }
+    if (raw?.status === 'revoked') {
+      throw new Error('Undangan ini sudah dicabut oleh pemilik workspace.');
+    }
+    if (raw?.createdAt instanceof Timestamp) {
+      createdTs = raw.createdAt as Timestamp;
+      membershipCreatedAtCache.set(membership.id, createdTs);
+    }
+  } catch (err) {
+    if (err instanceof Error && !err.message.includes('permission-denied') && !err.message.includes('Missing or insufficient')) {
+      throw err;
+    }
+    throw new Error(
+      `Akses undangan ditolak untuk akun ${user.email || 'ini'}. Pastikan Anda login memakai akun Google yang diundang (${membership.memberEmail}), atau minta pemilik membuat "Link Baru".`
+    );
   }
 
   if (!createdTs) {
@@ -389,7 +454,7 @@ export async function acceptWorkspaceInvite(
     normalizeEmail(user.email) !== normalizeEmail(membership.memberEmail)
   ) {
     throw new Error(
-      `Undangan ini dikunci khusus untuk akun Google ${membership.memberEmail}. Silakan login memakai email tersebut.`
+      `Undangan ini dikunci khusus untuk akun Google ${membership.memberEmail}. Saat ini Anda login sebagai ${user.email || 'akun lain'} — silakan klik "Ganti Akun Google".`
     );
   }
 
@@ -400,20 +465,39 @@ export async function acceptWorkspaceInvite(
     'Asisten'
   );
 
+  // Check whether a stale /members/{uid} doc already exists so we update cleanly instead of colliding with createdAt immutability
+  let existingMemberExists = false;
+  try {
+    const existingMemberSnap = await getDoc(memberGateRef);
+    existingMemberExists = existingMemberSnap.exists();
+  } catch {
+    existingMemberExists = false;
+  }
+
   const batch = writeBatch(db);
 
-  // 1. Atomically create the Master Gate member document under /workspaces/{ownerId}/members/{uid}
-  batch.set(memberGateRef, {
-    uid: user.uid,
-    workspaceId: membership.workspaceId,
-    ownerId: membership.workspaceId,
-    membershipId: membership.id,
-    email: cleanEmail,
-    displayName: cleanDisplayName,
-    role: membership.role,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
+  // 1. Atomically create or update the Master Gate member document under /workspaces/{ownerId}/members/{uid}
+  if (existingMemberExists) {
+    batch.update(memberGateRef, {
+      membershipId: membership.id,
+      email: cleanEmail,
+      displayName: cleanDisplayName,
+      role: membership.role,
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    batch.set(memberGateRef, {
+      uid: user.uid,
+      workspaceId: membership.workspaceId,
+      ownerId: membership.workspaceId,
+      membershipId: membership.id,
+      email: cleanEmail,
+      displayName: cleanDisplayName,
+      role: membership.role,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
 
   // 2. Atomically transition invite from pending -> active with memberUid bound
   batch.update(membershipRef, {
@@ -426,6 +510,14 @@ export async function acceptWorkspaceInvite(
   try {
     await batch.commit();
   } catch (err) {
+    const raw = err instanceof Error ? err.message : String(err ?? '');
+    if (raw.includes('permission-denied') || raw.includes('Missing or insufficient permissions')) {
+      throw new Error(
+        membership.strictEmailMatch
+          ? `Gagal bergabung: link ini terkunci untuk email ${membership.memberEmail} atau sesi Google Anda perlu disegarkan. Klik "Ganti Akun Google" atau minta pemilik klik "Link Baru".`
+          : 'Gagal menerima undangan (izin Firestore ditolak). Silakan klik "Ganti Akun Google" untuk menyegarkan sesi, atau minta pemilik klik "Link Baru".'
+      );
+    }
     handleFirestoreError(err, OperationType.WRITE, membershipPath);
   }
 }

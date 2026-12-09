@@ -71,11 +71,11 @@ import {
 import { auth } from './lib/firebase';
 import {
   acceptWorkspaceInvite,
-  fetchPendingInviteById,
   inviteTeamMember,
   isInviteExpired,
   isValidInviteTokenId,
   leaveSharedWorkspace,
+  lookupWorkspaceInviteById,
   revokeTeamMemberAccess,
   saveWorkspaceDisplayName,
   subscribeIncomingTeamMemberships,
@@ -206,15 +206,30 @@ export default function App() {
   const [ownedMembers, setOwnedMembers] = useState<WorkspaceMembership[]>([]);
   const [incomingMemberships, setIncomingMemberships] = useState<WorkspaceMembership[]>([]);
   const [urlPendingInvite, setUrlPendingInvite] = useState<WorkspaceMembership | null>(null);
+  const [inviteResolveError, setInviteResolveError] = useState<string | null>(null);
   const [pendingInviteTokenId, setPendingInviteTokenId] = useState<string | null>(() => {
     try {
       const fromUrl = new URLSearchParams(window.location.search).get('invite')?.trim() || '';
       if (isValidInviteTokenId(fromUrl)) {
         window.sessionStorage.setItem('marketeam_pending_invite_id', fromUrl);
+        window.localStorage.setItem(
+          'marketeam_pending_invite_backup_v1',
+          JSON.stringify({ id: fromUrl, savedAt: Date.now() })
+        );
         return fromUrl;
       }
       const fromSession = window.sessionStorage.getItem('marketeam_pending_invite_id')?.trim() || '';
-      return isValidInviteTokenId(fromSession) ? fromSession : null;
+      if (isValidInviteTokenId(fromSession)) return fromSession;
+      const rawBackup = window.localStorage.getItem('marketeam_pending_invite_backup_v1');
+      if (rawBackup) {
+        const parsed = JSON.parse(rawBackup) as { id?: string; savedAt?: number };
+        const ageMs = Date.now() - Number(parsed?.savedAt || 0);
+        if (parsed?.id && isValidInviteTokenId(parsed.id) && ageMs >= 0 && ageMs < 2 * 60 * 60 * 1000) {
+          return parsed.id;
+        }
+        window.localStorage.removeItem('marketeam_pending_invite_backup_v1');
+      }
+      return null;
     } catch {
       return null;
     }
@@ -224,11 +239,30 @@ export default function App() {
       const fromUrl = new URLSearchParams(window.location.search).get('workspace')?.trim() || '';
       if (/^[a-zA-Z0-9_-]{8,128}$/.test(fromUrl)) {
         window.sessionStorage.setItem('marketeam_pending_workspace_id', fromUrl);
+        window.localStorage.setItem(
+          'marketeam_pending_workspace_backup_v1',
+          JSON.stringify({ id: fromUrl, savedAt: Date.now() })
+        );
         return fromUrl;
       }
       const fromSession =
         window.sessionStorage.getItem('marketeam_pending_workspace_id')?.trim() || '';
-      return /^[a-zA-Z0-9_-]{8,128}$/.test(fromSession) ? fromSession : null;
+      if (/^[a-zA-Z0-9_-]{8,128}$/.test(fromSession)) return fromSession;
+      const rawBackup = window.localStorage.getItem('marketeam_pending_workspace_backup_v1');
+      if (rawBackup) {
+        const parsed = JSON.parse(rawBackup) as { id?: string; savedAt?: number };
+        const ageMs = Date.now() - Number(parsed?.savedAt || 0);
+        if (
+          parsed?.id &&
+          /^[a-zA-Z0-9_-]{8,128}$/.test(parsed.id) &&
+          ageMs >= 0 &&
+          ageMs < 2 * 60 * 60 * 1000
+        ) {
+          return parsed.id;
+        }
+        window.localStorage.removeItem('marketeam_pending_workspace_backup_v1');
+      }
+      return null;
     } catch {
       return null;
     }
@@ -596,25 +630,92 @@ export default function App() {
       return;
     }
     let cancelled = false;
-    void fetchPendingInviteById(pendingInviteTokenId).then((invite) => {
+    const clearPendingInviteStorage = () => {
+      setPendingInviteTokenId(null);
+      try {
+        window.sessionStorage.removeItem('marketeam_pending_invite_id');
+        window.localStorage.removeItem('marketeam_pending_invite_backup_v1');
+        if (window.location.search.includes('invite=')) {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('invite');
+          const cleanSearch = url.searchParams.toString();
+          window.history.replaceState(
+            {},
+            '',
+            `${url.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${url.hash}`
+          );
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    void lookupWorkspaceInviteById(pendingInviteTokenId, cloudUser.uid).then((lookup) => {
       if (cancelled) return;
-      if (invite && invite.ownerId !== cloudUser.uid) {
-        setUrlPendingInvite(invite);
+      if (lookup.status === 'pending') {
+        if (lookup.invite.ownerId === cloudUser.uid) {
+          setUrlPendingInvite(null);
+          clearPendingInviteStorage();
+          return;
+        }
+        setInviteResolveError(null);
+        setUrlPendingInvite(lookup.invite);
         setTeamModalOpen(true);
-      } else {
+        return;
+      }
+
+      if (lookup.status === 'already_active_self') {
         setUrlPendingInvite(null);
-        setPendingInviteTokenId(null);
+        setInviteResolveError(null);
+        setExplicitOwnWorkspace(false);
+        setActiveWorkspaceId(lookup.invite.workspaceId);
         try {
-          window.sessionStorage.removeItem('marketeam_pending_invite_id');
+          window.localStorage.removeItem(`marketeam_explicit_own_ws_v1_${cloudUser.uid}`);
+          window.localStorage.setItem(
+            `marketeam_active_workspace_v1_${cloudUser.uid}`,
+            lookup.invite.workspaceId
+          );
         } catch {
           // ignore
         }
+        clearPendingInviteStorage();
+        notify(`Anda sudah tergabung! Membuka Workspace "${lookup.invite.workspaceName}".`);
+        return;
+      }
+
+      setUrlPendingInvite(null);
+      clearPendingInviteStorage();
+
+      const loggedInEmail = cloudIdentity.email || 'akun ini';
+      if (lookup.status === 'permission_denied') {
+        setInviteResolveError(
+          `Link undangan ditolak untuk akun ${loggedInEmail}. Kemungkinan link dikunci khusus untuk email Google lain yang didaftarkan pemilik, atau sesi Google Anda perlu disegarkan. Klik "Ganti Akun Google" di bawah atau minta pemilik klik "Link Baru".`
+        );
+        setTeamModalOpen(true);
+      } else if (lookup.status === 'expired') {
+        setInviteResolveError(
+          'Link undangan ini sudah kedaluwarsa (melebihi 30 hari). Minta pemilik workspace menekan tombol "Link Baru" di Mode Tim.'
+        );
+        setTeamModalOpen(true);
+      } else if (lookup.status === 'already_active_other') {
+        setInviteResolveError(
+          'Link undangan ini sudah pernah dipakai oleh akun lain. Minta pemilik workspace membuat undangan baru untuk email Anda.'
+        );
+        setTeamModalOpen(true);
+      } else if (lookup.status === 'revoked') {
+        setInviteResolveError('Undangan ini sudah dicabut oleh pemilik workspace.');
+        setTeamModalOpen(true);
+      } else if (lookup.status === 'not_found') {
+        setInviteResolveError(
+          'Link undangan tidak ditemukan — kemungkinan pemilik sudah membuat "Link Baru" / "Undang Ulang" sehingga link lama otomatis tidak berlaku. Minta link terbaru dari pemilik.'
+        );
+        setTeamModalOpen(true);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [cloudUser?.uid, cloudIdentity.isVerified, pendingInviteTokenId]);
+  }, [cloudUser?.uid, cloudIdentity.isVerified, cloudIdentity.email, pendingInviteTokenId]);
 
   // Resolve direct /?workspace=<ownerId> link for already-active team members
   useEffect(() => {
@@ -624,6 +725,7 @@ export default function App() {
       setPendingWorkspaceId(null);
       try {
         window.sessionStorage.removeItem('marketeam_pending_workspace_id');
+        window.localStorage.removeItem('marketeam_pending_workspace_backup_v1');
         if (window.location.search.includes('workspace=')) {
           const url = new URL(window.location.href);
           url.searchParams.delete('workspace');
@@ -1768,7 +1870,7 @@ export default function App() {
       memberEmail: params.memberEmail,
       memberName: params.memberName,
       role: params.role,
-      strictEmailMatch: params.strictEmailMatch !== false,
+      strictEmailMatch: params.strictEmailMatch === true,
       existingMembers: ownedMembers,
     });
     notify(
@@ -1794,7 +1896,8 @@ export default function App() {
       memberEmail: membership.memberEmail,
       memberName: membership.memberName,
       role: membership.role,
-      strictEmailMatch: membership.strictEmailMatch !== false,
+      // Re-issued link uses flexible 1-click token so assistants are never blocked by secondary Gmail/JWT quirks
+      strictEmailMatch: false,
       existingMembers: ownedMembers.filter((m) => m.id !== membership.id),
     });
     notify(
@@ -1827,9 +1930,11 @@ export default function App() {
       displayName: cloudIdentity.displayName,
     });
     setUrlPendingInvite(null);
+    setInviteResolveError(null);
     setPendingInviteTokenId(null);
     try {
       window.sessionStorage.removeItem('marketeam_pending_invite_id');
+      window.localStorage.removeItem('marketeam_pending_invite_backup_v1');
       if (window.location.search.includes('invite=')) {
         const cleanUrl = `${window.location.pathname}${window.location.hash}`;
         window.history.replaceState({}, '', cleanUrl);
@@ -1870,6 +1975,43 @@ export default function App() {
       throw new Error('Silakan masuk dengan akun Google terlebih dahulu.');
     }
     const trimmed = rawInput.trim();
+
+    // Support direct ?workspace=<ownerId> links pasted into the join box
+    const wsMatch = trimmed.match(/[?&]workspace=([a-zA-Z0-9_-]{8,128})/);
+    if (wsMatch) {
+      const targetWsId = wsMatch[1];
+      const activeMatch = mergedIncomingMemberships.find(
+        (m) => m.workspaceId === targetWsId && m.status === 'active'
+      );
+      if (activeMatch) {
+        setExplicitOwnWorkspace(false);
+        setActiveWorkspaceId(activeMatch.workspaceId);
+        try {
+          window.localStorage.removeItem(`marketeam_explicit_own_ws_v1_${cloudUser.uid}`);
+          window.localStorage.setItem(
+            `marketeam_active_workspace_v1_${cloudUser.uid}`,
+            activeMatch.workspaceId
+          );
+        } catch {
+          // ignore
+        }
+        setInviteResolveError(null);
+        setTeamModalOpen(false);
+        notify(`Terhubung langsung ke Workspace "${activeMatch.workspaceName}"!`);
+        return;
+      }
+      const pendingMatch = mergedIncomingMemberships.find(
+        (m) => m.workspaceId === targetWsId && m.status === 'pending' && !isInviteExpired(m)
+      );
+      if (pendingMatch) {
+        await handleAcceptWorkspaceInvite(pendingMatch);
+        return;
+      }
+      throw new Error(
+        `Akun ${cloudIdentity.email} belum terdaftar aktif di workspace pada link tersebut. Minta pemilik mengirim link undangan (inv_...) terbaru atau pastikan login memakai email yang diundang.`
+      );
+    }
+
     let extractedId = trimmed;
     const match = trimmed.match(/inv_[a-zA-Z0-9]{20,64}/);
     if (match) {
@@ -1877,19 +2019,70 @@ export default function App() {
     }
     if (!isValidInviteTokenId(extractedId)) {
       throw new Error(
-        'Format link/kode undangan tidak valid. Minta pemilik klik "Salin Link WA" di Mode Tim lalu tempel link atau kode inv_... di sini.'
+        'Format link/kode undangan tidak valid. Minta pemilik klik "Salin Link" di Mode Tim lalu tempel link (?invite=inv_...) di sini.'
       );
     }
-    const invite = await fetchPendingInviteById(extractedId);
-    if (!invite) {
+
+    const lookup = await lookupWorkspaceInviteById(extractedId, cloudUser.uid);
+
+    if (lookup.status === 'already_active_self') {
+      setExplicitOwnWorkspace(false);
+      setActiveWorkspaceId(lookup.invite.workspaceId);
+      try {
+        window.localStorage.removeItem(`marketeam_explicit_own_ws_v1_${cloudUser.uid}`);
+        window.localStorage.setItem(
+          `marketeam_active_workspace_v1_${cloudUser.uid}`,
+          lookup.invite.workspaceId
+        );
+      } catch {
+        // ignore
+      }
+      setInviteResolveError(null);
+      setTeamModalOpen(false);
+      notify(`Anda sudah tergabung! Membuka Workspace "${lookup.invite.workspaceName}".`);
+      return;
+    }
+
+    if (lookup.status === 'permission_denied') {
       throw new Error(
-        'Undangan tidak ditemukan, sudah pernah dipakai, atau sudah dicabut oleh pemilik workspace.'
+        `Akses undangan ditolak untuk akun ${cloudIdentity.email}. Link ini kemungkinan dikunci khusus untuk email Google lain yang didaftarkan pemilik, atau sesi Google Anda perlu disegarkan. Klik "Ganti Akun Google" di bawah atau minta pemilik klik "Link Baru".`
       );
     }
-    if (invite.ownerId === cloudUser.uid) {
+
+    if (lookup.status === 'expired') {
+      throw new Error(
+        'Link undangan ini sudah kedaluwarsa (melebihi 30 hari). Minta pemilik klik "Link Baru" di Mode Tim.'
+      );
+    }
+
+    if (lookup.status === 'already_active_other') {
+      throw new Error(
+        'Link undangan ini sudah pernah dipakai oleh akun Google lain. Minta pemilik klik "Link Baru" atau "+ Undang Anggota" di Mode Tim.'
+      );
+    }
+
+    if (lookup.status === 'revoked') {
+      throw new Error('Undangan ini sudah dicabut oleh pemilik workspace.');
+    }
+
+    if (lookup.status !== 'pending') {
+      const existingPending = mergedIncomingMemberships.find(
+        (m) => m.status === 'pending' && !isInviteExpired(m)
+      );
+      if (existingPending) {
+        await handleAcceptWorkspaceInvite(existingPending);
+        return;
+      }
+      throw new Error(
+        'Link undangan lama ini sudah tidak berlaku (kemungkinan pemilik sudah menekan "Link Baru" / "Undang Ulang" atau mencabutnya). Minta pemilik menyalin link terbaru dari tombol "Salin Link".'
+      );
+    }
+
+    if (lookup.invite.ownerId === cloudUser.uid) {
       throw new Error('Link undangan ini milik Workspace Anda sendiri.');
     }
-    await handleAcceptWorkspaceInvite(invite);
+
+    await handleAcceptWorkspaceInvite(lookup.invite);
   }
 
   async function handleLeaveSharedWorkspace(membership: WorkspaceMembership) {
@@ -2444,7 +2637,9 @@ export default function App() {
           isPureTeamAssistant={isPureTeamAssistant}
           ownedMembers={ownedMembers}
           incomingMemberships={mergedIncomingMemberships}
+          initialError={inviteResolveError}
           onRefreshAuth={() => void handleCloudSignIn(true)}
+          onSwitchGoogleAccount={() => void handleCloudSignIn(true)}
           onSaveWorkspaceName={handleSaveStudioWorkspaceName}
           onInviteMember={handleInviteTeamMember}
           onResendInvite={handleResendTeamInvite}
@@ -2484,7 +2679,10 @@ export default function App() {
           }}
           onLeaveWorkspace={handleLeaveSharedWorkspace}
           onNotify={notify}
-          onClose={() => setTeamModalOpen(false)}
+          onClose={() => {
+            setInviteResolveError(null);
+            setTeamModalOpen(false);
+          }}
         />
       )}
 

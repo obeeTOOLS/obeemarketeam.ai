@@ -37,6 +37,7 @@ interface TeamWorkspaceModalProps {
   isPureTeamAssistant?: boolean;
   ownedMembers: WorkspaceMembership[];
   incomingMemberships: WorkspaceMembership[];
+  initialError?: string | null;
   onSaveWorkspaceName: (name: string) => Promise<void>;
   onInviteMember: (params: {
     memberEmail: string;
@@ -52,6 +53,7 @@ interface TeamWorkspaceModalProps {
   onSwitchWorkspace: (workspaceId: string) => void;
   onLeaveWorkspace: (membership: WorkspaceMembership) => Promise<void>;
   onRefreshAuth?: () => void;
+  onSwitchGoogleAccount?: () => void;
   onNotify: (message: string) => void;
   onClose: () => void;
 }
@@ -64,6 +66,7 @@ export function TeamWorkspaceModal({
   isPureTeamAssistant = false,
   ownedMembers,
   incomingMemberships,
+  initialError = null,
   onSaveWorkspaceName,
   onInviteMember,
   onResendInvite,
@@ -74,6 +77,7 @@ export function TeamWorkspaceModal({
   onSwitchWorkspace,
   onLeaveWorkspace,
   onRefreshAuth,
+  onSwitchGoogleAccount,
   onNotify,
   onClose,
 }: TeamWorkspaceModalProps) {
@@ -83,14 +87,20 @@ export function TeamWorkspaceModal({
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteName, setInviteName] = useState('');
   const [inviteRole, setInviteRole] = useState<TeamRole>('editor');
-  const [inviteStrictEmail, setInviteStrictEmail] = useState(true);
+  const [inviteStrictEmail, setInviteStrictEmail] = useState(false);
   const [isInviting, setIsInviting] = useState(false);
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [isJoiningByCode, setIsJoiningByCode] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError);
   const [copiedInviteMsg, setCopiedInviteMsg] = useState(false);
   const [copiedActionKey, setCopiedActionKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialError) {
+      setError(initialError);
+    }
+  }, [initialError]);
 
   useEffect(() => {
     setStudioNameDraft(ownWorkspaceName);
@@ -305,8 +315,21 @@ export function TeamWorkspaceModal({
         </div>
 
         {error && (
-          <div className="px-5 py-2.5 bg-[#FEF2F0] border-b border-[#DF5B42]/30 text-xs font-medium text-[#DF5B42] shrink-0">
-            {error}
+          <div className="px-5 py-3 bg-[#FEF2F0] border-b border-[#DF5B42]/30 text-xs font-medium text-[#B91C1C] shrink-0 flex flex-wrap items-center justify-between gap-2.5 leading-relaxed">
+            <span className="flex-1 min-w-[200px]">{error}</span>
+            {(onSwitchGoogleAccount || onRefreshAuth) &&
+              /email|google|ditolak|sesi/i.test(error) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    (onSwitchGoogleAccount ?? onRefreshAuth)?.();
+                  }}
+                  className="h-8 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg whitespace-nowrap shrink-0"
+                >
+                  Ganti Akun Google
+                </button>
+              )}
           </div>
         )}
 
@@ -561,7 +584,7 @@ export function TeamWorkspaceModal({
                   type="text"
                   value={joinCodeInput}
                   onChange={(e) => setJoinCodeInput(e.target.value)}
-                  placeholder="Punya link atau kode undangan (inv_...)? Tempel di sini..."
+                  placeholder="Tempel link undangan (?invite=inv_...) atau link akses (?workspace=...) di sini..."
                   className="flex-1 h-9 px-3 text-xs text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
                 />
                 <button
@@ -709,7 +732,7 @@ export function TeamWorkspaceModal({
                   className="w-3.5 h-3.5 accent-[#1A7A62] rounded"
                 />
                 <span>
-                  <strong>Kunci ketat ke email Google tujuan</strong> (direkomendasikan · link undangan aktif 30 hari sebelum diterima; setelah gabung, akses aktif tanpa batas tanggal)
+                  <strong>Kunci ketat hanya ke email Google di atas</strong> (opsional — biarkan tidak dicentang agar link 1-klik tetap lancar di HP yang memiliki banyak akun Gmail)
                 </span>
               </label>
 
