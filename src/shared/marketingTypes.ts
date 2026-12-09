@@ -1062,6 +1062,9 @@ export interface CarouselSlideDraft {
   overlayOpacity?: number;
   textTone?: VisualTextTone;
   fontScale?: CarouselFontScale;
+  preservedSavedImageUrl?: string;
+  renderedImageUrl?: string;
+  renderedHash?: string;
 }
 
 export type CarouselSubtitleMode = 'research' | 'practitioner';

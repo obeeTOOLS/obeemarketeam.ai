@@ -1410,7 +1410,10 @@ export function loadImageElementCached(src?: string): Promise<HTMLImageElement |
       img.crossOrigin = 'anonymous';
     }
     img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
+    img.onerror = () => {
+      genericImageCache.delete(src);
+      resolve(null);
+    };
     img.src = src;
   });
   genericImageCache.set(src, promise);

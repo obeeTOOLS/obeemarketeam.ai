@@ -149,6 +149,13 @@ function sanitizeVisualDraftForCloud(
       }
       if (slide?.textTone) slideClean.textTone = clampString(slide.textTone, 24);
       if (slide?.fontScale) slideClean.fontScale = clampString(slide.fontScale, 16);
+      const safePreserved = sanitizeSyncImageUrl(slide?.preservedSavedImageUrl);
+      if (safePreserved) slideClean.preservedSavedImageUrl = safePreserved;
+      const safeRenderedUrl = sanitizeSyncImageUrl(slide?.renderedImageUrl);
+      if (safeRenderedUrl) slideClean.renderedImageUrl = safeRenderedUrl;
+      if (typeof slide?.renderedHash === 'string' && slide.renderedHash.trim()) {
+        slideClean.renderedHash = clampString(slide.renderedHash.trim(), 48);
+      }
       return slideClean;
     });
     if (cleanSlides.length > 0) {

@@ -492,7 +492,7 @@ export function createApiApp(): Express {
   });
   const mediaRateLimiter = createSlidingWindowRateLimiter({
     windowMs: 60_000,
-    maxRequests: 30,
+    maxRequests: 60,
     keyPrefix: 'media',
     message: 'Batas unggahan media per menit tercapai.',
   });

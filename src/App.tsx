@@ -1492,14 +1492,30 @@ export default function App() {
 
   function handleUpdateQueueItem(updated: ContentQueueItem) {
     if (!guardCanEdit(false)) return;
+    const prevItem = queueItemsRef.current.find((it) => it.id === updated.id);
+    const shouldFlushImmediately =
+      updated.visualDraft?.savedAt !== prevItem?.visualDraft?.savedAt ||
+      updated.imageUrl !== prevItem?.imageUrl ||
+      (updated.carouselImageUrls?.join('|') ?? '') !==
+        (prevItem?.carouselImageUrls?.join('|') ?? '');
+
     setQueueItems((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
     if (cloudUser && cloudIdentity.isVerified && effectiveWorkspaceId) {
       const targetWs = effectiveWorkspaceId;
-      scheduleDebouncedCloudWrite(
-        `queue:${updated.id}`,
-        () => upsertCloudQueueItem(targetWs, updated),
-        450
-      );
+      if (shouldFlushImmediately) {
+        const pending = debouncedTimersRef.current.get(`queue:${updated.id}`);
+        if (pending) {
+          window.clearTimeout(pending.timerId);
+          debouncedTimersRef.current.delete(`queue:${updated.id}`);
+        }
+        runImmediateCloudWrite((wsId) => upsertCloudQueueItem(wsId, updated));
+      } else {
+        scheduleDebouncedCloudWrite(
+          `queue:${updated.id}`,
+          () => upsertCloudQueueItem(targetWs, updated),
+          450
+        );
+      }
     }
   }
 

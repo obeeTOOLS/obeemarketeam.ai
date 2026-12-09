@@ -118,6 +118,137 @@ function resolveDefaultVisualMode(item: ContentQueueItem): 'studio' | 'carousel'
   return 'studio';
 }
 
+function fastHashString(input: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return `${(h >>> 0).toString(16)}_${input.length}`;
+}
+
+function computeCarouselSlideRenderHash(params: {
+  slide: CarouselSlideDraft;
+  slideIndex: number;
+  totalSlides: number;
+  aspectRatio: ImageAspectRatio;
+  theme: VisualCardTheme;
+  layoutStyle: VisualLayoutStyle;
+  fontStyle: VisualFontStyle;
+  brandName: string;
+  brandVisual: ReturnType<typeof getBrandVisualIdentity>;
+}): string {
+  const { slide, brandVisual } = params;
+  const payload = JSON.stringify({
+    idx: params.slideIndex,
+    total: params.totalSlides,
+    ratio: params.aspectRatio,
+    theme: params.theme,
+    layout: params.layoutStyle,
+    font: params.fontStyle,
+    brand: params.brandName,
+    pc: brandVisual.primaryColor,
+    sc: brandVisual.secondaryColor,
+    ac: brandVisual.accentColor,
+    tc: brandVisual.textColor,
+    wm: brandVisual.watermarkHandle || '',
+    logo: brandVisual.logoDataUrl ? fastHashString(brandVisual.logoDataUrl) : '',
+    role: slide.role,
+    kicker: slide.kicker,
+    headline: slide.headline,
+    body: slide.body,
+    photo: slide.photoDataUrl ? fastHashString(slide.photoDataUrl) : '',
+    photo2: slide.secondaryPhotoDataUrl ? fastHashString(slide.secondaryPhotoDataUrl) : '',
+    speaker: slide.speakerName || '',
+    credit: slide.photoCredit || '',
+    pLayout: slide.photoLayout || '',
+    pFocus: slide.photoFocusY ?? '',
+    tPos: slide.textPosition || '',
+    tAlign: slide.textAlign || '',
+    sBg: slide.slideBgTone || '',
+    oTone: slide.overlayTone || '',
+    oCustom: slide.overlayCustomColor || '',
+    oInt: slide.overlayIntensity || '',
+    oOp: slide.overlayOpacity ?? '',
+    tTone: slide.textTone || '',
+    fScale: slide.fontScale || '',
+    preserved: slide.preservedSavedImageUrl ? fastHashString(slide.preservedSavedImageUrl) : '',
+  });
+  return fastHashString(payload);
+}
+
+function backfillSavedRenderHashes(
+  draft: QueueVisualDraft,
+  item: ContentQueueItem,
+  activeBrand: BrandBrain,
+  brandVisual: ReturnType<typeof getBrandVisualIdentity>
+): QueueVisualDraft {
+  const slides = draft.carousel?.slides;
+  const savedUrls = item.carouselImageUrls;
+  if (
+    !slides ||
+    slides.length < 3 ||
+    !Array.isArray(savedUrls) ||
+    savedUrls.length !== slides.length
+  ) {
+    return draft;
+  }
+  const ratio = draft.carousel?.aspectRatio || '4:5';
+  const draftTheme = draft.theme || 'brand-guideline';
+  const draftLayout = draft.layoutStyle || brandVisual.layoutStyle;
+  const draftFont = draft.fontStyle || brandVisual.fontStyle;
+  let mutated = false;
+  const nextSlides = slides.map((slide, idx) => {
+    if (slide.preservedSavedImageUrl) return slide;
+    if (slide.renderedHash && isSafeImageSrc(slide.renderedImageUrl)) return slide;
+    const savedUrl = savedUrls[idx];
+    if (!isSafeImageSrc(savedUrl)) return slide;
+    mutated = true;
+    return {
+      ...slide,
+      renderedImageUrl: savedUrl,
+      renderedHash: computeCarouselSlideRenderHash({
+        slide,
+        slideIndex: idx,
+        totalSlides: slides.length,
+        aspectRatio: ratio,
+        theme: draftTheme,
+        layoutStyle: draftLayout,
+        fontStyle: draftFont,
+        brandName: activeBrand.brandName,
+        brandVisual,
+      }),
+    };
+  });
+  if (!mutated) return draft;
+  return {
+    ...draft,
+    carousel: {
+      aspectRatio: ratio,
+      slides: nextSlides,
+    },
+  };
+}
+
+function buildBaselineCarouselSlides(
+  item: ContentQueueItem,
+  activeBrand: BrandBrain,
+  count: number
+): CarouselSlideDraft[] {
+  const baseSlides = buildCarouselSlidesFromItem(item, activeBrand, count);
+  const savedUrls =
+    Array.isArray(item.carouselImageUrls) && item.carouselImageUrls.length > 1
+      ? item.carouselImageUrls
+      : null;
+  if (!savedUrls) return baseSlides;
+  return baseSlides.map((slide, idx) => {
+    const savedUrl = savedUrls[idx];
+    return isSafeImageSrc(savedUrl)
+      ? { ...slide, preservedSavedImageUrl: savedUrl }
+      : slide;
+  });
+}
+
 export function QueueVisualStudio({
   activeBrand,
   item,
@@ -193,11 +324,13 @@ export function QueueVisualStudio({
       '4:5'
   );
   const [carouselSlideCount, setCarouselSlideCount] = useState<number>(initialCarouselCount);
-  const [carouselSlides, setCarouselSlides] = useState<CarouselSlideDraft[]>(() =>
-    initialDraft?.carousel?.slides && initialDraft.carousel.slides.length >= 3
-      ? initialDraft.carousel.slides
-      : buildCarouselSlidesFromItem(item, activeBrand, initialCarouselCount)
-  );
+  const [carouselSlides, setCarouselSlides] = useState<CarouselSlideDraft[]>(() => {
+    if (initialDraft?.carousel?.slides && initialDraft.carousel.slides.length >= 3) {
+      const normalized = backfillSavedRenderHashes(initialDraft, item, activeBrand, brandVisual);
+      return normalized.carousel?.slides ?? initialDraft.carousel.slides;
+    }
+    return buildBaselineCarouselSlides(item, activeBrand, initialCarouselCount);
+  });
   const [activeSlideIndex, setActiveSlideIndex] = useState<number>(0);
   const [carouselPreviewUrls, setCarouselPreviewUrls] = useState<string[]>([]);
   const [carouselUploadProgress, setCarouselUploadProgress] = useState<{
@@ -300,9 +433,11 @@ export function QueueVisualStudio({
       setBgTextTone(draft.single.bgTextTone ?? 'auto');
     }
     if (draft.carousel && Array.isArray(draft.carousel.slides) && draft.carousel.slides.length >= 3) {
+      const normalizedDraft = backfillSavedRenderHashes(draft, item, activeBrand, brandVisual);
+      const nextSlides = normalizedDraft.carousel?.slides ?? draft.carousel.slides;
       setCarouselRatio(draft.carousel.aspectRatio || '4:5');
-      setCarouselSlideCount(draft.carousel.slides.length);
-      setCarouselSlides(draft.carousel.slides);
+      setCarouselSlideCount(nextSlides.length);
+      setCarouselSlides(nextSlides);
     }
     setActiveSlideIndex(0);
   }
@@ -395,7 +530,7 @@ export function QueueVisualStudio({
           : '4:5'
       );
       setCarouselSlideCount(nextCount);
-      setCarouselSlides(buildCarouselSlidesFromItem(item, activeBrand, nextCount));
+      setCarouselSlides(buildBaselineCarouselSlides(item, activeBrand, nextCount));
       setActiveSlideIndex(0);
       lastSavedAtRef.current = undefined;
     }
@@ -404,8 +539,27 @@ export function QueueVisualStudio({
     void loadLocalVisualDraft(item.id).then((localDraft) => {
       if (cancelled) return;
       const cloudTime = cloudDraft?.savedAt ? Date.parse(cloudDraft.savedAt) : 0;
+      const itemUpdatedTime = item.updatedAt ? Date.parse(item.updatedAt) : 0;
       const localTime = localDraft?.savedAt ? Date.parse(localDraft.savedAt) : 0;
-      if (localDraft && (!cloudDraft || localTime >= cloudTime)) {
+      const hasLegacySavedCarousel =
+        !cloudDraft &&
+        Array.isArray(item.carouselImageUrls) &&
+        item.carouselImageUrls.length > 1;
+      const localCarouselHasAssets = Boolean(
+        localDraft?.carousel?.slides?.some(
+          (s) => Boolean(s.photoDataUrl) || Boolean(s.preservedSavedImageUrl)
+        )
+      );
+      const shouldUseLocalDraft = Boolean(
+        localDraft &&
+          (cloudDraft
+            ? localTime >= cloudTime
+            : !hasLegacySavedCarousel ||
+              localCarouselHasAssets ||
+              localTime > itemUpdatedTime)
+      );
+
+      if (shouldUseLocalDraft && localDraft) {
         applyDraftToEditorState(localDraft);
         lastSavedAtRef.current = localDraft.savedAt;
         lastPersistedSignatureRef.current = JSON.stringify({
@@ -597,12 +751,25 @@ export function QueueVisualStudio({
     let cancelled = false;
     (async () => {
       const [loadedPhotos, loadedSecondaryPhotos] = await Promise.all([
-        Promise.all(carouselSlides.map((s) => loadImageElementCached(s.photoDataUrl))),
-        Promise.all(carouselSlides.map((s) => loadImageElementCached(s.secondaryPhotoDataUrl))),
+        Promise.all(
+          carouselSlides.map((s) =>
+            s.preservedSavedImageUrl ? Promise.resolve(null) : loadImageElementCached(s.photoDataUrl)
+          )
+        ),
+        Promise.all(
+          carouselSlides.map((s) =>
+            s.preservedSavedImageUrl
+              ? Promise.resolve(null)
+              : loadImageElementCached(s.secondaryPhotoDataUrl)
+          )
+        ),
       ]);
       if (cancelled) return;
       const offscreen = document.createElement('canvas');
       const previews = carouselSlides.map((slide, idx) => {
+        if (slide.preservedSavedImageUrl) {
+          return slide.preservedSavedImageUrl;
+        }
         renderCarouselSlideOnCanvas(offscreen, {
           activeBrand,
           aspectRatio: carouselRatio,
@@ -700,10 +867,52 @@ export function QueueVisualStudio({
   }
 
   async function handleDownloadCarouselSlide(slideIdx: number) {
+    const slide = carouselSlides[slideIdx];
+    const num = String(slideIdx + 1).padStart(2, '0');
+    const fileName = `carousel-${item.id}-slide-${num}.jpg`;
+
+    if (slide?.preservedSavedImageUrl) {
+      const src = slide.preservedSavedImageUrl;
+      try {
+        if (src.startsWith('data:')) {
+          const link = document.createElement('a');
+          link.download = fileName;
+          link.href = src;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          return;
+        }
+        const resp = await fetch(src);
+        if (resp.ok) {
+          const blob = await resp.blob();
+          const objUrl = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.download = fileName;
+          link.href = objUrl;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          window.setTimeout(() => URL.revokeObjectURL(objUrl), 2_000);
+          return;
+        }
+      } catch {
+        // Fallback to direct anchor download below
+      }
+      const fallbackLink = document.createElement('a');
+      fallbackLink.download = fileName;
+      fallbackLink.href = src;
+      fallbackLink.target = '_blank';
+      fallbackLink.rel = 'noreferrer';
+      document.body.appendChild(fallbackLink);
+      fallbackLink.click();
+      document.body.removeChild(fallbackLink);
+      return;
+    }
+
     const dataUrl = await renderCarouselSlideHighResAsync(slideIdx);
     const link = document.createElement('a');
-    const num = String(slideIdx + 1).padStart(2, '0');
-    link.download = `carousel-${item.id}-slide-${num}.jpg`;
+    link.download = fileName;
     link.href = dataUrl;
     document.body.appendChild(link);
     link.click();
@@ -739,29 +948,129 @@ export function QueueVisualStudio({
     return undefined;
   }
 
+  function getSlideCurrentHash(slide: CarouselSlideDraft, idx: number, total: number): string {
+    return computeCarouselSlideRenderHash({
+      slide,
+      slideIndex: idx,
+      totalSlides: total,
+      aspectRatio: carouselRatio,
+      theme,
+      layoutStyle,
+      fontStyle,
+      brandName: activeBrand.brandName,
+      brandVisual,
+    });
+  }
+
+  function isSlideUnchangedFromSaved(slide: CarouselSlideDraft, idx: number, total: number): boolean {
+    if (slide.preservedSavedImageUrl) {
+      return !slide.preservedSavedImageUrl.startsWith('data:');
+    }
+    if (!slide.renderedHash || !isSafeImageSrc(slide.renderedImageUrl)) {
+      return false;
+    }
+    return slide.renderedHash === getSlideCurrentHash(slide, idx, total);
+  }
+
+  const dirtyCarouselSlideCount = useMemo(() => {
+    const total = carouselSlides.length;
+    if (total === 0) return 0;
+    let dirty = 0;
+    for (let i = 0; i < total; i++) {
+      if (!isSlideUnchangedFromSaved(carouselSlides[i], i, total)) {
+        dirty += 1;
+      }
+    }
+    return dirty;
+  }, [carouselSlides, carouselRatio, theme, layoutStyle, fontStyle, activeBrand.brandName, brandVisual]);
+
   async function handleSaveCarouselToQueue() {
     if (carouselUploadProgress || carouselSlides.length === 0) return;
     setError(null);
-    setCarouselUploadProgress({ done: 0, total: carouselSlides.length });
-    const uploadedUrls: string[] = [];
+
+    const total = carouselSlides.length;
+    const uploadedUrls: string[] = new Array(total).fill('');
+    const resolvedPreservedByIdx = new Map<number, string>();
+    const dirtyIndices: number[] = [];
+    let reusedCount = 0;
     let storageWarning: string | undefined;
 
+    for (let i = 0; i < total; i++) {
+      const slide = carouselSlides[i];
+      if (slide.preservedSavedImageUrl && !slide.preservedSavedImageUrl.startsWith('data:')) {
+        uploadedUrls[i] = slide.preservedSavedImageUrl;
+        resolvedPreservedByIdx.set(i, slide.preservedSavedImageUrl);
+        reusedCount += 1;
+        continue;
+      }
+      if (
+        !slide.preservedSavedImageUrl &&
+        slide.renderedHash &&
+        isSafeImageSrc(slide.renderedImageUrl) &&
+        slide.renderedHash === getSlideCurrentHash(slide, i, total)
+      ) {
+        uploadedUrls[i] = slide.renderedImageUrl!;
+        reusedCount += 1;
+        continue;
+      }
+      dirtyIndices.push(i);
+    }
+
+    setCarouselUploadProgress({ done: 0, total: Math.max(1, dirtyIndices.length) });
+
     try {
-      // 1. Render and upload the final flattened slides first while local photos are already decoded
-      for (let i = 0; i < carouselSlides.length; i++) {
-        const dataUrl = await renderCarouselSlideHighResAsync(i);
-        const res = await uploadQueueVisualMedia({ dataUrl, aspectRatio: carouselRatio });
-        uploadedUrls.push(res.data.imageUrl);
-        if (res.data.storageWarning && !storageWarning) {
-          storageWarning = res.data.storageWarning;
-        }
-        setCarouselUploadProgress({ done: i + 1, total: carouselSlides.length });
+      // 1. Render & upload ONLY the slides that actually changed (up to 3 concurrent uploads for speed)
+      if (dirtyIndices.length > 0) {
+        let completed = 0;
+        const concurrency = Math.min(3, dirtyIndices.length);
+        let cursor = 0;
+
+        const worker = async () => {
+          while (cursor < dirtyIndices.length) {
+            const slideIdx = dirtyIndices[cursor++];
+            const slide = carouselSlides[slideIdx];
+            if (slide.preservedSavedImageUrl && slide.preservedSavedImageUrl.startsWith('data:')) {
+              const res = await uploadQueueVisualMedia({
+                dataUrl: slide.preservedSavedImageUrl,
+                aspectRatio: carouselRatio,
+              });
+              uploadedUrls[slideIdx] = res.data.imageUrl;
+              resolvedPreservedByIdx.set(slideIdx, res.data.imageUrl);
+              if (res.data.storageWarning && !storageWarning) {
+                storageWarning = res.data.storageWarning;
+              }
+            } else {
+              const dataUrl = await renderCarouselSlideHighResAsync(slideIdx);
+              const res = await uploadQueueVisualMedia({ dataUrl, aspectRatio: carouselRatio });
+              uploadedUrls[slideIdx] = res.data.imageUrl;
+              if (res.data.storageWarning && !storageWarning) {
+                storageWarning = res.data.storageWarning;
+              }
+            }
+            completed += 1;
+            setCarouselUploadProgress({ done: completed, total: dirtyIndices.length });
+          }
+        };
+
+        await Promise.all(Array.from({ length: concurrency }, () => worker()));
+      } else {
+        setCarouselUploadProgress({ done: 1, total: 1 });
       }
 
-      // 2. Host any raw data:image source photos once so the editable draft syncs cleanly across devices
+      // 2. Host any raw data:image source photos once (only for slides that still have raw data: URLs)
       const sourcePhotoCache = new Map<string, string>();
       const hostedSlides: CarouselSlideDraft[] = [];
-      for (const slide of carouselSlides) {
+      for (let i = 0; i < total; i++) {
+        const slide = carouselSlides[i];
+        const preservedUrl = resolvedPreservedByIdx.get(i);
+        if (preservedUrl) {
+          hostedSlides.push({
+            ...slide,
+            preservedSavedImageUrl: preservedUrl,
+            renderedImageUrl: preservedUrl,
+          });
+          continue;
+        }
         const hostedPhoto = await ensureHostedAssetUrl(
           slide.photoDataUrl,
           carouselRatio,
@@ -772,10 +1081,17 @@ export function QueueVisualStudio({
           carouselRatio,
           sourcePhotoCache
         );
-        hostedSlides.push({
+        const nextSlideBase: CarouselSlideDraft = {
           ...slide,
+          preservedSavedImageUrl: undefined,
           photoDataUrl: hostedPhoto ?? slide.photoDataUrl,
           secondaryPhotoDataUrl: hostedSecondary ?? slide.secondaryPhotoDataUrl,
+        };
+        const finalHash = getSlideCurrentHash(nextSlideBase, i, total);
+        hostedSlides.push({
+          ...nextSlideBase,
+          renderedImageUrl: uploadedUrls[i],
+          renderedHash: finalHash,
         });
       }
 
@@ -801,11 +1117,23 @@ export function QueueVisualStudio({
           onAttachVisual(coverUrl, carouselRatio, fullDraft);
         }
         setManualUrl(coverUrl);
-        onNotify(
-          storageWarning
-            ? `Carousel ${uploadedUrls.length} slide [${activeBrand.brandName}] tersimpan (draft desain tetap bisa diedit ulang), namun: ${storageWarning}`
-            : `Carousel ${uploadedUrls.length} slide [${activeBrand.brandName}] & seluruh draft desainnya berhasil disimpan ke Content Queue.`
-        );
+        if (storageWarning) {
+          onNotify(
+            `Carousel ${uploadedUrls.length} slide [${activeBrand.brandName}] tersimpan, namun: ${storageWarning}`
+          );
+        } else if (dirtyIndices.length === 0) {
+          onNotify(
+            `Semua ${uploadedUrls.length} slide sudah sesuai simpanan terakhir — tidak perlu unggah ulang.`
+          );
+        } else if (reusedCount > 0) {
+          onNotify(
+            `Cepat tersimpan! Hanya ${dirtyIndices.length} slide yang berubah diunggah ulang (${reusedCount} slide lain tetap memakai simpanan terakhir).`
+          );
+        } else {
+          onNotify(
+            `Carousel ${uploadedUrls.length} slide [${activeBrand.brandName}] & seluruh draft desainnya berhasil disimpan ke Content Queue.`
+          );
+        }
       }
     } catch (err) {
       setError(
@@ -839,6 +1167,7 @@ export function QueueVisualStudio({
         overlayOpacity: prev[idx]?.overlayOpacity,
         textTone: prev[idx]?.textTone,
         fontScale: prev[idx]?.fontScale,
+        preservedSavedImageUrl: prev[idx]?.preservedSavedImageUrl,
       }));
     });
     setActiveSlideIndex(0);
@@ -867,12 +1196,41 @@ export function QueueVisualStudio({
         | 'overlayOpacity'
         | 'textTone'
         | 'fontScale'
+        | 'preservedSavedImageUrl'
       >
     >
   ) {
     setCarouselSlides((prev) =>
-      prev.map((s, i) => (i === idx ? { ...s, ...patch } : s))
+      prev.map((s, i) => {
+        if (i !== idx) return s;
+        const nextPreserved =
+          'preservedSavedImageUrl' in patch ? patch.preservedSavedImageUrl : undefined;
+        return { ...s, ...patch, preservedSavedImageUrl: nextPreserved };
+      })
     );
+  }
+
+  async function handleReplaceSlideReadyImage(
+    slideIdx: number,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      setError('Ukuran satu file gambar slide maksimal 15 MB.');
+      return;
+    }
+    try {
+      setError(null);
+      const dataUrl = await resizePhotoFileToDataUrl(file, 1600, false);
+      handleUpdateCarouselSlide(slideIdx, { preservedSavedImageUrl: dataUrl });
+      onNotify(
+        `Gambar jadi Slide 0${slideIdx + 1} dipasang. Klik "Simpan Cover & Semua Slide ke Queue" untuk menyimpan ke antrean.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memuat gambar pengganti untuk slide.');
+    }
   }
 
   function handleApplyFontScaleToAllSlides(scale: CarouselFontScale) {
@@ -1010,6 +1368,7 @@ export function QueueVisualStudio({
           dataUrls[idx]
             ? {
                 ...slide,
+                preservedSavedImageUrl: undefined,
                 photoDataUrl: dataUrls[idx],
                 photoLayout: slide.photoLayout ?? 'split-top',
                 photoFocusY: slide.photoFocusY ?? 35,
@@ -1213,6 +1572,7 @@ export function QueueVisualStudio({
           };
           return {
             ...slide,
+            preservedSavedImageUrl: undefined,
             body: match.body.trim(),
           };
         })
@@ -1600,21 +1960,27 @@ export function QueueVisualStudio({
                     Draft desain (foto, layout &amp; warna) otomatis dimuat ke editor di bawah
                   </span>
                 ) : (
-                  <span className="text-[#B45309]">
-                    Slide ini disimpan sebelum fitur simpan draft aktif — klik Simpan Cover &amp; Semua Slide sekali lagi agar seluruh foto &amp; layout tersimpan permanen.
+                  <span className="text-[#1A7A62] font-semibold">
+                    Seluruh slide terakhir otomatis dimuat berjejer di bawah — cukup edit slide yang ingin diubah tanpa mengulang slide lain.
                   </span>
                 )}
               </div>
               <div className="flex items-center gap-2 overflow-x-auto pb-1">
                 {item.carouselImageUrls.map((url, idx) =>
                   isSafeImageSrc(url) ? (
-                    <a
+                    <button
                       key={`${url}-${idx}`}
-                      href={url}
-                      target="_blank"
-                      rel="noreferrer"
-                      title={`Buka Slide 0${idx + 1} tersimpan`}
-                      className="relative shrink-0 w-12 h-15 rounded border border-[#DDD4C7] overflow-hidden bg-[#FAF6F0] hover:border-[#1A7A62]"
+                      type="button"
+                      onClick={() => {
+                        setMode('carousel');
+                        setActiveSlideIndex(Math.min(idx, Math.max(0, carouselSlides.length - 1)));
+                      }}
+                      title={`Pilih & cek Slide 0${idx + 1} di editor bawah`}
+                      className={`relative shrink-0 w-12 h-15 rounded border overflow-hidden bg-[#FAF6F0] transition-colors ${
+                        mode === 'carousel' && activeSlideIndex === idx
+                          ? 'border-[#E87D1E] ring-2 ring-[#E87D1E]/30'
+                          : 'border-[#DDD4C7] hover:border-[#1A7A62]'
+                      }`}
                     >
                       <img
                         src={url}
@@ -1624,7 +1990,7 @@ export function QueueVisualStudio({
                       <span className="absolute bottom-0 inset-x-0 bg-black/65 text-white font-mono text-[9px] text-center leading-tight py-0.5">
                         0{idx + 1}
                       </span>
-                    </a>
+                    </button>
                   ) : null
                 )}
               </div>
@@ -2445,13 +2811,19 @@ export function QueueVisualStudio({
                         <span>
                           0{idx + 1} · {roleLabel}
                         </span>
-                        {slide.photoDataUrl && (
-                          <Camera className="w-3 h-3 text-[#1A7A62]" aria-label="Ada foto" />
+                        {slide.preservedSavedImageUrl ? (
+                          <Check className="w-3 h-3 text-[#1A7A62]" aria-label="Hasil simpan terakhir" />
+                        ) : (
+                          slide.photoDataUrl && (
+                            <Camera className="w-3 h-3 text-[#1A7A62]" aria-label="Ada foto" />
+                          )
                         )}
                       </span>
-                      {isSelected && (
+                      {isSelected ? (
                         <span className="text-[10px] font-bold text-[#E87D1E]">Edit</span>
-                      )}
+                      ) : slide.preservedSavedImageUrl ? (
+                        <span className="text-[9px] font-semibold text-[#1A7A62]">Tersimpan</span>
+                      ) : null}
                     </div>
                     {previewSrc ? (
                       <img
@@ -2473,7 +2845,7 @@ export function QueueVisualStudio({
             {selectedSlide && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
                 <div className="lg:col-span-7 p-3 sm:p-4 bg-white border border-[#E6DFD5] rounded-xl space-y-3">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="text-xs font-bold text-[#162A47]">
                       Edit Slide 0{safeIdx + 1} dari 0{carouselSlides.length} (
                       {selectedSlide.role === 'cover'
@@ -2483,17 +2855,82 @@ export function QueueVisualStudio({
                         : 'Slide Isi'}
                       )
                     </div>
-                    {selectedSlide.role === 'content' && carouselSlides.length > 3 && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteCarouselSlide(safeIdx)}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#DF5B42] hover:underline"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Hapus Slide</span>
-                      </button>
-                    )}
+                    <div className="flex items-center gap-2.5">
+                      {!selectedSlide.preservedSavedImageUrl &&
+                        isSafeImageSrc(item.carouselImageUrls?.[safeIdx]) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const savedUrl = item.carouselImageUrls?.[safeIdx];
+                              if (!savedUrl) return;
+                              handleUpdateCarouselSlide(safeIdx, {
+                                preservedSavedImageUrl: savedUrl,
+                              });
+                              onNotify(
+                                `Slide 0${safeIdx + 1} dikembalikan ke gambar hasil simpan terakhir.`
+                              );
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1A7A62] hover:underline"
+                          >
+                            <Undo2 className="w-3 h-3" />
+                            <span>Kembalikan Gambar Tersimpan</span>
+                          </button>
+                        )}
+                      {selectedSlide.role === 'content' && carouselSlides.length > 3 && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCarouselSlide(safeIdx)}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#DF5B42] hover:underline"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Hapus Slide</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
+
+                  {selectedSlide.preservedSavedImageUrl && (
+                    <div className="p-3 bg-[#EEF7F4] border border-[#1A7A62]/35 rounded-lg space-y-2.5">
+                      <div className="flex items-start gap-2">
+                        <ShieldCheck className="w-4 h-4 text-[#1A7A62] shrink-0 mt-0.5" />
+                        <div className="space-y-0.5">
+                          <div className="text-xs font-bold text-[#14634F]">
+                            Slide 0{safeIdx + 1} Memakai Hasil Simpan Terakhir (Aman Tidak Tertimpa)
+                          </div>
+                          <p className="text-[11px] text-[#334155] leading-relaxed">
+                            Foto &amp; desain slide ini tetap dipertahankan utuh saat Anda menyimpan. Jika hanya ingin mengubah slide lain, biarkan slide ini apa adanya — atau pilih aksi di bawah khusus untuk Slide 0{safeIdx + 1}:
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleUpdateCarouselSlide(safeIdx, {
+                              preservedSavedImageUrl: undefined,
+                            });
+                            onNotify(
+                              `Slide 0${safeIdx + 1} dibuka untuk edit ulang teks & foto di kanvas (slide lainnya tetap utuh).`
+                            );
+                          }}
+                          className="inline-flex items-center gap-1.5 h-7 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-md"
+                        >
+                          <Palette className="w-3.5 h-3.5" />
+                          <span>Edit Ulang Slide 0{safeIdx + 1} di Kanvas</span>
+                        </button>
+                        <label className="inline-flex items-center gap-1.5 h-7 px-3 text-xs font-semibold text-[#14634F] bg-white hover:bg-[#E1F2EC] border border-[#1A7A62]/40 rounded-md cursor-pointer">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>Ganti Gambar Jadi (PNG/JPG)</span>
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            onChange={(e) => handleReplaceSlideReadyImage(safeIdx, e)}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Per-Slide Real Photography Controls */}
                   <div className="p-3 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg space-y-2.5">
@@ -3465,13 +3902,20 @@ export function QueueVisualStudio({
                         <>
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                           <span>
-                            Menyimpan {carouselUploadProgress.done}/{carouselUploadProgress.total}...
+                            Menyimpan {carouselUploadProgress.done}/{carouselUploadProgress.total} slide...
                           </span>
                         </>
                       ) : (
                         <>
                           <ImagePlus className="w-3.5 h-3.5" />
-                          <span>Simpan Cover &amp; Semua Slide ke Queue</span>
+                          <span>
+                            {item.carouselImageUrls &&
+                            item.carouselImageUrls.length > 1 &&
+                            dirtyCarouselSlideCount > 0 &&
+                            dirtyCarouselSlideCount < carouselSlides.length
+                              ? `Simpan ${dirtyCarouselSlideCount} Slide Berubah ke Queue`
+                              : 'Simpan Cover & Semua Slide ke Queue'}
+                          </span>
                         </>
                       )}
                     </button>
@@ -3489,7 +3933,9 @@ export function QueueVisualStudio({
                     ) : null}
                   </div>
                   <span className="font-mono text-[11px] text-[#64748B] mt-2 text-center">
-                    Slide 0{safeIdx + 1}/0{carouselSlides.length} · {RATIO_CONFIG[carouselRatio].hint} JPEG · Brand Guideline {activeBrand.brandName}
+                    {selectedSlide.preservedSavedImageUrl
+                      ? `Slide 0${safeIdx + 1}/0${carouselSlides.length} · Hasil Simpan Terakhir (utuh saat disimpan)`
+                      : `Slide 0${safeIdx + 1}/0${carouselSlides.length} · ${RATIO_CONFIG[carouselRatio].hint} JPEG · Brand Guideline ${activeBrand.brandName}`}
                   </span>
                 </div>
               </div>
@@ -3621,6 +4067,7 @@ export function QueueVisualStudio({
                       selectedAssets[idx]
                         ? {
                             ...slide,
+                            preservedSavedImageUrl: undefined,
                             photoDataUrl: selectedAssets[idx].dataUrl,
                             photoLayout: slide.photoLayout ?? 'split-top',
                             photoFocusY: slide.photoFocusY ?? 35,
