@@ -297,9 +297,10 @@ export function QueueVisualStudio({
     if (mode !== 'carousel') return;
     let cancelled = false;
     (async () => {
-      const loadedPhotos = await Promise.all(
-        carouselSlides.map((s) => loadImageElementCached(s.photoDataUrl))
-      );
+      const [loadedPhotos, loadedSecondaryPhotos] = await Promise.all([
+        Promise.all(carouselSlides.map((s) => loadImageElementCached(s.photoDataUrl))),
+        Promise.all(carouselSlides.map((s) => loadImageElementCached(s.secondaryPhotoDataUrl))),
+      ]);
       if (cancelled) return;
       const offscreen = document.createElement('canvas');
       const previews = carouselSlides.map((slide, idx) => {
@@ -314,6 +315,7 @@ export function QueueVisualStudio({
           totalSlides: carouselSlides.length,
           logoImg: logoImgRef.current,
           slidePhotoImg: loadedPhotos[idx],
+          secondaryPhotoImg: loadedSecondaryPhotos[idx],
         });
         return offscreen.toDataURL('image/jpeg', 0.76);
       });
@@ -337,7 +339,11 @@ export function QueueVisualStudio({
     fontLoadedTick,
   ]);
 
-  function resizePhotoFileToDataUrl(file: File, maxDim = 1600): Promise<string> {
+  function resizePhotoFileToDataUrl(
+    file: File,
+    maxDim = 1600,
+    preserveTransparency = false
+  ): Promise<string> {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(new Error('Gagal membaca file foto.'));
@@ -349,8 +355,8 @@ export function QueueVisualStudio({
           const w0 = img.naturalWidth || img.width || 1;
           const h0 = img.naturalHeight || img.height || 1;
           const scale = Math.min(1, maxDim / Math.max(w0, h0));
-          const w = Math.max(320, Math.round(w0 * scale));
-          const h = Math.max(320, Math.round(h0 * scale));
+          const w = Math.max(240, Math.round(w0 * scale));
+          const h = Math.max(240, Math.round(h0 * scale));
           const canvas = document.createElement('canvas');
           canvas.width = w;
           canvas.height = h;
@@ -360,7 +366,10 @@ export function QueueVisualStudio({
             return;
           }
           ctx.drawImage(img, 0, 0, w, h);
-          resolve(canvas.toDataURL('image/jpeg', 0.9));
+          const keepPng =
+            preserveTransparency &&
+            (file.type === 'image/png' || file.type === 'image/webp');
+          resolve(keepPng ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.9));
         };
         img.src = rawUrl;
       };
@@ -370,7 +379,10 @@ export function QueueVisualStudio({
 
   async function renderCarouselSlideHighResAsync(slideIdx: number): Promise<string> {
     const slide = carouselSlides[slideIdx];
-    const slidePhotoImg = await loadImageElementCached(slide.photoDataUrl);
+    const [slidePhotoImg, secondaryPhotoImg] = await Promise.all([
+      loadImageElementCached(slide.photoDataUrl),
+      loadImageElementCached(slide.secondaryPhotoDataUrl),
+    ]);
     const offscreen = document.createElement('canvas');
     renderCarouselSlideOnCanvas(offscreen, {
       activeBrand,
@@ -383,6 +395,7 @@ export function QueueVisualStudio({
       totalSlides: carouselSlides.length,
       logoImg: logoImgRef.current,
       slidePhotoImg,
+      secondaryPhotoImg,
     });
     return offscreen.toDataURL('image/jpeg', 0.93);
   }
@@ -455,6 +468,9 @@ export function QueueVisualStudio({
       return rebuilt.map((slide, idx) => ({
         ...slide,
         photoDataUrl: prev[idx]?.photoDataUrl,
+        secondaryPhotoDataUrl: prev[idx]?.secondaryPhotoDataUrl,
+        speakerName: prev[idx]?.speakerName,
+        photoCredit: prev[idx]?.photoCredit,
         photoLayout: prev[idx]?.photoLayout,
         photoFocusY: prev[idx]?.photoFocusY,
         textPosition: prev[idx]?.textPosition,
@@ -479,6 +495,9 @@ export function QueueVisualStudio({
         | 'headline'
         | 'body'
         | 'photoDataUrl'
+        | 'secondaryPhotoDataUrl'
+        | 'speakerName'
+        | 'photoCredit'
         | 'photoLayout'
         | 'photoFocusY'
         | 'textPosition'
@@ -586,6 +605,30 @@ export function QueueVisualStudio({
     }
   }
 
+  async function handleSecondarySlidePhotoUpload(
+    slideIdx: number,
+    e: React.ChangeEvent<HTMLInputElement>,
+    preserveTransparency = true
+  ) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      setError('Ukuran satu file foto maksimal 15 MB.');
+      return;
+    }
+    try {
+      setError(null);
+      const dataUrl = await resizePhotoFileToDataUrl(file, 1400, preserveTransparency);
+      handleUpdateCarouselSlide(slideIdx, {
+        secondaryPhotoDataUrl: dataUrl,
+      });
+      onNotify(`Foto tambahan berhasil dipasang di Slide 0${slideIdx + 1}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memuat foto tambahan untuk slide.');
+    }
+  }
+
   async function handleBulkCarouselPhotosUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? []).slice(0, carouselSlides.length);
     e.target.value = '';
@@ -681,6 +724,9 @@ export function QueueVisualStudio({
           res.data.slides.map((aiSlide, idx) => ({
             ...aiSlide,
             photoDataUrl: prev[idx]?.photoDataUrl,
+            secondaryPhotoDataUrl: prev[idx]?.secondaryPhotoDataUrl,
+            speakerName: prev[idx]?.speakerName,
+            photoCredit: prev[idx]?.photoCredit,
             photoLayout: prev[idx]?.photoLayout,
             photoFocusY: prev[idx]?.photoFocusY,
             textPosition: prev[idx]?.textPosition,
@@ -1864,6 +1910,9 @@ export function QueueVisualStudio({
                       return rebuilt.map((s, i) => ({
                         ...s,
                         photoDataUrl: prev[i]?.photoDataUrl,
+                        secondaryPhotoDataUrl: prev[i]?.secondaryPhotoDataUrl,
+                        speakerName: prev[i]?.speakerName,
+                        photoCredit: prev[i]?.photoCredit,
                         photoLayout: prev[i]?.photoLayout,
                         photoFocusY: prev[i]?.photoFocusY,
                         textPosition: prev[i]?.textPosition,
@@ -2038,56 +2087,66 @@ export function QueueVisualStudio({
                       </div>
                     </div>
 
-                    {selectedSlide.photoDataUrl ? (
-                      <div className="space-y-2.5 pt-2 border-t border-[#E6DFD5] text-xs">
-                        <div className="space-y-2">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-[#475569] font-semibold">
-                              Gaya Foto (7 Variasi Editorial):
-                            </span>
-                            <button
-                              type="button"
-                              onClick={handleAutoVarySlidePhotoLayouts}
-                              className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-[#B45309] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/45 rounded-md transition-colors"
-                              title="Terapkan ritme gaya foto berbeda secara otomatis dari Cover sampai CTA"
-                            >
-                              <Sparkles className="w-3 h-3 text-[#E87D1E]" />
-                              <span>Variasi Gaya Otomatis</span>
-                            </button>
-                          </div>
+                    {/* ALWAYS ACTIVE: 10 Editorial Slide Layouts (works WITH or WITHOUT photo!) */}
+                    <div className="space-y-2.5 pt-2 border-t border-[#E6DFD5] text-xs">
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[#475569] font-semibold">
+                            Gaya Layout Slide (10 Variasi · Aktif Dengan/Tanpa Foto):
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleAutoVarySlidePhotoLayouts}
+                            className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-[#B45309] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/45 rounded-md transition-colors"
+                            title="Terapkan ritme gaya layout berbeda secara otomatis dari Cover sampai CTA"
+                          >
+                            <Sparkles className="w-3 h-3 text-[#E87D1E]" />
+                            <span>Variasi Gaya Otomatis</span>
+                          </button>
+                        </div>
 
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {(
-                              [
-                                { id: 'split-top', label: 'Split Atas' },
-                                { id: 'split-bottom', label: 'Teks Atas · Foto Bawah' },
-                                { id: 'bright-vignette', label: 'Vignette Cerah' },
-                                { id: 'news-card', label: 'Kartu Berita' },
-                                { id: 'gallery-frame', label: 'Bingkai Galeri' },
-                                { id: 'split-side', label: 'Split Samping' },
-                                { id: 'full-bg', label: 'Latar Penuh' },
-                              ] as Array<{ id: CarouselPhotoLayout; label: string }>
-                            ).map((opt) => {
-                              const active = (selectedSlide.photoLayout ?? 'split-top') === opt.id;
-                              return (
-                                <button
-                                  key={opt.id}
-                                  type="button"
-                                  onClick={() =>
-                                    handleUpdateCarouselSlide(safeIdx, { photoLayout: opt.id })
-                                  }
-                                  className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
-                                    active
-                                      ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
-                                      : 'bg-white text-[#162A47] border-[#DDD4C7] hover:bg-[#F5EFE6]'
-                                  }`}
-                                >
-                                  {opt.label}
-                                </button>
-                              );
-                            })}
-                          </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {(
+                            [
+                              { id: 'split-top', label: 'Split Atas' },
+                              { id: 'split-bottom', label: 'Teks Atas · Foto Bawah' },
+                              { id: 'bright-vignette', label: 'Vignette Cerah' },
+                              { id: 'news-card', label: 'Kartu Berita' },
+                              { id: 'gallery-frame', label: 'Bingkai Galeri' },
+                              { id: 'split-side', label: 'Split Samping' },
+                              { id: 'full-bg', label: 'Latar Penuh' },
+                              { id: 'quote-speaker', label: 'Kutipan Narasumber' },
+                              { id: 'torn-paper', label: 'Sobekan Kertas' },
+                              { id: 'directory-grid', label: 'Grid Kartu 2×2' },
+                            ] as Array<{ id: CarouselPhotoLayout; label: string }>
+                          ).map((opt) => {
+                            const active = (selectedSlide.photoLayout ?? 'split-top') === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateCarouselSlide(safeIdx, { photoLayout: opt.id })
+                                }
+                                className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                                  active
+                                    ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
+                                    : 'bg-white text-[#162A47] border-[#DDD4C7] hover:bg-[#F5EFE6]'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
 
+                        {!selectedSlide.photoDataUrl && (
+                          <p className="text-[11px] text-[#64748B]">
+                            Mode <strong>Tanpa Foto</strong> aktif — setiap gaya otomatis memakai latar tekstur/warna Brand Brain. Unggah foto kapan saja untuk langsung mengisi slot visualnya.
+                          </p>
+                        )}
+
+                        {selectedSlide.photoDataUrl && (
                           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                             <span className="text-[#475569] font-semibold">Fokus Crop:</span>
                             {[
@@ -2115,11 +2174,218 @@ export function QueueVisualStudio({
                               );
                             })}
                           </div>
-                        </div>
+                        )}
+                      </div>
 
-                        {/* Brand-Aware Gradient Overlay (0–100%) & Text Tone Controls for Latar Penuh & Vignette Cerah */}
-                        {((selectedSlide.photoLayout ?? 'split-top') === 'full-bg' ||
-                          selectedSlide.photoLayout === 'bright-vignette') && (() => {
+                      {/* Contextual Controls for Kutipan Narasumber (quote-speaker) */}
+                      {selectedSlide.photoLayout === 'quote-speaker' && (
+                        <div className="p-2.5 bg-white border border-[#1A7A62]/30 rounded-lg space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-[#162A47]">
+                              Pengaturan Kutipan Narasumber (Kanan Bawah &amp; Atribusi)
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <label className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md cursor-pointer">
+                                <Upload className="w-3 h-3" />
+                                <span>
+                                  {selectedSlide.secondaryPhotoDataUrl
+                                    ? 'Ganti Foto Narasumber'
+                                    : '+ Foto Narasumber (PNG/Cutout)'}
+                                </span>
+                                <input
+                                  type="file"
+                                  accept="image/png,image/jpeg,image/webp"
+                                  onChange={(e) => handleSecondarySlidePhotoUpload(safeIdx, e, true)}
+                                  className="hidden"
+                                />
+                              </label>
+                              {selectedSlide.secondaryPhotoDataUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateCarouselSlide(safeIdx, {
+                                      secondaryPhotoDataUrl: undefined,
+                                    })
+                                  }
+                                  className="h-7 px-2 text-[11px] font-semibold text-[#DF5B42] hover:underline"
+                                >
+                                  Hapus Potret
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div>
+                              <label
+                                htmlFor="car-speaker-name"
+                                className="block text-[11px] font-semibold text-[#475569] mb-1"
+                              >
+                                Nama Narasumber (Miring Tebal)
+                              </label>
+                              <input
+                                id="car-speaker-name"
+                                type="text"
+                                value={selectedSlide.speakerName ?? ''}
+                                onChange={(e) =>
+                                  handleUpdateCarouselSlide(safeIdx, {
+                                    speakerName: e.target.value,
+                                  })
+                                }
+                                placeholder="Contoh: Faizah Tri R."
+                                className="w-full h-8 px-2.5 text-xs text-[#162A47] bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-md focus:border-[#1A7A62] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label
+                                htmlFor="car-photo-credit"
+                                className="block text-[11px] font-semibold text-[#475569] mb-1"
+                              >
+                                Sumber Foto (Opsional)
+                              </label>
+                              <input
+                                id="car-photo-credit"
+                                type="text"
+                                value={selectedSlide.photoCredit ?? ''}
+                                onChange={(e) =>
+                                  handleUpdateCarouselSlide(safeIdx, {
+                                    photoCredit: e.target.value,
+                                  })
+                                }
+                                placeholder="Contoh: Image source : Faizah Tri R."
+                                className="w-full h-8 px-2.5 text-xs text-[#162A47] bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-md focus:border-[#1A7A62] focus:outline-none"
+                              />
+                            </div>
+                          </div>
+                          <p className="text-[11px] text-[#64748B]">
+                            Tips: Upload <strong>PNG transparan</strong> agar potret narasumber menyatu mulus, dan gunakan <code className="font-mono bg-[#FAF6F0] px-1 rounded">**kata tebal**</code> di isi slide untuk menyorot kata kunci kutipan.
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Contextual Controls for Sobekan Kertas (torn-paper) */}
+                      {selectedSlide.photoLayout === 'torn-paper' && (
+                        <div className="p-2.5 bg-white border border-[#E87D1E]/35 rounded-lg space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-[#162A47]">
+                              Pengaturan Sobekan Kertas (Dual Foto &amp; Penutup Miring)
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <label className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-md cursor-pointer">
+                                <Upload className="w-3 h-3" />
+                                <span>
+                                  {selectedSlide.secondaryPhotoDataUrl
+                                    ? 'Ganti Foto Bawah'
+                                    : '+ Upload Foto Bawah (Opsional)'}
+                                </span>
+                                <input
+                                  type="file"
+                                  accept="image/png,image/jpeg,image/webp"
+                                  onChange={(e) => handleSecondarySlidePhotoUpload(safeIdx, e, false)}
+                                  className="hidden"
+                                />
+                              </label>
+                              {selectedSlide.secondaryPhotoDataUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateCarouselSlide(safeIdx, {
+                                      secondaryPhotoDataUrl: undefined,
+                                    })
+                                  }
+                                  className="h-7 px-2 text-[11px] font-semibold text-[#DF5B42] hover:underline"
+                                >
+                                  Hapus Foto Bawah
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div>
+                              <label
+                                htmlFor="car-torn-closer"
+                                className="block text-[11px] font-semibold text-[#475569] mb-1"
+                              >
+                                Kalimat Penutup / CTA Miring (Opsional)
+                              </label>
+                              <input
+                                id="car-torn-closer"
+                                type="text"
+                                value={selectedSlide.speakerName ?? ''}
+                                onChange={(e) =>
+                                  handleUpdateCarouselSlide(safeIdx, {
+                                    speakerName: e.target.value,
+                                  })
+                                }
+                                placeholder="Contoh: jadi...yuk berkunjung kesini"
+                                className="w-full h-8 px-2.5 text-xs text-[#162A47] bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-md focus:border-[#1A7A62] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label
+                                htmlFor="car-torn-credit"
+                                className="block text-[11px] font-semibold text-[#475569] mb-1"
+                              >
+                                Kredit Foto (Kanan Bawah)
+                              </label>
+                              <input
+                                id="car-torn-credit"
+                                type="text"
+                                value={selectedSlide.photoCredit ?? ''}
+                                onChange={(e) =>
+                                  handleUpdateCarouselSlide(safeIdx, {
+                                    photoCredit: e.target.value,
+                                  })
+                                }
+                                placeholder="Contoh: foto : obeecreatives"
+                                className="w-full h-8 px-2.5 text-xs text-[#162A47] bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-md focus:border-[#1A7A62] focus:outline-none"
+                              />
+                            </div>
+                          </div>
+                          <p className="text-[11px] text-[#64748B]">
+                            Tips: Pakai <code className="font-mono bg-[#FAF6F0] px-1 rounded">**tebal**</code> dan <code className="font-mono bg-[#FAF6F0] px-1 rounded">*aksen kuning miring*</code> di isi slide. Jika Foto Bawah kosong, otomatis melanjutkan foto atas / tekstur brand.
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Contextual Controls for Grid Kartu 2x2 (directory-grid) */}
+                      {selectedSlide.photoLayout === 'directory-grid' && (
+                        <div className="p-2.5 bg-white border border-[#162A47]/20 rounded-lg space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-[#162A47]">
+                              Panduan Grid Kartu 2×2 (Otomatis dari Isi Slide)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUpdateCarouselSlide(safeIdx, {
+                                  headline:
+                                    selectedSlide.headline.trim() ||
+                                    `Berikut beberapa **anggota unggulan** *${activeBrand.brandName}*`,
+                                  body: [
+                                    'Kembang Tanjung | @kembang_tanjung',
+                                    'Redsoga Ecoprint | @redsoga_ecoprint',
+                                    'Kriya Batu | @kriyabatu',
+                                    'Galeri Nusantara | @galerinusantara',
+                                  ].join('\n'),
+                                })
+                              }
+                              className="h-7 px-2.5 text-[11px] font-semibold text-[#1A7A62] bg-[#EEF7F4] hover:bg-[#DCF0E9] border border-[#1A7A62]/30 rounded-md whitespace-nowrap"
+                            >
+                              Isi Format 4 Kartu
+                            </button>
+                          </div>
+                          <p className="text-[11px] text-[#64748B] leading-relaxed">
+                            Tulis 2–4 item <strong>per baris</strong> di kolom Isi Slide dengan format <code className="font-mono bg-[#FAF6F0] px-1 rounded">Nama Usaha | @instagram</code> (atau <code className="font-mono bg-[#FAF6F0] px-1 rounded">Judul - Keterangan</code>). Di Judul Utama, gunakan <code className="font-mono bg-[#FAF6F0] px-1 rounded">**tebal**</code> &amp; <code className="font-mono bg-[#FAF6F0] px-1 rounded">*miring emas*</code>.
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Brand-Aware Gradient Overlay (0–100%) & Text Tone Controls for Latar Penuh, Vignette Cerah & Grid Kartu 2x2 */}
+                      {((selectedSlide.photoLayout ?? 'split-top') === 'full-bg' ||
+                        selectedSlide.photoLayout === 'bright-vignette' ||
+                        selectedSlide.photoLayout === 'directory-grid') && (() => {
                           const currentTone: CarouselOverlayTone =
                             selectedSlide.overlayTone ?? 'brand-accent';
                           const currentOpacity = resolveOverlayOpacityPercent(
@@ -2144,7 +2410,7 @@ export function QueueVisualStudio({
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="text-[#475569] font-semibold">
-                                    Warna Gradasi:
+                                    Warna Latar / Gradasi:
                                   </span>
                                   {(
                                     [
@@ -2312,12 +2578,7 @@ export function QueueVisualStudio({
                             </div>
                           );
                         })()}
-                      </div>
-                    ) : (
-                      <p className="text-[11px] text-[#64748B]">
-                        Belum ada foto di slide ini (tampilan tipografi bersih). Unggah foto kegiatan/BTS di sini, atau klik <strong>Upload Banyak Foto</strong> di atas untuk mengisi semua slide sekaligus.
-                      </p>
-                    )}
+                    </div>
                   </div>
 
                   {/* Per-Slide Text Position, Alignment & Proportional Font Scale Controls */}

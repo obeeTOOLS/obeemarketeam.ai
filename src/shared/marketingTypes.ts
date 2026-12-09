@@ -861,7 +861,10 @@ export type CarouselPhotoLayout =
   | 'bright-vignette'
   | 'news-card'
   | 'gallery-frame'
-  | 'split-side';
+  | 'split-side'
+  | 'quote-speaker'
+  | 'torn-paper'
+  | 'directory-grid';
 export type CarouselTextPosition = 'top' | 'center' | 'bottom';
 export type CarouselTextAlign = 'left' | 'center';
 export type CarouselOverlayTone = 'brand-accent' | 'brand-light' | 'dark-cinematic' | 'custom';
@@ -876,6 +879,9 @@ export interface CarouselSlideDraft {
   headline: string;
   body: string;
   photoDataUrl?: string;
+  secondaryPhotoDataUrl?: string;
+  speakerName?: string;
+  photoCredit?: string;
   photoLayout?: CarouselPhotoLayout;
   photoFocusY?: number;
   textPosition?: CarouselTextPosition;
