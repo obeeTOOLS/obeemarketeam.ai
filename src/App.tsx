@@ -103,6 +103,7 @@ import {
   loadQueue,
   loadWebhookLogs,
   loadWebhookProfiles,
+  loadWorkspaceActiveBrandId,
   restoreWorkspaceBackupSnapshot,
   saveActiveBrandId,
   saveBrands,
@@ -112,6 +113,7 @@ import {
   saveQueue,
   saveWebhookLogs,
   saveWebhookProfiles,
+  saveWorkspaceActiveBrandId,
   type WorkspaceBackupSnapshot,
 } from './lib/storage';
 import type {
@@ -323,7 +325,11 @@ export default function App() {
 
   useEffect(() => {
     if (isOwnWorkspace) saveActiveBrandId(activeBrandId);
-  }, [activeBrandId, isOwnWorkspace]);
+    const wsKey = effectiveWorkspaceId || 'local';
+    if (activeBrandId) {
+      saveWorkspaceActiveBrandId(wsKey, activeBrandId);
+    }
+  }, [activeBrandId, effectiveWorkspaceId, isOwnWorkspace]);
 
   useEffect(() => {
     if (isOwnWorkspace) saveCampaigns(campaigns);
@@ -709,6 +715,12 @@ export default function App() {
     setCloudStatus('syncing');
     setCloudError(null);
 
+    // Seed local preference for this workspace so switching workspaces restores
+    // THIS user's own last-selected brand (independent from other team members).
+    const localWsBrand = loadWorkspaceActiveBrandId(targetWsId);
+    pendingCloudActiveBrandRef.current = localWsBrand || null;
+    let fallbackMetaBrandId: string | null = null;
+
     void (async () => {
       try {
         if (viewingOwn) {
@@ -764,14 +776,10 @@ export default function App() {
             if (meta.webhookLogs) {
               setWebhookLogs(meta.webhookLogs);
             }
-            if (meta.activeBrandId) {
-              pendingCloudActiveBrandRef.current = meta.activeBrandId;
-              setBrands((currentBrands) => {
-                if (currentBrands.some((b) => b.id === meta.activeBrandId)) {
-                  setActiveBrandId(meta.activeBrandId);
-                }
-                return currentBrands;
-              });
+            // Never hijack another user's currently selected brand on real-time meta updates.
+            // Store meta.activeBrandId strictly as a cold-start fallback if this device has none.
+            if (meta.activeBrandId && !fallbackMetaBrandId) {
+              fallbackMetaBrandId = meta.activeBrandId;
             }
             setCloudStatus('synced');
             setCloudError(null);
@@ -780,12 +788,20 @@ export default function App() {
             if (cancelled || cloudBrands.length === 0) return;
             setBrands(cloudBrands);
             setActiveBrandId((prevId) => {
+              // 1. Respect this user's explicit/current brand selection if it still exists
+              if (prevId && cloudBrands.some((b) => b.id === prevId)) {
+                pendingCloudActiveBrandRef.current = null;
+                return prevId;
+              }
+              // 2. Restore this device's saved brand for this workspace (on initial mount / workspace switch)
               const preferred = pendingCloudActiveBrandRef.current;
               if (preferred && cloudBrands.some((b) => b.id === preferred)) {
+                pendingCloudActiveBrandRef.current = null;
                 return preferred;
               }
-              if (cloudBrands.some((b) => b.id === prevId)) {
-                return prevId;
+              // 3. Cold-start fallback to workspace default brand or first brand
+              if (fallbackMetaBrandId && cloudBrands.some((b) => b.id === fallbackMetaBrandId)) {
+                return fallbackMetaBrandId;
               }
               return cloudBrands[0].id;
             });
@@ -972,15 +988,10 @@ export default function App() {
   function handleSelectBrand(id: string, showToast = false) {
     setActiveBrandId(id);
     pendingCloudActiveBrandRef.current = id;
+    const wsKey = effectiveWorkspaceId || 'local';
+    saveWorkspaceActiveBrandId(wsKey, id);
     if (isOwnWorkspace) {
-      runImmediateCloudWrite((uid) =>
-        saveCloudWorkspaceMeta(uid, {
-          activeBrandId: id,
-          workspaceName: ownWorkspaceName,
-          webhookProfiles: latestBundleRef.current.webhookProfiles,
-          webhookLogs: latestBundleRef.current.webhookLogs,
-        })
-      );
+      saveActiveBrandId(id);
     }
     if (showToast) {
       const selected = brands.find((b) => b.id === id);

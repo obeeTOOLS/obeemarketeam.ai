@@ -65,6 +65,22 @@ export function saveActiveBrandId(id: string): void {
   safeWrite(STORAGE_KEYS.activeBrandId, id);
 }
 
+const WORKSPACE_ACTIVE_BRANDS_KEY = 'marketeam_ai_workspace_active_brands_v1';
+
+export function loadWorkspaceActiveBrandId(workspaceId: string): string {
+  if (!workspaceId) return '';
+  const map = safeRead<Record<string, string>>(WORKSPACE_ACTIVE_BRANDS_KEY, {});
+  const val = map[workspaceId];
+  return typeof val === 'string' ? val : '';
+}
+
+export function saveWorkspaceActiveBrandId(workspaceId: string, brandId: string): void {
+  if (!workspaceId || !brandId) return;
+  const map = safeRead<Record<string, string>>(WORKSPACE_ACTIVE_BRANDS_KEY, {});
+  map[workspaceId] = brandId;
+  safeWrite(WORKSPACE_ACTIVE_BRANDS_KEY, map);
+}
+
 export function loadCampaigns(): CampaignKit[] {
   return safeRead<CampaignKit[]>(STORAGE_KEYS.campaigns, []);
 }
