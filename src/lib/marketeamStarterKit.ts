@@ -7,6 +7,18 @@ export const MARKETEAM_STARTER_QUEUE_IDS = [
   'queue_marketeam_pin_03',
 ] as const;
 
+export const MARKETEAM_ECOSYSTEM_VERSION_TAG =
+  'SINERGI DISTRIBUSI VIA obeeAcademy & EKOSISTEM PRODUK DIGITAL';
+
+export const MARKETEAM_ECOSYSTEM_SECTION = [
+  `${MARKETEAM_ECOSYSTEM_VERSION_TAG}:`,
+  '• Posisi Sinergi: obeeAcademy mengajarkan CARA BERPIKIRNYA (strategi visual, branding, caption & sistem konten), sedangkan MARKETEAM adalah ALAT EKSEKUSINYA agar peserta tidak berhenti di teori setelah kelas selesai.',
+  '• Strategi Sesi Mengajar ("Tunjukkan, Jangan Jualan" / Show, Don\'t Sell): (1) Ajarkan kerangka manualnya dulu sampai peserta bisa praktik tanpa aplikasi; (2) Di sesi bedah karya, demo live 3–5 menit memakai bisnis 1 peserta nyata dari Brand Brain sampai lahir draf & visual carousel; (3) Biarkan peserta tertarik sendiri, lalu sediakan akses khusus / harga alumni di materi kelas.',
+  '• Konten Media Sosial obeeAcademy: Tampilkan layar MARKETEAM secara natural di konten Bedah Kasus UMKM & Behind-the-Workflow ("Tools yang dipakai praktisi: MARKETEAM"), bukan sebagai iklan terpisah.',
+  '• Paket Bundling B2C & Nilai Tambah B2B: Sertakan akses MARKETEAM sebagai paket Kelas + Tools (mis. Sistem Konten 30 Hari) untuk B2C, dan jadikan pembeda proposal Workshop B2B (Dinas/CSR/Komunitas/Kampus) agar UMKM binaan punya alat kerja nyata pasca pelatihan.',
+  '• Aturan Ekosistem Produk Digital (@marketeam vs Katalog obeeTools): Feed utama @marketeam tetap tajam sebagai spesialis MARK · MARKET · TEAM (boleh mempromosikan produk digital pendamping marketing/agensi seperti Project Tracker tim konten, Spreadsheet KPI & SOP Brief sebagai pintu masuk). Sementara puluhan–ratusan tools lintas divisi (seperti HRD, rekrutmen, operasional) dipasarkan lewat jalur katalog induk/cross-sell di Link Bio, Story, atau Bundle Sistem Bisnis Lengkap agar positioning tidak menjadi campur aduk.',
+].join('\n');
+
 export const MARKETEAM_VISUAL_GUIDELINES = [
   'Palet resmi MARKETEAM: Deep Navy #162A47 (struktur, kredibilitas & fondasi sistem), Warm Canvas Cream #FAF6F0 (ruang napas bersih & editorial), Signature Orange #E87D1E (sorotan aksi, highlight & CTA), serta Growth Teal #1A7A62 (validasi progres, metrik & kolaborasi tim).',
   'ATURAN PORSI WARNA (60 / 25 / 15): 60% Warm Canvas Cream #FAF6F0 atau Deep Navy #162A47 sebagai bidang utama yang lapang, 25% warna kontras pasangan untuk tipografi & struktur kartu, dan maksimal 15% Signature Orange #E87D1E / Growth Teal #1A7A62 untuk penanda DNA (MARK · MARKET · TEAM), angka penting, dan tombol CTA.',
@@ -180,19 +192,21 @@ export function buildMarketeamBrandBrain(): BrandBrain {
       '• Tagline Singkat: "Your Mark. Your Market. Your Team."',
       '• Tagline Bahasa Indonesia: "Bangun Identitas. Menangkan Pasar. Kerja Seperti Tim."',
       '• Bio Media Sosial Resmi: "MARKETEAM | Your Mark. Your Market. Your Team. | Ruang kerja pemasaran lengkap untuk UMKM, kreator & agensi | Brand Brain · Strategi · Studio Visual · Content Queue · Mode Tim".',
+      '',
+      MARKETEAM_ECOSYSTEM_SECTION,
     ].join('\n'),
     usp: 'Satu ruang kerja pemasaran terpadu yang menyatukan alur MARK → MARKET → TEAM: bangun identitas brand yang konsisten di Brand Brain, ubah menjadi strategi & visual yang relevan bagi pasar, lalu eksekusi rutin bersama sistem & tim dalam satu tempat tanpa pusing pindah-pindah banyak aplikasi.',
     targetAudience: {
       demographics:
-        '1) Solopreneur & Pemilik UMKM Bertumbuh (usia 23–45 tahun) yang ingin pemasaran bisnisnya rapi dan konsisten walau belum punya divisi marketing besar. 2) Social Media Strategist, Content Creator & Agensi Kreatif yang mengelola 2 hingga 15+ brand klien secara bersamaan bersama asisten atau tim kecil.',
+        '1) Solopreneur & Pemilik UMKM Bertumbuh (usia 23–45 tahun) yang ingin pemasaran bisnisnya rapi dan konsisten walau belum punya divisi marketing besar. 2) Alumni & Peserta Kelas/Workshop obeeAcademy (B2C maupun binaan B2B Dinas/CSR/Komunitas) yang sudah paham strategi marketing dan butuh alat praktik harian. 3) Social Media Strategist, Content Creator & Agensi Kreatif yang mengelola 2 hingga 15+ brand klien secara bersamaan bersama asisten atau tim kecil.',
       psychographics:
         'Lelah menghadapi konten yang selalu mandek di tengah jalan, file strategi yang tercecer di banyak aplikasi, dan hasil tulisan generik yang tidak sesuai karakter brand. Mencari sistem kerja yang jernih, cepat dieksekusi, menjaga kualitas visual, dan siap bertumbuh saat tim mulai bertambah.',
       corePainPoints: [
         'Identitas brand sering berubah-ubah di tiap postingan (warna, gaya bahasa, dan pesan tidak konsisten) sehingga audiens sulit mengingat bisnisnya (lemah di MARK)',
         'Sudah rajin posting tapi konten tidak nyambung dengan masalah pembeli, sepi interaksi, dan tidak menghasilkan prospek nyata (lemah di MARKET)',
         'Produksi konten terasa berat dan sering bolong karena semua dikerjakan sendiri secara acak tanpa antrean kerja dan sistem kolaborasi (lemah di TEAM)',
-        'Brief, ide, caption, jadwal tayang, dan aset visual klien tercecer di chat WA, catatan HP, dan dokumen terpisah',
-        'Takut mendelegasikan konten ke asisten karena khawatir gaya tulisan dan visualnya melenceng dari standar pemilik brand',
+        'Sudah ikut kelas/workshop marketing dan paham teorinya, tetapi bingung dan kelelahan saat harus mempraktikkannya rutin setiap minggu sepulang dari kelas',
+        'Brief, ide, caption, jadwal tayang, dan aset visual klien tercecer di chat WA, catatan HP, dan dokumen terpisah serta sulit didelegasikan ke asisten',
       ],
     },
     toneOfVoice: {
@@ -250,6 +264,13 @@ export function buildMarketeamBrandBrain(): BrandBrain {
         visualHook:
           'Menjaga ritme eksekusi tetap konsisten lewat antrean konten per klien, akses tim/asisten aman tanpa berbagi password, production brief, hingga penjadwalan tayang otomatis.',
       },
+      {
+        id: 'proj_marketeam_obeeacademy_synergy',
+        projectName: 'Sinergi Ekosistem · obeeAcademy × MARKETEAM (Alat Praktik Kelas & Workshop)',
+        clientOrContext: 'Show, Don\'t Sell Live Demo · Paket Alumni B2C · Nilai Tambah Proposal B2B',
+        visualHook:
+          'obeeAcademy mengajarkan cara berpikirnya di kelas, sementara MARKETEAM hadir lewat demo live bedah karya peserta sebagai alat eksekusi harian pasca pelatihan dan pembeda proposal B2B.',
+      },
     ],
     knowledgeDocs: [
       {
@@ -259,7 +280,7 @@ export function buildMarketeamBrandBrain(): BrandBrain {
         category: 'brandbook',
         uploadedAt: nowIso,
         brandStoryAndOverview:
-          'MARKETEAM lahir dari kenyataan di lapangan: banyak pemilik usaha dan tim kreatif kalah konsisten bukan karena produknya buruk, melainkan karena pemasaran masih dikerjakan secara terpisah-pisah tanpa sistem. Dari nama MARKETEAM tumbuh 3 DNA utama yang saling terhubung: MARK (membangun identitas dan jejak brand yang jelas), MARKET (menghadirkan pesan dan strategi yang menyentuh pasar), dan TEAM (mengeksekusi secara konsisten dengan sistem kerja layaknya tim marketing lengkap).',
+          'MARKETEAM lahir dari kenyataan di lapangan: banyak pemilik usaha dan tim kreatif kalah konsisten bukan karena produknya buruk, melainkan karena pemasaran masih dikerjakan secara terpisah-pisah tanpa sistem. Dari nama MARKETEAM tumbuh 3 DNA utama yang saling terhubung: MARK (membangun identitas dan jejak brand yang jelas), MARKET (menghadirkan pesan dan strategi yang menyentuh pasar), dan TEAM (mengeksekusi secara konsisten dengan sistem kerja layaknya tim marketing lengkap). Di dalam ekosistemnya, MARKETEAM bersinergi erat dengan obeeAcademy: obeeAcademy mengajarkan cara berpikirnya, sementara MARKETEAM menjadi alat eksekusi praktiknya.',
         brandValues: [
           'MARK — Identitas & Jejak: Setiap brand berhak tampil berkarakter, konsisten, dan mudah dikenali sebelum bersaing di pasar.',
           'MARKET — Pasar & Dampak: Konten dibuat bukan sekadar meramaikan lini masa, tetapi menjawab kebutuhan audiens dan menggerakkan pertumbuhan bisnis.',
@@ -274,16 +295,98 @@ export function buildMarketeamBrandBrain(): BrandBrain {
           'MARK · Brand Brain Multi-Klien, Knowledge Base & Ekspor Company Profile Deck (12 Slide)',
           'MARKET · Campaign Strategist, Riset & SEO Studio, Copywriting serta Carousel/Poster Visual Studio',
           'TEAM · Content Queue Terjadwal, Mode Tim & Asisten Real-Time, Teleprompter Remote & Auto-Publish Webhook',
+          'SINERGI obeeAcademy × MARKETEAM · Demo Praktik Live di Sesi Mengajar ("Show, Don\'t Sell"), Bundling Kelas + Tools B2C, Akses Alumni & Nilai Tambah Proposal Workshop B2B',
+          'EKOSISTEM PRODUK DIGITAL · Toolkit Pendamping Marketing/Agensi di jalur depan + Cross-Sell Katalog obeeTools lintas divisi (HRD, Project Tracker, Operasional) di jalur belakang',
         ],
         visualAndPhotoGuidelines: MARKETEAM_VISUAL_GUIDELINES,
         keyFactsAndProofPoints: [
           'Dibangun di atas alur kerja marketing 3 tahap yang logis: MARK (Fondasi) → MARKET (Strategi & Konten) → TEAM (Eksekusi & Kolaborasi)',
           'Mendukung pengelolaan banyak brand sekaligus dengan isolasi identitas warna, gaya bahasa, dan filter Content Queue yang sinkron',
           'Memiliki Mode Tim & Undangan Asisten Real-Time sehingga pemilik usaha bisa mendelegasikan produksi konten dengan standar yang terjaga',
-          'Menyatukan alur dari riset strategi sampai render visual carousel 4:5 dan jadwal tayang dalam satu ruang kerja',
+          `${MARKETEAM_ECOSYSTEM_VERSION_TAG}: Dipromosikan secara natural lewat demo live 3–5 menit di sesi mengajar obeeAcademy (Show, Don't Sell), bundling kelas B2C, dan nilai tambah dampak pasca-pelatihan untuk proposal B2B`,
+          'Menjaga feed @marketeam tetap spesialis di marketing & tim konten sambil membuka jalur cross-sell katalog produk digital lintas divisi (obeeTools) lewat link bio, Story & paket bundel',
         ],
       },
     ],
+    updatedAt: nowIso,
+  };
+}
+
+/**
+ * Checks whether an existing MARKETEAM BrandBrain needs the obeeAcademy
+ * distribution & digital product ecosystem synergy update.
+ */
+export function needsMarketeamEcosystemUpgrade(brand: BrandBrain | undefined): boolean {
+  if (!brand || brand.id !== MARKETEAM_BRAND_ID) return false;
+  const hasProductSection = (brand.productDetails || '').includes(
+    MARKETEAM_ECOSYSTEM_VERSION_TAG
+  );
+  const hasKnowledgeProof = Boolean(
+    brand.knowledgeDocs?.some((d) =>
+      (d.keyFactsAndProofPoints || []).some((fact) =>
+        fact.includes(MARKETEAM_ECOSYSTEM_VERSION_TAG)
+      )
+    )
+  );
+  return !hasProductSection || !hasKnowledgeProof;
+}
+
+/**
+ * Safely appends the obeeAcademy promotion synergy & digital product ecosystem
+ * strategy to an existing MARKETEAM BrandBrain without overwriting custom user
+ * edits or custom logos.
+ */
+export function applyMarketeamEcosystemUpgrade(existing: BrandBrain): BrandBrain {
+  const nowIso = new Date().toISOString();
+  const fresh = buildMarketeamBrandBrain();
+
+  const nextProductDetails = (existing.productDetails || '').includes(
+    MARKETEAM_ECOSYSTEM_VERSION_TAG
+  )
+    ? existing.productDetails
+    : [existing.productDetails?.trim(), '', MARKETEAM_ECOSYSTEM_SECTION]
+        .filter((part, idx) => idx === 1 || Boolean(part))
+        .join('\n');
+
+  const existingShowcases = existing.showcaseProjects ?? [];
+  const hasSynergyShowcase = existingShowcases.some(
+    (p) => p.id === 'proj_marketeam_obeeacademy_synergy'
+  );
+  const synergyShowcase = fresh.showcaseProjects?.find(
+    (p) => p.id === 'proj_marketeam_obeeacademy_synergy'
+  );
+  const nextShowcases =
+    !hasSynergyShowcase && synergyShowcase
+      ? [...existingShowcases, synergyShowcase]
+      : existingShowcases;
+
+  const freshDoc = fresh.knowledgeDocs?.[0];
+  const existingDocs = existing.knowledgeDocs ?? [];
+  const nextDocs =
+    existingDocs.length > 0 && freshDoc
+      ? existingDocs.map((doc, idx) => {
+          if (idx !== 0) return doc;
+          const existingServices = doc.keyProductsOrServices ?? [];
+          const addedServices = freshDoc.keyProductsOrServices.filter(
+            (s) => !existingServices.includes(s)
+          );
+          const existingFacts = doc.keyFactsAndProofPoints ?? [];
+          const addedFacts = freshDoc.keyFactsAndProofPoints.filter(
+            (f) => !existingFacts.includes(f)
+          );
+          return {
+            ...doc,
+            keyProductsOrServices: [...existingServices, ...addedServices],
+            keyFactsAndProofPoints: [...existingFacts, ...addedFacts],
+          };
+        })
+      : fresh.knowledgeDocs;
+
+  return {
+    ...existing,
+    productDetails: nextProductDetails,
+    showcaseProjects: nextShowcases,
+    knowledgeDocs: nextDocs,
     updatedAt: nowIso,
   };
 }

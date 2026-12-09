@@ -59,10 +59,12 @@ import {
   FEEDKREATIF_STARTER_QUEUE_IDS,
 } from './lib/feedKreatifStarterKit';
 import {
+  applyMarketeamEcosystemUpgrade,
   buildMarketeamBrandBrain,
   buildMarketeamStarterCarousels,
   MARKETEAM_BRAND_ID,
   MARKETEAM_STARTER_QUEUE_IDS,
+  needsMarketeamEcosystemUpgrade,
 } from './lib/marketeamStarterKit';
 import {
   applyObeeAcademyVisualUpgrade,
@@ -1383,7 +1385,14 @@ export default function App() {
       return;
     }
 
-    const starterBrand = existingBrand ?? buildMarketeamBrandBrain();
+    const shouldUpgradeEcosystem = existingBrand
+      ? needsMarketeamEcosystemUpgrade(existingBrand)
+      : false;
+    const starterBrand = existingBrand
+      ? shouldUpgradeEcosystem
+        ? applyMarketeamEcosystemUpgrade(existingBrand)
+        : existingBrand
+      : buildMarketeamBrandBrain();
     const existingIds = new Set(queueItems.map((q) => q.id));
     const missingItems = buildMarketeamStarterCarousels().filter(
       (item) => !existingIds.has(item.id)
@@ -1391,6 +1400,10 @@ export default function App() {
 
     if (!existingBrand) {
       setBrands((prev) => [starterBrand, ...prev]);
+    } else if (shouldUpgradeEcosystem) {
+      setBrands((prev) =>
+        prev.map((b) => (b.id === starterBrand.id ? starterBrand : b))
+      );
     }
     setActiveBrandId(starterBrand.id);
     pendingCloudActiveBrandRef.current = starterBrand.id;
@@ -1400,7 +1413,7 @@ export default function App() {
     }
 
     runImmediateCloudWrite(async (uid) => {
-      if (!existingBrand) {
+      if (!existingBrand || shouldUpgradeEcosystem) {
         await upsertCloudBrand(uid, starterBrand);
       }
       await saveCloudWorkspaceMeta(uid, {
@@ -1420,10 +1433,14 @@ export default function App() {
 
     notify(
       !existingBrand && missingItems.length > 0
-        ? `Brand Brain resmi MARKETEAM (MARK · MARKET · TEAM) aktif! Logo monogram + ${missingItems.length} Naskah Pin Carousel siap di Content Queue.`
+        ? `Brand Brain resmi MARKETEAM (MARK · MARKET · TEAM + Sinergi obeeAcademy) aktif! Logo monogram + ${missingItems.length} Naskah Pin Carousel siap di Content Queue.`
+        : shouldUpgradeEcosystem && missingItems.length > 0
+        ? `Strategi Sinergi obeeAcademy & Ekosistem berhasil ditambahkan ke Brand Brain MARKETEAM + ${missingItems.length} Naskah Pin masuk Content Queue!`
+        : shouldUpgradeEcosystem
+        ? 'Strategi Promosi via obeeAcademy (Show, Don\'t Sell) & Ekosistem Produk Digital berhasil ditambahkan ke Brand Brain MARKETEAM!'
         : missingItems.length > 0
         ? `${missingItems.length} Naskah Pin Carousel MARKETEAM ditambahkan ke Content Queue.`
-        : 'Brand Brain resmi MARKETEAM sudah aktif di workspace ini.'
+        : 'Brand Brain resmi MARKETEAM sudah aktif dengan panduan terbaru.'
     );
   }
 
@@ -2619,6 +2636,9 @@ export default function App() {
               missingCarouselCount: MARKETEAM_STARTER_QUEUE_IDS.filter(
                 (id) => !queueItems.some((q) => q.id === id)
               ).length,
+              needsEcosystemUpgrade: needsMarketeamEcosystemUpgrade(
+                brands.find((b) => b.id === MARKETEAM_BRAND_ID)
+              ),
             }}
             onInstallMarketeamStarterKit={handleInstallMarketeamStarterKit}
             feedKreatifStarterReady={{
