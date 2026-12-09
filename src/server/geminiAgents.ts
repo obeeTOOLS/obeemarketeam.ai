@@ -2475,10 +2475,10 @@ export async function runCarouselCopyOptimizer(params: {
     '',
     'INSTAGRAM CAROUSEL MICRO-COPY RULES:',
     `- Transform the provided source post/script into EXACTLY ${safeCount} crisp, complete, high-retention carousel slides:`,
-    '  * Slide 1: role = "cover" — punchy scroll-stopping hook headline (6–10 words MAX, complete thought, NEVER cut off) + short 1-sentence teaser subtitle.',
-    `  * Slides 2 to ${safeCount - 1}: role = "content" — each slide covers ONE sharp takeaway, story beat, or practical step. Headline 5–9 words MAX; body 1–2 crisp sentences (max 150 chars).`,
+    '  * Slide 1: role = "cover" — punchy scroll-stopping hook headline (6–10 words MAX, complete thought, NEVER cut off) + short 1-sentence teaser subtitle that adds NEW context without repeating the headline.',
+    `  * Slides 2 to ${safeCount - 1}: role = "content" — each slide covers ONE sharp takeaway, story beat, or practical step. Headline 5–9 words MAX (complete thought); body 1–2 crisp complete sentences (max 160 chars) that explain/prove the headline WITHOUT repeating the headline's opening words.`,
     `  * Slide ${safeCount}: role = "cta" — warm closing takeaway & clear Save/Share/Comment call-to-action.`,
-    '- NEVER prefix body text with "Slide 1:", "Slide 2:", "HOOK:", or "[B-ROLL: ...]". Write clean, publication-ready visual slide copy only.',
+    '- STRICT ANTI-REDUNDANCY & ANTI-TRUNCATION: NEVER repeat or echo the headline inside `body`, NEVER cut a sentence mid-thought, and NEVER prefix body text with "Slide 1:", "Slide 2:", "HOOK:", or "[B-ROLL: ...]". Write clean, publication-ready visual slide copy only.',
     personalMode
       ? '- Maintain authentic first-person creator voice from Brand Brain (zero robotic corporate hype).'
       : communityMode

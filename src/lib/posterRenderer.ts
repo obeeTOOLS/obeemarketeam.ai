@@ -246,14 +246,44 @@ export function extractCreativeCopy(item: ContentQueueItem, brand: BrandBrain) {
     .trim();
 
   const rawHook = (hookMatch?.[1] || '').replace(/^[“"']+|[”"']+$/g, '').trim();
-  const headline = (rawHook || cleanTitle || brand.brandName).slice(0, 110);
-  const subcopy = (explicitBodyMatch?.[1] || narrativeParagraph || brand.usp || '')
-    .trim()
-    .slice(0, 165);
-  const cta = (ctaMatch?.[1] || 'Pelajari Selengkapnya')
+  const rawHeadline = cleanSlideSentence(rawHook || cleanTitle || brand.brandName);
+  const headline = trimHeadlineClean(rawHeadline, 110);
+
+  const headlineNorm = normalizeSlideCompare(headline);
+  const explicitBodyClean = explicitBodyMatch?.[1] ? cleanSlideSentence(explicitBodyMatch[1]) : '';
+  const candidateParagraphs = body
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(
+      (line) =>
+        line.length >= 18 &&
+        !/^\[(HOOK|CTA|VISUAL CUE)\]/i.test(line) &&
+        !/^(HOOK|HEADLINE|CTA|CTA BUTTON|PRIMARY CTA|VISUAL|HASHTAGS?)\s*:/i.test(line)
+    )
+    .map((line) => cleanSlideSentence(line))
+    .filter((line) => {
+      if (!line) return false;
+      const norm = normalizeSlideCompare(line);
+      if (headlineNorm && (norm === headlineNorm || norm.startsWith(headlineNorm) && norm.length < headlineNorm.length + 24)) {
+        return false;
+      }
+      return true;
+    });
+
+  const bestSubSource =
+    (explicitBodyClean && normalizeSlideCompare(explicitBodyClean) !== headlineNorm
+      ? explicitBodyClean
+      : '') ||
+    candidateParagraphs[0] ||
+    cleanSlideSentence(narrativeParagraph) ||
+    brand.usp ||
+    '';
+
+  const subcopy = trimAtSentenceOrClause(bestSubSource, 185);
+  const rawCta = (ctaMatch?.[1] || 'Pelajari Selengkapnya')
     .replace(/^[“"']+|[”"']+$/g, '')
-    .trim()
-    .slice(0, 42);
+    .trim();
+  const cta = trimHeadlineClean(cleanSlideSentence(rawCta) || 'Pelajari Selengkapnya', 64);
 
   return { headline, subcopy, cta };
 }
@@ -279,7 +309,7 @@ function wrapTextLines(
   maxLines: number
 ): string[] {
   const words = text.trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [];
+  if (words.length === 0 || maxLines <= 0) return [];
   const lines: string[] = [];
   let current = words[0];
 
@@ -289,8 +319,10 @@ function wrapTextLines(
       current = next;
     } else {
       lines.push(current);
+      if (lines.length >= maxLines) {
+        return lines;
+      }
       current = words[i];
-      if (lines.length >= maxLines - 1) break;
     }
   }
   if (current && lines.length < maxLines) {
@@ -1186,36 +1218,235 @@ function trimAtWordBoundary(raw: string, maxChars: number): string {
   return stripDanglingTailWords(candidate);
 }
 
+function normalizeSlideCompare(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function capitalizeFirstChar(text: string): string {
+  const clean = text.trim();
+  if (!clean) return '';
+  return clean.charAt(0).toUpperCase() + clean.slice(1);
+}
+
+function splitIntoSentences(text: string): string[] {
+  return text
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function trimHeadlineClean(raw: string, maxChars: number): string {
+  const clean = raw.replace(/\s+/g, ' ').trim().replace(/[.]+$/, '').trim();
+  if (!clean) return '';
+  if (clean.length <= maxChars) return clean;
+
+  // Prefer keeping the first complete sentence if it fits
+  const sentences = splitIntoSentences(raw);
+  if (sentences.length > 1 && sentences[0].length <= maxChars + 18) {
+    return sentences[0].replace(/[.]+$/, '').trim();
+  }
+
+  // Prefer breaking at a clean semantic clause delimiter (colon / dash / semicolon / comma)
+  const clauseMatch = /^(.{18,}?)(?::\s+|\s+[—–-]\s+|;\s+|,\s+)/.exec(clean);
+  if (clauseMatch && clauseMatch[1].length <= maxChars) {
+    return stripDanglingTailWords(clauseMatch[1]);
+  }
+
+  // Allow slightly longer complete thought (up to +18 chars) rather than chopping the last 1-2 words
+  if (clean.length <= maxChars + 18) {
+    return clean;
+  }
+
+  return trimAtWordBoundary(clean, maxChars);
+}
+
 function trimAtSentenceOrClause(raw: string, maxChars: number): string {
   const clean = raw.replace(/\s+/g, ' ').trim();
   if (!clean) return '';
   if (clean.length <= maxChars) return clean;
 
-  // Prefer keeping 1-2 complete sentences that fit cleanly within maxChars
-  const sentences = clean
-    .split(/(?<=[.!?])\s+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-  if (sentences.length > 1) {
-    let acc = '';
-    for (const sentence of sentences) {
-      const next = acc ? `${acc} ${sentence}` : sentence;
-      if (next.length <= maxChars) {
-        acc = next;
-      } else {
-        break;
+  // Prefer keeping 1-2 COMPLETE sentences rather than ever chopping mid-sentence
+  const sentences = splitIntoSentences(clean);
+  if (sentences.length >= 1) {
+    // If the very first complete sentence is only moderately above maxChars (up to +75 chars),
+    // keep the ENTIRE complete sentence intact so it never ends mid-phrase like "memaksa satu."
+    if (sentences[0].length <= maxChars + 75) {
+      let acc = sentences[0];
+      for (let i = 1; i < sentences.length; i += 1) {
+        const next = `${acc} ${sentences[i]}`;
+        if (next.length <= maxChars + 15) {
+          acc = next;
+        } else {
+          break;
+        }
       }
-    }
-    if (acc.length >= Math.min(36, Math.floor(maxChars * 0.42))) {
       return acc;
     }
   }
 
-  // Fallback: trim cleanly at clause/word boundary without dangling conjunctions
-  const trimmed = trimAtWordBoundary(clean, maxChars - 1);
-  if (!trimmed) return clean.slice(0, maxChars).trim();
+  // Extremely long run-on sentence without periods: split cleanly at a natural clause boundary
+  const softCeiling = maxChars + 40;
+  const windowText = clean.slice(0, softCeiling);
+  const clausePatterns = [
+    /\s+[—–]\s+/g,
+    /;\s+/g,
+    /,\s+(?:namun|tapi|tetapi|padahal|sehingga|karena|bukan|meski|walau|sedangkan|sementara)\b/gi,
+  ];
+  for (const pat of clausePatterns) {
+    let lastGoodIdx = -1;
+    let m: RegExpExecArray | null;
+    while ((m = pat.exec(windowText)) !== null) {
+      if (m.index >= Math.floor(maxChars * 0.45)) {
+        lastGoodIdx = m.index;
+      }
+    }
+    if (lastGoodIdx > 0) {
+      const candidate = stripDanglingTailWords(windowText.slice(0, lastGoodIdx));
+      if (candidate.length >= 28) {
+        return /[.!?]$/.test(candidate) ? candidate : `${candidate}.`;
+      }
+    }
+  }
+
+  // Final fallback: word boundary without dangling conjunctions
+  const trimmed = trimAtWordBoundary(clean, softCeiling - 1);
+  if (!trimmed) return clean.slice(0, softCeiling).trim();
   return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
+function dedupeSlideHeadlineAndBody(
+  headline: string,
+  body: string
+): { headline: string; body: string } {
+  const cleanH = headline.trim();
+  const cleanB = body.trim();
+  if (!cleanH || !cleanB) return { headline: cleanH, body: cleanB };
+
+  const normH = normalizeSlideCompare(cleanH);
+  const normB = normalizeSlideCompare(cleanB);
+  if (!normH || !normB) return { headline: cleanH, body: cleanB };
+
+  // 1. Exact or near-identical match
+  if (normB === normH) {
+    return { headline: cleanH, body: '' };
+  }
+
+  // 2. Body starts with the exact same opening words as headline -> strip duplicated prefix cleanly
+  const hWords = normH.split(' ').filter(Boolean);
+  if (hWords.length >= 3 && normB.startsWith(normH)) {
+    const rawBodyWords = cleanB.split(/\s+/).filter(Boolean);
+    const remainder = rawBodyWords
+      .slice(hWords.length)
+      .join(' ')
+      .replace(/^[:\-–—,.;!?]+\s*/, '')
+      .trim();
+    if (remainder.length >= 24) {
+      return { headline: cleanH, body: capitalizeFirstChar(remainder) };
+    }
+    return { headline: cleanH, body: '' };
+  }
+
+  // 3. First sentence of body repeats >= 70% of the headline's words -> drop that redundant sentence
+  const bodySentences = splitIntoSentences(cleanB);
+  if (bodySentences.length >= 1) {
+    const firstSentWords = normalizeSlideCompare(bodySentences[0])
+      .split(' ')
+      .filter((w) => w.length >= 3);
+    const hKeyWords = new Set(hWords.filter((w) => w.length >= 3));
+    if (hKeyWords.size >= 3 && firstSentWords.length >= 3) {
+      let overlap = 0;
+      for (const w of firstSentWords) {
+        if (hKeyWords.has(w)) overlap += 1;
+      }
+      const ratio = overlap / Math.min(hKeyWords.size, firstSentWords.length);
+      if (ratio >= 0.72) {
+        const rest = bodySentences.slice(1).join(' ').trim();
+        return { headline: cleanH, body: rest };
+      }
+    }
+  }
+
+  return { headline: cleanH, body: cleanB };
+}
+
+function splitChunkIntoHeadlineAndBody(
+  chunk: string,
+  slideNumber: number
+): { headline: string; body: string } {
+  const clean = chunk.replace(/\s+/g, ' ').trim();
+  if (!clean) return { headline: `Poin Utama #${slideNumber}`, body: '' };
+
+  // 1. Explicit Title : Explanation or Title — Explanation split
+  const delimMatch = /^(.{8,84}?)(?::\s+|\s+[—–]\s+)(.{20,})$/.exec(clean);
+  if (delimMatch) {
+    const left = delimMatch[1].replace(/[.]+$/, '').trim();
+    const right = capitalizeFirstChar(delimMatch[2]);
+    if (left.split(/\s+/).length >= 2) {
+      return dedupeSlideHeadlineAndBody(
+        trimHeadlineClean(left, 88),
+        trimAtSentenceOrClause(right, 185)
+      );
+    }
+  }
+
+  // 2. Multiple complete sentences -> Sentence 1 as headline, remaining sentences as body (ZERO overlap)
+  const sentences = splitIntoSentences(clean);
+  if (sentences.length >= 2) {
+    const first = sentences[0].replace(/[.]+$/, '').trim();
+    const rest = sentences.slice(1).join(' ').trim();
+    if (first.length <= 115) {
+      return dedupeSlideHeadlineAndBody(first, trimAtSentenceOrClause(rest, 185));
+    }
+    // If sentence 1 is very long, check if sentence 1 itself has a clean colon/dash split
+    const innerDelim = /^(.{12,84}?)(?::\s+|\s+[—–]\s+|;\s+)(.+)$/.exec(first);
+    if (innerDelim) {
+      const combinedBody = `${capitalizeFirstChar(innerDelim[2])}. ${rest}`.replace(/\.\./g, '.');
+      return dedupeSlideHeadlineAndBody(
+        trimHeadlineClean(innerDelim[1], 88),
+        trimAtSentenceOrClause(combinedBody, 185)
+      );
+    }
+    // Otherwise keep sentence 1 cleanly as headline (auto-fitted on canvas) and rest as body
+    return dedupeSlideHeadlineAndBody(
+      trimHeadlineClean(first, 110),
+      trimAtSentenceOrClause(rest, 185)
+    );
+  }
+
+  // 3. Single sentence: check for a genuine two-part contrast / cause-effect split (NO duplicated words!)
+  const contrastRegex =
+    /^(.{20,92}?)(?:,\s+(namun|tapi|tetapi|padahal|sehingga|karena|bukan|melainkan|akibatnya|hasilnya)\b|;\s+)(.{20,})$/i;
+  const contrastMatch = contrastRegex.exec(clean);
+  if (contrastMatch) {
+    const left = stripDanglingTailWords(contrastMatch[1]).replace(/[.]+$/, '').trim();
+    const conj = contrastMatch[2] ? `${contrastMatch[2]} ` : '';
+    const right = capitalizeFirstChar(`${conj}${contrastMatch[3].trim()}`);
+    if (left.length >= 18 && right.length >= 22) {
+      return dedupeSlideHeadlineAndBody(left, trimAtSentenceOrClause(right, 185));
+    }
+  }
+
+  // 4. Single complete sentence without contrast split:
+  // NEVER chop first 7 words and repeat the whole sentence in body!
+  // If it fits as a clean bold statement slide (<= 125 chars), keep the ENTIRE sentence intact as headline with empty body.
+  if (clean.length <= 125) {
+    return {
+      headline: clean.replace(/[.]+$/, '').trim(),
+      body: '',
+    };
+  }
+
+  // If it's a very long single sentence (> 125 chars), put the COMPLETE uncut sentence in body with a clean non-redundant title
+  return {
+    headline: `Poin Utama #${slideNumber}`,
+    body: trimAtSentenceOrClause(clean, 210),
+  };
 }
 
 function cleanSlideSentence(raw: string): string {
@@ -1230,12 +1461,35 @@ function cleanSlideSentence(raw: string): string {
     )
     .replace(/^#{1,6}\s+/, '')
     .replace(/^[-*•]\s+/, '')
+    .replace(/^\d+[.)]\s+/, '')
     .replace(/\*\*(.*?)\*\*/g, '$1')
     .replace(/\*(.*?)\*/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/#\S+/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+interface StructuredSlideBeat {
+  heading?: string;
+  body: string;
+}
+
+function isStandaloneHeadingLine(rawLine: string, cleanedLine: string): boolean {
+  if (!cleanedLine || cleanedLine.length < 6 || cleanedLine.length > 92) return false;
+  const trimmed = rawLine.trim();
+  const isMarkdownHeader = /^#{1,6}\s+/.test(trimmed);
+  const isAllBold = /^\*\*[^*]+\*\*[:\-–]?$/.test(trimmed);
+  const isExplicitSlideLabel =
+    /^(?:\[(?:SLIDE|POIN)\s*\d+[^\]]*\]|(?:SLIDE|POIN)\s*\d+\s*[:\-–]|\d+[.)]\s+\*\*[^*]+\*\*)/i.test(
+      trimmed
+    );
+  if (isMarkdownHeader || isAllBold || isExplicitSlideLabel) return true;
+  // Short title line without terminal sentence punctuation (except ?) followed by explanation
+  if (cleanedLine.length <= 72 && !/[.!]$/.test(cleanedLine) && cleanedLine.split(/\s+/).length <= 10) {
+    return true;
+  }
+  return false;
 }
 
 export function buildCarouselSlidesFromItem(
@@ -1247,33 +1501,60 @@ export function buildCarouselSlidesFromItem(
   const contentCount = safeCount - 2;
   const copy = extractCreativeCopy(item, brand);
 
-  // Extract meaningful narrative blocks from item.body
+  // Extract meaningful narrative blocks from item.body while preserving natural Heading + Body pairs
   const rawBody = (item.body || '')
     .replace(/\r\n/g, '\n')
     .split(/\n*(?:VISUAL DIRECTION|HASHTAGS|TARGETING|KEYWORDS)\s*:/i)[0]
     .trim();
 
-  const rawParagraphs = rawBody
+  const rawLines = rawBody
     .split(/\n+/)
-    .map((line) => cleanSlideSentence(line))
-    .filter((line) => line.length >= 16);
+    .map((line) => line.trim())
+    .filter((line) => line.length >= 6);
 
-  // Split long paragraphs into bite-sized sentences if needed
-  const candidateChunks: string[] = [];
-  for (const para of rawParagraphs) {
-    if (para.toLowerCase() === copy.headline.toLowerCase()) continue;
-    if (para.toLowerCase() === copy.cta.toLowerCase()) continue;
-    if (para.length > 175) {
-      const sentences = para
-        .split(/(?<=[.!?])\s+/)
-        .map((s) => s.trim())
-        .filter((s) => s.length >= 14);
-      if (sentences.length > 1) {
-        candidateChunks.push(...sentences);
+  const headlineNorm = normalizeSlideCompare(copy.headline);
+  const ctaNorm = normalizeSlideCompare(copy.cta);
+
+  const structuredBeats: StructuredSlideBeat[] = [];
+  for (let idx = 0; idx < rawLines.length; idx += 1) {
+    const rawLine = rawLines[idx];
+    const cleaned = cleanSlideSentence(rawLine);
+    if (cleaned.length < 10) continue;
+    const norm = normalizeSlideCompare(cleaned);
+    if (norm === headlineNorm || norm === ctaNorm) continue;
+
+    // Pair a standalone heading line with the narrative paragraph immediately following it
+    if (idx + 1 < rawLines.length && isStandaloneHeadingLine(rawLine, cleaned)) {
+      const nextRaw = rawLines[idx + 1];
+      const nextClean = cleanSlideSentence(nextRaw);
+      const nextNorm = normalizeSlideCompare(nextClean);
+      if (
+        nextClean.length >= 20 &&
+        nextNorm !== headlineNorm &&
+        nextNorm !== ctaNorm &&
+        !isStandaloneHeadingLine(nextRaw, nextClean)
+      ) {
+        structuredBeats.push({ heading: cleaned, body: nextClean });
+        idx += 1;
         continue;
       }
     }
-    candidateChunks.push(para);
+
+    if (cleaned.length < 16) continue;
+
+    // Split overly dense multi-sentence paragraphs into crisp 2-sentence beats (keeping pairs intact!)
+    const sentences = splitIntoSentences(cleaned);
+    if (cleaned.length > 240 && sentences.length >= 3) {
+      for (let s = 0; s < sentences.length; s += 2) {
+        const pair = sentences.slice(s, s + 2).join(' ').trim();
+        if (pair.length >= 16) {
+          structuredBeats.push({ body: pair });
+        }
+      }
+      continue;
+    }
+
+    structuredBeats.push({ body: cleaned });
   }
 
   const fallbackPoints = [
@@ -1288,64 +1569,83 @@ export function buildCarouselSlidesFromItem(
     'Simpan catatan ini agar mudah dibuka kembali saat mulai produksi.',
   ];
 
-  const cleanCoverHeadline = cleanSlideSentence(copy.headline);
+  const cleanCoverHeadline = trimHeadlineClean(cleanSlideSentence(copy.headline), 92);
   const cleanCoverSub = cleanSlideSentence(
     copy.subcopy || `Ringkasan praktis dari ${brand.brandName}`
   );
-  const coverBodyNormalized = trimAtSentenceOrClause(cleanCoverSub, 145);
-  const coverBodyKey = coverBodyNormalized.toLowerCase().slice(0, 48);
+  const rawCoverPair = dedupeSlideHeadlineAndBody(
+    cleanCoverHeadline,
+    trimAtSentenceOrClause(cleanCoverSub, 185)
+  );
+  const coverBodyNormalized = rawCoverPair.body;
+  const coverBodyNorm = normalizeSlideCompare(coverBodyNormalized);
+  const coverBodyKey = coverBodyNorm.slice(0, 44);
 
-  const dedupedChunks = candidateChunks.filter((chunk) => {
-    const lower = chunk.toLowerCase();
-    if (coverBodyKey.length >= 24 && lower.startsWith(coverBodyKey)) return false;
+  const dedupedBeats = structuredBeats.filter((beat) => {
+    const combinedNorm = normalizeSlideCompare(`${beat.heading || ''} ${beat.body}`);
+    if (coverBodyKey.length >= 24 && combinedNorm.startsWith(coverBodyKey)) return false;
+    if (coverBodyNorm && combinedNorm === coverBodyNorm) return false;
     return true;
   });
-  const pool = dedupedChunks.length > 0 ? dedupedChunks : candidateChunks.length > 0 ? candidateChunks : fallbackPoints;
+
+  const pool: StructuredSlideBeat[] =
+    dedupedBeats.length > 0
+      ? dedupedBeats
+      : structuredBeats.length > 0
+        ? structuredBeats
+        : fallbackPoints.map((text) => ({ body: text }));
 
   const slides: CarouselSlideDraft[] = [
     {
       id: 'slide-cover',
       role: 'cover',
       kicker: item.channel.toUpperCase(),
-      headline: trimAtWordBoundary(cleanCoverHeadline, 78),
+      headline: rawCoverPair.headline || brand.brandName,
       body: coverBodyNormalized,
     },
   ];
 
-  // Distribute candidate chunks evenly across contentCount slides
+  // Distribute beats evenly across contentCount slides without duplicating headline into body
   for (let i = 0; i < contentCount; i++) {
-    let chunk = '';
-    if (pool.length >= contentCount) {
-      const start = Math.floor((i * pool.length) / contentCount);
-      const end = Math.max(start + 1, Math.floor(((i + 1) * pool.length) / contentCount));
-      chunk = pool.slice(start, end).join(' ');
-    } else {
-      chunk = pool[i] || fallbackPoints[i % fallbackPoints.length];
-    }
-
-    const parts = chunk.split(/(?<=[.!?])\s+/);
     let slideHeadline = '';
     let slideBody = '';
 
-    if (parts.length >= 2 && parts[0].length <= 76) {
-      slideHeadline = parts[0].replace(/[.]+$/, '');
-      slideBody = parts.slice(1).join(' ');
-    } else if (chunk.includes(':')) {
-      const colonIdx = chunk.indexOf(':');
-      if (colonIdx > 6 && colonIdx < 64) {
-        slideHeadline = chunk.slice(0, colonIdx).trim();
-        slideBody = chunk.slice(colonIdx + 1).trim();
-      }
-    }
-
-    if (!slideHeadline) {
-      const words = chunk.split(/\s+/);
-      if (words.length > 10) {
-        slideHeadline = stripDanglingTailWords(words.slice(0, 7).join(' '));
-        slideBody = chunk;
+    if (pool.length >= contentCount) {
+      const start = Math.floor((i * pool.length) / contentCount);
+      const end = Math.max(start + 1, Math.floor(((i + 1) * pool.length) / contentCount));
+      const slice = pool.slice(start, end);
+      if (slice[0]?.heading) {
+        slideHeadline = trimHeadlineClean(slice[0].heading, 88);
+        const combinedBody = slice
+          .map((b, bIdx) => (bIdx === 0 ? b.body : b.heading ? `${b.heading}. ${b.body}` : b.body))
+          .join(' ');
+        const cleanedPair = dedupeSlideHeadlineAndBody(
+          slideHeadline,
+          trimAtSentenceOrClause(combinedBody, 195)
+        );
+        slideHeadline = cleanedPair.headline;
+        slideBody = cleanedPair.body;
       } else {
-        slideHeadline = `Poin Utama #${i + 1}`;
-        slideBody = chunk;
+        const joinedChunk = slice
+          .map((b) => (b.heading ? `${b.heading}: ${b.body}` : b.body))
+          .join(' ');
+        const splitPair = splitChunkIntoHeadlineAndBody(joinedChunk, i + 1);
+        slideHeadline = splitPair.headline;
+        slideBody = splitPair.body;
+      }
+    } else {
+      const beat = pool[i] ?? { body: fallbackPoints[i % fallbackPoints.length] };
+      if (beat.heading) {
+        const cleanedPair = dedupeSlideHeadlineAndBody(
+          trimHeadlineClean(beat.heading, 88),
+          trimAtSentenceOrClause(beat.body, 195)
+        );
+        slideHeadline = cleanedPair.headline;
+        slideBody = cleanedPair.body;
+      } else {
+        const splitPair = splitChunkIntoHeadlineAndBody(beat.body, i + 1);
+        slideHeadline = splitPair.headline;
+        slideBody = splitPair.body;
       }
     }
 
@@ -1353,26 +1653,33 @@ export function buildCarouselSlidesFromItem(
       id: `slide-content-${i + 1}`,
       role: 'content',
       kicker: `POIN 0${i + 1}`,
-      headline: trimAtWordBoundary(slideHeadline, 72),
-      body: trimAtSentenceOrClause(slideBody || chunk, 175),
+      headline: slideHeadline || `Poin Utama #${i + 1}`,
+      body: slideBody,
     });
   }
 
-  const cleanCtaHeadline = cleanSlideSentence(copy.cta || 'Simpan Postingan Ini Sekarang');
+  const cleanCtaHeadline = trimHeadlineClean(
+    cleanSlideSentence(copy.cta || 'Simpan Postingan Ini Sekarang'),
+    82
+  );
   const personalSignOff = brand.personalProfile?.signatureSignOff?.trim();
   const defaultClosingBody =
     'Simpan catatan ini sebagai referensi lapangan, atau bagikan ke rekan yang sedang membutuhkannya.';
   const closingBody =
-    personalSignOff && personalSignOff.toLowerCase() !== cleanCtaHeadline.toLowerCase()
+    personalSignOff && normalizeSlideCompare(personalSignOff) !== normalizeSlideCompare(cleanCtaHeadline)
       ? personalSignOff
       : defaultClosingBody;
+  const ctaPair = dedupeSlideHeadlineAndBody(
+    cleanCtaHeadline || 'Simpan Postingan Ini Sekarang',
+    trimAtSentenceOrClause(cleanSlideSentence(closingBody), 175)
+  );
 
   slides.push({
     id: 'slide-cta',
     role: 'cta',
     kicker: 'SIMPAN & DISKUSI',
-    headline: trimAtWordBoundary(cleanCtaHeadline || 'Simpan Postingan Ini Sekarang', 68),
-    body: trimAtSentenceOrClause(cleanSlideSentence(closingBody), 160),
+    headline: ctaPair.headline,
+    body: ctaPair.body,
   });
 
   return slides;
@@ -2836,7 +3143,35 @@ export function renderCarouselSlideOnCanvas(
     return {
       size: minSize,
       lineHeight: Math.round(minSize * 1.18),
-      lines: wrapTextLines(ctx, text, maxW, maxLines),
+      lines: wrapTextLines(ctx, text, maxW, maxLines + 1),
+    };
+  };
+
+  const computeFittedBody = (
+    text: string,
+    maxW: number,
+    baseSize: number,
+    minSize: number,
+    maxLines: number,
+    lineHeightRatio = 1.44
+  ): { size: number; lineHeight: number; lines: string[] } => {
+    if (!text) {
+      return { size: baseSize, lineHeight: Math.round(baseSize * lineHeightRatio), lines: [] };
+    }
+    let size = baseSize;
+    while (size >= minSize) {
+      ctx.font = `500 ${size}px ${bodyFont}`;
+      const allLines = wrapTextLines(ctx, text, maxW, maxLines + 2);
+      if (allLines.length <= maxLines) {
+        return { size, lineHeight: Math.round(size * lineHeightRatio), lines: allLines };
+      }
+      size -= 2;
+    }
+    ctx.font = `500 ${minSize}px ${bodyFont}`;
+    return {
+      size: minSize,
+      lineHeight: Math.round(minSize * lineHeightRatio),
+      lines: wrapTextLines(ctx, text, maxW, maxLines + 1),
     };
   };
 
@@ -2897,10 +3232,17 @@ export function renderCarouselSlideOnCanvas(
     );
     const kickerSize = Math.round(20 * scaleMul.kicker);
     const kickerGap = Math.round(kickerSize * 1.68);
-    const bodySize = Math.round((aspectRatio === '1:1' ? 24 : 27) * scaleMul.body);
-    const bodyLH = Math.round(bodySize * 1.42);
-    ctx.font = `500 ${bodySize}px ${bodyFont}`;
-    const bodyLines = bodyRaw ? wrapTextLines(ctx, bodyRaw, maxTextW, 4 + scaleMul.extraCompactLine) : [];
+    const fittedBody = computeFittedBody(
+      bodyRaw,
+      maxTextW,
+      Math.round((aspectRatio === '1:1' ? 24 : 27) * scaleMul.body),
+      19,
+      5 + scaleMul.extraCompactLine,
+      1.42
+    );
+    const bodySize = fittedBody.size;
+    const bodyLH = fittedBody.lineHeight;
+    const bodyLines = fittedBody.lines;
     const textBlockH =
       kickerGap +
       fitted.lines.length * fitted.lineHeight +
@@ -3016,10 +3358,17 @@ export function renderCarouselSlideOnCanvas(
     );
     const kickerSize = Math.round(19 * scaleMul.kicker);
     const kickerGap = Math.round(kickerSize * 1.72);
-    const bodySize = Math.round((aspectRatio === '1:1' ? 23 : 26) * scaleMul.body);
-    const bodyLH = Math.round(bodySize * 1.42);
-    ctx.font = `500 ${bodySize}px ${bodyFont}`;
-    const bodyLines = bodyRaw ? wrapTextLines(ctx, bodyRaw, innerMaxW, 4 + scaleMul.extraCompactLine) : [];
+    const fittedBody = computeFittedBody(
+      bodyRaw,
+      innerMaxW,
+      Math.round((aspectRatio === '1:1' ? 23 : 26) * scaleMul.body),
+      19,
+      5 + scaleMul.extraCompactLine,
+      1.42
+    );
+    const bodySize = fittedBody.size;
+    const bodyLH = fittedBody.lineHeight;
+    const bodyLines = fittedBody.lines;
 
     const innerContentH =
       kickerGap +
@@ -3113,10 +3462,17 @@ export function renderCarouselSlideOnCanvas(
     );
     const kickerSize = Math.round(19 * scaleMul.kicker);
     const kickerGap = Math.round(kickerSize * 1.65);
-    const bodySize = Math.round((aspectRatio === '1:1' ? 23 : 26) * scaleMul.body);
-    const bodyLH = Math.round(bodySize * 1.42);
-    ctx.font = `500 ${bodySize}px ${bodyFont}`;
-    const bodyLines = bodyRaw ? wrapTextLines(ctx, bodyRaw, maxTextW, 4 + scaleMul.extraCompactLine) : [];
+    const fittedBody = computeFittedBody(
+      bodyRaw,
+      maxTextW,
+      Math.round((aspectRatio === '1:1' ? 23 : 26) * scaleMul.body),
+      19,
+      5 + scaleMul.extraCompactLine,
+      1.42
+    );
+    const bodySize = fittedBody.size;
+    const bodyLH = fittedBody.lineHeight;
+    const bodyLines = fittedBody.lines;
     const textBlockH =
       kickerGap +
       fitted.lines.length * fitted.lineHeight +
@@ -3275,10 +3631,17 @@ export function renderCarouselSlideOnCanvas(
     );
     const kickerSize = Math.round(19 * scaleMul.kicker);
     const kickerGap = Math.round(kickerSize * 1.72);
-    const bodySize = Math.round((aspectRatio === '1:1' ? 23 : 25) * scaleMul.body);
-    const bodyLH = Math.round(bodySize * 1.44);
-    ctx.font = `500 ${bodySize}px ${bodyFont}`;
-    const bodyLines = bodyRaw ? wrapTextLines(ctx, bodyRaw, textColW, 7 + scaleMul.extraCompactLine) : [];
+    const fittedBody = computeFittedBody(
+      bodyRaw,
+      textColW,
+      Math.round((aspectRatio === '1:1' ? 23 : 25) * scaleMul.body),
+      19,
+      8 + scaleMul.extraCompactLine,
+      1.44
+    );
+    const bodySize = fittedBody.size;
+    const bodyLH = fittedBody.lineHeight;
+    const bodyLines = fittedBody.lines;
     const textBlockH =
       kickerGap +
       fitted.lines.length * fitted.lineHeight +
@@ -3352,10 +3715,17 @@ export function renderCarouselSlideOnCanvas(
     );
     const kickerSize = Math.round(22 * scaleMul.kicker);
     const kickerGap = Math.round(kickerSize * 1.72);
-    const bodySize = Math.round((aspectRatio === '1:1' ? 27 : 30) * scaleMul.body);
-    const bodyLH = Math.round(bodySize * 1.44);
-    ctx.font = `500 ${bodySize}px ${bodyFont}`;
-    const bodyLines = bodyRaw ? wrapTextLines(ctx, bodyRaw, maxTextW, 4 + scaleMul.extraCompactLine) : [];
+    const fittedBody = computeFittedBody(
+      bodyRaw,
+      maxTextW,
+      Math.round((aspectRatio === '1:1' ? 27 : 30) * scaleMul.body),
+      21,
+      6 + scaleMul.extraCompactLine,
+      1.44
+    );
+    const bodySize = fittedBody.size;
+    const bodyLH = fittedBody.lineHeight;
+    const bodyLines = fittedBody.lines;
     const textBlockH =
       kickerGap +
       fitted.lines.length * fitted.lineHeight +
@@ -3439,12 +3809,17 @@ export function renderCarouselSlideOnCanvas(
     );
     const kickerSize = Math.round(22 * scaleMul.kicker);
     const kickerGap = Math.round(kickerSize * 1.95);
-    const bodySize = Math.round((isCover ? 31 : 33) * scaleMul.body);
-    const bodyLH = Math.round(bodySize * 1.46);
-    ctx.font = `500 ${bodySize}px ${bodyFont}`;
-    const bodyLines = bodyRaw
-      ? wrapTextLines(ctx, bodyRaw, maxTextW, (isCover ? 4 : 6) + scaleMul.extraCompactLine)
-      : [];
+    const fittedBody = computeFittedBody(
+      bodyRaw,
+      maxTextW,
+      Math.round((isCover ? 31 : 33) * scaleMul.body),
+      22,
+      (isCover ? 6 : 7) + scaleMul.extraCompactLine,
+      1.46
+    );
+    const bodySize = fittedBody.size;
+    const bodyLH = fittedBody.lineHeight;
+    const bodyLines = fittedBody.lines;
     const textBlockH =
       kickerGap +
       fitted.lines.length * fitted.lineHeight +
