@@ -294,7 +294,7 @@ export function GuideView({ onNavigate }: GuideViewProps) {
         <div className="bg-[#162A47] px-6 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-              Panduan Cara Kerja Marketeam AI
+              Panduan Cara Kerja Marketeam
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 mt-1">
               Alur kerja lengkap dari Brand Brain, Showcase Vault &amp; Backup Workspace, Kalender, Poster &amp; Carousel 5–7 Slide, Repurpose 4 Kanal, Script + Teleprompter, Brief Produksi Asisten, Webhook Auto-Publish, hingga Closed-Loop Organik Re-Hook.
@@ -497,7 +497,7 @@ export function GuideView({ onNavigate }: GuideViewProps) {
                       Opsi B — Pisah Webhook URL Khusus Klien (Akun Make.com Sendiri)
                     </div>
                     <p className="text-xs text-[#334155] leading-relaxed">
-                      Buat Scenario terpisah di akun Make.com klien, lalu di Marketeam AI buka{' '}
+                      Buat Scenario terpisah di akun Make.com klien, lalu di Marketeam buka{' '}
                       <strong>Content Queue → Webhook Auto-Publish → Override Khusus Brand</strong> untuk klien itu dan tempel Webhook URL miliknya. Konten klien tersebut otomatis terkirim ke Webhook khusus tanpa mengganggu klien lain.
                     </p>
                   </div>
@@ -519,7 +519,7 @@ export function GuideView({ onNavigate }: GuideViewProps) {
                 <p className="text-xs text-[#475569] leading-relaxed">
                   <strong>Persiapan 1x di Awal:</strong> Jika field baru belum muncul saat mapping, buka{' '}
                   <strong>Webhook #1 → Detect new values</strong> (hingga muncul kotak biru <em>Listening for data</em>) → klik{' '}
-                  <strong>Tes Struktur Reels &amp; TikTok</strong> di tab <em>Webhook Auto-Publish</em> Marketeam AI → setelah hijau klik{' '}
+                  <strong>Tes Struktur Reels &amp; TikTok</strong> di tab <em>Webhook Auto-Publish</em> Marketeam → setelah hijau klik{' '}
                   <strong>Save</strong>.
                 </p>
               </div>

@@ -80,7 +80,7 @@ export function AnalystView({
   activeBrand,
   queueItems = [],
   performanceReports = [],
-  workspaceName = 'Marketeam AI Studio',
+  workspaceName = 'Marketeam Studio',
   canEdit = true,
   onSavePerformanceReport,
   onDeletePerformanceReport,

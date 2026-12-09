@@ -59,7 +59,7 @@ export function SubscriptionUpgradeModal({
         <div className="px-4 sm:px-6 py-4 bg-white border-b border-[#E6DFD5] flex items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="text-xs font-semibold text-[#1A7A62]">
-              Paket Berlangganan Marketeam AI
+              Paket Berlangganan Marketeam
             </div>
             <h2
               id="upgrade-modal-title"
@@ -327,7 +327,7 @@ export function SubscriptionUpgradeModal({
                       </a>
                     ) : !mayarUrl && !lynkUrl ? (
                       <div className="text-[11px] text-[#64748B] text-center py-2 bg-[#FAF6F0] rounded-lg border border-[#E6DFD5]">
-                        Hubungi Admin Marketeam AI untuk aktivasi paket {plan.name}.
+                        Hubungi Admin Marketeam untuk aktivasi paket {plan.name}.
                       </div>
                     ) : null}
                   </div>

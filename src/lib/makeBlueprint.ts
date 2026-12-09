@@ -46,8 +46,8 @@ export function buildMakeScenarioBlueprint(params: {
 
   return {
     name: includeBrandFilter
-      ? `Marketeam AI Auto-Publish (Multi-Brand: ${safeBrand})`
-      : `Marketeam AI Auto-Publish (1 Akun: ${safeBrand})`,
+      ? `Marketeam Auto-Publish (Multi-Brand: ${safeBrand})`
+      : `Marketeam Auto-Publish (1 Akun: ${safeBrand})`,
     flow: [
       {
         id: 1,
@@ -60,7 +60,7 @@ export function buildMakeScenarioBlueprint(params: {
           restore: {
             parameters: {
               hook: {
-                label: `Marketeam AI Webhook (${safeBrand})`,
+                label: `Marketeam Webhook (${safeBrand})`,
               },
             },
           },

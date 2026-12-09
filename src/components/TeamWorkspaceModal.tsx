@@ -200,7 +200,7 @@ export function TeamWorkspaceModal({
     const isActiveMember = targetMember?.status === 'active';
     const text = isActiveMember
       ? [
-          `Halo! Ini link akses Workspace "${ownWorkspaceName}" di Marketeam AI.`,
+          `Halo! Ini link akses Workspace "${ownWorkspaceName}" di Marketeam.`,
           targetMember?.memberEmail ? `Login memakai akun Google: ${targetMember.memberEmail}` : '',
           '',
           `Cara membuka kembali workspace:`,
@@ -213,7 +213,7 @@ export function TeamWorkspaceModal({
           .filter(Boolean)
           .join('\n')
       : [
-          `Halo! Aku sudah mengundangmu ke Workspace "${ownWorkspaceName}" di Marketeam AI.`,
+          `Halo! Aku sudah mengundangmu ke Workspace "${ownWorkspaceName}" di Marketeam.`,
           targetMember?.memberEmail ? `Email terdaftar: ${targetMember.memberEmail}` : '',
           '',
           `Cara bergabung:`,

@@ -167,7 +167,7 @@ export const TeleprompterRemoteScannerModal: React.FC<TeleprompterRemoteScannerM
         handleConnectTarget(parsed);
       } else {
         setScanHint(
-          'QR ini bukan kode Remote Teleprompter Marketeam AI. Arahkan ke QR di layar Teleprompter.'
+          'QR ini bukan kode Remote Teleprompter Marketeam. Arahkan ke QR di layar Teleprompter.'
         );
       }
     },

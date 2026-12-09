@@ -556,7 +556,7 @@ export async function requireActiveSubscriptionAndCredits(
     res.status(402).json({
       error: isSharedWorkspaceCall
         ? 'Akses Pemilik Workspace sedang ditangguhkan (Mode Baca & Ekspor). Hubungi pemilik workspace.'
-        : 'Akses akun sedang ditangguhkan (Mode Baca & Ekspor). Hubungi Admin Marketeam AI untuk mengaktifkan kembali.',
+        : 'Akses akun sedang ditangguhkan (Mode Baca & Ekspor). Hubungi Admin Marketeam untuk mengaktifkan kembali.',
       code: 'ACCOUNT_SUSPENDED',
       retryable: false,
     });

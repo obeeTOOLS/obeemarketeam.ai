@@ -21,10 +21,10 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'Marketeam AI — Autonomous Digital Marketing Team',
-          short_name: 'MarketeamAI',
+          name: 'MARKETEAM — Digital Marketing Workspace',
+          short_name: 'Marketeam',
           description:
-            'Autonomous 24/7 Multi-Agent AI Digital Marketing Team with Brand Brain, One-Click Campaign Orchestrator, SEO Studio, Campaign Analyst, and Content Queue.',
+            'Digital Marketing Workspace with Brand Brain, One-Click Campaign Orchestrator, SEO Studio, Campaign Analyst, and Content Queue.',
           lang: 'id',
           theme_color: '#162A47',
           background_color: '#FAF6F0',

@@ -173,9 +173,9 @@ export function TopNav({
             <button
               type="button"
               onClick={() => onSelectTab('campaign')}
-              className="font-display text-base xl:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
+              className="font-display text-base xl:text-lg font-extrabold tracking-[0.06em] uppercase text-white whitespace-nowrap shrink-0"
             >
-              Marketeam AI
+              MARKETEAM
             </button>
           </div>
 
@@ -232,7 +232,7 @@ export function TopNav({
             <PWAInstallButton
               variant="header"
               onInstalled={() =>
-                onNotify?.('Marketeam AI berhasil di-install ke perangkat Anda.')
+                onNotify?.('Marketeam berhasil di-install ke perangkat Anda.')
               }
             />
             <button
@@ -700,8 +700,8 @@ export function TopNav({
           />
           <div className="relative w-72 max-w-[85vw] h-full bg-[#162A47] text-white z-10 flex flex-col pwa-safe-top">
             <div className="flex items-center justify-between px-5 h-14 sm:h-16 border-b border-[#243E63] shrink-0">
-              <span className="font-display text-lg font-bold tracking-tight">
-                Marketeam AI
+              <span className="font-display text-lg font-extrabold tracking-[0.06em] uppercase">
+                MARKETEAM
               </span>
               <button
                 type="button"
@@ -787,7 +787,7 @@ export function TopNav({
                 variant="drawer"
                 onInstalled={() => {
                   onCloseMobile();
-                  onNotify?.('Marketeam AI berhasil di-install ke perangkat Anda.');
+                  onNotify?.('Marketeam berhasil di-install ke perangkat Anda.');
                 }}
               />
             </div>

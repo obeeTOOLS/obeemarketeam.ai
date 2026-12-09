@@ -2599,13 +2599,13 @@ export function createApiApp(): Express {
     const safeBrandName =
       typeof brandName === 'string' && brandName.trim()
         ? brandName.trim().slice(0, 120)
-        : 'Marketeam AI Brand';
+        : 'Marketeam Brand';
     const safeAccountTag =
       typeof accountTag === 'string' ? accountTag.trim().slice(0, 120) : '';
 
     return {
       event: eventOverride || (isTest ? 'marketeam.webhook.test' : 'marketeam.content.publish'),
-      source: 'Marketeam AI',
+      source: 'Marketeam',
       provider: safeProvider,
       sentAt,
       brandName: safeBrandName,

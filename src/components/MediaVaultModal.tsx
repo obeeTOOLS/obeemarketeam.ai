@@ -617,7 +617,7 @@ export function MediaVaultModal({
               Domain aplikasi ini perlu didaftarkan sekali di Firebase Authorized Domains
             </div>
             <p className="leading-relaxed text-[#7C2D12]">
-              Saat membuka Marketeam AI dari domain{' '}
+              Saat membuka Marketeam dari domain{' '}
               <span className="font-mono font-bold text-[#162A47] bg-white px-1.5 py-0.5 rounded border border-[#E6DFD5]">
                 {unauthorizedDomain.hostname}
               </span>

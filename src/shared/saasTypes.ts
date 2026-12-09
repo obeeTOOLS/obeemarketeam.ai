@@ -195,7 +195,7 @@ export const DEFAULT_SAAS_BILLING_CONFIG: SaasBillingConfig = {
   },
   whatsappNumber: '',
   whatsappTemplate:
-    'Halo Admin Marketeam AI, saya ingin aktivasi paket {{PLAN}} ({{CYCLE}}) untuk akun Google: {{EMAIL}}. Berikut bukti pembayarannya.',
+    'Halo Admin Marketeam, saya ingin aktivasi paket {{PLAN}} ({{CYCLE}}) untuk akun Google: {{EMAIL}}. Berikut bukti pembayarannya.',
   announcementNote:
     'Semua paket mencakup akses penuh ke 7 gaya foto carousel editorial, Teleprompter + Remote HP, dan ekspor data kapan saja.',
 };

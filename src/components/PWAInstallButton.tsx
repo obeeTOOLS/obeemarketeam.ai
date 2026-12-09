@@ -41,7 +41,7 @@ export function PWAInstallButton({
         type="button"
         onClick={handleClick}
         className={buttonClass}
-        title="Install Marketeam AI ke PC, Laptop, Tablet, atau HP"
+        title="Install Marketeam ke PC, Laptop, Tablet, atau HP"
       >
         <Download className="w-3.5 h-3.5 shrink-0" />
         {variant === 'drawer' ? (
@@ -71,7 +71,7 @@ export function PWAInstallButton({
                   id="pwa-install-guide-title"
                   className="font-display text-base font-bold text-[#162A47]"
                 >
-                  Install Marketeam AI di Perangkat Anda
+                  Install Marketeam di Perangkat Anda
                 </h3>
                 <p className="mt-1 text-xs text-[#64748B]">
                   Bisa di-install seperti aplikasi native di PC, Laptop, Tablet, dan HP (mendukung layar portrait &amp; landscape auto-rotate).
@@ -104,7 +104,7 @@ export function PWAInstallButton({
                       <strong className="text-[#162A47]">Add to Home Screen</strong> (Tambahkan ke Layar Utama).
                     </li>
                     <li>
-                      Ketuk <strong className="text-[#162A47]">Add / Tambah</strong> — ikon Marketeam AI akan muncul di layar utama.
+                      Ketuk <strong className="text-[#162A47]">Add / Tambah</strong> — ikon Marketeam akan muncul di layar utama.
                     </li>
                   </ol>
                 </div>

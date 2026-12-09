@@ -955,11 +955,11 @@ export default function App() {
               if (!cancelled) {
                 if (subInit.claimedGrantPlan) {
                   notify(
-                    `Paket ${getPlanDisplayName(subInit.claimedGrantPlan)} Anda otomatis aktif! Selamat menggunakan Marketeam AI.`
+                    `Paket ${getPlanDisplayName(subInit.claimedGrantPlan)} Anda otomatis aktif! Selamat menggunakan Marketeam.`
                   );
                 } else if (subInit.createdTrial) {
                   notify(
-                    'Trial Gratis 7 Hari (10 Kredit AI) aktif! Anda siap mencoba seluruh agen Marketeam AI.'
+                    'Trial Gratis 7 Hari (10 Kredit AI) aktif! Anda siap mencoba seluruh agen Marketeam.'
                   );
                 }
               }

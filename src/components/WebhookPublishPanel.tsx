@@ -198,7 +198,7 @@ export function WebhookPublishPanel({
 
   const samplePayload = {
     event: 'marketeam.content.publish',
-    source: 'Marketeam AI',
+    source: 'Marketeam',
     provider: effectiveConfig.provider,
     sentAt: new Date().toISOString(),
     brandName: activeBrand.brandName,
@@ -733,7 +733,7 @@ export function WebhookPublishPanel({
                   • <strong>Modul:</strong> <strong>TikTok</strong> / <strong>Buffer</strong> / <strong>Blotato</strong> → isi <strong>Video URL:</strong> <code className="font-mono">2. videoUrl</code> &amp; <strong>Caption:</strong> <code className="font-mono">2. tiktokCaption</code> (otomatis memakai versi TikTok singkat bila diisi, atau fallback ke caption utama).
                 </div>
                 <div className="pt-1 border-t border-[#E6DFD5]">
-                  • <strong>Jadwal WIB &amp; Kolaborator:</strong> Saklar <em>Auto-Publish Terjadwal</em> menembak Webhook tepat di jam WIB selama Marketeam AI terbuka (payload juga membawa <code className="font-mono">2. scheduledAtIso</code>, <code className="font-mono">2. collaboratorsJson</code>, &amp; <code className="font-mono">2. leadCtaKeyword</code> untuk skenario lanjutan). Untuk klien dengan akun Make.com sendiri, pilih mode <strong>URL Webhook Khusus Klien Ini</strong> di atas.
+                  • <strong>Jadwal WIB &amp; Kolaborator:</strong> Saklar <em>Auto-Publish Terjadwal</em> menembak Webhook tepat di jam WIB selama Marketeam terbuka (payload juga membawa <code className="font-mono">2. scheduledAtIso</code>, <code className="font-mono">2. collaboratorsJson</code>, &amp; <code className="font-mono">2. leadCtaKeyword</code> untuk skenario lanjutan). Untuk klien dengan akun Make.com sendiri, pilih mode <strong>URL Webhook Khusus Klien Ini</strong> di atas.
                 </div>
               </div>
             </div>

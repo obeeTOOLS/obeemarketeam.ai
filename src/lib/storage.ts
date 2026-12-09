@@ -210,7 +210,7 @@ export function saveWebhookLogs(logs: WebhookDispatchLog[]): void {
 
 export interface WorkspaceBackupSnapshot {
   schemaVersion: 1;
-  appName: 'Marketeam AI';
+  appName: 'Marketeam' | 'Marketeam AI';
   exportedAt: string;
   brands: BrandBrain[];
   activeBrandId: string;
@@ -241,7 +241,7 @@ export function buildWorkspaceBackupSnapshot(current?: {
 
   return {
     schemaVersion: 1,
-    appName: 'Marketeam AI',
+    appName: 'Marketeam',
     exportedAt: new Date().toISOString(),
     brands,
     activeBrandId,
@@ -313,7 +313,7 @@ export function parseWorkspaceBackupFile(rawText: string): WorkspaceBackupSnapsh
 
   return {
     schemaVersion: 1,
-    appName: 'Marketeam AI',
+    appName: 'Marketeam',
     exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt : new Date().toISOString(),
     brands: validBrands,
     activeBrandId,

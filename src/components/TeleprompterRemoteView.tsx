@@ -270,7 +270,7 @@ export function TeleprompterRemoteView({
             <div>
               <div className="text-sm font-bold tracking-tight">Remote Teleprompter</div>
               <div className="text-[11px] font-mono text-slate-400">
-                {target ? `Kode Sesi: ${extractShortCode(target.sessionId)}` : 'Marketeam AI'}
+                {target ? `Kode Sesi: ${extractShortCode(target.sessionId)}` : 'MARKETEAM'}
               </div>
             </div>
           </div>

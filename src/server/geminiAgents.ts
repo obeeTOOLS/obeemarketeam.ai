@@ -4413,7 +4413,7 @@ Write a clear factual brief in ${languageLabel(params.language)}. If no matching
     .filter(Boolean)
     .join('\n\n---\n\n');
 
-  const systemInstruction = `You are a senior Community Communications Strategist, Journalist-Editor, and Brand Copywriter inside Marketeam AI.
+  const systemInstruction = `You are a senior Community Communications Strategist, Journalist-Editor, and Brand Copywriter inside Marketeam.
 Your job is to transform real media news coverage of a community, village, organization, or brand activity into accurate, high-impact, ready-to-publish multi-format content aligned with the active Brand Brain.
 
 CRITICAL FACTUAL INTEGRITY RULES:
@@ -4795,7 +4795,7 @@ ${params.formats.map((fmt) => formatSpecs[fmt]).join('\n\n')}`;
     .filter(Boolean)
     .join('\n\n---\n\n');
 
-  const systemInstruction = `You are a senior Educational Content Strategist, Video Scriptwriter, and Brand Copywriter inside Marketeam AI.
+  const systemInstruction = `You are a senior Educational Content Strategist, Video Scriptwriter, and Brand Copywriter inside Marketeam.
 Your job is to distill educational or tutorial YouTube videos into high-value, original-feeling, ready-to-publish content scripts tailored to the active Brand Brain.
 
 CRITICAL QUALITY & ACCURACY RULES:

@@ -247,7 +247,7 @@ export function ProductionBriefModal({
           <div className="pb-4 border-b border-[#E6DFD5] flex flex-wrap items-end justify-between gap-4">
             <div>
               <div className="text-xs font-semibold text-[#1A7A62]">
-                Marketeam AI · Lembar Operasional Produksi
+                MARKETEAM · Lembar Operasional Produksi
               </div>
               <h3 className="text-lg sm:text-xl font-bold text-[#162A47] mt-0.5">
                 {briefTitle}

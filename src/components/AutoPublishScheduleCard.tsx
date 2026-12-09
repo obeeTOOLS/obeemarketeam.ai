@@ -321,7 +321,7 @@ export const AutoPublishScheduleCard: React.FC<AutoPublishScheduleCardProps> = (
                 <div className="flex items-start gap-2 px-2.5 py-2 rounded-lg bg-white/80 border border-[#DDD4C7] text-[11px] text-[#475569]">
                   <Clock className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#64748B]" />
                   <span>
-                    <strong>Mode Browser:</strong> Tab Marketeam AI perlu tetap terbuka saat jadwal tiba. Pasang <code className="font-mono text-[#162A47]">QSTASH_TOKEN</code> di Environment Variables Vercel agar berjalan 24/7 meski perangkat ditutup.
+                    <strong>Mode Browser:</strong> Tab Marketeam perlu tetap terbuka saat jadwal tiba. Pasang <code className="font-mono text-[#162A47]">QSTASH_TOKEN</code> di Environment Variables Vercel agar berjalan 24/7 meski perangkat ditutup.
                   </span>
                 </div>
               ) : exceedsCloudWindow ? (
