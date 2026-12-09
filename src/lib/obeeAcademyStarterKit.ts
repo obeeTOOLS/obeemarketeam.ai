@@ -7,6 +7,146 @@ export const OBEE_ACADEMY_STARTER_QUEUE_IDS = [
   'queue_obee_pin_03',
 ] as const;
 
+export const OBEE_ACADEMY_VISUAL_SYSTEM_VERSION_TAG =
+  'ATURAN PORSI WARNA (OPSI A · B2C VS B2B)';
+
+export const OBEE_ACADEMY_VISUAL_GUIDELINES = [
+  'Palet resmi obeeAcademy: Deep Navy #1F3A5F (kredibilitas akademi & B2B), Warm Cream #FFF7EC (hangat & ramah UMKM), Warm Orange #F28C28 (aksi praktik & highlight solusi), dan aksen sekunder Fresh Teal #1A7A62 (angka, metrik & validasi).',
+  `${OBEE_ACADEMY_VISUAL_SYSTEM_VERSION_TAG}: (1) Konten IG B2C & Bedah Karya: 60% Warm Cream + Foto Nyata Besar, 25% Deep Navy untuk tipografi/bingkai, 15% Oranye untuk sorotan solusi & CTA. (2) Proposal, Pitch Deck & Framework B2B Instansi: 55% Deep Navy, 35% Warm Cream, 10% Oranye & Teal untuk KPI.`,
+  '3 STANDAR FOTOGRAFI AUTENTIK (50% Identitas Visual): (1) Before–After Nyata foto produk HP vs pencahayaan/komposisi terarah, (2) Behind-the-Lens tangan praktisi mengatur lampu/properti/kemasan, (3) Suasana Live Class peserta scan QR & bedah karya nyata. Hindari stok foto generik kaku.',
+  'Tipografi: Modern Sans (Outfit / Plus Jakarta Sans) yang tegas dan mudah dibaca di layar HP, dipadukan gaya label monospace untuk nomor modul, checklist, dan kode HEX. Gunakan monogram resmi obeeAcademy dan watermark "@obeeacademy · by Obeecreatives".',
+].join(' ');
+
+let cachedObeeLogoDataUrl: string | undefined;
+
+/**
+ * Generates a crisp 512x512 transparent-corner PNG monogram badge for
+ * obeeAcademy (by Obeecreatives) using exact brand HEX tokens (#1F3A5F, #FFF7EC,
+ * #F28C28, #1A7A62). Works natively on HTML5 Canvas posters, Brand Brain UI,
+ * PPTX (pptxgenjs), and PDF (jsPDF) while staying well under Firestore's 350 KB limit.
+ */
+export function generateObeeAcademyLogoDataUrl(): string | undefined {
+  if (cachedObeeLogoDataUrl) return cachedObeeLogoDataUrl;
+  if (typeof document === 'undefined') return undefined;
+
+  try {
+    const size = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return undefined;
+
+    ctx.clearRect(0, 0, size, size);
+
+    const drawRoundedRect = (
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+      r: number
+    ) => {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    };
+
+    // Outer squircle badge — Deep Navy (#1F3A5F) with subtle Warm Cream rim so it pops on BOTH dark & light backgrounds
+    drawRoundedRect(16, 16, 480, 480, 108);
+    ctx.fillStyle = '#1F3A5F';
+    ctx.fill();
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = '#FFF7EC';
+    ctx.stroke();
+
+    // Inner subtle architectural frame
+    drawRoundedRect(38, 38, 436, 436, 88);
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(255, 247, 236, 0.22)';
+    ctx.stroke();
+
+    // Camera-aperture / Academy "O" geometric emblem (centered slightly above middle)
+    const cx = 256;
+    const cy = 220;
+
+    // Outer Cream "O" ring
+    ctx.beginPath();
+    ctx.arc(cx, cy, 106, 0, Math.PI * 2);
+    ctx.lineWidth = 34;
+    ctx.strokeStyle = '#FFF7EC';
+    ctx.stroke();
+
+    // Warm Orange dynamic aperture arc (top-right quadrant — symbolizes visual lens & action)
+    ctx.beginPath();
+    ctx.arc(cx, cy, 106, -Math.PI * 0.42, Math.PI * 0.16);
+    ctx.lineWidth = 34;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#F28C28';
+    ctx.stroke();
+
+    // Viewfinder corner brackets (Studio Photography Craft signal)
+    ctx.strokeStyle = '#F28C28';
+    ctx.lineWidth = 8;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // Top-left bracket
+    ctx.beginPath();
+    ctx.moveTo(114, 128);
+    ctx.lineTo(114, 102);
+    ctx.lineTo(140, 102);
+    ctx.stroke();
+    // Bottom-right bracket
+    ctx.beginPath();
+    ctx.moveTo(398, 312);
+    ctx.lineTo(398, 338);
+    ctx.lineTo(372, 338);
+    ctx.stroke();
+
+    // Inner focus lens dot (Fresh Teal #1A7A62 ringed with Warm Cream)
+    ctx.beginPath();
+    ctx.arc(cx, cy, 32, 0, Math.PI * 2);
+    ctx.fillStyle = '#1A7A62';
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#FFF7EC';
+    ctx.stroke();
+
+    // Small warm orange spark node inside center-right
+    ctx.beginPath();
+    ctx.arc(cx + 12, cy - 11, 8, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFF7EC';
+    ctx.fill();
+
+    // Clean monogram wordmark footer inside badge
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#FFF7EC';
+    ctx.font = '800 44px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
+    ctx.fillText('obeeAcademy', cx, 392);
+
+    ctx.fillStyle = '#F28C28';
+    ctx.font = '700 18px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
+    ctx.fillText('BY OBEECREATIVES', cx, 434);
+
+    const dataUrl = canvas.toDataURL('image/png');
+    if (dataUrl.startsWith('data:image/png;base64,') && dataUrl.length < 300_000) {
+      cachedObeeLogoDataUrl = dataUrl;
+      return dataUrl;
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function getIsoDateOffset(daysFromToday: number): string {
   const d = new Date();
   d.setDate(d.getDate() + daysFromToday);
@@ -18,6 +158,7 @@ function getIsoDateOffset(daysFromToday: number): string {
 
 export function buildObeeAcademyBrandBrain(): BrandBrain {
   const nowIso = new Date().toISOString();
+  const officialLogo = generateObeeAcademyLogoDataUrl();
 
   return {
     id: OBEE_ACADEMY_BRAND_ID,
@@ -47,6 +188,11 @@ export function buildObeeAcademyBrandBrain(): BrandBrain {
       '3) Framework Praktis 1 Halaman (20%): Checklist kemasan, rumus Grid 3x3, 5 Content Pillars, rumus HPP & BEP harian.',
       '4) Cerita Praktisi / Founder POV (10%): Pengalaman nyata memotret produk, rebrand klien, dan mendampingi UMKM.',
       '5) Jadwal Kelas & Undangan Kerja Sama B2B (10%): Pengumuman batch kelas terdekat & slot In-House Workshop.',
+      '',
+      'SISTEM IDENTITAS VISUAL (OPSI A · ATURAN PORSI WARNA B2C VS B2B):',
+      '• Konten IG B2C & Bedah Karya: 60% Warm Cream #FFF7EC + Foto Nyata Besar, 25% Deep Navy #1F3A5F, 15% Warm Orange #F28C28.',
+      '• Deck & Proposal B2B Instansi: 55% Deep Navy #1F3A5F, 35% Warm Cream #FFF7EC, 10% Oranye #F28C28 & Fresh Teal #1A7A62.',
+      '• 3 Standar Foto Autentik: Before–After Foto Produk, Behind-the-Lens Praktisi, & Live Interactive Class (Scan QR).',
       '',
       'BIO INSTAGRAM RESMI: "obeeAcademy · by Obeecreatives | Akademi Praktik & Studio Visual untuk UMKM Naik Kelas | Foto Produk · Branding & Kemasan · Closing & Keuangan | Workshop Interaktif (Live Slide + Lembar Kerja + Bedah Karya) | Link: obeeacademy.vercel.app".',
     ].join('\n'),
@@ -94,7 +240,8 @@ export function buildObeeAcademyBrandBrain(): BrandBrain {
       textColor: '#1F3A5F',
       fontStyle: 'modern-sans',
       layoutStyle: 'bold-split',
-      watermarkHandle: '@obeeacademy',
+      logoDataUrl: officialLogo,
+      watermarkHandle: '@obeeacademy · by Obeecreatives',
     },
     showcaseProjects: [
       {
@@ -143,8 +290,7 @@ export function buildObeeAcademyBrandBrain(): BrandBrain {
           'In-House & Institutional Workshop B2B untuk Dinas, CSR, Komunitas & Kampus (Rp5 Jt–Rp50 Jt+)',
           'Studio Praktisi Done-For-You: Brand Blueprint, Commercial Photo Direction & Creative Retainer (Start Rp3,5 Jt–Rp10 Jt+)',
         ],
-        visualAndPhotoGuidelines:
-          'Palet resmi obeeAcademy: Classic Navy #1F3A5F, Warm Orange #F28C28, Fresh Teal #1A7A62 di atas kanvas Warm Cream #FFF7EC & Putih Bersih #FFFFFF. Tipografi Outfit / Plus Jakarta Sans + IBM Plex Mono untuk angka, label modul, dan checklist.',
+        visualAndPhotoGuidelines: OBEE_ACADEMY_VISUAL_GUIDELINES,
         keyFactsAndProofPoints: [
           'Platform interaktif mandiri: obeeacademy.vercel.app (slide HP real-time, QR, lembar kerja, polling, Q&A, papan tulis kolaboratif)',
           '12+ modul kurikulum siap jalan: Foto Produk HP, Strobist Lighting, Kemasan, Visual Identity, Value Proposition, PartnerUp Sesi 2–6, & Keuangan Praktis UMKM',
@@ -153,6 +299,69 @@ export function buildObeeAcademyBrandBrain(): BrandBrain {
         ],
       },
     ],
+    updatedAt: nowIso,
+  };
+}
+
+/**
+ * Checks whether an existing obeeAcademy BrandBrain needs the Opsi A Visual
+ * Identity & Official Logo upgrade (logo badge, by-Obeecreatives handle, and
+ * B2C vs B2B color ratio + 3 authentic photography rules).
+ */
+export function needsObeeAcademyVisualUpgrade(brand: BrandBrain | undefined): boolean {
+  if (!brand || brand.id !== OBEE_ACADEMY_BRAND_ID) return false;
+  const hasLogo = Boolean(brand.visualIdentity?.logoDataUrl);
+  const hasByStudioHandle = Boolean(
+    brand.visualIdentity?.watermarkHandle?.toLowerCase().includes('obeecreatives')
+  );
+  const hasColorRatioRules = Boolean(
+    brand.knowledgeDocs?.some((d) =>
+      (d.visualAndPhotoGuidelines || '').includes(OBEE_ACADEMY_VISUAL_SYSTEM_VERSION_TAG)
+    )
+  );
+  return !hasLogo || !hasByStudioHandle || !hasColorRatioRules;
+}
+
+/**
+ * Safely upgrades an existing obeeAcademy BrandBrain with the Opsi A visual
+ * identity system & official monogram logo WITHOUT overwriting custom user edits
+ * to copy, showcase projects, or custom uploaded logos.
+ */
+export function applyObeeAcademyVisualUpgrade(existing: BrandBrain): BrandBrain {
+  const nowIso = new Date().toISOString();
+  const officialLogo = existing.visualIdentity?.logoDataUrl || generateObeeAcademyLogoDataUrl();
+  const nextHandle = existing.visualIdentity?.watermarkHandle
+    ?.toLowerCase()
+    .includes('obeecreatives')
+    ? existing.visualIdentity.watermarkHandle
+    : '@obeeacademy · by Obeecreatives';
+
+  const existingDocs = existing.knowledgeDocs ?? [];
+  const nextDocs =
+    existingDocs.length > 0
+      ? existingDocs.map((doc, idx) =>
+          idx === 0
+            ? {
+                ...doc,
+                visualAndPhotoGuidelines: OBEE_ACADEMY_VISUAL_GUIDELINES,
+              }
+            : doc
+        )
+      : buildObeeAcademyBrandBrain().knowledgeDocs;
+
+  return {
+    ...existing,
+    visualIdentity: {
+      primaryColor: existing.visualIdentity?.primaryColor || '#1F3A5F',
+      secondaryColor: existing.visualIdentity?.secondaryColor || '#FFF7EC',
+      accentColor: existing.visualIdentity?.accentColor || '#F28C28',
+      textColor: existing.visualIdentity?.textColor || '#1F3A5F',
+      fontStyle: existing.visualIdentity?.fontStyle || 'modern-sans',
+      layoutStyle: existing.visualIdentity?.layoutStyle || 'bold-split',
+      logoDataUrl: officialLogo,
+      watermarkHandle: nextHandle,
+    },
+    knowledgeDocs: nextDocs,
     updatedAt: nowIso,
   };
 }

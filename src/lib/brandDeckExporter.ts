@@ -5,7 +5,10 @@ import {
   getVisualFontOption,
   type BrandBrain,
 } from '../shared/marketingTypes';
-import { OBEE_ACADEMY_BRAND_ID } from './obeeAcademyStarterKit';
+import {
+  generateObeeAcademyLogoDataUrl,
+  OBEE_ACADEMY_BRAND_ID,
+} from './obeeAcademyStarterKit';
 
 interface DeckPalette {
   dark: string; // Hex without '#'
@@ -58,7 +61,10 @@ interface NormalizedDeckContent {
   doUse: string[];
   avoidWords: string[];
   audienceSegments: Array<{ title: string; detail: string }>;
+  isObeeAcademy: boolean;
   visualGuidelines: string;
+  colorRatioSummary: string;
+  photoDirectionSummary: string;
   fontLabel: string;
   layoutLabel: string;
   logoDataUrl?: string;
@@ -523,9 +529,20 @@ function buildNormalizedDeckContent(brand: BrandBrain): NormalizedDeckContent {
     doUse: (brand.toneOfVoice?.doUse || []).slice(0, 4),
     avoidWords: (brand.toneOfVoice?.avoidWords || []).slice(0, 4),
     audienceSegments,
+    isObeeAcademy,
     visualGuidelines:
       firstDoc?.visualAndPhotoGuidelines ||
       `Palet utama ${vi.primaryColor}, latar ${vi.secondaryColor}, aksen ${vi.accentColor}, dan tipografi ${fontOpt.label} untuk menjaga konsistensi lintas media.`,
+    colorRatioSummary: isObeeAcademy
+      ? 'B2C IG & Bedah Karya: 60% Warm Cream + Foto Nyata · 25% Deep Navy · 15% Oranye.  |  B2B Proposal & Deck: 55% Deep Navy · 35% Warm Cream · 10% Oranye & Teal.'
+      : `Dominan ${vi.secondaryColor} & ${vi.primaryColor} dengan aksen ${vi.accentColor} untuk CTA dan sorotan angka.`,
+    photoDirectionSummary: isObeeAcademy
+      ? '1) Before–After foto produk HP nyata   2) Behind-the-Lens tangan praktisi atur lampu/kemasan   3) Suasana Live Class peserta scan QR & bedah karya.'
+      : clampText(
+          firstDoc?.visualAndPhotoGuidelines ||
+            'Gunakan dokumentasi autentik berkualitas tinggi yang konsisten dengan palet warna dan karakter brand.',
+          210
+        ),
     fontLabel: `${fontOpt.label} (${fontOpt.shortLabel})`,
     layoutLabel:
       vi.layoutStyle === 'bold-split'
@@ -533,7 +550,11 @@ function buildNormalizedDeckContent(brand: BrandBrain): NormalizedDeckContent {
         : vi.layoutStyle === 'minimal-frame'
           ? 'Minimal Frame (Rapi & Bersih)'
           : 'Editorial Card (Majalah Modern)',
-    logoDataUrl: vi.logoDataUrl?.startsWith('data:image/') ? vi.logoDataUrl : undefined,
+    logoDataUrl: vi.logoDataUrl?.startsWith('data:image/')
+      ? vi.logoDataUrl
+      : isObeeAcademy
+        ? generateObeeAcademyLogoDataUrl()
+        : undefined,
     valueLadder,
     curriculumColumns,
     platformAdvantages,
@@ -1308,48 +1329,60 @@ export async function exportBrandDeckPptx(brand: BrandBrain): Promise<string> {
   // --- SLIDE 07: VISUAL IDENTITY GUIDELINES ---
   {
     const s = pptx.addSlide();
-    addChrome(s, 7, '07 · Identitas Visual', 'Panduan Warna, Tipografi & Arahan Estetika Merek');
+    addChrome(
+      s,
+      7,
+      '07 · Identitas Visual',
+      data.isObeeAcademy
+        ? 'Sistem Warna, Aturan Porsi B2C vs B2B & Standar Fotografi'
+        : 'Panduan Warna, Tipografi & Arahan Estetika Merek'
+    );
+
+    const fourthSwatch =
+      data.isObeeAcademy && pal.rawPrimary.toUpperCase() === pal.rawText.toUpperCase()
+        ? { label: 'Aksen Metrik / Studio', hex: '#1A7A62', fill: '1A7A62' }
+        : { label: 'Warna Teks', hex: pal.rawText, fill: stripHash(pal.rawText, '1E2426') };
 
     const swatches = [
-      { label: 'Warna Utama', hex: pal.rawPrimary, fill: stripHash(pal.rawPrimary, '1F3A5F') },
-      { label: 'Warna Latar', hex: pal.rawSecondary, fill: stripHash(pal.rawSecondary, 'FFF7EC') },
-      { label: 'Warna Aksen', hex: pal.rawAccent, fill: stripHash(pal.rawAccent, 'F28C28') },
-      { label: 'Warna Teks', hex: pal.rawText, fill: stripHash(pal.rawText, '1E2426') },
+      { label: data.isObeeAcademy ? 'Deep Navy (B2B & Akademi)' : 'Warna Utama', hex: pal.rawPrimary, fill: stripHash(pal.rawPrimary, '1F3A5F') },
+      { label: data.isObeeAcademy ? 'Warm Cream (Kanvas B2C)' : 'Warna Latar', hex: pal.rawSecondary, fill: stripHash(pal.rawSecondary, 'FFF7EC') },
+      { label: data.isObeeAcademy ? 'Warm Orange (Aksi & CTA)' : 'Warna Aksen', hex: pal.rawAccent, fill: stripHash(pal.rawAccent, 'F28C28') },
+      fourthSwatch,
     ];
 
     swatches.forEach((sw, idx) => {
       const x = 0.65 + idx * 3.06;
       s.addShape(pptx.ShapeType.roundRect, {
         x,
-        y: 1.6,
+        y: 1.58,
         w: 2.84,
-        h: 2.15,
+        h: 2.08,
         rectRadius: 0.1,
         fill: { color: pal.cardBg },
         line: { color: pal.border, width: 1 },
       });
       s.addShape(pptx.ShapeType.roundRect, {
         x: x + 0.18,
-        y: 1.78,
+        y: 1.74,
         w: 2.48,
-        h: 1.15,
+        h: 1.08,
         rectRadius: 0.08,
         fill: { color: sw.fill },
         line: { color: pal.border, width: 0.75 },
       });
       s.addText(sw.label, {
         x: x + 0.18,
-        y: 3.02,
+        y: 2.92,
         w: 2.48,
         h: 0.28,
         fontFace: FONT_HEAD,
-        fontSize: 11,
+        fontSize: 10.5,
         bold: true,
         color: pal.dark,
       });
       s.addText(sw.hex.toUpperCase(), {
         x: x + 0.18,
-        y: 3.3,
+        y: 3.22,
         w: 2.48,
         h: 0.28,
         fontFace: 'Courier New',
@@ -1359,19 +1392,19 @@ export async function exportBrandDeckPptx(brand: BrandBrain): Promise<string> {
       });
     });
 
-    // Bottom Left: Typography & Layout Spec
+    // Bottom Left: Logo Mark, Typography & Identity Spec
     s.addShape(pptx.ShapeType.roundRect, {
       x: 0.65,
-      y: 4.02,
+      y: 3.92,
       w: 5.86,
-      h: 2.72,
+      h: 2.84,
       rectRadius: 0.1,
       fill: { color: pal.cardBg },
       line: { color: pal.border, width: 1 },
     });
-    s.addText('TIPOGRAFI, LAYOUT & IDENTITAS', {
+    s.addText('LOGO, TIPOGRAFI & IDENTITAS', {
       x: 0.9,
-      y: 4.22,
+      y: 4.12,
       w: 5.3,
       h: 0.3,
       fontFace: FONT_HEAD,
@@ -1380,55 +1413,92 @@ export async function exportBrandDeckPptx(brand: BrandBrain): Promise<string> {
       color: pal.accent,
       charSpacing: 1.2,
     });
+    if (data.logoDataUrl) {
+      try {
+        s.addImage({
+          data: data.logoDataUrl,
+          x: 0.9,
+          y: 4.54,
+          w: 1.28,
+          h: 1.28,
+          sizing: { type: 'contain', w: 1.28, h: 1.28 },
+        });
+      } catch {
+        // Ignore invalid logo payload
+      }
+    }
+    const specX = data.logoDataUrl ? 2.38 : 0.9;
+    const specW = data.logoDataUrl ? 3.9 : 5.35;
     s.addText(
       [
-        `Tipografi Utama: ${data.fontLabel}`,
-        `Gaya Layout Poster: ${data.layoutLabel}`,
-        `Watermark & Handle: ${data.handle}`,
-        `Website Resmi: ${data.website}`,
+        `Tipografi: ${data.fontLabel}`,
+        `Layout Poster: ${data.layoutLabel}`,
+        `Watermark: ${data.handle}`,
+        `Website: ${data.website}`,
       ].join('\n'),
       {
-        x: 0.9,
-        y: 4.62,
-        w: 5.35,
-        h: 1.9,
+        x: specX,
+        y: 4.52,
+        w: specW,
+        h: 2.02,
         fontFace: FONT_BODY,
-        fontSize: 12.5,
+        fontSize: 11.5,
         color: pal.inkDark,
-        lineSpacingMultiple: 1.4,
+        lineSpacingMultiple: 1.42,
       }
     );
 
-    // Bottom Right: Visual & Photo Direction
+    // Bottom Right: Color Ratio (B2C vs B2B) & Authentic Photo Standards
     s.addShape(pptx.ShapeType.roundRect, {
       x: 6.82,
-      y: 4.02,
+      y: 3.92,
       w: 5.86,
-      h: 2.72,
+      h: 2.84,
       rectRadius: 0.1,
       fill: { color: pal.dark },
       line: { type: 'none' },
     });
-    s.addText('ARAHAN VISUAL & FOTOGRAFI', {
+    s.addText('ATURAN PORSI WARNA (B2C VS B2B)', {
       x: 7.08,
-      y: 4.22,
+      y: 4.12,
       w: 5.3,
-      h: 0.3,
+      h: 0.28,
       fontFace: FONT_HEAD,
-      fontSize: 10.5,
+      fontSize: 10,
       bold: true,
       color: pal.accent,
-      charSpacing: 1.2,
+      charSpacing: 1.1,
     });
-    s.addText(clampText(data.visualGuidelines, 310), {
+    s.addText(clampText(data.colorRatioSummary, 220), {
       x: 7.08,
-      y: 4.62,
+      y: 4.44,
       w: 5.35,
-      h: 1.95,
+      h: 0.92,
       fontFace: FONT_BODY,
-      fontSize: 12,
+      fontSize: 11,
       color: pal.inkOnDark,
-      lineSpacingMultiple: 1.35,
+      lineSpacingMultiple: 1.32,
+    });
+    s.addText('STANDAR FOTOGRAFI AUTENTIK', {
+      x: 7.08,
+      y: 5.44,
+      w: 5.3,
+      h: 0.26,
+      fontFace: FONT_HEAD,
+      fontSize: 10,
+      bold: true,
+      color: pal.accent,
+      charSpacing: 1.1,
+    });
+    s.addText(clampText(data.photoDirectionSummary, 230), {
+      x: 7.08,
+      y: 5.74,
+      w: 5.35,
+      h: 0.88,
+      fontFace: FONT_BODY,
+      fontSize: 10.8,
+      color: 'E2E8F0',
+      lineSpacingMultiple: 1.3,
     });
   }
 
@@ -2211,49 +2281,74 @@ export async function exportBrandDeckPdf(brand: BrandBrain): Promise<string> {
   });
 
   // --- SLIDE 07: VISUAL IDENTITY ---
-  drawChrome(7, '07 · Identitas Visual', 'Panduan Warna, Tipografi & Arahan Estetika Merek');
+  drawChrome(
+    7,
+    '07 · Identitas Visual',
+    data.isObeeAcademy
+      ? 'Sistem Warna, Aturan Porsi B2C vs B2B & Standar Fotografi'
+      : 'Panduan Warna, Tipografi & Arahan Estetika Merek'
+  );
+  const pdfFourthSwatch =
+    data.isObeeAcademy && pal.rawPrimary.toUpperCase() === pal.rawText.toUpperCase()
+      ? { label: 'Aksen Metrik / Studio', hex: '#1A7A62', fill: '1A7A62' }
+      : { label: 'Warna Teks', hex: pal.rawText, fill: stripHash(pal.rawText, '1E2426') };
   const swatches = [
-    { label: 'Warna Utama', hex: pal.rawPrimary, fill: stripHash(pal.rawPrimary, '1F3A5F') },
-    { label: 'Warna Latar', hex: pal.rawSecondary, fill: stripHash(pal.rawSecondary, 'FFF7EC') },
-    { label: 'Warna Aksen', hex: pal.rawAccent, fill: stripHash(pal.rawAccent, 'F28C28') },
-    { label: 'Warna Teks', hex: pal.rawText, fill: stripHash(pal.rawText, '1E2426') },
+    { label: data.isObeeAcademy ? 'Deep Navy (B2B & Akademi)' : 'Warna Utama', hex: pal.rawPrimary, fill: stripHash(pal.rawPrimary, '1F3A5F') },
+    { label: data.isObeeAcademy ? 'Warm Cream (Kanvas B2C)' : 'Warna Latar', hex: pal.rawSecondary, fill: stripHash(pal.rawSecondary, 'FFF7EC') },
+    { label: data.isObeeAcademy ? 'Warm Orange (Aksi & CTA)' : 'Warna Aksen', hex: pal.rawAccent, fill: stripHash(pal.rawAccent, 'F28C28') },
+    pdfFourthSwatch,
   ];
   swatches.forEach((sw, idx) => {
     const x = 0.65 + idx * 3.06;
     setFill(pal.cardBg);
     setDraw(pal.border);
-    doc.roundedRect(x, 1.56, 2.84, 2.15, 0.1, 0.1, 'FD');
+    doc.roundedRect(x, 1.54, 2.84, 2.1, 0.1, 0.1, 'FD');
     setFill(sw.fill);
-    doc.roundedRect(x + 0.18, 1.74, 2.48, 1.15, 0.08, 0.08, 'FD');
-    drawWrapped(sw.label, x + 0.18, 3.16, 2.48, 11, pal.dark, { bold: true });
-    drawWrapped(sw.hex.toUpperCase(), x + 0.18, 3.46, 2.48, 10.5, pal.inkMuted, { bold: true });
+    doc.roundedRect(x + 0.18, 1.7, 2.48, 1.1, 0.08, 0.08, 'FD');
+    drawWrapped(sw.label, x + 0.18, 3.08, 2.48, 10.5, pal.dark, { bold: true });
+    drawWrapped(sw.hex.toUpperCase(), x + 0.18, 3.4, 2.48, 10.5, pal.inkMuted, { bold: true });
   });
 
   setFill(pal.cardBg);
   setDraw(pal.border);
-  doc.roundedRect(0.65, 3.98, 5.86, 2.72, 0.1, 0.1, 'FD');
-  drawWrapped('TIPOGRAFI, LAYOUT & IDENTITAS', 0.9, 4.32, 5.3, 10, pal.accent, { bold: true });
+  doc.roundedRect(0.65, 3.9, 5.86, 2.84, 0.1, 0.1, 'FD');
+  drawWrapped('LOGO, TIPOGRAFI & IDENTITAS', 0.9, 4.24, 5.3, 10, pal.accent, { bold: true });
+  let pdfLogoLoaded = false;
+  if (data.logoDataUrl) {
+    try {
+      const fmt = data.logoDataUrl.includes('image/png') ? 'PNG' : 'JPEG';
+      doc.addImage(data.logoDataUrl, fmt, 0.9, 4.5, 1.24, 1.24);
+      pdfLogoLoaded = true;
+    } catch {
+      pdfLogoLoaded = false;
+    }
+  }
   drawWrapped(
     [
-      `Tipografi Utama: ${data.fontLabel}`,
-      `Gaya Layout Poster: ${data.layoutLabel}`,
-      `Watermark & Handle: ${data.handle}`,
-      `Website Resmi: ${data.website}`,
+      `Tipografi: ${data.fontLabel}`,
+      `Layout Poster: ${data.layoutLabel}`,
+      `Watermark: ${data.handle}`,
+      `Website: ${data.website}`,
     ].join('\n'),
-    0.9,
-    4.72,
-    5.35,
-    11.5,
+    pdfLogoLoaded ? 2.34 : 0.9,
+    4.64,
+    pdfLogoLoaded ? 3.95 : 5.35,
+    11,
     pal.inkDark,
-    { lineHeightFactor: 1.55 }
+    { lineHeightFactor: 1.52 }
   );
 
   setFill(pal.dark);
-  doc.roundedRect(6.82, 3.98, 5.86, 2.72, 0.1, 0.1, 'F');
-  drawWrapped('ARAHAN VISUAL & FOTOGRAFI', 7.08, 4.32, 5.3, 10, pal.accent, { bold: true });
-  drawWrapped(clampText(data.visualGuidelines, 310), 7.08, 4.72, 5.35, 11.2, pal.inkOnDark, {
-    maxLines: 8,
-    lineHeightFactor: 1.45,
+  doc.roundedRect(6.82, 3.9, 5.86, 2.84, 0.1, 0.1, 'F');
+  drawWrapped('ATURAN PORSI WARNA (B2C VS B2B)', 7.08, 4.24, 5.3, 9.8, pal.accent, { bold: true });
+  drawWrapped(clampText(data.colorRatioSummary, 220), 7.08, 4.58, 5.35, 10.6, pal.inkOnDark, {
+    maxLines: 4,
+    lineHeightFactor: 1.38,
+  });
+  drawWrapped('STANDAR FOTOGRAFI AUTENTIK', 7.08, 5.56, 5.3, 9.8, pal.accent, { bold: true });
+  drawWrapped(clampText(data.photoDirectionSummary, 230), 7.08, 5.88, 5.35, 10.4, 'E2E8F0', {
+    maxLines: 4,
+    lineHeightFactor: 1.36,
   });
 
   // --- SLIDE 08: HYBRID VALUE LADDER ---

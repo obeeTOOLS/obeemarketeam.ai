@@ -59,8 +59,10 @@ import {
   FEEDKREATIF_STARTER_QUEUE_IDS,
 } from './lib/feedKreatifStarterKit';
 import {
+  applyObeeAcademyVisualUpgrade,
   buildObeeAcademyBrandBrain,
   buildObeeAcademyStarterCarousels,
+  needsObeeAcademyVisualUpgrade,
   OBEE_ACADEMY_BRAND_ID,
   OBEE_ACADEMY_STARTER_QUEUE_IDS,
 } from './lib/obeeAcademyStarterKit';
@@ -1089,7 +1091,15 @@ export default function App() {
       notify(msg);
       return;
     }
-    const starterBrand = existingBrand ?? buildObeeAcademyBrandBrain();
+
+    const shouldUpgradeVisual = existingBrand
+      ? needsObeeAcademyVisualUpgrade(existingBrand)
+      : false;
+    const starterBrand = existingBrand
+      ? shouldUpgradeVisual
+        ? applyObeeAcademyVisualUpgrade(existingBrand)
+        : existingBrand
+      : buildObeeAcademyBrandBrain();
     const existingIds = new Set(queueItems.map((q) => q.id));
     const missingItems = buildObeeAcademyStarterCarousels().filter(
       (item) => !existingIds.has(item.id)
@@ -1097,6 +1107,10 @@ export default function App() {
 
     if (!existingBrand) {
       setBrands((prev) => [starterBrand, ...prev]);
+    } else if (shouldUpgradeVisual) {
+      setBrands((prev) =>
+        prev.map((b) => (b.id === starterBrand.id ? starterBrand : b))
+      );
     }
     setActiveBrandId(starterBrand.id);
     pendingCloudActiveBrandRef.current = starterBrand.id;
@@ -1106,7 +1120,7 @@ export default function App() {
     }
 
     runImmediateCloudWrite(async (uid) => {
-      if (!existingBrand) {
+      if (!existingBrand || shouldUpgradeVisual) {
         await upsertCloudBrand(uid, starterBrand);
       }
       await saveCloudWorkspaceMeta(uid, {
@@ -1126,10 +1140,12 @@ export default function App() {
 
     notify(
       !existingBrand && missingItems.length > 0
-        ? `Starter Kit Hybrid obeeAcademy aktif! Brand Brain + ${missingItems.length} Pin Carousel 4:5 siap diproduksi di Content Queue.`
+        ? `Starter Kit Hybrid obeeAcademy aktif! Brand Brain + Logo Monogram + ${missingItems.length} Pin Carousel 4:5 siap diproduksi.`
+        : shouldUpgradeVisual
+        ? 'Upgrade Identitas Visual obeeAcademy (Logo Monogram, Watermark by Obeecreatives, Aturan Porsi Warna B2C/B2B & 3 Standar Foto Autentik) berhasil diterapkan!'
         : missingItems.length > 0
         ? `${missingItems.length} Pin Carousel 4:5 obeeAcademy ditambahkan ke Content Queue.`
-        : 'Brand Brain obeeAcademy sudah aktif di workspace ini.'
+        : 'Brand Brain obeeAcademy sudah aktif dengan sistem visual terbaru.'
     );
   }
 
@@ -2003,6 +2019,9 @@ export default function App() {
               missingCarouselCount: OBEE_ACADEMY_STARTER_QUEUE_IDS.filter(
                 (id) => !queueItems.some((q) => q.id === id)
               ).length,
+              needsVisualUpgrade: needsObeeAcademyVisualUpgrade(
+                brands.find((b) => b.id === OBEE_ACADEMY_BRAND_ID)
+              ),
             }}
             onInstallObeeAcademyStarterKit={handleInstallObeeAcademyStarterKit}
             onSelectBrand={(id) => handleSelectBrand(id, false)}

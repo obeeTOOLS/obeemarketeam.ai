@@ -83,6 +83,7 @@ interface BrandBrainViewProps {
   obeeAcademyStarterReady?: {
     hasBrand: boolean;
     missingCarouselCount: number;
+    needsVisualUpgrade?: boolean;
   };
   onInstallObeeAcademyStarterKit?: (openQueueAfter?: boolean) => void;
   onSelectBrand: (id: string) => void;
@@ -1256,12 +1257,15 @@ export function BrandBrainView({
           onInstallObeeAcademyStarterKit &&
           obeeAcademyStarterReady &&
           (!obeeAcademyStarterReady.hasBrand ||
-            obeeAcademyStarterReady.missingCarouselCount > 0) && (
+            obeeAcademyStarterReady.missingCarouselCount > 0 ||
+            obeeAcademyStarterReady.needsVisualUpgrade) && (
             <div className="px-6 py-4 bg-[#FFF7EC] border-b border-[#F28C28]/35 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-bold text-[#1F3A5F] uppercase tracking-wide">
-                    Starter Kit Hybrid Baru · obeeAcademy (by Obeecreatives)
+                    {obeeAcademyStarterReady.hasBrand && obeeAcademyStarterReady.needsVisualUpgrade
+                      ? 'Upgrade Identitas Visual Opsi A · obeeAcademy (by Obeecreatives)'
+                      : 'Starter Kit Hybrid Baru · obeeAcademy (by Obeecreatives)'}
                   </span>
                   <span className="inline-flex items-center gap-1">
                     <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#1F3A5F]" title="#1F3A5F Navy" />
@@ -1271,8 +1275,17 @@ export function BrandBrainView({
                   </span>
                 </div>
                 <p className="text-xs text-[#475569] leading-relaxed">
-                  Pasang langsung profil <strong>Brand Brain obeeAcademy</strong> (Blueprint Model Hybrid: Kelas Publik B2C, In-House Workshop B2B &amp; Studio Praktisi, 12+ modul kurikulum &amp; 5 Pilar Konten) beserta{' '}
-                  <strong>3 Naskah Pin Carousel Aktivasi Awal (4:5)</strong> ke Content Queue agar langsung siap diproduksi.
+                  {obeeAcademyStarterReady.hasBrand && obeeAcademyStarterReady.needsVisualUpgrade ? (
+                    <>
+                      Pasang <strong>Logo Monogram Resmi obeeAcademy</strong>, watermark{' '}
+                      <strong>@obeeacademy · by Obeecreatives</strong>, <strong>Aturan Porsi Warna (B2C 60/25/15 vs B2B 55/35/10)</strong>, dan <strong>3 Standar Fotografi Autentik</strong> langsung ke Brand Brain &amp; Company Profile Deck tanpa menimpa editan Anda.
+                    </>
+                  ) : (
+                    <>
+                      Pasang langsung profil <strong>Brand Brain obeeAcademy</strong> (Logo Monogram Resmi, Sistem Warna Opsi A B2C/B2B, 12+ modul kurikulum &amp; 5 Pilar Konten) beserta{' '}
+                      <strong>3 Naskah Pin Carousel Aktivasi Awal (4:5)</strong> ke Content Queue agar langsung siap diproduksi.
+                    </>
+                  )}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1282,15 +1295,22 @@ export function BrandBrainView({
                   className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-bold text-white bg-[#1F3A5F] hover:bg-[#152A47] rounded-lg whitespace-nowrap transition-colors"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-[#F28C28]" />
-                  <span>Pasang obeeAcademy + 3 Pin</span>
+                  <span>
+                    {obeeAcademyStarterReady.hasBrand && obeeAcademyStarterReady.needsVisualUpgrade
+                      ? 'Terapkan Upgrade Visual & Logo'
+                      : 'Pasang obeeAcademy + 3 Pin'}
+                  </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => onInstallObeeAcademyStarterKit(true)}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#1F3A5F] bg-white hover:bg-[#F3E7D6] border border-[#1F3A5F]/30 rounded-lg whitespace-nowrap transition-colors"
-                >
-                  <span>Pasang &amp; Buka Content Queue →</span>
-                </button>
+                {(!obeeAcademyStarterReady.hasBrand ||
+                  obeeAcademyStarterReady.missingCarouselCount > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => onInstallObeeAcademyStarterKit(true)}
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#1F3A5F] bg-white hover:bg-[#F3E7D6] border border-[#1F3A5F]/30 rounded-lg whitespace-nowrap transition-colors"
+                  >
+                    <span>Pasang &amp; Buka Content Queue →</span>
+                  </button>
+                )}
               </div>
             </div>
           )}
