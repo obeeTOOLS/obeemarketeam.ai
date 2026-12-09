@@ -100,6 +100,10 @@ service cloud.firestore {
 
     function hasActiveWorkspaceEntitlement(userId) {
       return isSuperAdmin()
+        || (
+          exists(/databases/$(database)/documents/workspaces/$(userId))
+          && get(/databases/$(database)/documents/workspaces/$(userId)).data.isSuperAdminWorkspace == true
+        )
         || !exists(/databases/$(database)/documents/subscriptions/$(userId))
         || (
           get(/databases/$(database)/documents/subscriptions/$(userId)).data.status == 'active'
@@ -969,14 +973,23 @@ service cloud.firestore {
         && isValidId(membershipId)
         && (
           isSuperAdmin()
-          || existing().ownerId == request.auth.uid
-          || existing().memberUid == request.auth.uid
-          || (hasTokenEmail() && existing().memberEmail == authEmailLower())
+          || (resource == null && isInviteTokenId(membershipId))
           || (
-            existing().status == 'pending'
-            && isInviteTokenId(membershipId)
-            && !isStrictEmailInvite(existing())
-            && isInviteNotExpired(existing())
+            resource != null
+            && (
+              existing().ownerId == request.auth.uid
+              || existing().memberUid == request.auth.uid
+              || (hasTokenEmail() && existing().memberEmail == authEmailLower())
+              || (
+                existing().status == 'pending'
+                && isInviteTokenId(membershipId)
+                && isInviteNotExpired(existing())
+                && (
+                  !isStrictEmailInvite(existing())
+                  || (isGoogleAuthUser() && !hasTokenEmail())
+                )
+              )
+            )
           )
         );
       allow list: if isVerifiedUser()
@@ -1039,7 +1052,13 @@ service cloud.firestore {
             && incoming().role == existing().role
             && (
               (hasTokenEmail() && existing().memberEmail == authEmailLower())
-              || (!isStrictEmailInvite(existing()) && isInviteTokenId(membershipId))
+              || (
+                isInviteTokenId(membershipId)
+                && (
+                  !isStrictEmailInvite(existing())
+                  || (isGoogleAuthUser() && !hasTokenEmail())
+                )
+              )
             )
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'memberUid',
@@ -1116,9 +1135,12 @@ service cloud.firestore {
               && incoming().email == authEmailLower()
               && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.memberEmail == authEmailLower()
             ) || (
-              !isStrictEmailInvite(get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data)
-              && isInviteTokenId(incoming().membershipId)
+              isInviteTokenId(incoming().membershipId)
               && incoming().email == get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.memberEmail
+              && (
+                !isStrictEmailInvite(get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data)
+                || (isGoogleAuthUser() && !hasTokenEmail())
+              )
             )
           )
           && getAfter(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.status == 'active'
@@ -1152,9 +1174,12 @@ service cloud.firestore {
                   && incoming().email == authEmailLower()
                   && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.memberEmail == authEmailLower()
                 ) || (
-                  !isStrictEmailInvite(get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data)
-                  && isInviteTokenId(incoming().membershipId)
+                  isInviteTokenId(incoming().membershipId)
                   && incoming().email == get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.memberEmail
+                  && (
+                    !isStrictEmailInvite(get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data)
+                    || (isGoogleAuthUser() && !hasTokenEmail())
+                  )
                 )
               )
               && getAfter(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.status == 'active'
