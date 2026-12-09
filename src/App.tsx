@@ -58,6 +58,12 @@ import {
   FEEDKREATIF_BRAND_ID,
   FEEDKREATIF_STARTER_QUEUE_IDS,
 } from './lib/feedKreatifStarterKit';
+import {
+  buildObeeAcademyBrandBrain,
+  buildObeeAcademyStarterCarousels,
+  OBEE_ACADEMY_BRAND_ID,
+  OBEE_ACADEMY_STARTER_QUEUE_IDS,
+} from './lib/obeeAcademyStarterKit';
 import { auth } from './lib/firebase';
 import {
   acceptWorkspaceInvite,
@@ -1073,6 +1079,60 @@ export default function App() {
     );
   }
 
+  function handleInstallObeeAcademyStarterKit(openQueueAfter = false) {
+    if (!guardCanEdit(true)) return;
+
+    const existingBrand = brands.find((b) => b.id === OBEE_ACADEMY_BRAND_ID);
+    if (!existingBrand && cloudUser && !isSuperAdmin && brands.length >= subscriptionAccess.maxBrands) {
+      const msg = `Batas Brand Brain paket ${subscriptionAccess.planLabel} (${subscriptionAccess.maxBrands} Brand) telah tercapai. Upgrade paket untuk menambahkan Starter Kit obeeAcademy.`;
+      openUpgradeModal(msg);
+      notify(msg);
+      return;
+    }
+    const starterBrand = existingBrand ?? buildObeeAcademyBrandBrain();
+    const existingIds = new Set(queueItems.map((q) => q.id));
+    const missingItems = buildObeeAcademyStarterCarousels().filter(
+      (item) => !existingIds.has(item.id)
+    );
+
+    if (!existingBrand) {
+      setBrands((prev) => [starterBrand, ...prev]);
+    }
+    setActiveBrandId(starterBrand.id);
+    pendingCloudActiveBrandRef.current = starterBrand.id;
+
+    if (missingItems.length > 0) {
+      setQueueItems((prev) => [...missingItems, ...prev]);
+    }
+
+    runImmediateCloudWrite(async (uid) => {
+      if (!existingBrand) {
+        await upsertCloudBrand(uid, starterBrand);
+      }
+      await saveCloudWorkspaceMeta(uid, {
+        activeBrandId: starterBrand.id,
+        workspaceName: ownWorkspaceName,
+        webhookProfiles: latestBundleRef.current.webhookProfiles,
+        webhookLogs: latestBundleRef.current.webhookLogs,
+      });
+      if (missingItems.length > 0) {
+        await upsertCloudQueueItems(uid, missingItems);
+      }
+    });
+
+    if (openQueueAfter) {
+      setActiveTab('queue');
+    }
+
+    notify(
+      !existingBrand && missingItems.length > 0
+        ? `Starter Kit Hybrid obeeAcademy aktif! Brand Brain + ${missingItems.length} Pin Carousel 4:5 siap diproduksi di Content Queue.`
+        : missingItems.length > 0
+        ? `${missingItems.length} Pin Carousel 4:5 obeeAcademy ditambahkan ke Content Queue.`
+        : 'Brand Brain obeeAcademy sudah aktif di workspace ini.'
+    );
+  }
+
   function handleDeleteBrand(id: string) {
     if (!guardCanEdit(true)) return;
     let nextActiveId = activeBrandId;
@@ -1938,6 +1998,13 @@ export default function App() {
               ).length,
             }}
             onInstallFeedKreatifStarterKit={handleInstallFeedKreatifStarterKit}
+            obeeAcademyStarterReady={{
+              hasBrand: brands.some((b) => b.id === OBEE_ACADEMY_BRAND_ID),
+              missingCarouselCount: OBEE_ACADEMY_STARTER_QUEUE_IDS.filter(
+                (id) => !queueItems.some((q) => q.id === id)
+              ).length,
+            }}
+            onInstallObeeAcademyStarterKit={handleInstallObeeAcademyStarterKit}
             onSelectBrand={(id) => handleSelectBrand(id, false)}
             onSaveBrand={handleSaveBrand}
             onCreateBrand={handleCreateBrand}

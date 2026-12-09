@@ -78,6 +78,11 @@ interface BrandBrainViewProps {
     missingCarouselCount: number;
   };
   onInstallFeedKreatifStarterKit?: (openQueueAfter?: boolean) => void;
+  obeeAcademyStarterReady?: {
+    hasBrand: boolean;
+    missingCarouselCount: number;
+  };
+  onInstallObeeAcademyStarterKit?: (openQueueAfter?: boolean) => void;
   onSelectBrand: (id: string) => void;
   onSaveBrand: (updated: BrandBrain) => void;
   onCreateBrand: (brand: BrandBrain) => void;
@@ -259,6 +264,8 @@ export function BrandBrainView({
   workspaceCounts,
   feedKreatifStarterReady,
   onInstallFeedKreatifStarterKit,
+  obeeAcademyStarterReady,
+  onInstallObeeAcademyStarterKit,
   onSelectBrand,
   onSaveBrand,
   onCreateBrand,
@@ -1210,6 +1217,49 @@ export function BrandBrainView({
             )}
           </div>
         </div>
+
+        {isOwner &&
+          onInstallObeeAcademyStarterKit &&
+          obeeAcademyStarterReady &&
+          (!obeeAcademyStarterReady.hasBrand ||
+            obeeAcademyStarterReady.missingCarouselCount > 0) && (
+            <div className="px-6 py-4 bg-[#FFF7EC] border-b border-[#F28C28]/35 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold text-[#1F3A5F] uppercase tracking-wide">
+                    Starter Kit Hybrid Baru · obeeAcademy (by Obeecreatives)
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#1F3A5F]" title="#1F3A5F Navy" />
+                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#F28C28]" title="#F28C28 Warm Orange" />
+                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#1A7A62]" title="#1A7A62 Fresh Teal" />
+                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#FFF7EC]" title="#FFF7EC Warm Cream" />
+                  </span>
+                </div>
+                <p className="text-xs text-[#475569] leading-relaxed">
+                  Pasang langsung profil <strong>Brand Brain obeeAcademy</strong> (Blueprint Model Hybrid: Kelas Publik B2C, In-House Workshop B2B &amp; Studio Praktisi, 12+ modul kurikulum &amp; 5 Pilar Konten) beserta{' '}
+                  <strong>3 Naskah Pin Carousel Aktivasi Awal (4:5)</strong> ke Content Queue agar langsung siap diproduksi.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onInstallObeeAcademyStarterKit(false)}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-bold text-white bg-[#1F3A5F] hover:bg-[#152A47] rounded-lg whitespace-nowrap transition-colors"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#F28C28]" />
+                  <span>Pasang obeeAcademy + 3 Pin</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onInstallObeeAcademyStarterKit(true)}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#1F3A5F] bg-white hover:bg-[#F3E7D6] border border-[#1F3A5F]/30 rounded-lg whitespace-nowrap transition-colors"
+                >
+                  <span>Pasang &amp; Buka Content Queue →</span>
+                </button>
+              </div>
+            </div>
+          )}
 
         {isOwner &&
           onInstallFeedKreatifStarterKit &&
