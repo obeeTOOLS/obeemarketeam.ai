@@ -6,11 +6,13 @@ import {
   Code2,
   DatabaseBackup,
   Download,
+  FileText,
   FolderKanban,
   Globe,
   Loader2,
   Palette,
   Plus,
+  Presentation,
   RotateCcw,
   Save,
   Sparkles,
@@ -341,6 +343,8 @@ export function BrandBrainView({
   const [pendingRestore, setPendingRestore] = useState<WorkspaceBackupSnapshot | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
   const [justSaved, setJustSaved] = useState(false);
+  const [exportingDeckFormat, setExportingDeckFormat] = useState<null | 'pptx' | 'pdf'>(null);
+  const [deckExportError, setDeckExportError] = useState<string | null>(null);
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
   const [ingestBrandUrl, setIngestBrandUrl] = useState('');
   const [ingestBrandMode, setIngestBrandMode] = useState<BrandMode>('business');
@@ -543,6 +547,36 @@ export function BrandBrainView({
         : `Showcase Vault, Karakter & Visual Identity untuk "${updated.brandName}" berhasil disimpan.`
     );
     setTimeout(() => setJustSaved(false), 2500);
+  }
+
+  async function handleExportCompanyDeck(format: 'pptx' | 'pdf') {
+    if (exportingDeckFormat) return;
+    setExportingDeckFormat(format);
+    setDeckExportError(null);
+    try {
+      const brandForDeck = buildDraftBrand();
+      const { exportBrandDeckPdf, exportBrandDeckPptx } = await import(
+        '../lib/brandDeckExporter'
+      );
+      const fileName =
+        format === 'pptx'
+          ? await exportBrandDeckPptx(brandForDeck)
+          : await exportBrandDeckPdf(brandForDeck);
+      onNotify(
+        format === 'pptx'
+          ? `Company Profile & Pitch Deck editable (.PPTX) diunduh: ${fileName} — siap dibuka di PowerPoint, Google Slides, atau Canva.`
+          : `Company Profile & Pitch Deck 16:9 (.PDF) diunduh: ${fileName} — siap dikirim ke klien/instansi.`
+      );
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Gagal membuat file Company Profile & Pitch Deck.';
+      setDeckExportError(message);
+      onNotify(`Gagal ekspor deck: ${message}`);
+    } finally {
+      setExportingDeckFormat(null);
+    }
   }
 
   function handleCreateNewBrand() {
@@ -1303,6 +1337,78 @@ export function BrandBrainView({
               </div>
             </div>
           )}
+
+        {/* Company Profile & Pitch Deck Exporter (12 Slide 16:9 · .PPTX & .PDF) */}
+        <div className="px-6 py-4 bg-[#F6F9FC] border-b border-[#D8E2EE] flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1F3A5F] uppercase tracking-wide">
+                <Presentation className="w-3.5 h-3.5 text-[#F28C28]" />
+                Company Profile &amp; Pitch Deck (12 Slide · 16:9)
+              </span>
+              <span className="text-xs font-semibold text-[#1A7A62]">
+                · {brandName.trim() || activeBrand.brandName}
+              </span>
+              <span className="inline-flex items-center gap-1 ml-0.5">
+                <span
+                  className="w-3 h-3 rounded-full border border-black/15 inline-block"
+                  style={{ backgroundColor: visualIdentity.primaryColor }}
+                  title={`Primary ${visualIdentity.primaryColor}`}
+                />
+                <span
+                  className="w-3 h-3 rounded-full border border-black/15 inline-block"
+                  style={{ backgroundColor: visualIdentity.accentColor }}
+                  title={`Accent ${visualIdentity.accentColor}`}
+                />
+                <span
+                  className="w-3 h-3 rounded-full border border-black/15 inline-block"
+                  style={{ backgroundColor: visualIdentity.secondaryColor }}
+                  title={`Secondary ${visualIdentity.secondaryColor}`}
+                />
+              </span>
+            </div>
+            <p className="text-xs text-[#475569] leading-relaxed max-w-3xl">
+              Susun otomatis deck profesional 12 slide dari Brand Brain aktif: Cover, Cerita &amp; Manifesto, Masalah Pasar, Value Proposition &amp; Positioning, Nilai &amp; Tone, Segmen Target B2C/B2B, Identitas Visual + Kode HEX, Arsitektur Produk/Value Ladder, Kurikulum &amp; Platform, Portofolio, 5 Pilar Konten &amp; Roadmap 30 Hari, serta Kontak. Versi <strong>.PPTX</strong> 100% editable di PowerPoint, Google Slides, dan Canva.
+            </p>
+            {deckExportError && (
+              <p className="text-xs font-medium text-[#B91C1C]">
+                {deckExportError}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleExportCompanyDeck('pptx')}
+              disabled={exportingDeckFormat !== null}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-bold text-white bg-[#1F3A5F] hover:bg-[#152A47] disabled:opacity-60 rounded-lg whitespace-nowrap transition-colors"
+            >
+              {exportingDeckFormat === 'pptx' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F28C28]" />
+              ) : (
+                <Presentation className="w-3.5 h-3.5 text-[#F28C28]" />
+              )}
+              <span>
+                {exportingDeckFormat === 'pptx' ? 'Menyusun .PPTX...' : 'Unduh .PPTX (Editable)'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleExportCompanyDeck('pdf')}
+              disabled={exportingDeckFormat !== null}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#1F3A5F] bg-white hover:bg-[#EAF1F8] disabled:opacity-60 border border-[#1F3A5F]/35 rounded-lg whitespace-nowrap transition-colors"
+            >
+              {exportingDeckFormat === 'pdf' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1A7A62]" />
+              ) : (
+                <FileText className="w-3.5 h-3.5 text-[#1A7A62]" />
+              )}
+              <span>
+                {exportingDeckFormat === 'pdf' ? 'Menyusun .PDF...' : 'Unduh .PDF (Siap Kirim)'}
+              </span>
+            </button>
+          </div>
+        </div>
 
         {!isOwner && (
           <div className="px-6 py-3 bg-[#FFFBEB] border-b border-[#FDE68A] text-xs text-[#92400E] leading-relaxed">
