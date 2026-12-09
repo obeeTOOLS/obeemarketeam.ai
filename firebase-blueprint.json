@@ -281,6 +281,10 @@
           "type": "string",
           "enum": ["1:1", "4:5", "9:16", "16:9"]
         },
+        "visualDraft": {
+          "type": "object",
+          "description": "Cloud-safe editable Visual Studio draft (mode, theme, typography, single-poster & carousel slide settings with hosted photo URLs)."
+        },
         "instagramUserTags": {
           "type": "array",
           "description": "Bounded list (max 20) of Instagram photo user tags ({ username, x, y })."

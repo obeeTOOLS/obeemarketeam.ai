@@ -24,6 +24,7 @@ import {
   type ContentCalendarOutput,
   type ContentQueueItem,
   type PerformanceReportRecord,
+  type QueueVisualDraft,
   type WebhookDispatchLog,
   type WebhookProfilesStore,
 } from '../shared/marketingTypes';
@@ -71,6 +72,95 @@ function sanitizeSyncImageUrl(url: string | undefined): string | null {
   const trimmed = url.trim();
   if (!trimmed || trimmed.startsWith('data:')) return null;
   return trimmed.length <= 1000 ? trimmed : null;
+}
+
+function sanitizeVisualDraftForCloud(
+  draft: QueueVisualDraft | undefined
+): Record<string, unknown> | null {
+  if (!draft || typeof draft !== 'object') return null;
+  const clean: Record<string, unknown> = {
+    mode: draft.mode === 'carousel' ? 'carousel' : 'studio',
+    theme: clampString(draft.theme, 40, 'brand-guideline'),
+    layoutStyle: clampString(draft.layoutStyle, 40, 'bold-split'),
+    fontStyle: clampString(draft.fontStyle, 40, 'bold-impact'),
+    savedAt: clampString(draft.savedAt, 64, new Date().toISOString()),
+  };
+
+  if (draft.single && typeof draft.single === 'object') {
+    const s = draft.single;
+    const singleClean: Record<string, unknown> = {
+      aspectRatio: VALID_RATIOS.has(s.aspectRatio) ? s.aspectRatio : '4:5',
+      badgeText: clampString(s.badgeText, 80),
+      headline: clampString(s.headline, 400),
+      subcopy: clampString(s.subcopy, 1200),
+      ctaText: clampString(s.ctaText, 120),
+      reelsSafeZone: Boolean(s.reelsSafeZone),
+      bgOverlayTone: clampString(s.bgOverlayTone, 32, 'brand-accent'),
+      bgOverlayOpacity: Math.max(0, Math.min(100, Math.round(Number(s.bgOverlayOpacity) || 0))),
+      bgTextTone: clampString(s.bgTextTone, 32, 'auto'),
+    };
+    const safeBgPhoto = sanitizeSyncImageUrl(s.bgPhotoUrl);
+    if (safeBgPhoto) singleClean.bgPhotoUrl = safeBgPhoto;
+    if (typeof s.bgOverlayCustomColor === 'string' && s.bgOverlayCustomColor.trim()) {
+      singleClean.bgOverlayCustomColor = clampString(s.bgOverlayCustomColor.trim(), 20);
+    }
+    clean.single = singleClean;
+  }
+
+  if (draft.carousel && typeof draft.carousel === 'object' && Array.isArray(draft.carousel.slides)) {
+    const cleanSlides = draft.carousel.slides.slice(0, 12).map((slide, idx) => {
+      const slideClean: Record<string, unknown> = {
+        id: clampString(slide?.id, 64, `slide-${idx + 1}`),
+        role:
+          slide?.role === 'cover' || slide?.role === 'cta' || slide?.role === 'content'
+            ? slide.role
+            : idx === 0
+              ? 'cover'
+              : 'content',
+        kicker: clampString(slide?.kicker, 120),
+        headline: clampString(slide?.headline, 400),
+        body: clampString(slide?.body, 1400),
+      };
+      const safePhoto = sanitizeSyncImageUrl(slide?.photoDataUrl);
+      if (safePhoto) slideClean.photoDataUrl = safePhoto;
+      const safeSecondaryPhoto = sanitizeSyncImageUrl(slide?.secondaryPhotoDataUrl);
+      if (safeSecondaryPhoto) slideClean.secondaryPhotoDataUrl = safeSecondaryPhoto;
+      if (typeof slide?.speakerName === 'string' && slide.speakerName.trim()) {
+        slideClean.speakerName = clampString(slide.speakerName.trim(), 160);
+      }
+      if (typeof slide?.photoCredit === 'string' && slide.photoCredit.trim()) {
+        slideClean.photoCredit = clampString(slide.photoCredit.trim(), 160);
+      }
+      if (slide?.photoLayout) slideClean.photoLayout = clampString(slide.photoLayout, 32);
+      if (typeof slide?.photoFocusY === 'number' && Number.isFinite(slide.photoFocusY)) {
+        slideClean.photoFocusY = Math.max(0, Math.min(100, Math.round(slide.photoFocusY)));
+      }
+      if (slide?.textPosition) slideClean.textPosition = clampString(slide.textPosition, 16);
+      if (slide?.textAlign) slideClean.textAlign = clampString(slide.textAlign, 16);
+      if (slide?.slideBgTone) slideClean.slideBgTone = clampString(slide.slideBgTone, 24);
+      if (slide?.overlayTone) slideClean.overlayTone = clampString(slide.overlayTone, 24);
+      if (typeof slide?.overlayCustomColor === 'string' && slide.overlayCustomColor.trim()) {
+        slideClean.overlayCustomColor = clampString(slide.overlayCustomColor.trim(), 20);
+      }
+      if (slide?.overlayIntensity) slideClean.overlayIntensity = clampString(slide.overlayIntensity, 16);
+      if (typeof slide?.overlayOpacity === 'number' && Number.isFinite(slide.overlayOpacity)) {
+        slideClean.overlayOpacity = Math.max(0, Math.min(100, Math.round(slide.overlayOpacity)));
+      }
+      if (slide?.textTone) slideClean.textTone = clampString(slide.textTone, 24);
+      if (slide?.fontScale) slideClean.fontScale = clampString(slide.fontScale, 16);
+      return slideClean;
+    });
+    if (cleanSlides.length > 0) {
+      clean.carousel = {
+        aspectRatio: VALID_RATIOS.has(draft.carousel.aspectRatio)
+          ? draft.carousel.aspectRatio
+          : '4:5',
+        slides: cleanSlides,
+      };
+    }
+  }
+
+  return clean;
 }
 
 export function clearKnownCloudTimestamps(): void {
@@ -377,6 +467,10 @@ function buildQueueItemPayload(
   }
   if (item.imageAspectRatio && VALID_RATIOS.has(item.imageAspectRatio)) {
     payload.imageAspectRatio = item.imageAspectRatio;
+  }
+  const safeVisualDraft = sanitizeVisualDraftForCloud(item.visualDraft);
+  if (safeVisualDraft) {
+    payload.visualDraft = safeVisualDraft;
   }
   if (Array.isArray(item.instagramUserTags) && item.instagramUserTags.length > 0) {
     const cleanTags = item.instagramUserTags
@@ -1384,6 +1478,10 @@ export function subscribeCloudWorkspace(
               ? d.carouselImageUrls
               : undefined,
             imageAspectRatio: d.imageAspectRatio,
+            visualDraft:
+              d.visualDraft && typeof d.visualDraft === 'object'
+                ? (d.visualDraft as QueueVisualDraft)
+                : undefined,
             instagramUserTags: Array.isArray(d.instagramUserTags)
               ? d.instagramUserTags
                   .filter(

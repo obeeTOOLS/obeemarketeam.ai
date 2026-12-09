@@ -43,6 +43,11 @@ import {
   resolveOverlayOpacityPercent,
   suggestRatioForChannel,
 } from '../lib/posterRenderer';
+import {
+  clearLocalVisualDraft,
+  loadLocalVisualDraft,
+  saveLocalVisualDraft,
+} from '../lib/visualDraftCache';
 import { MediaVaultModal } from './MediaVaultModal';
 import { PhotoPromptDirectorModal } from './PhotoPromptDirectorModal';
 import { PhotoToVideoPromptModal } from './PhotoToVideoPromptModal';
@@ -62,6 +67,7 @@ import {
   type ContentQueueItem,
   type GroundingSource,
   type ImageAspectRatio,
+  type QueueVisualDraft,
   type VisualCardTheme,
   type VisualFontStyle,
   type VisualLayoutStyle,
@@ -72,11 +78,16 @@ interface QueueVisualStudioProps {
   activeBrand: BrandBrain;
   item: ContentQueueItem;
   onUpdateBrandFontStyle?: (fontStyle: VisualFontStyle) => void;
-  onAttachVisual: (imageUrl: string, aspectRatio: ImageAspectRatio) => void;
+  onAttachVisual: (
+    imageUrl: string,
+    aspectRatio: ImageAspectRatio,
+    visualDraft?: QueueVisualDraft
+  ) => void;
   onAttachCarousel?: (
     coverUrl: string,
     carouselUrls: string[],
-    aspectRatio: ImageAspectRatio
+    aspectRatio: ImageAspectRatio,
+    visualDraft?: QueueVisualDraft
   ) => void;
   onRemoveVisual: () => void;
   onNotify: (message: string) => void;
@@ -94,6 +105,19 @@ function isSafeImageSrc(url: string | undefined): boolean {
   }
 }
 
+function resolveDefaultVisualMode(item: ContentQueueItem): 'studio' | 'carousel' {
+  if (item.visualDraft?.mode === 'carousel' || item.visualDraft?.mode === 'studio') {
+    return item.visualDraft.mode;
+  }
+  if (
+    (Array.isArray(item.carouselImageUrls) && item.carouselImageUrls.length > 1) ||
+    item.mediaType === 'carousel'
+  ) {
+    return 'carousel';
+  }
+  return 'studio';
+}
+
 export function QueueVisualStudio({
   activeBrand,
   item,
@@ -104,34 +128,75 @@ export function QueueVisualStudio({
   onNotify,
 }: QueueVisualStudioProps) {
   const brandVisual = useMemo(() => getBrandVisualIdentity(activeBrand), [activeBrand]);
+  const initialDraft = item.visualDraft;
+  const initialCopy = extractCreativeCopy(item, activeBrand);
+  const initialCarouselCount =
+    initialDraft?.carousel?.slides && initialDraft.carousel.slides.length >= 3
+      ? initialDraft.carousel.slides.length
+      : Array.isArray(item.carouselImageUrls) && item.carouselImageUrls.length >= 3
+        ? Math.min(7, item.carouselImageUrls.length)
+        : 5;
 
-  const [mode, setMode] = useState<'studio' | 'carousel' | 'upload' | 'url'>('studio');
-  const [aspectRatio, setAspectRatio] = useState<ImageAspectRatio>(
-    () => item.imageAspectRatio || suggestRatioForChannel(item.channel, item.contentType)
+  const [mode, setMode] = useState<'studio' | 'carousel' | 'upload' | 'url'>(() =>
+    resolveDefaultVisualMode(item)
   );
-  const [theme, setTheme] = useState<VisualCardTheme>('brand-guideline');
-  const [layoutStyle, setLayoutStyle] = useState<VisualLayoutStyle>(brandVisual.layoutStyle);
-  const [fontStyle, setFontStyle] = useState<VisualFontStyle>(brandVisual.fontStyle);
+  const [aspectRatio, setAspectRatio] = useState<ImageAspectRatio>(
+    () =>
+      initialDraft?.single?.aspectRatio ||
+      item.imageAspectRatio ||
+      suggestRatioForChannel(item.channel, item.contentType)
+  );
+  const [theme, setTheme] = useState<VisualCardTheme>(
+    () => initialDraft?.theme || 'brand-guideline'
+  );
+  const [layoutStyle, setLayoutStyle] = useState<VisualLayoutStyle>(
+    () => initialDraft?.layoutStyle || brandVisual.layoutStyle
+  );
+  const [fontStyle, setFontStyle] = useState<VisualFontStyle>(
+    () => initialDraft?.fontStyle || brandVisual.fontStyle
+  );
   const [outputFormat, setOutputFormat] = useState<'jpeg' | 'png'>('jpeg');
-  const [reelsSafeZone, setReelsSafeZone] = useState<boolean>(true);
+  const [reelsSafeZone, setReelsSafeZone] = useState<boolean>(
+    () => initialDraft?.single?.reelsSafeZone ?? true
+  );
   const [showSafeZoneGuide, setShowSafeZoneGuide] = useState<boolean>(true);
 
-  const initialCopy = extractCreativeCopy(item, activeBrand);
-  const [badgeText, setBadgeText] = useState(item.channel.toUpperCase());
-  const [headline, setHeadline] = useState(initialCopy.headline);
-  const [subcopy, setSubcopy] = useState(initialCopy.subcopy);
-  const [ctaText, setCtaText] = useState(initialCopy.cta);
-  const [bgPhotoSrc, setBgPhotoSrc] = useState<string | null>(null);
-  const [bgOverlayTone, setBgOverlayTone] = useState<CarouselOverlayTone>('brand-accent');
-  const [bgOverlayCustomColor, setBgOverlayCustomColor] = useState<string>('');
-  const [bgOverlayOpacity, setBgOverlayOpacity] = useState<number>(65);
-  const [bgTextTone, setBgTextTone] = useState<VisualTextTone>('auto');
+  const [badgeText, setBadgeText] = useState(
+    () => initialDraft?.single?.badgeText ?? item.channel.toUpperCase()
+  );
+  const [headline, setHeadline] = useState(() => initialDraft?.single?.headline ?? initialCopy.headline);
+  const [subcopy, setSubcopy] = useState(() => initialDraft?.single?.subcopy ?? initialCopy.subcopy);
+  const [ctaText, setCtaText] = useState(() => initialDraft?.single?.ctaText ?? initialCopy.cta);
+  const [bgPhotoSrc, setBgPhotoSrc] = useState<string | null>(
+    () => initialDraft?.single?.bgPhotoUrl ?? null
+  );
+  const [bgOverlayTone, setBgOverlayTone] = useState<CarouselOverlayTone>(
+    () => initialDraft?.single?.bgOverlayTone ?? 'brand-accent'
+  );
+  const [bgOverlayCustomColor, setBgOverlayCustomColor] = useState<string>(
+    () => initialDraft?.single?.bgOverlayCustomColor ?? ''
+  );
+  const [bgOverlayOpacity, setBgOverlayOpacity] = useState<number>(
+    () => initialDraft?.single?.bgOverlayOpacity ?? 65
+  );
+  const [bgTextTone, setBgTextTone] = useState<VisualTextTone>(
+    () => initialDraft?.single?.bgTextTone ?? 'auto'
+  );
 
   // Multi-Slide Carousel state (5–7 slides)
-  const [carouselRatio, setCarouselRatio] = useState<ImageAspectRatio>('4:5');
-  const [carouselSlideCount, setCarouselSlideCount] = useState<number>(5);
+  const [carouselRatio, setCarouselRatio] = useState<ImageAspectRatio>(
+    () =>
+      initialDraft?.carousel?.aspectRatio ||
+      (Array.isArray(item.carouselImageUrls) && item.carouselImageUrls.length > 1
+        ? item.imageAspectRatio
+        : undefined) ||
+      '4:5'
+  );
+  const [carouselSlideCount, setCarouselSlideCount] = useState<number>(initialCarouselCount);
   const [carouselSlides, setCarouselSlides] = useState<CarouselSlideDraft[]>(() =>
-    buildCarouselSlidesFromItem(item, activeBrand, 5)
+    initialDraft?.carousel?.slides && initialDraft.carousel.slides.length >= 3
+      ? initialDraft.carousel.slides
+      : buildCarouselSlidesFromItem(item, activeBrand, initialCarouselCount)
   );
   const [activeSlideIndex, setActiveSlideIndex] = useState<number>(0);
   const [carouselPreviewUrls, setCarouselPreviewUrls] = useState<string[]>([]);
@@ -172,9 +237,75 @@ export function QueueVisualStudio({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const bgImgRef = useRef<HTMLImageElement | null>(null);
   const logoImgRef = useRef<HTMLImageElement | null>(null);
+  const hydratedItemIdRef = useRef<string | null>(null);
+  const isHydratingRef = useRef<boolean>(true);
+  const lastSavedAtRef = useRef<string | undefined>(item.visualDraft?.savedAt);
+  const lastPersistedSignatureRef = useRef<string>('');
   const [photoLoadedTick, setPhotoLoadedTick] = useState(0);
   const [logoLoadedTick, setLogoLoadedTick] = useState(0);
   const [fontLoadedTick, setFontLoadedTick] = useState(0);
+
+  function buildDraftSnapshot(
+    overrideMode?: 'studio' | 'carousel',
+    overrideSlides?: CarouselSlideDraft[],
+    overrideBgPhotoUrl?: string | null,
+    savedAtIso = new Date().toISOString()
+  ): QueueVisualDraft {
+    const resolvedMode: 'studio' | 'carousel' =
+      overrideMode ?? (mode === 'carousel' ? 'carousel' : 'studio');
+    const slidesToStore = overrideSlides ?? carouselSlides;
+    const photoToStore = overrideBgPhotoUrl !== undefined ? overrideBgPhotoUrl : bgPhotoSrc;
+    return {
+      mode: resolvedMode,
+      theme,
+      layoutStyle,
+      fontStyle,
+      single: {
+        aspectRatio,
+        badgeText,
+        headline,
+        subcopy,
+        ctaText,
+        reelsSafeZone,
+        ...(photoToStore ? { bgPhotoUrl: photoToStore } : {}),
+        bgOverlayTone,
+        ...(bgOverlayCustomColor ? { bgOverlayCustomColor } : {}),
+        bgOverlayOpacity,
+        bgTextTone,
+      },
+      carousel: {
+        aspectRatio: carouselRatio,
+        slides: slidesToStore,
+      },
+      savedAt: savedAtIso,
+    };
+  }
+
+  function applyDraftToEditorState(draft: QueueVisualDraft) {
+    setMode(draft.mode === 'carousel' ? 'carousel' : 'studio');
+    if (draft.theme) setTheme(draft.theme);
+    if (draft.layoutStyle) setLayoutStyle(draft.layoutStyle);
+    if (draft.fontStyle) setFontStyle(draft.fontStyle);
+    if (draft.single) {
+      setAspectRatio(draft.single.aspectRatio || suggestRatioForChannel(item.channel, item.contentType));
+      setBadgeText(draft.single.badgeText ?? item.channel.toUpperCase());
+      setHeadline(draft.single.headline ?? '');
+      setSubcopy(draft.single.subcopy ?? '');
+      setCtaText(draft.single.ctaText ?? '');
+      setReelsSafeZone(draft.single.reelsSafeZone ?? true);
+      setBgPhotoSrc(draft.single.bgPhotoUrl ?? null);
+      setBgOverlayTone(draft.single.bgOverlayTone ?? 'brand-accent');
+      setBgOverlayCustomColor(draft.single.bgOverlayCustomColor ?? '');
+      setBgOverlayOpacity(draft.single.bgOverlayOpacity ?? 65);
+      setBgTextTone(draft.single.bgTextTone ?? 'auto');
+    }
+    if (draft.carousel && Array.isArray(draft.carousel.slides) && draft.carousel.slides.length >= 3) {
+      setCarouselRatio(draft.carousel.aspectRatio || '4:5');
+      setCarouselSlideCount(draft.carousel.slides.length);
+      setCarouselSlides(draft.carousel.slides);
+    }
+    setActiveSlideIndex(0);
+  }
 
   // Ensure selected Google Font is loaded before Canvas renders
   useEffect(() => {
@@ -195,24 +326,184 @@ export function QueueVisualStudio({
     };
   }, [fontStyle]);
 
-  // Sync defaults when user selects another queue item or updates client visual guideline
+  // Hydrate saved visual draft (Cloud visualDraft + IndexedDB local draft) when opening or switching queue items
   useEffect(() => {
-    const nextCopy = extractCreativeCopy(item, activeBrand);
-    setBadgeText(item.channel.toUpperCase());
-    setHeadline(nextCopy.headline);
-    setSubcopy(nextCopy.subcopy);
-    setCtaText(nextCopy.cta);
-    setAspectRatio(item.imageAspectRatio || suggestRatioForChannel(item.channel, item.contentType));
+    let cancelled = false;
+    const isNewItem = hydratedItemIdRef.current !== item.id;
+    const remoteSavedAt = item.visualDraft?.savedAt;
+    const hasNewerRemoteDraft =
+      !isNewItem &&
+      Boolean(remoteSavedAt) &&
+      remoteSavedAt !== lastSavedAtRef.current &&
+      (!lastSavedAtRef.current || Date.parse(remoteSavedAt!) > Date.parse(lastSavedAtRef.current));
+
+    if (!isNewItem && !hasNewerRemoteDraft) {
+      setManualUrl(item.imageUrl || '');
+      return;
+    }
+
+    isHydratingRef.current = true;
     setManualUrl(item.imageUrl || '');
-    setTheme('brand-guideline');
-    setLayoutStyle(brandVisual.layoutStyle);
-    setFontStyle(brandVisual.fontStyle);
-    setCarouselSlides(buildCarouselSlidesFromItem(item, activeBrand, carouselSlideCount));
-    setActiveSlideIndex(0);
     setSubtitleEvidenceBySlideId({});
     setPreviousSubtitleBySlideId({});
     setError(null);
-  }, [item.id, activeBrand.id, activeBrand.updatedAt, brandVisual.layoutStyle, brandVisual.fontStyle]);
+
+    const cloudDraft = item.visualDraft;
+    if (hasNewerRemoteDraft && cloudDraft) {
+      applyDraftToEditorState(cloudDraft);
+      lastSavedAtRef.current = cloudDraft.savedAt;
+      lastPersistedSignatureRef.current = JSON.stringify({
+        mode: cloudDraft.mode,
+        theme: cloudDraft.theme,
+        layoutStyle: cloudDraft.layoutStyle,
+        fontStyle: cloudDraft.fontStyle,
+        single: cloudDraft.single,
+        carousel: cloudDraft.carousel,
+      });
+      isHydratingRef.current = false;
+      return;
+    }
+
+    // Immediate synchronous baseline before checking IndexedDB
+    if (cloudDraft) {
+      applyDraftToEditorState(cloudDraft);
+      lastSavedAtRef.current = cloudDraft.savedAt;
+    } else {
+      const nextCopy = extractCreativeCopy(item, activeBrand);
+      const defaultMode = resolveDefaultVisualMode(item);
+      const nextCount =
+        Array.isArray(item.carouselImageUrls) && item.carouselImageUrls.length >= 3
+          ? Math.min(7, item.carouselImageUrls.length)
+          : 5;
+      setMode(defaultMode);
+      setBadgeText(item.channel.toUpperCase());
+      setHeadline(nextCopy.headline);
+      setSubcopy(nextCopy.subcopy);
+      setCtaText(nextCopy.cta);
+      setBgPhotoSrc(null);
+      setBgOverlayTone('brand-accent');
+      setBgOverlayCustomColor('');
+      setBgOverlayOpacity(65);
+      setBgTextTone('auto');
+      setAspectRatio(item.imageAspectRatio || suggestRatioForChannel(item.channel, item.contentType));
+      setTheme('brand-guideline');
+      setLayoutStyle(brandVisual.layoutStyle);
+      setFontStyle(brandVisual.fontStyle);
+      setCarouselRatio(
+        Array.isArray(item.carouselImageUrls) && item.carouselImageUrls.length > 1
+          ? item.imageAspectRatio || '4:5'
+          : '4:5'
+      );
+      setCarouselSlideCount(nextCount);
+      setCarouselSlides(buildCarouselSlidesFromItem(item, activeBrand, nextCount));
+      setActiveSlideIndex(0);
+      lastSavedAtRef.current = undefined;
+    }
+
+    // Check IndexedDB for any newer local auto-saved draft (including unsaved edits/photos)
+    void loadLocalVisualDraft(item.id).then((localDraft) => {
+      if (cancelled) return;
+      const cloudTime = cloudDraft?.savedAt ? Date.parse(cloudDraft.savedAt) : 0;
+      const localTime = localDraft?.savedAt ? Date.parse(localDraft.savedAt) : 0;
+      if (localDraft && (!cloudDraft || localTime >= cloudTime)) {
+        applyDraftToEditorState(localDraft);
+        lastSavedAtRef.current = localDraft.savedAt;
+        lastPersistedSignatureRef.current = JSON.stringify({
+          mode: localDraft.mode,
+          theme: localDraft.theme,
+          layoutStyle: localDraft.layoutStyle,
+          fontStyle: localDraft.fontStyle,
+          single: localDraft.single,
+          carousel: localDraft.carousel,
+        });
+      } else if (cloudDraft) {
+        lastPersistedSignatureRef.current = JSON.stringify({
+          mode: cloudDraft.mode,
+          theme: cloudDraft.theme,
+          layoutStyle: cloudDraft.layoutStyle,
+          fontStyle: cloudDraft.fontStyle,
+          single: cloudDraft.single,
+          carousel: cloudDraft.carousel,
+        });
+      } else {
+        lastPersistedSignatureRef.current = '';
+      }
+      hydratedItemIdRef.current = item.id;
+      isHydratingRef.current = false;
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [item.id, item.visualDraft?.savedAt]);
+
+  // Debounced auto-save of in-progress Visual Studio draft to IndexedDB so edits survive close/reopen/refresh
+  useEffect(() => {
+    if (isHydratingRef.current || hydratedItemIdRef.current !== item.id) return;
+    if (mode !== 'studio' && mode !== 'carousel') return;
+
+    const draftCore = {
+      mode,
+      theme,
+      layoutStyle,
+      fontStyle,
+      single: {
+        aspectRatio,
+        badgeText,
+        headline,
+        subcopy,
+        ctaText,
+        reelsSafeZone,
+        ...(bgPhotoSrc ? { bgPhotoUrl: bgPhotoSrc } : {}),
+        bgOverlayTone,
+        ...(bgOverlayCustomColor ? { bgOverlayCustomColor } : {}),
+        bgOverlayOpacity,
+        bgTextTone,
+      },
+      carousel: {
+        aspectRatio: carouselRatio,
+        slides: carouselSlides,
+      },
+    };
+    const signature = JSON.stringify(draftCore);
+    if (!lastPersistedSignatureRef.current) {
+      lastPersistedSignatureRef.current = signature;
+      return;
+    }
+    if (signature === lastPersistedSignatureRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      if (isHydratingRef.current || hydratedItemIdRef.current !== item.id) return;
+      const nowIso = new Date().toISOString();
+      lastPersistedSignatureRef.current = signature;
+      lastSavedAtRef.current = nowIso;
+      void saveLocalVisualDraft(item.id, {
+        ...draftCore,
+        savedAt: nowIso,
+      });
+    }, 500);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    item.id,
+    mode,
+    theme,
+    layoutStyle,
+    fontStyle,
+    aspectRatio,
+    badgeText,
+    headline,
+    subcopy,
+    ctaText,
+    reelsSafeZone,
+    bgPhotoSrc,
+    bgOverlayTone,
+    bgOverlayCustomColor,
+    bgOverlayOpacity,
+    bgTextTone,
+    carouselRatio,
+    carouselSlides,
+  ]);
 
   // Load uploaded product/background photo
   useEffect(() => {
@@ -222,8 +513,15 @@ export function QueueVisualStudio({
       return;
     }
     const img = new Image();
+    if (/^https?:\/\//i.test(bgPhotoSrc)) {
+      img.crossOrigin = 'anonymous';
+    }
     img.onload = () => {
       bgImgRef.current = img;
+      setPhotoLoadedTick((t) => t + 1);
+    };
+    img.onerror = () => {
+      bgImgRef.current = null;
       setPhotoLoadedTick((t) => t + 1);
     };
     img.src = bgPhotoSrc;
@@ -420,6 +718,27 @@ export function QueueVisualStudio({
     onNotify(`${carouselSlides.length} slide Carousel (.JPEG) mulai diunduh.`);
   }
 
+  async function ensureHostedAssetUrl(
+    src: string | undefined,
+    ratio: ImageAspectRatio,
+    cache: Map<string, string>
+  ): Promise<string | undefined> {
+    if (!src) return undefined;
+    if (!src.startsWith('data:')) return src;
+    const cached = cache.get(src);
+    if (cached) return cached;
+    try {
+      const uploaded = await uploadQueueVisualMedia({ dataUrl: src, aspectRatio: ratio });
+      if (uploaded.data?.imageUrl) {
+        cache.set(src, uploaded.data.imageUrl);
+        return uploaded.data.imageUrl;
+      }
+    } catch {
+      // Fallback: keep local draft photo in IndexedDB even if raw asset upload fails
+    }
+    return undefined;
+  }
+
   async function handleSaveCarouselToQueue() {
     if (carouselUploadProgress || carouselSlides.length === 0) return;
     setError(null);
@@ -428,6 +747,7 @@ export function QueueVisualStudio({
     let storageWarning: string | undefined;
 
     try {
+      // 1. Render and upload the final flattened slides first while local photos are already decoded
       for (let i = 0; i < carouselSlides.length; i++) {
         const dataUrl = await renderCarouselSlideHighResAsync(i);
         const res = await uploadQueueVisualMedia({ dataUrl, aspectRatio: carouselRatio });
@@ -437,18 +757,54 @@ export function QueueVisualStudio({
         }
         setCarouselUploadProgress({ done: i + 1, total: carouselSlides.length });
       }
+
+      // 2. Host any raw data:image source photos once so the editable draft syncs cleanly across devices
+      const sourcePhotoCache = new Map<string, string>();
+      const hostedSlides: CarouselSlideDraft[] = [];
+      for (const slide of carouselSlides) {
+        const hostedPhoto = await ensureHostedAssetUrl(
+          slide.photoDataUrl,
+          carouselRatio,
+          sourcePhotoCache
+        );
+        const hostedSecondary = await ensureHostedAssetUrl(
+          slide.secondaryPhotoDataUrl,
+          carouselRatio,
+          sourcePhotoCache
+        );
+        hostedSlides.push({
+          ...slide,
+          photoDataUrl: hostedPhoto ?? slide.photoDataUrl,
+          secondaryPhotoDataUrl: hostedSecondary ?? slide.secondaryPhotoDataUrl,
+        });
+      }
+
+      const nowIso = new Date().toISOString();
+      const fullDraft = buildDraftSnapshot('carousel', hostedSlides, bgPhotoSrc, nowIso);
+      lastSavedAtRef.current = nowIso;
+      lastPersistedSignatureRef.current = JSON.stringify({
+        mode: fullDraft.mode,
+        theme: fullDraft.theme,
+        layoutStyle: fullDraft.layoutStyle,
+        fontStyle: fullDraft.fontStyle,
+        single: fullDraft.single,
+        carousel: fullDraft.carousel,
+      });
+      setCarouselSlides(hostedSlides);
+      void saveLocalVisualDraft(item.id, fullDraft);
+
       const coverUrl = uploadedUrls[0];
       if (coverUrl) {
         if (onAttachCarousel) {
-          onAttachCarousel(coverUrl, uploadedUrls, carouselRatio);
+          onAttachCarousel(coverUrl, uploadedUrls, carouselRatio, fullDraft);
         } else {
-          onAttachVisual(coverUrl, carouselRatio);
+          onAttachVisual(coverUrl, carouselRatio, fullDraft);
         }
         setManualUrl(coverUrl);
         onNotify(
           storageWarning
-            ? `Carousel ${uploadedUrls.length} slide [${activeBrand.brandName}] tersimpan, namun: ${storageWarning}`
-            : `Carousel ${uploadedUrls.length} slide [${activeBrand.brandName}] berhasil disimpan ke Content Queue (Cover + URL semua slide siap untuk Webhook).`
+            ? `Carousel ${uploadedUrls.length} slide [${activeBrand.brandName}] tersimpan (draft desain tetap bisa diedit ulang), namun: ${storageWarning}`
+            : `Carousel ${uploadedUrls.length} slide [${activeBrand.brandName}] & seluruh draft desainnya berhasil disimpan ke Content Queue.`
         );
       }
     } catch (err) {
@@ -945,13 +1301,37 @@ export function QueueVisualStudio({
           ? canvas.toDataURL('image/png')
           : canvas.toDataURL('image/jpeg', 0.92);
       const res = await uploadQueueVisualMedia({ dataUrl, aspectRatio });
-      onAttachVisual(res.data.imageUrl, aspectRatio);
+
+      const assetCache = new Map<string, string>();
+      const hostedBgPhoto = await ensureHostedAssetUrl(
+        bgPhotoSrc ?? undefined,
+        aspectRatio,
+        assetCache
+      );
+      const nextBgPhoto = hostedBgPhoto ?? bgPhotoSrc;
+      const nowIso = new Date().toISOString();
+      const studioDraft = buildDraftSnapshot('studio', carouselSlides, nextBgPhoto, nowIso);
+      lastSavedAtRef.current = nowIso;
+      lastPersistedSignatureRef.current = JSON.stringify({
+        mode: studioDraft.mode,
+        theme: studioDraft.theme,
+        layoutStyle: studioDraft.layoutStyle,
+        fontStyle: studioDraft.fontStyle,
+        single: studioDraft.single,
+        carousel: studioDraft.carousel,
+      });
+      if (hostedBgPhoto && hostedBgPhoto !== bgPhotoSrc) {
+        setBgPhotoSrc(hostedBgPhoto);
+      }
+      void saveLocalVisualDraft(item.id, studioDraft);
+
+      onAttachVisual(res.data.imageUrl, aspectRatio, studioDraft);
       setManualUrl(res.data.imageUrl);
       if (res.data.storageWarning) {
         onNotify(res.data.storageWarning);
       } else {
         onNotify(
-          `Visual poster ${outputFormat.toUpperCase()} [${activeBrand.brandName}] berhasil dibuat & mendapatkan URL publik untuk Webhook.`
+          `Visual poster ${outputFormat.toUpperCase()} [${activeBrand.brandName}] & draft desainnya berhasil disimpan ke Content Queue.`
         );
       }
     } catch (err) {
@@ -1156,53 +1536,100 @@ export function QueueVisualStudio({
 
       {/* Currently Attached Image Status Bar */}
       {attachedSafeUrl && (
-        <div className="p-3 bg-white border border-[#1A7A62]/40 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <img
-              src={attachedSafeUrl}
-              alt={`Visual untuk ${item.title}`}
-              className="w-14 h-14 object-cover rounded-md border border-[#E6DFD5] shrink-0 bg-[#FAF6F0]"
-            />
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-[#1A7A62]">
-                {item.carouselImageUrls && item.carouselImageUrls.length > 1
-                  ? `Carousel Terlampir (${item.carouselImageUrls.length} Slide · ${item.imageAspectRatio || aspectRatio}) · Cover + Slide URLs terkirim di Webhook`
-                  : `Visual Terlampir (${item.imageAspectRatio || aspectRatio}) · Otomatis terkirim di Webhook JSON`}
+        <div className="p-3 bg-white border border-[#1A7A62]/40 rounded-lg space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <img
+                src={attachedSafeUrl}
+                alt={`Visual untuk ${item.title}`}
+                className="w-14 h-14 object-cover rounded-md border border-[#E6DFD5] shrink-0 bg-[#FAF6F0]"
+              />
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-[#1A7A62]">
+                  {item.carouselImageUrls && item.carouselImageUrls.length > 1
+                    ? `Carousel Terlampir (${item.carouselImageUrls.length} Slide · ${item.imageAspectRatio || aspectRatio}) · Cover + Slide URLs terkirim di Webhook`
+                    : `Visual Terlampir (${item.imageAspectRatio || aspectRatio}) · Otomatis terkirim di Webhook JSON`}
+                </div>
+                <div className="font-mono text-xs text-[#475569] truncate mt-0.5">
+                  {attachedSafeUrl}
+                </div>
               </div>
-              <div className="font-mono text-xs text-[#475569] truncate mt-0.5">
-                {attachedSafeUrl}
-              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(attachedSafeUrl);
+                  setCopiedUrl(true);
+                  setTimeout(() => setCopiedUrl(false), 1500);
+                  onNotify('Public imageUrl berhasil disalin.');
+                }}
+                className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-md"
+              >
+                {copiedUrl ? (
+                  <Check className="w-3.5 h-3.5 text-[#1A7A62]" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+                <span>Salin URL</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void clearLocalVisualDraft(item.id);
+                  onRemoveVisual();
+                }}
+                aria-label="Hapus lampiran visual"
+                className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#DF5B42] bg-[#FEF2F0] hover:bg-[#FDE4DF] rounded-md"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Lepas</span>
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                navigator.clipboard?.writeText(attachedSafeUrl);
-                setCopiedUrl(true);
-                setTimeout(() => setCopiedUrl(false), 1500);
-                onNotify('Public imageUrl berhasil disalin.');
-              }}
-              className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-md"
-            >
-              {copiedUrl ? (
-                <Check className="w-3.5 h-3.5 text-[#1A7A62]" />
-              ) : (
-                <Copy className="w-3.5 h-3.5" />
-              )}
-              <span>Salin URL</span>
-            </button>
-            <button
-              type="button"
-              onClick={onRemoveVisual}
-              aria-label="Hapus lampiran visual"
-              className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#DF5B42] bg-[#FEF2F0] hover:bg-[#FDE4DF] rounded-md"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Lepas</span>
-            </button>
-          </div>
+          {item.carouselImageUrls && item.carouselImageUrls.length > 1 && (
+            <div className="pt-2 border-t border-[#F0EAE0] space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-[#475569]">
+                  Hasil Simpan Carousel Terakhir ({item.carouselImageUrls.length} Slide):
+                </span>
+                {item.visualDraft?.carousel?.slides?.length ? (
+                  <span className="text-[#1A7A62] font-semibold">
+                    Draft desain (foto, layout &amp; warna) otomatis dimuat ke editor di bawah
+                  </span>
+                ) : (
+                  <span className="text-[#B45309]">
+                    Slide ini disimpan sebelum fitur simpan draft aktif — klik Simpan Cover &amp; Semua Slide sekali lagi agar seluruh foto &amp; layout tersimpan permanen.
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                {item.carouselImageUrls.map((url, idx) =>
+                  isSafeImageSrc(url) ? (
+                    <a
+                      key={`${url}-${idx}`}
+                      href={url}
+                      target="_blank"
+                      rel="noreferrer"
+                      title={`Buka Slide 0${idx + 1} tersimpan`}
+                      className="relative shrink-0 w-12 h-15 rounded border border-[#DDD4C7] overflow-hidden bg-[#FAF6F0] hover:border-[#1A7A62]"
+                    >
+                      <img
+                        src={url}
+                        alt={`Slide tersimpan 0${idx + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                      <span className="absolute bottom-0 inset-x-0 bg-black/65 text-white font-mono text-[9px] text-center leading-tight py-0.5">
+                        0{idx + 1}
+                      </span>
+                    </a>
+                  ) : null
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

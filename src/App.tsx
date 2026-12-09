@@ -1181,6 +1181,7 @@ export default function App() {
             existing.carouselImageUrls && existing.carouselImageUrls.length > 0
               ? existing.carouselImageUrls
               : incoming.carouselImageUrls,
+          visualDraft: existing.visualDraft ?? incoming.visualDraft,
           videoUrl: existing.videoUrl || incoming.videoUrl,
           videoDurationSec: existing.videoDurationSec ?? incoming.videoDurationSec,
           publishTargets: existing.publishTargets ?? incoming.publishTargets,

@@ -2603,21 +2603,23 @@ export function ContentQueueView({
                     }
                   : undefined
               }
-              onAttachVisual={(imageUrl, imageAspectRatio) =>
+              onAttachVisual={(imageUrl, imageAspectRatio, visualDraft) =>
                 onUpdateItem({
                   ...selectedItem,
                   imageUrl,
                   imageAspectRatio,
+                  ...(visualDraft ? { visualDraft } : {}),
                   mediaType: selectedItem.videoUrl ? 'video' : 'image',
                   updatedAt: new Date().toISOString(),
                 })
               }
-              onAttachCarousel={(coverUrl, carouselImageUrls, imageAspectRatio) =>
+              onAttachCarousel={(coverUrl, carouselImageUrls, imageAspectRatio, visualDraft) =>
                 onUpdateItem({
                   ...selectedItem,
                   imageUrl: coverUrl,
                   carouselImageUrls,
                   imageAspectRatio,
+                  ...(visualDraft ? { visualDraft } : {}),
                   mediaType: selectedItem.videoUrl ? 'video' : 'carousel',
                   updatedAt: new Date().toISOString(),
                 })
@@ -2628,6 +2630,7 @@ export function ContentQueueView({
                   imageUrl: undefined,
                   carouselImageUrls: undefined,
                   imageAspectRatio: undefined,
+                  visualDraft: undefined,
                   mediaType: selectedItem.videoUrl ? 'video' : 'image',
                   updatedAt: new Date().toISOString(),
                 })

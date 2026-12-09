@@ -1406,6 +1406,9 @@ export function loadImageElementCached(src?: string): Promise<HTMLImageElement |
 
   const promise = new Promise<HTMLImageElement | null>((resolve) => {
     const img = new Image();
+    if (/^https?:\/\//i.test(src)) {
+      img.crossOrigin = 'anonymous';
+    }
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
     img.src = src;

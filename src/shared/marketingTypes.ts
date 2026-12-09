@@ -1085,6 +1085,31 @@ export function inferQueueMediaType(
 
 export type ApprovalState = 'none' | 'pending_review' | 'approved' | 'changes_requested';
 
+export interface QueueVisualDraft {
+  mode: 'studio' | 'carousel';
+  theme: VisualCardTheme;
+  layoutStyle: VisualLayoutStyle;
+  fontStyle: VisualFontStyle;
+  single?: {
+    aspectRatio: ImageAspectRatio;
+    badgeText: string;
+    headline: string;
+    subcopy: string;
+    ctaText: string;
+    reelsSafeZone: boolean;
+    bgPhotoUrl?: string;
+    bgOverlayTone: CarouselOverlayTone;
+    bgOverlayCustomColor?: string;
+    bgOverlayOpacity: number;
+    bgTextTone: VisualTextTone;
+  };
+  carousel?: {
+    aspectRatio: ImageAspectRatio;
+    slides: CarouselSlideDraft[];
+  };
+  savedAt: string;
+}
+
 export interface ContentQueueItem {
   id: string;
   campaignId?: string;
@@ -1121,6 +1146,7 @@ export interface ContentQueueItem {
   imageUrl?: string;
   imageAspectRatio?: ImageAspectRatio;
   carouselImageUrls?: string[];
+  visualDraft?: QueueVisualDraft;
   instagramUserTags?: InstagramUserTag[];
   instagramCollaborators?: string[];
 }

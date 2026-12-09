@@ -343,6 +343,7 @@ service cloud.firestore {
           'imageUrl',
           'carouselImageUrls',
           'imageAspectRatio',
+          'visualDraft',
           'instagramUserTags',
           'instagramCollaborators',
           'approvalState',
@@ -387,6 +388,7 @@ service cloud.firestore {
         && isOptionalBoundedList(data, 'carouselImageUrls', 12)
         && (!('carouselImageUrls' in data) || data.carouselImageUrls.size() == 0 || data.carouselImageUrls[0] is string)
         && (!('imageAspectRatio' in data) || data.imageAspectRatio in ['1:1', '4:5', '9:16', '16:9'])
+        && isOptionalMap(data, 'visualDraft')
         && isOptionalBoundedList(data, 'instagramUserTags', 20)
         && (!('instagramUserTags' in data) || data.instagramUserTags.size() == 0 || data.instagramUserTags[0] is map)
         && isOptionalBoundedList(data, 'instagramCollaborators', 3)
@@ -1216,6 +1218,7 @@ service cloud.firestore {
                 'imageUrl',
                 'carouselImageUrls',
                 'imageAspectRatio',
+                'visualDraft',
                 'instagramUserTags',
                 'instagramCollaborators',
                 'updatedAt'
@@ -1250,6 +1253,7 @@ service cloud.firestore {
                 'imageUrl',
                 'carouselImageUrls',
                 'imageAspectRatio',
+                'visualDraft',
                 'instagramUserTags',
                 'instagramCollaborators',
                 'approvalState',
