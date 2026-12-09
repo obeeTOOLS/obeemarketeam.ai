@@ -8,6 +8,7 @@ import {
   type CarouselOverlayIntensity,
   type CarouselOverlayTone,
   type CarouselPhotoLayout,
+  type CarouselSlideBgTone,
   type CarouselSlideDraft,
   type ContentQueueItem,
   type ImageAspectRatio,
@@ -180,6 +181,22 @@ export function resolveCarouselOverlayColor(
   if (getRelativeLuminance(vis.primaryColor) <= 0.45) return vis.primaryColor;
   if (getRelativeLuminance(vis.secondaryColor) <= 0.45) return vis.secondaryColor;
   return darkenHex(vis.accentColor, 0.52);
+}
+
+export function resolveSlideSurfaceHex(
+  brand: BrandBrain,
+  bgTone?: CarouselSlideBgTone,
+  customHex?: string
+): string | null {
+  if (!bgTone || bgTone === 'theme') return null;
+  if (bgTone === 'white') return '#FFFFFF';
+  if (bgTone === 'black') return '#0E141E';
+  if (bgTone === 'brand-primary') return resolveCarouselOverlayColor(brand, 'brand-accent');
+  if (bgTone === 'brand-soft') return resolveCarouselOverlayColor(brand, 'brand-light');
+  if (bgTone === 'custom') {
+    return sanitizeHexColor(customHex, resolveCarouselOverlayColor(brand, 'brand-accent'));
+  }
+  return null;
 }
 
 function getHeadingFontFamily(fontStyle: VisualFontStyle): string {
@@ -1934,7 +1951,7 @@ export function renderCarouselSlideOnCanvas(
   }
 
   const brandVisual = getBrandVisualIdentity(activeBrand);
-  const palette: ResolvedCardPalette =
+  const basePalette: ResolvedCardPalette =
     theme === 'brand-guideline'
       ? buildBrandGuidelinePalette(activeBrand)
       : BUILTIN_THEMES[theme];
@@ -1975,16 +1992,59 @@ export function renderCarouselSlideOnCanvas(
     brandVisual.watermarkHandle?.trim() ||
     `@${activeBrand.brandName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'brand'}`;
 
-  // Adaptive Brand-Aware Overlay Scrim (0–100% Opacity) & Text Tone Colors
+  // Unified Per-Slide Background & Text Color Resolution (works on ALL 10 layouts)
+  const slideOverrideBgHex = resolveSlideSurfaceHex(
+    activeBrand,
+    slide.slideBgTone,
+    slide.overlayCustomColor
+  );
   const overlayTone: CarouselOverlayTone = slide.overlayTone ?? 'brand-accent';
   const overlayOpacityPct = resolveOverlayOpacityPercent(
     slide.overlayOpacity,
     slide.overlayIntensity
   );
-  const scrimHex = resolveCarouselOverlayColor(activeBrand, overlayTone, slide.overlayCustomColor);
+  const scrimHex =
+    slideOverrideBgHex ??
+    resolveCarouselOverlayColor(activeBrand, overlayTone, slide.overlayCustomColor);
+
+  const effectiveSurfaceHex = slideOverrideBgHex ?? basePalette.bgTop;
+  const surfaceTextColors = resolvePhotoOverlayTextColors({
+    activeBrand,
+    palette: basePalette,
+    scrimHex: effectiveSurfaceHex,
+    textTone: slide.textTone ?? 'auto',
+  });
+
+  const hasTextToneOverride = Boolean(slide.textTone && slide.textTone !== 'auto');
+  const palette: ResolvedCardPalette = slideOverrideBgHex
+    ? {
+        bgTop: slideOverrideBgHex,
+        bgBottom:
+          getRelativeLuminance(slideOverrideBgHex) > 0.56
+            ? darkenHex(slideOverrideBgHex, 0.96)
+            : darkenHex(slideOverrideBgHex, 0.78),
+        accent: surfaceTextColors.accentColor,
+        titleColor: surfaceTextColors.titleColor,
+        bodyColor: surfaceTextColors.bodyColor,
+        badgeBg: surfaceTextColors.badgeBg,
+        badgeText: surfaceTextColors.badgeText,
+        lineColor: surfaceTextColors.lineColor,
+        ctaBg: surfaceTextColors.ctaBg,
+        ctaText: surfaceTextColors.ctaText,
+      }
+    : hasTextToneOverride
+      ? {
+          ...basePalette,
+          titleColor: surfaceTextColors.titleColor,
+          bodyColor: surfaceTextColors.bodyColor,
+          accent: surfaceTextColors.accentColor,
+          lineColor: surfaceTextColors.lineColor,
+        }
+      : basePalette;
+
   const photoColors = resolvePhotoOverlayTextColors({
     activeBrand,
-    palette,
+    palette: basePalette,
     scrimHex,
     textTone: slide.textTone ?? 'auto',
   });
@@ -2028,19 +2088,31 @@ export function renderCarouselSlideOnCanvas(
   // =========================================================================
   if (isQuoteSpeakerLayout) {
     const topH = Math.round(height * (aspectRatio === '4:5' ? 0.45 : 0.41));
-    const darkNavy = '#102C42';
+    const quoteSurfaceHex = slideOverrideBgHex ?? '#FFFFFF';
+    const quoteColors = resolvePhotoOverlayTextColors({
+      activeBrand,
+      palette: basePalette,
+      scrimHex: quoteSurfaceHex,
+      textTone: slide.textTone ?? 'auto',
+    });
+    const quoteBoldInk = quoteColors.titleColor;
+    const quoteBodyInk = quoteColors.bodyColor;
     const warmAccent =
-      getRelativeLuminance(palette.accent) > 0.25 ? palette.accent : '#F5D35C';
+      getRelativeLuminance(basePalette.accent) > 0.25 ? basePalette.accent : '#F5D35C';
 
     // 1. Top visual zone (photo OR textured brand banner if no photo)
     if (slidePhotoImg) {
       drawCoverImageInBox(ctx, slidePhotoImg, 0, 0, width, topH, 0, photoFocusY);
     } else {
-      drawSoftFabricTexture(ctx, 0, 0, width, topH, scrimHex || palette.bgTop, palette.accent);
+      const topBannerHex =
+        slideOverrideBgHex && getRelativeLuminance(slideOverrideBgHex) > 0.65
+          ? resolveCarouselOverlayColor(activeBrand, 'brand-accent')
+          : scrimHex || basePalette.bgTop;
+      drawSoftFabricTexture(ctx, 0, 0, width, topH, topBannerHex, basePalette.accent);
       // Subtle editorial watermark & kicker badge inside top banner when photo-free
       ctx.save();
       ctx.font = `700 ${Math.round(20 * scaleMul.kicker)}px "JetBrains Mono", monospace`;
-      ctx.fillStyle = withAlpha(getContrastTextColor(scrimHex || palette.bgTop), 0.85);
+      ctx.fillStyle = withAlpha(getContrastTextColor(topBannerHex), 0.85);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       ctx.fillText(
@@ -2050,7 +2122,7 @@ export function renderCarouselSlideOnCanvas(
       );
       if (slide.headline.trim()) {
         ctx.font = `800 ${Math.round(44 * scaleMul.headline)}px ${headingFont}`;
-        ctx.fillStyle = getContrastTextColor(scrimHex || palette.bgTop);
+        ctx.fillStyle = getContrastTextColor(topBannerHex);
         const topLines = wrapTextLines(
           ctx,
           cleanSlideSentence(slide.headline),
@@ -2064,12 +2136,12 @@ export function renderCarouselSlideOnCanvas(
       ctx.restore();
     }
 
-    // 2. Bottom crisp white editorial canvas
-    ctx.fillStyle = '#FFFFFF';
+    // 2. Bottom editorial quote canvas (defaults to crisp #FFFFFF, adapts to Hitam / Brand Utama / Brand Terang!)
+    ctx.fillStyle = quoteSurfaceHex;
     ctx.fillRect(0, topH, width, height - topH);
 
     // Subtle hairline at seam
-    ctx.fillStyle = withAlpha(darkNavy, 0.08);
+    ctx.fillStyle = quoteColors.lineColor;
     ctx.fillRect(0, topH, width, 2);
 
     // 3. Optional Speaker Portrait (bottom-right, overlaps upward cleanly if transparent PNG cutout)
@@ -2183,9 +2255,9 @@ export function renderCarouselSlideOnCanvas(
       quoteSize,
       bodyFont,
       {
-        normal: '#244156',
-        bold: darkNavy,
-        accentItalic: palette.accent,
+        normal: quoteBodyInk,
+        bold: quoteBoldInk,
+        accentItalic: quoteColors.accentColor,
       },
       { normal: '400', bold: '800', italic: '700' }
     );
@@ -2204,7 +2276,7 @@ export function renderCarouselSlideOnCanvas(
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.font = `italic 800 ${Math.round(26 * scaleMul.kicker)}px ${bodyFont}`;
-    ctx.fillStyle = darkNavy;
+    ctx.fillStyle = quoteBoldInk;
     ctx.fillText(speakerLabel.slice(0, 48), quoteLeftX, afterQuoteY);
 
     const ruleY = afterQuoteY + Math.round(36 * scaleMul.kicker);
@@ -2216,7 +2288,7 @@ export function renderCarouselSlideOnCanvas(
       (slide.speakerName?.trim() ? `Image source : ${slide.speakerName.trim()}` : '');
     if (creditText) {
       ctx.font = `italic 400 18px ${bodyFont}`;
-      ctx.fillStyle = '#536D7E';
+      ctx.fillStyle = quoteBodyInk;
       ctx.fillText(creditText.slice(0, 56), quoteLeftX, ruleY + 12);
     }
     ctx.restore();
@@ -2231,8 +2303,8 @@ export function renderCarouselSlideOnCanvas(
       watermarkText,
       bodyFont,
       logoImg,
-      textColor: darkNavy,
-      subColor: '#526C7E',
+      textColor: quoteBoldInk,
+      subColor: quoteBodyInk,
       accentHex: warmAccent,
       slideIndex,
       badgeStyle: 'plain',
@@ -2323,8 +2395,16 @@ export function renderCarouselSlideOnCanvas(
     ctx.fillStyle = bottomGrad;
     ctx.fillRect(0, height * 0.81, width, height * 0.19);
 
-    // 3. Organic torn-paper cream center ribbon
-    drawTornPaperBand(ctx, width, bandTopY, bandH, '#FFFDF5');
+    // 3. Organic torn-paper center ribbon (defaults to warm cream #FFFDF5, adapts to Hitam / Putih / Brand!)
+    const ribbonFillHex = slideOverrideBgHex ?? '#FFFDF5';
+    const ribbonColors = resolvePhotoOverlayTextColors({
+      activeBrand,
+      palette: basePalette,
+      scrimHex: ribbonFillHex,
+      textTone: slide.textTone ?? 'auto',
+    });
+    const ribbonIsLight = getRelativeLuminance(ribbonFillHex) > 0.56;
+    drawTornPaperBand(ctx, width, bandTopY, bandH, ribbonFillHex);
 
     // 4. Centered editorial text inside torn band
     const textStartY = bandTopY + Math.round((bandH - textTotalH) / 2);
@@ -2338,9 +2418,9 @@ export function renderCarouselSlideOnCanvas(
       mainSize,
       bodyFont,
       {
-        normal: '#1D4257',
-        bold: darkNavy,
-        accentItalic: '#E5A800',
+        normal: ribbonColors.bodyColor,
+        bold: ribbonColors.titleColor,
+        accentItalic: ribbonIsLight ? '#E5A800' : '#F6D465',
       },
       { normal: '400', bold: '800', italic: '800' }
     );
@@ -2348,7 +2428,7 @@ export function renderCarouselSlideOnCanvas(
     if (closerLine) {
       ctx.save();
       ctx.font = `italic 400 ${closerSize}px ${bodyFont}`;
-      ctx.fillStyle = '#1D4257';
+      ctx.fillStyle = ribbonColors.bodyColor;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       ctx.fillText(closerLine.slice(0, 56), width / 2, textStartY + mainLines.length * mainLH + 26);
@@ -2382,16 +2462,23 @@ export function renderCarouselSlideOnCanvas(
   // =========================================================================
   if (isDirectoryGridLayout) {
     const washBase =
-      slide.overlayTone === 'custom' && slide.overlayCustomColor
+      slideOverrideBgHex ??
+      (slide.overlayTone === 'custom' && slide.overlayCustomColor
         ? slide.overlayCustomColor
         : slide.overlayTone === 'dark-cinematic'
           ? '#163147'
           : slide.overlayTone === 'brand-light'
             ? '#3B7EA1'
-            : scrimHex || '#3B7EA1';
-    const onBgText = getContrastTextColor(washBase);
-    const isLightBg = onBgText !== '#FFFFFF';
-    const warmGold = isLightBg ? palette.accent : '#F5C954';
+            : scrimHex || '#3B7EA1');
+    const dirColors = resolvePhotoOverlayTextColors({
+      activeBrand,
+      palette: basePalette,
+      scrimHex: washBase,
+      textTone: slide.textTone ?? 'auto',
+    });
+    const isLightBg = getRelativeLuminance(washBase) > 0.62;
+    const warmGold = isLightBg ? basePalette.accent : '#F5C954';
+    const isVeryWhiteBg = getRelativeLuminance(washBase) > 0.9;
 
     // 1. Background: full photo with brand wash OR procedural crumpled fabric texture (photo-free!)
     if (slidePhotoImg) {
@@ -2399,8 +2486,11 @@ export function renderCarouselSlideOnCanvas(
       const washAlpha = Math.max(0.32, Math.min(0.92, (overlayOpacityPct || 72) / 100));
       ctx.fillStyle = withAlpha(washBase, washAlpha);
       ctx.fillRect(0, 0, width, height);
+    } else if (isVeryWhiteBg) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, width, height);
     } else {
-      drawSoftFabricTexture(ctx, 0, 0, width, height, washBase, palette.accent);
+      drawSoftFabricTexture(ctx, 0, 0, width, height, washBase, basePalette.accent);
     }
 
     // 2. Top editorial rich headline (supports **bold** + *italic accent*)
@@ -2422,7 +2512,7 @@ export function renderCarouselSlideOnCanvas(
     if (slide.kicker?.trim() && slide.kicker.trim().toUpperCase() !== 'CAROUSEL') {
       ctx.save();
       ctx.font = `700 ${Math.round(18 * scaleMul.kicker)}px "JetBrains Mono", monospace`;
-      ctx.fillStyle = withAlpha(onBgText, 0.78);
+      ctx.fillStyle = dirColors.bodyColor;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       ctx.fillText(slide.kicker.trim().toUpperCase().slice(0, 36), padX, headStartY - 38);
@@ -2439,8 +2529,8 @@ export function renderCarouselSlideOnCanvas(
       headSize,
       headingFont,
       {
-        normal: withAlpha(onBgText, 0.94),
-        bold: onBgText,
+        normal: dirColors.bodyColor,
+        bold: dirColors.titleColor,
         accentItalic: warmGold,
       },
       { normal: '300', bold: '800', italic: '400' }
@@ -2472,15 +2562,22 @@ export function renderCarouselSlideOnCanvas(
         : padX + col * (cardW + gap);
       const cy = gridTopY + row * (cardH + gap);
 
-      // Crisp pure white card with soft depth shadow
+      // Crisp contrasting white card (or soft slate-tinted card when slide background is pure white)
       ctx.save();
-      ctx.shadowColor = 'rgba(8, 22, 38, 0.18)';
+      ctx.shadowColor = isVeryWhiteBg ? 'rgba(15, 23, 42, 0.08)' : 'rgba(8, 22, 38, 0.18)';
       ctx.shadowBlur = 24;
       ctx.shadowOffsetY = 8;
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = isVeryWhiteBg ? '#F6F8FB' : '#FFFFFF';
       drawRoundedRect(ctx, cx, cy, cardW, cardH, 6);
       ctx.fill();
       ctx.restore();
+
+      if (isVeryWhiteBg) {
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.12)';
+        ctx.lineWidth = 2;
+        drawRoundedRect(ctx, cx, cy, cardW, cardH, 6);
+        ctx.stroke();
+      }
 
       const innerPadX = Math.round(cardW * 0.09);
       const innerMaxW = cardW - innerPadX * 2;
@@ -2530,8 +2627,8 @@ export function renderCarouselSlideOnCanvas(
       watermarkText,
       bodyFont,
       logoImg,
-      textColor: onBgText,
-      subColor: withAlpha(onBgText, 0.8),
+      textColor: dirColors.titleColor,
+      subColor: dirColors.bodyColor,
       accentHex: warmGold,
       slideIndex,
       photoCredit: slide.photoCredit?.trim() || '',

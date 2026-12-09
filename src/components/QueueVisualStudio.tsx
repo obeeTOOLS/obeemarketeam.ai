@@ -54,6 +54,7 @@ import {
   type CarouselFontScale,
   type CarouselOverlayTone,
   type CarouselPhotoLayout,
+  type CarouselSlideBgTone,
   type CarouselSlideDraft,
   type CarouselSubtitleMode,
   type CarouselTextAlign,
@@ -475,6 +476,7 @@ export function QueueVisualStudio({
         photoFocusY: prev[idx]?.photoFocusY,
         textPosition: prev[idx]?.textPosition,
         textAlign: prev[idx]?.textAlign,
+        slideBgTone: prev[idx]?.slideBgTone,
         overlayTone: prev[idx]?.overlayTone,
         overlayCustomColor: prev[idx]?.overlayCustomColor,
         overlayIntensity: prev[idx]?.overlayIntensity,
@@ -502,6 +504,7 @@ export function QueueVisualStudio({
         | 'photoFocusY'
         | 'textPosition'
         | 'textAlign'
+        | 'slideBgTone'
         | 'overlayTone'
         | 'overlayCustomColor'
         | 'overlayIntensity'
@@ -674,6 +677,7 @@ export function QueueVisualStudio({
         photoDataUrl: sourceSlide.photoDataUrl,
         photoLayout: sourceSlide.photoLayout ?? 'split-top',
         photoFocusY: sourceSlide.photoFocusY ?? 35,
+        slideBgTone: sourceSlide.slideBgTone,
         overlayTone: sourceSlide.overlayTone,
         overlayCustomColor: sourceSlide.overlayCustomColor,
         overlayIntensity: sourceSlide.overlayIntensity,
@@ -681,7 +685,7 @@ export function QueueVisualStudio({
         textTone: sourceSlide.textTone,
       }))
     );
-    onNotify('Foto, gaya tampilan & gradasi berhasil diterapkan ke seluruh slide carousel.');
+    onNotify('Foto, gaya tampilan & warna slide berhasil diterapkan ke seluruh slide carousel.');
   }
 
   function handleApplyOverlayToAllSlides(sourceSlide: CarouselSlideDraft) {
@@ -692,16 +696,56 @@ export function QueueVisualStudio({
     setCarouselSlides((prev) =>
       prev.map((s) => ({
         ...s,
+        slideBgTone: sourceSlide.slideBgTone ?? 'theme',
         overlayTone: sourceSlide.overlayTone ?? 'brand-accent',
         overlayCustomColor: sourceSlide.overlayCustomColor,
         overlayOpacity: resolvedOpacity,
         textTone: sourceSlide.textTone ?? 'auto',
       }))
     );
+    onNotify('Warna latar & tulisan slide berhasil diterapkan seragam ke seluruh slide carousel.');
+  }
+
+  function handleAutoVarySlideColors() {
+    const contentRhythm: Array<{
+      slideBgTone: CarouselSlideBgTone;
+      overlayTone: CarouselOverlayTone;
+    }> = [
+      { slideBgTone: 'white', overlayTone: 'brand-light' },
+      { slideBgTone: 'brand-soft', overlayTone: 'brand-light' },
+      { slideBgTone: 'white', overlayTone: 'brand-light' },
+      { slideBgTone: 'black', overlayTone: 'dark-cinematic' },
+      { slideBgTone: 'brand-primary', overlayTone: 'brand-accent' },
+    ];
+    setCarouselSlides((prev) =>
+      prev.map((s, idx) => {
+        if (s.role === 'cover') {
+          return {
+            ...s,
+            slideBgTone: 'brand-primary',
+            overlayTone: 'brand-accent',
+            textTone: 'auto',
+          };
+        }
+        if (s.role === 'cta') {
+          return {
+            ...s,
+            slideBgTone: 'black',
+            overlayTone: 'dark-cinematic',
+            textTone: 'auto',
+          };
+        }
+        const pick = contentRhythm[(idx - 1) % contentRhythm.length];
+        return {
+          ...s,
+          slideBgTone: pick.slideBgTone,
+          overlayTone: pick.overlayTone,
+          textTone: 'auto',
+        };
+      })
+    );
     onNotify(
-      resolvedOpacity === 0
-        ? 'Mode Tanpa Gradasi (0%) & warna teks diterapkan ke seluruh slide carousel.'
-        : `Gradasi ${resolvedOpacity}% & warna teks diterapkan seragam ke seluruh slide carousel.`
+      'Variasi warna selang-seling (Brand · Putih · Brand Terang · Hitam) diterapkan ke seluruh slide dengan kontras teks otomatis.'
     );
   }
 
@@ -731,6 +775,7 @@ export function QueueVisualStudio({
             photoFocusY: prev[idx]?.photoFocusY,
             textPosition: prev[idx]?.textPosition,
             textAlign: prev[idx]?.textAlign,
+            slideBgTone: prev[idx]?.slideBgTone,
             overlayTone: prev[idx]?.overlayTone,
             overlayCustomColor: prev[idx]?.overlayCustomColor,
             overlayIntensity: prev[idx]?.overlayIntensity,
@@ -1917,6 +1962,7 @@ export function QueueVisualStudio({
                         photoFocusY: prev[i]?.photoFocusY,
                         textPosition: prev[i]?.textPosition,
                         textAlign: prev[i]?.textAlign,
+                        slideBgTone: prev[i]?.slideBgTone,
                         overlayTone: prev[i]?.overlayTone,
                         overlayCustomColor: prev[i]?.overlayCustomColor,
                         overlayIntensity: prev[i]?.overlayIntensity,
@@ -2382,104 +2428,159 @@ export function QueueVisualStudio({
                         </div>
                       )}
 
-                      {/* Brand-Aware Gradient Overlay (0–100%) & Text Tone Controls for Latar Penuh, Vignette Cerah & Grid Kartu 2x2 */}
-                      {((selectedSlide.photoLayout ?? 'split-top') === 'full-bg' ||
-                        selectedSlide.photoLayout === 'bright-vignette' ||
-                        selectedSlide.photoLayout === 'directory-grid') && (() => {
-                          const currentTone: CarouselOverlayTone =
-                            selectedSlide.overlayTone ?? 'brand-accent';
-                          const currentOpacity = resolveOverlayOpacityPercent(
-                            selectedSlide.overlayOpacity,
-                            selectedSlide.overlayIntensity
-                          );
-                          const currentTextTone: VisualTextTone =
-                            selectedSlide.textTone ?? 'auto';
-                          const resolvedBrandAccentHex = resolveCarouselOverlayColor(
-                            activeBrand,
-                            'brand-accent'
-                          );
-                          const resolvedBrandLightHex = resolveCarouselOverlayColor(
-                            activeBrand,
-                            'brand-light'
-                          );
-                          const activeCustomHex =
-                            selectedSlide.overlayCustomColor || resolvedBrandAccentHex;
+                      {/* Unified Per-Slide Background & Text Color Controls (Active on ALL 10 Layouts) */}
+                      {(() => {
+                        const activePhotoLayout = selectedSlide.photoLayout ?? 'split-top';
+                        const isOverlayLayout =
+                          activePhotoLayout === 'full-bg' ||
+                          activePhotoLayout === 'bright-vignette' ||
+                          activePhotoLayout === 'directory-grid';
 
-                          return (
-                            <div className="p-2.5 bg-white border border-[#E6DFD5] rounded-lg space-y-2.5">
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="text-[#475569] font-semibold">
-                                    Warna Latar / Gradasi:
-                                  </span>
-                                  {(
-                                    [
-                                      {
-                                        id: 'brand-accent',
-                                        label: `Aksen Brand (${resolvedBrandAccentHex})`,
-                                      },
-                                      {
-                                        id: 'brand-light',
-                                        label: `Terang Brand (${resolvedBrandLightHex})`,
-                                      },
-                                      { id: 'dark-cinematic', label: 'Gelap Netral' },
-                                      { id: 'custom', label: 'Custom' },
-                                    ] as Array<{ id: CarouselOverlayTone; label: string }>
-                                  ).map((toneOpt) => {
-                                    const active = currentTone === toneOpt.id;
-                                    return (
-                                      <button
-                                        key={toneOpt.id}
-                                        type="button"
-                                        onClick={() =>
-                                          handleUpdateCarouselSlide(safeIdx, {
-                                            overlayTone: toneOpt.id,
-                                            overlayCustomColor:
-                                              toneOpt.id === 'custom'
-                                                ? activeCustomHex
-                                                : selectedSlide.overlayCustomColor,
-                                          })
-                                        }
-                                        className={`h-7 px-2 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
-                                          active
-                                            ? 'bg-[#162A47] text-white border-[#162A47]'
-                                            : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
-                                        }`}
-                                      >
-                                        {toneOpt.label}
-                                      </button>
-                                    );
-                                  })}
+                        const currentSlideBgTone: CarouselSlideBgTone =
+                          selectedSlide.slideBgTone ??
+                          (isOverlayLayout
+                            ? selectedSlide.overlayTone === 'custom'
+                              ? 'custom'
+                              : selectedSlide.overlayTone === 'dark-cinematic'
+                                ? 'black'
+                                : selectedSlide.overlayTone === 'brand-light'
+                                  ? 'brand-soft'
+                                  : selectedSlide.overlayTone === 'brand-accent'
+                                    ? 'brand-primary'
+                                    : 'theme'
+                            : 'theme');
 
-                                  {currentTone === 'custom' && (
-                                    <label className="inline-flex items-center gap-1.5 h-7 px-2 bg-[#FAF6F0] border border-[#DDD4C7] rounded-md cursor-pointer">
-                                      <input
-                                        type="color"
-                                        aria-label="Pilih warna gradasi custom"
-                                        value={activeCustomHex}
-                                        onChange={(e) =>
-                                          handleUpdateCarouselSlide(safeIdx, {
-                                            overlayTone: 'custom',
-                                            overlayCustomColor: e.target.value.toUpperCase(),
-                                          })
-                                        }
-                                        className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer p-0"
-                                      />
-                                      <span className="font-mono text-[11px] text-[#162A47]">
-                                        {activeCustomHex}
-                                      </span>
-                                    </label>
-                                  )}
-                                </div>
+                        const currentOpacity = resolveOverlayOpacityPercent(
+                          selectedSlide.overlayOpacity,
+                          selectedSlide.overlayIntensity
+                        );
+                        const currentTextTone: VisualTextTone =
+                          selectedSlide.textTone ?? 'auto';
+                        const resolvedBrandAccentHex = resolveCarouselOverlayColor(
+                          activeBrand,
+                          'brand-accent'
+                        );
+                        const resolvedBrandLightHex = resolveCarouselOverlayColor(
+                          activeBrand,
+                          'brand-light'
+                        );
+                        const activeCustomHex =
+                          selectedSlide.overlayCustomColor || resolvedBrandAccentHex;
+
+                        const bgOptions: Array<{
+                          id: CarouselSlideBgTone;
+                          label: string;
+                          swatch?: string;
+                          mappedOverlay: CarouselOverlayTone;
+                        }> = [
+                          {
+                            id: 'theme',
+                            label: 'Ikuti Tema',
+                            mappedOverlay: 'brand-accent',
+                          },
+                          {
+                            id: 'white',
+                            label: 'Putih',
+                            swatch: '#FFFFFF',
+                            mappedOverlay: 'brand-light',
+                          },
+                          {
+                            id: 'black',
+                            label: 'Hitam',
+                            swatch: '#0E141E',
+                            mappedOverlay: 'dark-cinematic',
+                          },
+                          {
+                            id: 'brand-primary',
+                            label: `Brand Utama (${resolvedBrandAccentHex})`,
+                            swatch: resolvedBrandAccentHex,
+                            mappedOverlay: 'brand-accent',
+                          },
+                          {
+                            id: 'brand-soft',
+                            label: `Brand Terang (${resolvedBrandLightHex})`,
+                            swatch: resolvedBrandLightHex,
+                            mappedOverlay: 'brand-light',
+                          },
+                          {
+                            id: 'custom',
+                            label: 'Custom',
+                            swatch: activeCustomHex,
+                            mappedOverlay: 'custom',
+                          },
+                        ];
+
+                        return (
+                          <div className="p-2.5 bg-white border border-[#E6DFD5] rounded-lg space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[#475569] font-semibold">
+                                  Warna Latar Slide:
+                                </span>
+                                {bgOptions.map((opt) => {
+                                  const active = currentSlideBgTone === opt.id;
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      onClick={() =>
+                                        handleUpdateCarouselSlide(safeIdx, {
+                                          slideBgTone: opt.id,
+                                          overlayTone: opt.mappedOverlay,
+                                          overlayCustomColor:
+                                            opt.id === 'custom'
+                                              ? activeCustomHex
+                                              : selectedSlide.overlayCustomColor,
+                                        })
+                                      }
+                                      className={`inline-flex items-center gap-1.5 h-7 px-2 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                                        active
+                                          ? 'bg-[#162A47] text-white border-[#162A47]'
+                                          : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
+                                      }`}
+                                    >
+                                      {opt.swatch && (
+                                        <span
+                                          className="w-2.5 h-2.5 rounded-full border border-black/20 shrink-0"
+                                          style={{ backgroundColor: opt.swatch }}
+                                        />
+                                      )}
+                                      <span>{opt.label}</span>
+                                    </button>
+                                  );
+                                })}
+
+                                {currentSlideBgTone === 'custom' && (
+                                  <label className="inline-flex items-center gap-1.5 h-7 px-2 bg-[#FAF6F0] border border-[#DDD4C7] rounded-md cursor-pointer">
+                                    <input
+                                      type="color"
+                                      aria-label="Pilih warna latar custom"
+                                      value={activeCustomHex}
+                                      onChange={(e) =>
+                                        handleUpdateCarouselSlide(safeIdx, {
+                                          slideBgTone: 'custom',
+                                          overlayTone: 'custom',
+                                          overlayCustomColor: e.target.value.toUpperCase(),
+                                        })
+                                      }
+                                      className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer p-0"
+                                    />
+                                    <span className="font-mono text-[11px] text-[#162A47]">
+                                      {activeCustomHex}
+                                    </span>
+                                  </label>
+                                )}
                               </div>
+                            </div>
 
+                            {isOverlayLayout && (
                               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#F0EAE0]">
                                 <div className="flex items-center gap-2 flex-1 min-w-[200px]">
                                   <label
                                     htmlFor="car-overlay-opacity"
                                     className="text-[#475569] font-semibold whitespace-nowrap"
                                   >
-                                    Kepekatan:
+                                    Kepekatan Gradasi:
                                   </label>
                                   <input
                                     id="car-overlay-opacity"
@@ -2531,53 +2632,65 @@ export function QueueVisualStudio({
                                   })}
                                 </div>
                               </div>
+                            )}
 
-                              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#F0EAE0]">
-                                <div className="flex flex-wrap items-center gap-1">
-                                  <span className="text-[#475569] font-semibold mr-0.5">
-                                    Warna Teks:
-                                  </span>
-                                  {(
-                                    [
-                                      { id: 'auto', label: 'Otomatis' },
-                                      { id: 'light', label: 'Putih' },
-                                      { id: 'dark', label: 'Gelap' },
-                                      { id: 'brand-accent', label: 'Aksen Brand' },
-                                    ] as Array<{ id: VisualTextTone; label: string }>
-                                  ).map((tt) => {
-                                    const active = currentTextTone === tt.id;
-                                    return (
-                                      <button
-                                        key={tt.id}
-                                        type="button"
-                                        onClick={() =>
-                                          handleUpdateCarouselSlide(safeIdx, {
-                                            textTone: tt.id,
-                                          })
-                                        }
-                                        className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
-                                          active
-                                            ? 'bg-[#162A47] text-white border-[#162A47]'
-                                            : 'bg-[#FAF6F0] text-[#475569] border-[#DDD4C7] hover:text-[#162A47]'
-                                        }`}
-                                      >
-                                        {tt.label}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#F0EAE0]">
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span className="text-[#475569] font-semibold mr-0.5">
+                                  Warna Tulisan:
+                                </span>
+                                {(
+                                  [
+                                    { id: 'auto', label: 'Otomatis' },
+                                    { id: 'light', label: 'Putih' },
+                                    { id: 'dark', label: 'Hitam' },
+                                    { id: 'brand-accent', label: 'Warna Brand' },
+                                  ] as Array<{ id: VisualTextTone; label: string }>
+                                ).map((tt) => {
+                                  const active = currentTextTone === tt.id;
+                                  return (
+                                    <button
+                                      key={tt.id}
+                                      type="button"
+                                      onClick={() =>
+                                        handleUpdateCarouselSlide(safeIdx, {
+                                          textTone: tt.id,
+                                        })
+                                      }
+                                      className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                                        active
+                                          ? 'bg-[#162A47] text-white border-[#162A47]'
+                                          : 'bg-[#FAF6F0] text-[#475569] border-[#DDD4C7] hover:text-[#162A47]'
+                                      }`}
+                                    >
+                                      {tt.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
 
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={handleAutoVarySlideColors}
+                                  title="Buat variasi warna latar selang-seling otomatis (Brand · Putih · Brand Terang · Hitam) agar slide tidak monoton"
+                                  className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-[#C8660E] bg-[#FFF4E8] hover:bg-[#FDE6CE] border border-[#E87D1E]/35 rounded-md whitespace-nowrap"
+                                >
+                                  <Palette className="w-3 h-3" />
+                                  <span>Variasi Warna Selang-Seling</span>
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => handleApplyOverlayToAllSlides(selectedSlide)}
                                   className="h-7 px-2.5 text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-md whitespace-nowrap"
                                 >
-                                  Terapkan Gradasi ke Semua Slide
+                                  Terapkan Warna ke Semua Slide
                                 </button>
                               </div>
                             </div>
-                          );
-                        })()}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
 

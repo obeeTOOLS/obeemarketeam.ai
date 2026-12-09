@@ -867,6 +867,13 @@ export type CarouselPhotoLayout =
   | 'directory-grid';
 export type CarouselTextPosition = 'top' | 'center' | 'bottom';
 export type CarouselTextAlign = 'left' | 'center';
+export type CarouselSlideBgTone =
+  | 'theme'
+  | 'white'
+  | 'black'
+  | 'brand-primary'
+  | 'brand-soft'
+  | 'custom';
 export type CarouselOverlayTone = 'brand-accent' | 'brand-light' | 'dark-cinematic' | 'custom';
 export type CarouselOverlayIntensity = 'soft' | 'medium' | 'strong';
 export type CarouselFontScale = 'compact' | 'normal' | 'large' | 'xlarge';
@@ -886,6 +893,7 @@ export interface CarouselSlideDraft {
   photoFocusY?: number;
   textPosition?: CarouselTextPosition;
   textAlign?: CarouselTextAlign;
+  slideBgTone?: CarouselSlideBgTone;
   overlayTone?: CarouselOverlayTone;
   overlayCustomColor?: string;
   overlayIntensity?: CarouselOverlayIntensity;
