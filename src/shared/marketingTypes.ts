@@ -1035,11 +1035,18 @@ export type CarouselSlideBgTone =
   | 'black'
   | 'brand-primary'
   | 'brand-soft'
+  | 'brand-accent'
   | 'custom';
 export type CarouselOverlayTone = 'brand-accent' | 'brand-light' | 'dark-cinematic' | 'custom';
 export type CarouselOverlayIntensity = 'soft' | 'medium' | 'strong';
 export type CarouselFontScale = 'compact' | 'normal' | 'large' | 'xlarge';
-export type VisualTextTone = 'auto' | 'light' | 'dark' | 'brand-accent';
+export type VisualTextTone =
+  | 'auto'
+  | 'light'
+  | 'dark'
+  | 'brand-primary'
+  | 'brand-secondary'
+  | 'brand-accent';
 
 export interface CarouselSlideDraft {
   id: string;

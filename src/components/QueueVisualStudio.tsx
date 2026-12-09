@@ -1426,10 +1426,10 @@ export function QueueVisualStudio({
       slideBgTone: CarouselSlideBgTone;
       overlayTone: CarouselOverlayTone;
     }> = [
-      { slideBgTone: 'white', overlayTone: 'brand-light' },
+      { slideBgTone: 'brand-soft', overlayTone: 'brand-light' },
+      { slideBgTone: 'brand-primary', overlayTone: 'brand-accent' },
       { slideBgTone: 'brand-soft', overlayTone: 'brand-light' },
       { slideBgTone: 'white', overlayTone: 'brand-light' },
-      { slideBgTone: 'black', overlayTone: 'dark-cinematic' },
       { slideBgTone: 'brand-primary', overlayTone: 'brand-accent' },
     ];
     setCarouselSlides((prev) =>
@@ -1445,8 +1445,8 @@ export function QueueVisualStudio({
         if (s.role === 'cta') {
           return {
             ...s,
-            slideBgTone: 'black',
-            overlayTone: 'dark-cinematic',
+            slideBgTone: 'brand-primary',
+            overlayTone: 'brand-accent',
             textTone: 'auto',
           };
         }
@@ -1460,7 +1460,7 @@ export function QueueVisualStudio({
       })
     );
     onNotify(
-      'Variasi warna selang-seling (Brand · Putih · Brand Terang · Hitam) diterapkan ke seluruh slide dengan kontras teks otomatis.'
+      'Variasi warna selang-seling (Primer · Sekunder · Putih) diterapkan ke seluruh slide dengan kontras teks otomatis.'
     );
   }
 
@@ -2407,25 +2407,46 @@ export function QueueVisualStudio({
                         <span className="text-[#475569] font-semibold">Warna Teks:</span>
                         {(
                           [
-                            { id: 'auto', label: 'Otomatis' },
-                            { id: 'light', label: 'Putih' },
-                            { id: 'dark', label: 'Gelap' },
-                            { id: 'brand-accent', label: 'Aksen Brand' },
-                          ] as Array<{ id: VisualTextTone; label: string }>
+                            { id: 'auto', label: 'Auto' },
+                            {
+                              id: 'brand-primary',
+                              label: 'Primer',
+                              swatch: brandVisual.primaryColor,
+                            },
+                            {
+                              id: 'brand-secondary',
+                              label: 'Sekunder',
+                              swatch: brandVisual.secondaryColor,
+                            },
+                            {
+                              id: 'brand-accent',
+                              label: 'Aksen',
+                              swatch: brandVisual.accentColor,
+                            },
+                            { id: 'light', label: 'Putih', swatch: '#FFFFFF' },
+                            { id: 'dark', label: 'Gelap', swatch: '#162A47' },
+                          ] as Array<{ id: VisualTextTone; label: string; swatch?: string }>
                         ).map((tt) => {
                           const active = bgTextTone === tt.id;
                           return (
                             <button
                               key={tt.id}
                               type="button"
+                              title={tt.swatch ? `${tt.label} (${tt.swatch})` : tt.label}
                               onClick={() => setBgTextTone(tt.id)}
-                              className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                              className={`inline-flex items-center gap-1.5 h-7 px-2 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
                                 active
                                   ? 'bg-[#162A47] text-white border-[#162A47]'
                                   : 'bg-[#FAF6F0] text-[#475569] border-[#DDD4C7] hover:text-[#162A47]'
                               }`}
                             >
-                              {tt.label}
+                              {tt.swatch && (
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full border border-black/20 shrink-0"
+                                  style={{ backgroundColor: tt.swatch }}
+                                />
+                              )}
+                              <span>{tt.label}</span>
                             </button>
                           );
                         })}
@@ -3320,16 +3341,11 @@ export function QueueVisualStudio({
                         );
                         const currentTextTone: VisualTextTone =
                           selectedSlide.textTone ?? 'auto';
-                        const resolvedBrandAccentHex = resolveCarouselOverlayColor(
-                          activeBrand,
-                          'brand-accent'
-                        );
-                        const resolvedBrandLightHex = resolveCarouselOverlayColor(
-                          activeBrand,
-                          'brand-light'
-                        );
+                        const brandPrimaryHex = brandVisual.primaryColor;
+                        const brandSecondaryHex = brandVisual.secondaryColor;
+                        const brandAccentHex = brandVisual.accentColor;
                         const activeCustomHex =
-                          selectedSlide.overlayCustomColor || resolvedBrandAccentHex;
+                          selectedSlide.overlayCustomColor || brandPrimaryHex;
 
                         const bgOptions: Array<{
                           id: CarouselSlideBgTone;
@@ -3339,7 +3355,25 @@ export function QueueVisualStudio({
                         }> = [
                           {
                             id: 'theme',
-                            label: 'Ikuti Tema',
+                            label: 'Tema',
+                            mappedOverlay: 'brand-accent',
+                          },
+                          {
+                            id: 'brand-primary',
+                            label: 'Primer',
+                            swatch: brandPrimaryHex,
+                            mappedOverlay: 'brand-accent',
+                          },
+                          {
+                            id: 'brand-soft',
+                            label: 'Sekunder',
+                            swatch: brandSecondaryHex,
+                            mappedOverlay: 'brand-light',
+                          },
+                          {
+                            id: 'brand-accent',
+                            label: 'Aksen',
+                            swatch: brandAccentHex,
                             mappedOverlay: 'brand-accent',
                           },
                           {
@@ -3353,18 +3387,6 @@ export function QueueVisualStudio({
                             label: 'Hitam',
                             swatch: '#0E141E',
                             mappedOverlay: 'dark-cinematic',
-                          },
-                          {
-                            id: 'brand-primary',
-                            label: `Brand Utama (${resolvedBrandAccentHex})`,
-                            swatch: resolvedBrandAccentHex,
-                            mappedOverlay: 'brand-accent',
-                          },
-                          {
-                            id: 'brand-soft',
-                            label: `Brand Terang (${resolvedBrandLightHex})`,
-                            swatch: resolvedBrandLightHex,
-                            mappedOverlay: 'brand-light',
                           },
                           {
                             id: 'custom',
@@ -3387,6 +3409,7 @@ export function QueueVisualStudio({
                                     <button
                                       key={opt.id}
                                       type="button"
+                                      title={opt.swatch ? `${opt.label} (${opt.swatch})` : opt.label}
                                       onClick={() =>
                                         handleUpdateCarouselSlide(safeIdx, {
                                           slideBgTone: opt.id,
@@ -3505,29 +3528,50 @@ export function QueueVisualStudio({
                                 </span>
                                 {(
                                   [
-                                    { id: 'auto', label: 'Otomatis' },
-                                    { id: 'light', label: 'Putih' },
-                                    { id: 'dark', label: 'Hitam' },
-                                    { id: 'brand-accent', label: 'Warna Brand' },
-                                  ] as Array<{ id: VisualTextTone; label: string }>
+                                    { id: 'auto', label: 'Auto' },
+                                    {
+                                      id: 'brand-primary',
+                                      label: 'Primer',
+                                      swatch: brandPrimaryHex,
+                                    },
+                                    {
+                                      id: 'brand-secondary',
+                                      label: 'Sekunder',
+                                      swatch: brandSecondaryHex,
+                                    },
+                                    {
+                                      id: 'brand-accent',
+                                      label: 'Aksen',
+                                      swatch: brandAccentHex,
+                                    },
+                                    { id: 'light', label: 'Putih', swatch: '#FFFFFF' },
+                                    { id: 'dark', label: 'Gelap', swatch: '#162A47' },
+                                  ] as Array<{ id: VisualTextTone; label: string; swatch?: string }>
                                 ).map((tt) => {
                                   const active = currentTextTone === tt.id;
                                   return (
                                     <button
                                       key={tt.id}
                                       type="button"
+                                      title={tt.swatch ? `${tt.label} (${tt.swatch})` : tt.label}
                                       onClick={() =>
                                         handleUpdateCarouselSlide(safeIdx, {
                                           textTone: tt.id,
                                         })
                                       }
-                                      className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                                      className={`inline-flex items-center gap-1.5 h-7 px-2 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
                                         active
                                           ? 'bg-[#162A47] text-white border-[#162A47]'
                                           : 'bg-[#FAF6F0] text-[#475569] border-[#DDD4C7] hover:text-[#162A47]'
                                       }`}
                                     >
-                                      {tt.label}
+                                      {tt.swatch && (
+                                        <span
+                                          className="w-2.5 h-2.5 rounded-full border border-black/20 shrink-0"
+                                          style={{ backgroundColor: tt.swatch }}
+                                        />
+                                      )}
+                                      <span>{tt.label}</span>
                                     </button>
                                   );
                                 })}

@@ -133,6 +133,15 @@ function getContrastTextColor(bgHex: string): string {
   return getRelativeLuminance(bgHex) > 0.56 ? '#162A47' : '#FFFFFF';
 }
 
+function hexColorDistance(hexA: string, hexB: string): number {
+  const a = hexToRgb(hexA);
+  const b = hexToRgb(hexB);
+  const dr = a.r - b.r;
+  const dg = a.g - b.g;
+  const db = a.b - b.b;
+  return Math.sqrt(dr * dr + dg * dg + db * db);
+}
+
 export function buildBrandGuidelinePalette(brand: BrandBrain): ResolvedCardPalette {
   const vis = getBrandVisualIdentity(brand);
   const bgIsLight = getRelativeLuminance(vis.primaryColor) > 0.56;
@@ -189,12 +198,14 @@ export function resolveSlideSurfaceHex(
   customHex?: string
 ): string | null {
   if (!bgTone || bgTone === 'theme') return null;
+  const vis = getBrandVisualIdentity(brand);
   if (bgTone === 'white') return '#FFFFFF';
   if (bgTone === 'black') return '#0E141E';
-  if (bgTone === 'brand-primary') return resolveCarouselOverlayColor(brand, 'brand-accent');
-  if (bgTone === 'brand-soft') return resolveCarouselOverlayColor(brand, 'brand-light');
+  if (bgTone === 'brand-primary') return vis.primaryColor;
+  if (bgTone === 'brand-soft') return vis.secondaryColor;
+  if (bgTone === 'brand-accent') return vis.accentColor;
   if (bgTone === 'custom') {
-    return sanitizeHexColor(customHex, resolveCarouselOverlayColor(brand, 'brand-accent'));
+    return sanitizeHexColor(customHex, vis.primaryColor);
   }
   return null;
 }
@@ -409,15 +420,32 @@ function resolvePhotoOverlayTextColors(params: {
       ? true
       : textTone === 'light'
         ? false
-        : textTone === 'brand-accent'
-          ? accentLum < 0.45
-          : scrimIsLight;
+        : textTone === 'brand-primary'
+          ? getRelativeLuminance(brandVisual.primaryColor) < 0.5
+          : textTone === 'brand-secondary'
+            ? getRelativeLuminance(brandVisual.secondaryColor) < 0.5
+            : textTone === 'brand-accent'
+              ? accentLum < 0.45
+              : scrimIsLight;
 
   const titleColor =
-    textTone === 'brand-accent' ? palette.accent : useDarkText ? darkBrandInk : '#FFFFFF';
-  const bodyColor = useDarkText
-    ? withAlpha(darkBrandInk, 0.86)
-    : 'rgba(255, 255, 255, 0.92)';
+    textTone === 'brand-primary'
+      ? brandVisual.primaryColor
+      : textTone === 'brand-secondary'
+        ? brandVisual.secondaryColor
+        : textTone === 'brand-accent'
+          ? brandVisual.accentColor
+          : useDarkText
+            ? darkBrandInk
+            : '#FFFFFF';
+  const bodyColor =
+    textTone === 'brand-primary'
+      ? withAlpha(brandVisual.primaryColor, 0.88)
+      : textTone === 'brand-secondary'
+        ? withAlpha(brandVisual.secondaryColor, 0.9)
+        : useDarkText
+          ? withAlpha(darkBrandInk, 0.86)
+          : 'rgba(255, 255, 255, 0.92)';
   const lineColor = useDarkText
     ? withAlpha(darkBrandInk, 0.24)
     : 'rgba(255, 255, 255, 0.28)';
@@ -427,20 +455,28 @@ function resolvePhotoOverlayTextColors(params: {
   const badgeText = useDarkText ? darkBrandInk : '#FFFFFF';
 
   const accentColor =
-    !useDarkText && accentLum < 0.38
-      ? getRelativeLuminance(brandVisual.primaryColor) > 0.65
-        ? brandVisual.primaryColor
-        : '#F2C6A0'
-      : useDarkText && accentLum > 0.68
+    hexColorDistance(palette.accent, scrimHex) < 85
+      ? useDarkText
         ? darkBrandInk
-        : palette.accent;
+        : '#FFFFFF'
+      : !useDarkText && accentLum < 0.38
+        ? getRelativeLuminance(brandVisual.secondaryColor) > 0.65
+          ? brandVisual.secondaryColor
+          : '#F2C6A0'
+        : useDarkText && accentLum > 0.68
+          ? darkBrandInk
+          : palette.accent;
 
   const ctaBg =
-    !useDarkText && accentLum < 0.35
-      ? getRelativeLuminance(brandVisual.primaryColor) > 0.65
+    hexColorDistance(palette.ctaBg, scrimHex) < 90
+      ? hexColorDistance(brandVisual.primaryColor, scrimHex) >= 90
         ? brandVisual.primaryColor
-        : '#F2C6A0'
-      : palette.ctaBg;
+        : getContrastTextColor(scrimHex)
+      : !useDarkText && accentLum < 0.35
+        ? getRelativeLuminance(brandVisual.secondaryColor) > 0.65
+          ? brandVisual.secondaryColor
+          : '#F2C6A0'
+        : palette.ctaBg;
   const ctaText = getContrastTextColor(ctaBg);
 
   return {
@@ -3502,7 +3538,7 @@ export function renderCarouselSlideOnCanvas(
     ctx.shadowColor = 'rgba(11, 23, 42, 0.28)';
     ctx.shadowBlur = 32;
     ctx.shadowOffsetY = 12;
-    ctx.fillStyle = '#FDFBF7';
+    ctx.fillStyle = '#FFFFFF';
     drawRoundedRect(ctx, frameX, frameY, frameW, frameH, 16);
     ctx.fill();
     ctx.restore();
@@ -3896,10 +3932,18 @@ export function renderCarouselSlideOnCanvas(
   ctx.font = `700 22px ${bodyFont}`;
   const pillW = ctx.measureText(swipeLabel).width + 44;
   const pillH = 52;
-  ctx.fillStyle = isLast || isCover ? effectiveCtaBg : effectiveBadgeBg;
+  const footerSurfaceHex = usePhotoOverlayPalette ? scrimHex : effectiveSurfaceHex;
+  const swipePillBg =
+    hexColorDistance(effectiveCtaBg, footerSurfaceHex) < 90
+      ? hexColorDistance(brandVisual.primaryColor, footerSurfaceHex) >= 90
+        ? brandVisual.primaryColor
+        : getContrastTextColor(footerSurfaceHex)
+      : effectiveCtaBg;
+  const swipePillText = getContrastTextColor(swipePillBg);
+  ctx.fillStyle = swipePillBg;
   drawRoundedRect(ctx, width - padX - pillW, footerY, pillW, pillH, 12);
   ctx.fill();
-  ctx.fillStyle = isLast || isCover ? effectiveCtaText : effectiveBadgeText;
+  ctx.fillStyle = swipePillText;
   ctx.textAlign = 'center';
   ctx.fillText(swipeLabel, width - padX - pillW / 2, footerY + pillH / 2);
   ctx.textAlign = 'left';
