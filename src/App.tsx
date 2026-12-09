@@ -59,6 +59,12 @@ import {
   FEEDKREATIF_STARTER_QUEUE_IDS,
 } from './lib/feedKreatifStarterKit';
 import {
+  buildMarketeamBrandBrain,
+  buildMarketeamStarterCarousels,
+  MARKETEAM_BRAND_ID,
+  MARKETEAM_STARTER_QUEUE_IDS,
+} from './lib/marketeamStarterKit';
+import {
   applyObeeAcademyVisualUpgrade,
   buildObeeAcademyBrandBrain,
   buildObeeAcademyRebrandLaunchQueue,
@@ -1366,6 +1372,61 @@ export default function App() {
     );
   }
 
+  function handleInstallMarketeamStarterKit(openQueueAfter = false) {
+    if (!guardCanEdit(true)) return;
+
+    const existingBrand = brands.find((b) => b.id === MARKETEAM_BRAND_ID);
+    if (!existingBrand && cloudUser && !isSuperAdmin && brands.length >= subscriptionAccess.maxBrands) {
+      const msg = `Batas Brand Brain paket ${subscriptionAccess.planLabel} (${subscriptionAccess.maxBrands} Brand) telah tercapai. Upgrade paket untuk menambahkan Brand Brain resmi MARKETEAM.`;
+      openUpgradeModal(msg);
+      notify(msg);
+      return;
+    }
+
+    const starterBrand = existingBrand ?? buildMarketeamBrandBrain();
+    const existingIds = new Set(queueItems.map((q) => q.id));
+    const missingItems = buildMarketeamStarterCarousels().filter(
+      (item) => !existingIds.has(item.id)
+    );
+
+    if (!existingBrand) {
+      setBrands((prev) => [starterBrand, ...prev]);
+    }
+    setActiveBrandId(starterBrand.id);
+    pendingCloudActiveBrandRef.current = starterBrand.id;
+
+    if (missingItems.length > 0) {
+      setQueueItems((prev) => [...missingItems, ...prev]);
+    }
+
+    runImmediateCloudWrite(async (uid) => {
+      if (!existingBrand) {
+        await upsertCloudBrand(uid, starterBrand);
+      }
+      await saveCloudWorkspaceMeta(uid, {
+        activeBrandId: starterBrand.id,
+        workspaceName: ownWorkspaceName,
+        webhookProfiles: latestBundleRef.current.webhookProfiles,
+        webhookLogs: latestBundleRef.current.webhookLogs,
+      });
+      if (missingItems.length > 0) {
+        await upsertCloudQueueItems(uid, missingItems);
+      }
+    });
+
+    if (openQueueAfter) {
+      setActiveTab('queue');
+    }
+
+    notify(
+      !existingBrand && missingItems.length > 0
+        ? `Brand Brain resmi MARKETEAM (MARK · MARKET · TEAM) aktif! Logo monogram + ${missingItems.length} Naskah Pin Carousel siap di Content Queue.`
+        : missingItems.length > 0
+        ? `${missingItems.length} Naskah Pin Carousel MARKETEAM ditambahkan ke Content Queue.`
+        : 'Brand Brain resmi MARKETEAM sudah aktif di workspace ini.'
+    );
+  }
+
   function handleInstallObeeAcademyStarterKit(openQueueAfter = false) {
     if (!guardCanEdit(true)) return;
 
@@ -2553,6 +2614,13 @@ export default function App() {
               campaigns: campaigns.length,
               queue: queueItems.length,
             }}
+            marketeamStarterReady={{
+              hasBrand: brands.some((b) => b.id === MARKETEAM_BRAND_ID),
+              missingCarouselCount: MARKETEAM_STARTER_QUEUE_IDS.filter(
+                (id) => !queueItems.some((q) => q.id === id)
+              ).length,
+            }}
+            onInstallMarketeamStarterKit={handleInstallMarketeamStarterKit}
             feedKreatifStarterReady={{
               hasBrand: brands.some((b) => b.id === FEEDKREATIF_BRAND_ID),
               missingCarouselCount: FEEDKREATIF_STARTER_QUEUE_IDS.filter(

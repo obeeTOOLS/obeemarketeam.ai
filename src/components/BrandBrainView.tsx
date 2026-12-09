@@ -75,6 +75,11 @@ interface BrandBrainViewProps {
     campaigns: number;
     queue: number;
   };
+  marketeamStarterReady?: {
+    hasBrand: boolean;
+    missingCarouselCount: number;
+  };
+  onInstallMarketeamStarterKit?: (openQueueAfter?: boolean) => void;
   feedKreatifStarterReady?: {
     hasBrand: boolean;
     missingCarouselCount: number;
@@ -265,6 +270,8 @@ export function BrandBrainView({
   activeBrand,
   workspaceRole = 'owner',
   workspaceCounts,
+  marketeamStarterReady,
+  onInstallMarketeamStarterKit,
   feedKreatifStarterReady,
   onInstallFeedKreatifStarterKit,
   obeeAcademyStarterReady,
@@ -1252,6 +1259,49 @@ export function BrandBrainView({
             )}
           </div>
         </div>
+
+        {isOwner &&
+          onInstallMarketeamStarterKit &&
+          marketeamStarterReady &&
+          (!marketeamStarterReady.hasBrand ||
+            marketeamStarterReady.missingCarouselCount > 0) && (
+            <div className="px-6 py-4 bg-[#FAF6F0] border-b border-[#162A47]/20 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold text-[#162A47] uppercase tracking-wide">
+                    Brand Brain Resmi · MARKETEAM (MARK · MARKET · TEAM)
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#162A47]" title="#162A47 Deep Navy" />
+                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#FAF6F0]" title="#FAF6F0 Warm Cream" />
+                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#E87D1E]" title="#E87D1E Signature Orange" />
+                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#1A7A62]" title="#1A7A62 Growth Teal" />
+                  </span>
+                </div>
+                <p className="text-xs text-[#475569] leading-relaxed">
+                  Pasang kerangka resmi <strong>Brand Brain MARKETEAM</strong> berbasis 3 DNA (<strong>MARK</strong> · <strong>MARKET</strong> · <strong>TEAM</strong>), monogram logo resmi, 5 pilar konten &amp; brandbook beserta{' '}
+                  <strong>3 Naskah Pin Carousel Pembuka (4:5)</strong> ke Content Queue agar langsung siap diproduksi.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onInstallMarketeamStarterKit(false)}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-bold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg whitespace-nowrap transition-colors"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#E87D1E]" />
+                  <span>Pasang MARKETEAM + 3 Pin</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onInstallMarketeamStarterKit(true)}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#EFE7DC] border border-[#162A47]/30 rounded-lg whitespace-nowrap transition-colors"
+                >
+                  <span>Pasang &amp; Buka Content Queue →</span>
+                </button>
+              </div>
+            </div>
+          )}
 
         {isOwner &&
           onInstallObeeAcademyStarterKit &&
