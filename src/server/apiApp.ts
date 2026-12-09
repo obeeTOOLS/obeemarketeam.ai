@@ -55,9 +55,11 @@ import {
   runTextToAudioVoiceover,
   runVisualIdentityExtractFromImages,
   runVisualIdentityRecommendations,
+  runYoutubeToContentAgent,
 } from './geminiAgents.ts';
 import {
   BRAND_BRAIN_PRESETS,
+  parseCanonicalYoutubeUrl,
   resolveVideoPublishTargets,
   sanitizeCampaignChannelMix,
   type AbTestRecommendation,
@@ -80,6 +82,9 @@ import {
   type NewsToContentPerspective,
   type OrganicMetricsInput,
   type OutputLanguage,
+  type YoutubeToContentFormat,
+  type YoutubeToContentPerspective,
+  type YoutubeToContentSplitMode,
   type PerformanceMemorySnippet,
   type PhotoPromptMode,
   type PhotoToVideoAspectRatio,
@@ -1408,6 +1413,122 @@ export function createApiApp(): Express {
       res.json({ data, model: 'gemini-4-hydrogen' });
     } catch (err) {
       sendAgentError(res, err, 'Gagal merangkum berita menjadi konten siap pakai.');
+    }
+  });
+
+  app.post('/api/agents/youtube-to-content', async (req: Request, res: Response) => {
+    try {
+      const {
+        brand,
+        youtubeUrl,
+        startTime,
+        endTime,
+        pastedTranscript,
+        formats,
+        perspective,
+        splitMode,
+        includeSourceAttribution,
+        customAngle,
+        language,
+      } = req.body ?? {};
+
+      if (!brand || typeof brand !== 'object') {
+        res.status(400).json({ error: 'Profil Brand Brain wajib disertakan.' });
+        return;
+      }
+
+      let safeYoutubeUrl = '';
+      if (typeof youtubeUrl === 'string' && youtubeUrl.trim()) {
+        const parsedYt = parseCanonicalYoutubeUrl(youtubeUrl);
+        if (!parsedYt) {
+          res.status(400).json({
+            error:
+              'Link YouTube tidak valid. Gunakan link video YouTube publik (youtube.com/watch?v=..., youtu.be/..., atau youtube.com/shorts/...).',
+          });
+          return;
+        }
+        safeYoutubeUrl = parsedYt.canonicalUrl;
+      }
+
+      const safePastedTranscript =
+        typeof pastedTranscript === 'string' ? pastedTranscript.trim().slice(0, 18_000) : '';
+
+      if (!safeYoutubeUrl && safePastedTranscript.length < 60) {
+        res.status(400).json({
+          error:
+            'Tempel link video YouTube yang valid atau tempel transkrip/catatan video minimal 60 karakter.',
+        });
+        return;
+      }
+
+      const TIMESTAMP_PATTERN = /^\d{1,2}:\d{2}(?::\d{2})?$/;
+      const safeStartTime =
+        typeof startTime === 'string' && startTime.trim() ? startTime.trim() : undefined;
+      const safeEndTime =
+        typeof endTime === 'string' && endTime.trim() ? endTime.trim() : undefined;
+
+      if (safeStartTime && !TIMESTAMP_PATTERN.test(safeStartTime)) {
+        res.status(400).json({
+          error: 'Format waktu mulai tidak valid. Gunakan MM:SS atau HH:MM:SS (contoh: 04:00).',
+        });
+        return;
+      }
+      if (safeEndTime && !TIMESTAMP_PATTERN.test(safeEndTime)) {
+        res.status(400).json({
+          error: 'Format waktu selesai tidak valid. Gunakan MM:SS atau HH:MM:SS (contoh: 10:30).',
+        });
+        return;
+      }
+
+      const ALLOWED_FORMATS = new Set<YoutubeToContentFormat>([
+        'carousel',
+        'reels_script',
+        'feed_caption',
+        'whatsapp_broadcast',
+        'article_summary',
+      ]);
+      const requestedFormats: YoutubeToContentFormat[] = Array.isArray(formats)
+        ? Array.from(
+            new Set(
+              formats.filter((f): f is YoutubeToContentFormat => ALLOWED_FORMATS.has(f))
+            )
+          ).slice(0, 5)
+        : [];
+      const safeFormats: YoutubeToContentFormat[] =
+        requestedFormats.length > 0 ? requestedFormats : ['carousel', 'reels_script', 'feed_caption'];
+
+      const ALLOWED_PERSPECTIVES = new Set<YoutubeToContentPerspective>([
+        'practitioner_adaptation',
+        'step_by_step_tutorial',
+        'key_takeaways',
+      ]);
+      const safePerspective: YoutubeToContentPerspective = ALLOWED_PERSPECTIVES.has(perspective)
+        ? perspective
+        : 'practitioner_adaptation';
+
+      const safeSplitMode: YoutubeToContentSplitMode =
+        splitMode === 'split_3_ideas' ? 'split_3_ideas' : 'single_angle';
+
+      const safeLanguage: OutputLanguage = language === 'en' ? 'en' : 'id';
+
+      const data = await runYoutubeToContentAgent({
+        brand: brand as BrandBrain,
+        youtubeUrl: safeYoutubeUrl || undefined,
+        startTime: safeStartTime,
+        endTime: safeEndTime,
+        pastedTranscript: safePastedTranscript || undefined,
+        formats: safeFormats,
+        perspective: safePerspective,
+        splitMode: safeSplitMode,
+        includeSourceAttribution: includeSourceAttribution !== false,
+        customAngle:
+          typeof customAngle === 'string' ? customAngle.trim().slice(0, 500) : undefined,
+        language: safeLanguage,
+      });
+
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal merangkum video YouTube menjadi naskah konten.');
     }
   });
 

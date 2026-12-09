@@ -4,6 +4,7 @@ import {
   getBrandVisualIdentity,
   isCommunityBrand,
   isPersonalBrand,
+  parseCanonicalYoutubeUrl,
   sanitizeCampaignChannelMix,
   sanitizeHexColor,
   type AbTestRecommendation,
@@ -80,6 +81,10 @@ import {
   type VoiceoverMode,
   type VoiceoverStylePreset,
   type VoiceoverVoiceName,
+  type YoutubeToContentFormat,
+  type YoutubeToContentOutput,
+  type YoutubeToContentPerspective,
+  type YoutubeToContentSplitMode,
   VOICEOVER_STYLE_PRESETS,
 } from '../shared/marketingTypes.ts';
 import {
@@ -112,6 +117,7 @@ import {
   seoManualOptimizeSchema,
   visualIdentityExtractSchema,
   visualIdentityRecommendationsSchema,
+  youtubeToContentSchema,
 } from './agentSchemas.ts';
 
 let cachedAiClient: GoogleGenAI | null = null;
@@ -4497,6 +4503,413 @@ ${combinedSourceBlock}`;
     generatedContents: normalizedItems,
   };
 }
+
+function parseYoutubeTimestampToSeconds(raw?: string | null): number | null {
+  const cleaned = (raw ?? '').trim();
+  if (!cleaned) return null;
+  const parts = cleaned.split(':').map((p) => p.trim());
+  if (parts.length < 2 || parts.length > 3) return null;
+  if (!parts.every((p) => /^\d{1,2}$/.test(p))) return null;
+  const nums = parts.map((p) => Number.parseInt(p, 10));
+  if (parts.length === 2) {
+    const [mins, secs] = nums;
+    if (secs >= 60) return null;
+    const total = mins * 60 + secs;
+    return total <= 43_200 ? total : null;
+  }
+  const [hours, mins, secs] = nums;
+  if (mins >= 60 || secs >= 60) return null;
+  const total = hours * 3600 + mins * 60 + secs;
+  return total <= 43_200 ? total : null;
+}
+
+function formatSecondsToTimestamp(sec: number): string {
+  const safe = Math.max(0, Math.floor(sec));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const remSec = safe % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(remSec)}` : `${pad(mins)}:${pad(remSec)}`;
+}
+
+async function fetchYoutubeOembedMetadata(canonicalUrl: string): Promise<{
+  title: string;
+  channelName: string;
+}> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5_000);
+  try {
+    const oembedEndpoint = `https://www.youtube.com/oembed?url=${encodeURIComponent(canonicalUrl)}&format=json`;
+    const response = await fetch(oembedEndpoint, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'MarketeamAI/1.0',
+      },
+    });
+    if (!response.ok) return { title: '', channelName: '' };
+    const json = (await response.json()) as { title?: unknown; author_name?: unknown };
+    return {
+      title: typeof json.title === 'string' ? json.title.trim().slice(0, 260) : '',
+      channelName: typeof json.author_name === 'string' ? json.author_name.trim().slice(0, 120) : '',
+    };
+  } catch {
+    return { title: '', channelName: '' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function extractYoutubeVideoDirectlyWithGemini(params: {
+  canonicalUrl: string;
+  startSec: number | null;
+  endSec: number | null;
+  oembedTitle: string;
+  oembedChannel: string;
+  language: OutputLanguage;
+}): Promise<string> {
+  const ai = getAiClient();
+  const timeRangeInstruction =
+    params.startSec !== null || params.endSec !== null
+      ? `Focus SPECIFICALLY on the segment ${params.startSec !== null ? formatSecondsToTimestamp(params.startSec) : '00:00'} to ${params.endSec !== null ? formatSecondsToTimestamp(params.endSec) : 'end of video'}.`
+      : 'Analyze the full educational/tutorial content of this video.';
+
+  const videoReadPrompt = `Watch and listen carefully to this YouTube video${params.oembedTitle ? ` ("${params.oembedTitle}"${params.oembedChannel ? ` by ${params.oembedChannel}` : ''})` : ''}.
+${timeRangeInstruction}
+
+Extract a thorough, dense, strictly accurate educational brief in ${languageLabel(params.language)}:
+- Exact topic, core thesis, and target audience of the video
+- All concrete steps, frameworks, checklists, methods, or tutorials explained/shown in the video (in exact sequence)
+- Specific examples, numbers, tools, or key quotes mentioned by the speaker
+- Any critical warnings, common mistakes, or practical tips highlighted in the video
+
+CRITICAL: Do NOT invent points that are not spoken or shown in the video. If the video is private, unavailable, or cannot be accessed at all, reply strictly with "UNABLE_TO_READ_VIDEO".`;
+
+  const videoMetadata: { startOffset?: string; endOffset?: string } | undefined =
+    params.startSec !== null || params.endSec !== null
+      ? {
+          ...(params.startSec !== null ? { startOffset: `${params.startSec}s` } : {}),
+          ...(params.endSec !== null ? { endOffset: `${params.endSec}s` } : {}),
+        }
+      : undefined;
+
+  const videoPart: Record<string, unknown> = {
+    fileData: {
+      fileUri: params.canonicalUrl,
+      mimeType: 'video/mp4',
+    },
+    ...(videoMetadata ? { videoMetadata } : {}),
+  };
+
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('YOUTUBE_VIDEO_READ_TIMEOUT')), 28_000);
+    });
+
+    const response = await Promise.race([
+      ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: [
+          {
+            role: 'user',
+            parts: [videoPart as never, { text: videoReadPrompt }],
+          },
+        ],
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      }),
+      timeoutPromise,
+    ]);
+
+    const text = (response.text ?? '').trim();
+    if (!text || text.includes('UNABLE_TO_READ_VIDEO') || text.length < 100) {
+      return '';
+    }
+    return text;
+  } catch (err) {
+    console.warn('[youtube-to-content] Direct Gemini video read fallback:', err instanceof Error ? err.message : err);
+    return '';
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function runYoutubeToContentAgent(params: {
+  brand: BrandBrain;
+  youtubeUrl?: string;
+  startTime?: string;
+  endTime?: string;
+  pastedTranscript?: string;
+  formats: YoutubeToContentFormat[];
+  perspective: YoutubeToContentPerspective;
+  splitMode: YoutubeToContentSplitMode;
+  includeSourceAttribution: boolean;
+  customAngle?: string;
+  language: OutputLanguage;
+}): Promise<YoutubeToContentOutput> {
+  const parsedYoutube = parseCanonicalYoutubeUrl(params.youtubeUrl);
+  const canonicalUrl = parsedYoutube?.canonicalUrl ?? '';
+  const videoId = parsedYoutube?.videoId ?? '';
+  const thumbnailUrl = parsedYoutube?.thumbnailUrl ?? '';
+  const cleanTranscript = (params.pastedTranscript ?? '').trim();
+
+  const startSec = parseYoutubeTimestampToSeconds(params.startTime);
+  const endSec = parseYoutubeTimestampToSeconds(params.endTime);
+  const validRange =
+    startSec !== null && endSec !== null && endSec <= startSec
+      ? { startSec: null, endSec: null }
+      : { startSec, endSec };
+
+  const timeRangeLabel =
+    validRange.startSec !== null && validRange.endSec !== null
+      ? `${formatSecondsToTimestamp(validRange.startSec)} – ${formatSecondsToTimestamp(validRange.endSec)}`
+      : validRange.startSec !== null
+        ? `Mulai ${formatSecondsToTimestamp(validRange.startSec)}`
+        : validRange.endSec !== null
+          ? `00:00 – ${formatSecondsToTimestamp(validRange.endSec)}`
+          : '';
+
+  let oembedTitle = '';
+  let oembedChannel = '';
+  let extractedEvidence = '';
+  let extractionMode: YoutubeToContentOutput['extractionMode'] = 'pasted_transcript';
+
+  if (canonicalUrl) {
+    const oembed = await fetchYoutubeOembedMetadata(canonicalUrl);
+    oembedTitle = oembed.title;
+    oembedChannel = oembed.channelName;
+
+    // Layer 1: Native Gemini multimodal YouTube video understanding
+    const directVideoBrief = await extractYoutubeVideoDirectlyWithGemini({
+      canonicalUrl,
+      startSec: validRange.startSec,
+      endSec: validRange.endSec,
+      oembedTitle,
+      oembedChannel,
+      language: params.language,
+    });
+
+    if (directVideoBrief) {
+      extractedEvidence = directVideoBrief;
+      extractionMode = cleanTranscript ? 'video_plus_transcript' : 'youtube_video';
+    } else {
+      // Layer 2: Grounded Google Search fallback using canonical URL + oEmbed title/channel
+      const searchPrompt = `Find and summarize the exact educational content, steps, and key insights of this YouTube video:
+YouTube URL: ${canonicalUrl}
+${oembedTitle ? `Video Title: ${oembedTitle}` : ''}
+${oembedChannel ? `Channel Name: ${oembedChannel}` : ''}
+${timeRangeLabel ? `Target Segment: ${timeRangeLabel}` : ''}
+
+Extract ONLY verifiable details discussed in this specific video:
+- Core topic, framework, or tutorial steps taught
+- Specific tips, examples, or takeaways mentioned by the creator
+- Key lessons relevant for educational content
+
+Write a dense factual brief in ${languageLabel(params.language)}. If no verifiable content for this video can be found, reply strictly with "NO_VIDEO_FOUND".`;
+
+      const searchRes = await invokeGroundedGeneration({
+        contents: searchPrompt,
+        tool: 'googleSearch',
+        totalBudgetMs: 12_000,
+      });
+
+      if (
+        searchRes.text &&
+        !searchRes.text.includes('NO_VIDEO_FOUND') &&
+        !isThinOrBlockedArticleText(searchRes.text)
+      ) {
+        extractedEvidence = searchRes.text;
+        extractionMode = cleanTranscript ? 'video_plus_transcript' : 'google_search';
+      }
+    }
+  }
+
+  if (!extractedEvidence && !cleanTranscript) {
+    throw new GeminiApiError(
+      'Video YouTube ini dibatasi (private/terbatas usia/durasi panjang) sehingga belum bisa dibaca otomatis. Silakan salin transkrip dari YouTube ("Show transcript") lalu tempel di kolom "Transkrip / Catatan Cadangan" di bawah.',
+      422,
+      false
+    );
+  }
+
+  const perspectiveInstruction =
+    params.perspective === 'step_by_step_tutorial'
+      ? 'PRACTICAL STEP-BY-STEP TUTORIAL PERSPECTIVE: Transform the video lesson into a super-actionable, easy-to-follow blueprint with concrete steps audiences can practice immediately today.'
+      : params.perspective === 'key_takeaways'
+        ? 'SHARP KEY TAKEAWAYS & CORE INSIGHTS PERSPECTIVE: Distill the video into its 3-5 sharpest insights, mental models, or myths vs facts—zero fluff, high save-rate.'
+        : 'PRACTITIONER ADAPTATION / REACTION PERSPECTIVE (DEFAULT): Take the core lesson from the video and reframe it authentically in the active Brand Brain voice—add relatable framing, local/audience context, and practical takeaways so it feels like original expert content, NOT a robotic copy-paste summary.';
+
+  const attributionRule = params.includeSourceAttribution
+    ? `SOURCE ATTRIBUTION REQUIRED: Politely credit the original YouTube channel (${oembedChannel || 'channel sumber video'}) where natural in captions, WhatsApp broadcast, or article summary (e.g., "Terinspirasi dari pembahasan ${oembedChannel || 'video referensi'}..."${canonicalUrl ? ` and include ${canonicalUrl} in WhatsApp broadcast / article summary` : ''}).`
+    : 'SOURCE ATTRIBUTION OPTIONAL: Deliver the adapted insight directly in the Brand Brain voice without needing to cite the YouTube link in every post.';
+
+  const formatSpecs: Record<YoutubeToContentFormat, string> = {
+    carousel:
+      '- "carousel" (mediaType: "carousel", channel: "Instagram", contentType: "Instagram Carousel (6 Slide)"): Write 6 crisp, high-save slides formatted strictly as:\n  Slide 1 (Cover): <scroll-stopping headline + 1-line curiosity hook>\n\n  Slide 2: <relatable problem / why this matters>\n\n  Slide 3: <step / insight 1 from video>\n\n  Slide 4: <step / insight 2 from video>\n\n  Slide 5: <step / insight 3 or practical example from video>\n\n  Slide 6 (CTA): <clear save/share/comment CTA aligned with Brand Brain>. Keep each slide concise for 4:5 carousel readability!',
+    reels_script:
+      '- "reels_script" (mediaType: "video", channel: "Instagram Reels & TikTok", contentType: "Script Video Pendek (45-60 dtk)"): Write a natural, breathable spoken Teleprompter script using explicit [HOOK], [BODY], [B-ROLL: ...], and [CTA] markers. Put one short spoken thought per line so the creator can read smoothly on Teleprompter right away.',
+    feed_caption:
+      '- "feed_caption" (mediaType: "image", channel: "Instagram", contentType: "Caption Edukasi Feed"): Write a scannable, high-value educational caption (punchy opening hook, 2-3 short paragraphs + 3-4 crisp bullet takeaways, and warm Brand Brain CTA).',
+    whatsapp_broadcast:
+      '- "whatsapp_broadcast" (mediaType: "image", channel: "WhatsApp Grup Komunitas", contentType: "Ringkasan WhatsApp"): Write a ready-to-forward Indonesian WhatsApp summary using *bold* headings, crisp actionable bullets, warm opening/closing for members/students, and the YouTube reference link (if attribution is enabled).',
+    article_summary:
+      '- "article_summary" (mediaType: "image", channel: "Website / Blog", contentType: "Artikel Edukasi & Tutorial"): Write a well-structured educational tutorial article with clear subheadings, step-by-step explanation, and actionable conclusion.',
+  };
+
+  let requestedOutputPlan = '';
+  if (params.splitMode === 'split_3_ideas') {
+    const formatAssignments: YoutubeToContentFormat[] = [
+      params.formats[0],
+      params.formats[1 % params.formats.length],
+      params.formats[2 % params.formats.length],
+    ];
+    requestedOutputPlan = `OUTPUT MODE: SPLIT 1 VIDEO INTO 3 DISTINCT CONTENT IDEAS (generate EXACTLY 3 items in generatedContents):
+Extract 3 DIFFERENT, NON-OVERLAPPING high-value subtopics/angles from the video (for example: Idea 1 = core misconception/hook, Idea 2 = practical step-by-step framework, Idea 3 = real case study/pro-tip).
+Assign the formats in this exact order:
+1) Idea 1 -> format "${formatAssignments[0]}" (set ideaGroupLabel e.g. "Ide 1: <short subtopic>")
+2) Idea 2 -> format "${formatAssignments[1]}" (set ideaGroupLabel e.g. "Ide 2: <short subtopic>")
+3) Idea 3 -> format "${formatAssignments[2]}" (set ideaGroupLabel e.g. "Ide 3: <short subtopic>")
+
+FORMAT SPECIFICATIONS TO FOLLOW:
+${Array.from(new Set(formatAssignments))
+  .map((fmt) => formatSpecs[fmt])
+  .join('\n\n')}`;
+  } else {
+    requestedOutputPlan = `OUTPUT MODE: 1 FOCUSED TOPIC ACROSS MULTIPLE FORMATS (generate EXACTLY ${params.formats.length} item(s), one for each format listed below in the same order):
+${params.formats.map((fmt) => formatSpecs[fmt]).join('\n\n')}`;
+  }
+
+  const combinedSourceBlock = [
+    canonicalUrl ? `YOUTUBE URL: ${canonicalUrl}` : '',
+    oembedTitle ? `VERIFIED VIDEO TITLE (oEmbed): ${oembedTitle}` : '',
+    oembedChannel ? `VERIFIED CHANNEL NAME (oEmbed): ${oembedChannel}` : '',
+    timeRangeLabel ? `FOCUSED TIMESTAMP SEGMENT: ${timeRangeLabel}` : '',
+    extractedEvidence ? `EXTRACTED VIDEO CONTENT BRIEF:\n${extractedEvidence}` : '',
+    cleanTranscript
+      ? `USER-PROVIDED TRANSCRIPT / NOTES (HIGHEST FACTUAL PRIORITY):\n${cleanTranscript.slice(0, 14_000)}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n---\n\n');
+
+  const systemInstruction = `You are a senior Educational Content Strategist, Video Scriptwriter, and Brand Copywriter inside Marketeam AI.
+Your job is to distill educational or tutorial YouTube videos into high-value, original-feeling, ready-to-publish content scripts tailored to the active Brand Brain.
+
+CRITICAL QUALITY & ACCURACY RULES:
+1. Ground every step, framework, tip, and claim strictly in the provided video brief / transcript—NEVER fabricate fake statistics, studies, or quotes not present in the source.
+2. Reframe insights cleanly in the active Brand Brain's voice, audience context, and vocabulary (respect do-use phrases and strictly avoid listed taboo/avoid words).
+3. Make every script punchy, practical, and scannable—ready to drop straight into Instagram Carousel, Teleprompter Reels, Feed, WhatsApp, or Blog.
+4. Return ONLY valid JSON matching the exact schema. Output language: ${languageLabel(params.language)}.`;
+
+  const userPrompt = `${formatBrandBrainContext(params.brand)}
+
+PERSPECTIVE & EDITORIAL DIRECTION:
+${perspectiveInstruction}
+${attributionRule}
+${params.customAngle?.trim() ? `CUSTOM ANGLE / FOCUS FROM USER: ${params.customAngle.trim()}` : ''}
+
+${requestedOutputPlan}
+
+VERIFIED YOUTUBE SOURCE MATERIAL:
+${combinedSourceBlock}`;
+
+  const rawResult = await generateStructuredJson<
+    Omit<
+      YoutubeToContentOutput,
+      'sourceUrl' | 'videoId' | 'thumbnailUrl' | 'timeRangeLabel' | 'splitMode' | 'extractionMode'
+    >
+  >({
+    agent: 'copywriter',
+    model: 'gemini-4-hydrogen',
+    systemInstruction,
+    userPrompt,
+    schema: youtubeToContentSchema,
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    primaryTimeoutMs: 28_000,
+    totalBudgetMs: 44_000,
+  });
+
+  const allowedMedia = new Set(['image', 'video', 'carousel']);
+  const normalizedItems = (
+    Array.isArray(rawResult.generatedContents) ? rawResult.generatedContents : []
+  )
+    .map((item) => {
+      const safeFormat = params.formats.includes(item.format as YoutubeToContentFormat)
+        ? (item.format as YoutubeToContentFormat)
+        : params.formats[0];
+      const inferredMedia =
+        safeFormat === 'carousel'
+          ? 'carousel'
+          : safeFormat === 'reels_script'
+            ? 'video'
+            : allowedMedia.has(item.mediaType)
+              ? item.mediaType
+              : 'image';
+      return {
+        format: safeFormat,
+        channel: String(item.channel || 'Instagram').trim().slice(0, 100),
+        contentType: String(item.contentType || 'Konten Edukasi YouTube').trim().slice(0, 140),
+        mediaType: inferredMedia as 'image' | 'video' | 'carousel',
+        ideaGroupLabel: String(item.ideaGroupLabel || '').trim().slice(0, 120),
+        title: String(item.title || rawResult.sourceTitle || oembedTitle || 'Rangkuman Video YouTube')
+          .trim()
+          .slice(0, 260),
+        hook: String(item.hook || '').trim(),
+        body: String(item.body || '').trim(),
+        cta: String(item.cta || '').trim(),
+        visualCue: String(item.visualCue || '').trim(),
+        hashtags: Array.isArray(item.hashtags)
+          ? item.hashtags.map((h) => String(h).trim()).filter(Boolean).slice(0, 8)
+          : [],
+      };
+    })
+    .filter((item) => item.body.length > 0);
+
+  return {
+    sourceTitle: String(rawResult.sourceTitle || oembedTitle || 'Rangkuman Video YouTube')
+      .trim()
+      .slice(0, 260),
+    sourceChannelName: String(
+      rawResult.sourceChannelName || oembedChannel || 'YouTube Creator'
+    )
+      .trim()
+      .slice(0, 120),
+    sourceUrl: canonicalUrl,
+    videoId,
+    thumbnailUrl,
+    timeRangeLabel,
+    splitMode: params.splitMode,
+    extractionMode,
+    videoSummary: String(rawResult.videoSummary || '').trim(),
+    keyTakeaways: Array.isArray(rawResult.keyTakeaways)
+      ? rawResult.keyTakeaways.map((k) => String(k).trim()).filter(Boolean).slice(0, 8)
+      : [],
+    knowledgeDocDraft: {
+      title: String(
+        rawResult.knowledgeDocDraft?.title ||
+          rawResult.sourceTitle ||
+          oembedTitle ||
+          'Rangkuman Video YouTube'
+      )
+        .trim()
+        .slice(0, 140),
+      summary: String(rawResult.knowledgeDocDraft?.summary || rawResult.videoSummary || '')
+        .trim()
+        .slice(0, 800),
+      keyPoints: Array.isArray(rawResult.knowledgeDocDraft?.keyPoints)
+        ? rawResult.knowledgeDocDraft.keyPoints
+            .map((k) => String(k).trim())
+            .filter(Boolean)
+            .slice(0, 6)
+        : [],
+    },
+    generatedContents: normalizedItems,
+  };
+}
+
 
 
 

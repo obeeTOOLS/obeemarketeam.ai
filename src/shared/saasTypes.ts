@@ -215,7 +215,7 @@ export const AI_CREDIT_WEIGHT_GUIDE: AiCreditTierItem[] = [
   {
     label: 'Tugas Menengah',
     cost: 2,
-    examples: 'Buat dari Berita, Repurpose 4 Kanal, Ingest URL/Dokumen, Analisis Performa, B-Roll',
+    examples: 'Buat dari Berita/YouTube, Repurpose 4 Kanal, Ingest URL/Dokumen, Analisis Performa, B-Roll',
   },
   {
     label: 'Tugas Berat / Multi-Agen',
@@ -236,6 +236,7 @@ export const AI_ENDPOINT_CREDIT_COSTS: Record<string, number> = {
   '/api/agents/copywriter': 2,
   '/api/agents/ads': 2,
   '/api/agents/news-to-content': 2,
+  '/api/agents/youtube-to-content': 2,
   '/api/agents/repurpose': 2,
   '/api/agents/ingest-url': 2,
   '/api/agents/ingest-document': 2,

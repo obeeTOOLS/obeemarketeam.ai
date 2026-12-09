@@ -1669,6 +1669,129 @@ export const newsToContentSchema: Schema = {
   ],
 };
 
+export const youtubeToContentSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    sourceTitle: {
+      type: Type.STRING,
+      description: 'Exact or cleanly normalized title of the YouTube video.',
+    },
+    sourceChannelName: {
+      type: Type.STRING,
+      description: 'YouTube channel or creator name (e.g. "Raymond Chin", "Fellexandro Ruby").',
+    },
+    videoSummary: {
+      type: Type.STRING,
+      description:
+        '2-3 crisp sentences summarizing the core educational lesson, framework, or tutorial taught in the YouTube video.',
+    },
+    keyTakeaways: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description:
+        '4-6 sharp, actionable key takeaways / tutorial steps strictly grounded in the video content. Zero fabricated claims.',
+    },
+    knowledgeDocDraft: {
+      type: Type.OBJECT,
+      properties: {
+        title: {
+          type: Type.STRING,
+          description: 'Concise archival title for Brand Brain Knowledge Docs (e.g. "Rangkuman Video: Strategi Konten Edukasi").',
+        },
+        summary: {
+          type: Type.STRING,
+          description: '2-3 sentences capturing the core tutorial/framework for future brand campaigns.',
+        },
+        keyPoints: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: '3-5 archival highlights (core framework, actionable steps, key examples, source channel).',
+        },
+      },
+      required: ['title', 'summary', 'keyPoints'],
+    },
+    generatedContents: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          format: {
+            type: Type.STRING,
+            description:
+              'Must strictly match one of the requested formats: "carousel", "reels_script", "feed_caption", "whatsapp_broadcast", or "article_summary".',
+          },
+          channel: {
+            type: Type.STRING,
+            description:
+              'Target publishing channel (e.g. "Instagram", "Instagram Reels & TikTok", "WhatsApp Grup Komunitas", "Website / Blog").',
+          },
+          contentType: {
+            type: Type.STRING,
+            description:
+              'Concise format label (e.g. "Instagram Carousel (6 Slide)", "Script Video Pendek (45-60 dtk)", "Caption Edukasi Feed", "Broadcast WhatsApp", "Artikel Edukasi").',
+          },
+          mediaType: {
+            type: Type.STRING,
+            description: 'Must be one of: "carousel", "video", or "image".',
+          },
+          ideaGroupLabel: {
+            type: Type.STRING,
+            description:
+              'Short topic tag when split into multiple ideas (e.g. "Ide 1: Kesalahan Umum", "Ide 2: Framework 3 Langkah", "Ide 3: Studi Kasus"), or concise angle tag in single mode.',
+          },
+          title: {
+            type: Type.STRING,
+            description: 'Punchy, curiosity-driven content title ready for Content Queue.',
+          },
+          hook: {
+            type: Type.STRING,
+            description: 'Attention-grabbing opening hook reframed in the active Brand Brain voice.',
+          },
+          body: {
+            type: Type.STRING,
+            description:
+              'Full ready-to-publish body text strictly following format rules: for "carousel" use "Slide 1 (Cover): ...\\n\\nSlide 2: ..." (5-7 concise slides); for "reels_script" use [HOOK], [BODY], [B-ROLL: ...], and [CTA] markers ready for Teleprompter; for "whatsapp_broadcast" use WhatsApp *bold* formatting and scannable bullets; for "feed_caption" and "article_summary" write clean, engaging paragraphs with polite source channel attribution when requested.',
+          },
+          cta: {
+            type: Type.STRING,
+            description: 'Clear call-to-action aligned with the Brand Brain.',
+          },
+          visualCue: {
+            type: Type.STRING,
+            description: 'Practical visual/slide/B-Roll suggestion tailored for the brand.',
+          },
+          hashtags: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description: '3-6 relevant hashtags without spaces.',
+          },
+        },
+        required: [
+          'format',
+          'channel',
+          'contentType',
+          'mediaType',
+          'ideaGroupLabel',
+          'title',
+          'hook',
+          'body',
+          'cta',
+          'visualCue',
+          'hashtags',
+        ],
+      },
+    },
+  },
+  required: [
+    'sourceTitle',
+    'sourceChannelName',
+    'videoSummary',
+    'keyTakeaways',
+    'knowledgeDocDraft',
+    'generatedContents',
+  ],
+};
+
 export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   orchestrator: orchestratorBriefSchema,
   researcher: marketResearchSchema,

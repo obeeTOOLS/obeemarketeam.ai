@@ -1921,6 +1921,112 @@ export interface NewsToContentOutput {
   generatedContents: NewsToContentGeneratedItem[];
 }
 
+export type YoutubeToContentFormat =
+  | 'carousel'
+  | 'reels_script'
+  | 'feed_caption'
+  | 'whatsapp_broadcast'
+  | 'article_summary';
+
+export type YoutubeToContentPerspective =
+  | 'practitioner_adaptation'
+  | 'step_by_step_tutorial'
+  | 'key_takeaways';
+
+export type YoutubeToContentSplitMode = 'single_angle' | 'split_3_ideas';
+
+export interface YoutubeToContentGeneratedItem {
+  format: YoutubeToContentFormat;
+  channel: string;
+  contentType: string;
+  mediaType: MediaType;
+  ideaGroupLabel?: string;
+  title: string;
+  hook: string;
+  body: string;
+  cta: string;
+  visualCue: string;
+  hashtags: string[];
+}
+
+export interface YoutubeToContentOutput {
+  sourceTitle: string;
+  sourceChannelName: string;
+  sourceUrl: string;
+  videoId: string;
+  thumbnailUrl: string;
+  timeRangeLabel: string;
+  splitMode: YoutubeToContentSplitMode;
+  extractionMode:
+    | 'youtube_video'
+    | 'google_search'
+    | 'pasted_transcript'
+    | 'video_plus_transcript';
+  videoSummary: string;
+  keyTakeaways: string[];
+  knowledgeDocDraft: {
+    title: string;
+    summary: string;
+    keyPoints: string[];
+  };
+  generatedContents: YoutubeToContentGeneratedItem[];
+}
+
+const YOUTUBE_VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
+const ALLOWED_YOUTUBE_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'music.youtube.com',
+  'youtu.be',
+]);
+
+export function parseCanonicalYoutubeUrl(rawUrl?: string | null): {
+  videoId: string;
+  canonicalUrl: string;
+  thumbnailUrl: string;
+} | null {
+  const trimmed = (rawUrl ?? '').trim();
+  if (!trimmed || trimmed.length > 1000) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+  const host = parsed.hostname.toLowerCase();
+  if (!ALLOWED_YOUTUBE_HOSTS.has(host)) return null;
+
+  let videoId = '';
+  const segments = parsed.pathname.split('/').filter(Boolean);
+
+  if (host === 'youtu.be') {
+    videoId = segments[0] ?? '';
+  } else if (parsed.pathname === '/watch') {
+    videoId = parsed.searchParams.get('v') ?? '';
+  } else if (
+    segments.length >= 2 &&
+    (segments[0] === 'shorts' ||
+      segments[0] === 'live' ||
+      segments[0] === 'embed' ||
+      segments[0] === 'v')
+  ) {
+    videoId = segments[1] ?? '';
+  }
+
+  if (!YOUTUBE_VIDEO_ID_RE.test(videoId)) return null;
+
+  return {
+    videoId,
+    canonicalUrl: `https://www.youtube.com/watch?v=${videoId}`,
+    thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+  };
+}
+
+
 
 
 

@@ -34,6 +34,7 @@ import {
   Undo2,
   Webhook,
   X,
+  Youtube,
 } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -93,6 +94,7 @@ import { SocialFeedPreviewModal } from './SocialFeedPreviewModal';
 import { TeleprompterModal, type TeleprompterStudioTab } from './TeleprompterModal';
 import { VideoReelsStudioPanel } from './VideoReelsStudioPanel';
 import { WebhookPublishPanel } from './WebhookPublishPanel';
+import { YoutubeToContentModal } from './YoutubeToContentModal';
 
 interface ContentQueueViewProps {
   brands: BrandBrain[];
@@ -223,6 +225,7 @@ export function ContentQueueView({
   const [repurposeItem, setRepurposeItem] = useState<ContentQueueItem | null>(null);
   const [briefModalOpen, setBriefModalOpen] = useState(false);
   const [newsModalOpen, setNewsModalOpen] = useState(false);
+  const [youtubeModalOpen, setYoutubeModalOpen] = useState(false);
   const [mobileExportOpen, setMobileExportOpen] = useState(false);
   const [mobileEditorActionsOpen, setMobileEditorActionsOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -979,15 +982,26 @@ export function ContentQueueView({
                   <span>Buat dari Berita</span>
                 </button>
               )}
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubTab('queue');
+                    setYoutubeModalOpen(true);
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] border border-[#FCA5A5]/35 rounded-lg whitespace-nowrap shadow-xs"
+                >
+                  <Youtube className="w-3.5 h-3.5 text-[#FECACA] shrink-0" />
+                  <span>Buat dari YouTube</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
                   setSubTab('queue');
                   handleAddManualItem();
                 }}
-                className={`inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap ${
-                  canEdit ? '' : 'col-span-2'
-                }`}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap col-span-2"
               >
                 <Plus className="w-3.5 h-3.5 shrink-0" />
                 <span>Entri Baru</span>
@@ -1073,6 +1087,19 @@ export function ContentQueueView({
               >
                 <Newspaper className="w-3.5 h-3.5 text-[#99F6E4]" />
                 <span>Buat dari Berita</span>
+              </button>
+            )}
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSubTab('queue');
+                  setYoutubeModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] border border-[#FCA5A5]/35 rounded-lg whitespace-nowrap shrink-0 shadow-xs"
+              >
+                <Youtube className="w-3.5 h-3.5 text-[#FECACA]" />
+                <span>Buat dari YouTube</span>
               </button>
             )}
             <button
@@ -3829,6 +3856,32 @@ export function ContentQueueView({
             }}
             onNotify={onNotify}
             onClose={() => setNewsModalOpen(false)}
+          />
+        );
+      })()}
+
+      {youtubeModalOpen && canEdit && (() => {
+        const defaultTargetBrand =
+          brandFilter !== 'All'
+            ? brands.find((b) => b.brandName === brandFilter) ?? activeBrand
+            : activeBrand;
+        return (
+          <YoutubeToContentModal
+            brands={brands}
+            defaultBrand={defaultTargetBrand}
+            onAddItems={(newItems) => {
+              onAddItems(newItems);
+              if (newItems[0]) {
+                setSelectedId(newItems[0].id);
+              }
+            }}
+            onSaveBrand={onSaveBrand}
+            onOpenTeleprompterItem={(item) => {
+              setTeleprompterInitialTab('prompter');
+              setTeleprompterItem(item);
+            }}
+            onNotify={onNotify}
+            onClose={() => setYoutubeModalOpen(false)}
           />
         );
       })()}

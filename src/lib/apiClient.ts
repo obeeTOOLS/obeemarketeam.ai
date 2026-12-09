@@ -66,6 +66,10 @@ import type {
   WebhookAuthHeader,
   WebhookProvider,
   WebhookPublishResult,
+  YoutubeToContentFormat,
+  YoutubeToContentOutput,
+  YoutubeToContentPerspective,
+  YoutubeToContentSplitMode,
 } from '../shared/marketingTypes';
 
 export async function getFirebaseBearerToken(forceRefresh = false): Promise<string | null> {
@@ -828,6 +832,22 @@ export function requestNewsToContent(params: {
   language: OutputLanguage;
 }) {
   return postJson<NewsToContentOutput>('/api/agents/news-to-content', params);
+}
+
+export function requestYoutubeToContent(params: {
+  brand: BrandBrain;
+  youtubeUrl?: string;
+  startTime?: string;
+  endTime?: string;
+  pastedTranscript?: string;
+  formats: YoutubeToContentFormat[];
+  perspective: YoutubeToContentPerspective;
+  splitMode: YoutubeToContentSplitMode;
+  includeSourceAttribution: boolean;
+  customAngle?: string;
+  language: OutputLanguage;
+}) {
+  return postJson<YoutubeToContentOutput>('/api/agents/youtube-to-content', params);
 }
 
 
