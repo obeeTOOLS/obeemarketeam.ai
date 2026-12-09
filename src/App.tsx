@@ -1245,16 +1245,46 @@ export default function App() {
 
   function handleSaveBrand(updated: BrandBrain) {
     if (!guardCanEdit(false)) return;
+    const previous = brands.find((b) => b.id === updated.id);
+    const oldName = previous?.brandName?.trim() || '';
+    const newName = updated.brandName.trim();
+    const renamed = Boolean(oldName && newName && oldName !== newName);
+
     setBrands((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+
+    let renamedQueueItems: ContentQueueItem[] = [];
+    if (renamed) {
+      const oldNorm = oldName.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const nowIso = new Date().toISOString();
+      renamedQueueItems = queueItems
+        .filter((it) => {
+          const itNorm = it.brandName.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+          return (
+            it.brandName.trim().toLowerCase() === oldName.toLowerCase() ||
+            (oldNorm.length > 0 && itNorm === oldNorm)
+          );
+        })
+        .map((it) => ({ ...it, brandName: newName, updatedAt: nowIso }));
+
+      if (renamedQueueItems.length > 0) {
+        const renamedMap = new Map(renamedQueueItems.map((it) => [it.id, it]));
+        setQueueItems((prev) => prev.map((it) => renamedMap.get(it.id) ?? it));
+      }
+    }
+
     if (cloudUser && cloudIdentity.isVerified && effectiveWorkspaceId) {
       const targetWs = effectiveWorkspaceId;
       const asEditor = !isOwnWorkspace && activeWorkspaceRole === 'editor';
       scheduleDebouncedCloudWrite(
         `brand:${updated.id}`,
-        () =>
-          asEditor
+        async () => {
+          await (asEditor
             ? updateCloudBrandAsEditor(targetWs, updated)
-            : upsertCloudBrand(targetWs, updated),
+            : upsertCloudBrand(targetWs, updated));
+          if (renamedQueueItems.length > 0) {
+            await upsertCloudQueueItems(targetWs, renamedQueueItems);
+          }
+        },
         450
       );
     }

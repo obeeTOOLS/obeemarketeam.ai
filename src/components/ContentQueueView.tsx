@@ -628,12 +628,86 @@ export function ContentQueueView({
     setSearchQuery('');
   }
 
-  const queueBrandNames = useMemo(() => {
-    const set = new Set<string>();
-    brands.forEach((b) => set.add(b.brandName));
-    items.forEach((item) => set.add(item.brandName));
-    return ['All', ...Array.from(set)];
-  }, [brands, items]);
+  const ARCHIVED_BRAND_FILTER = '__ARCHIVED_BRANDS__';
+
+  const normalizeBrandMatchKey = (raw: string): string =>
+    raw
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '');
+
+  const activeBrandLookup = useMemo(() => {
+    const exactLower = new Map<string, string>();
+    const normalizedKey = new Map<string, string>();
+    for (const b of brands) {
+      const cleanName = b.brandName.trim();
+      if (!cleanName) continue;
+      exactLower.set(cleanName.toLowerCase(), cleanName);
+      const norm = normalizeBrandMatchKey(cleanName);
+      if (norm && !normalizedKey.has(norm)) {
+        normalizedKey.set(norm, cleanName);
+      }
+    }
+    return { exactLower, normalizedKey };
+  }, [brands]);
+
+  const resolveCanonicalActiveBrandName = (rawName: string): string | null => {
+    const clean = (rawName || '').trim();
+    if (!clean) return null;
+    const exact = activeBrandLookup.exactLower.get(clean.toLowerCase());
+    if (exact) return exact;
+    const norm = normalizeBrandMatchKey(clean);
+    if (norm) {
+      const matched = activeBrandLookup.normalizedKey.get(norm);
+      if (matched) return matched;
+    }
+    return null;
+  };
+
+  const archivedBrandSummary = useMemo(() => {
+    const names = new Set<string>();
+    let count = 0;
+    for (const item of items) {
+      if (resolveCanonicalActiveBrandName(item.brandName) === null) {
+        count += 1;
+        const clean = item.brandName.trim();
+        if (clean) names.add(clean);
+      }
+    }
+    return { count, names: Array.from(names) };
+  }, [items, activeBrandLookup]);
+
+  const queueBrandOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const options: Array<{ value: string; label: string }> = [
+      { value: 'All', label: 'Semua Klien' },
+    ];
+    for (const b of brands) {
+      const clean = b.brandName.trim();
+      if (!clean || seen.has(clean)) continue;
+      seen.add(clean);
+      options.push({ value: clean, label: clean });
+    }
+    if (archivedBrandSummary.count > 0) {
+      options.push({
+        value: ARCHIVED_BRAND_FILTER,
+        label: `Arsip / Brand Dihapus (${archivedBrandSummary.count})`,
+      });
+    }
+    return options;
+  }, [brands, archivedBrandSummary.count]);
+
+  useEffect(() => {
+    if (brandFilter === ARCHIVED_BRAND_FILTER && archivedBrandSummary.count === 0) {
+      setBrandFilter('All');
+    } else if (
+      brandFilter !== 'All' &&
+      brandFilter !== ARCHIVED_BRAND_FILTER &&
+      !brands.some((b) => b.brandName.trim() === brandFilter)
+    ) {
+      setBrandFilter('All');
+    }
+  }, [brandFilter, archivedBrandSummary.count, brands]);
 
   const todayYmd = getTodayYmd();
   const weekEndYmd = getOffsetYmd(7);
@@ -647,7 +721,11 @@ export function ContentQueueView({
         return false;
       }
       if (channelFilter !== 'All' && item.channel !== channelFilter) return false;
-      if (brandFilter !== 'All' && item.brandName !== brandFilter) return false;
+      if (brandFilter === ARCHIVED_BRAND_FILTER) {
+        if (resolveCanonicalActiveBrandName(item.brandName) !== null) return false;
+      } else if (brandFilter !== 'All') {
+        if (resolveCanonicalActiveBrandName(item.brandName) !== brandFilter) return false;
+      }
       if (
         q &&
         !item.title.toLowerCase().includes(q) &&
@@ -658,7 +736,7 @@ export function ContentQueueView({
       }
       return true;
     });
-  }, [items, statusFilter, channelFilter, brandFilter, searchQuery]);
+  }, [items, statusFilter, channelFilter, brandFilter, searchQuery, activeBrandLookup]);
 
   const horizonCounts = useMemo(() => {
     let todayCount = 0;
@@ -929,7 +1007,10 @@ export function ContentQueueView({
       prefillDateYmd || `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
     const scheduledFor = `${datePart}T10:00`;
 
-    const targetBrandName = brandFilter !== 'All' ? brandFilter : activeBrand.brandName;
+    const targetBrandName =
+      brandFilter !== 'All' && brandFilter !== ARCHIVED_BRAND_FILTER
+        ? brandFilter
+        : activeBrand.brandName;
     const newItem: ContentQueueItem = {
       id: `q_${Date.now()}`,
       brandName: targetBrandName,
@@ -1323,9 +1404,9 @@ export function ContentQueueView({
               aria-label="Filter klien"
               className="h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
             >
-              {queueBrandNames.map((bName) => (
-                <option key={bName} value={bName}>
-                  {bName === 'All' ? 'Semua Klien' : bName}
+              {queueBrandOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
                 </option>
               ))}
             </select>
@@ -1344,6 +1425,25 @@ export function ContentQueueView({
             </select>
           </div>
         </div>
+
+        {brandFilter === ARCHIVED_BRAND_FILTER && archivedBrandSummary.count > 0 && (
+          <div className="px-6 py-2.5 bg-[#FFF7ED] border-b border-[#F3D8B6] flex flex-wrap items-center justify-between gap-2 text-xs text-[#9A3412]">
+            <div>
+              <span className="font-bold">Arsip / Brand Dihapus ({archivedBrandSummary.count} konten):</span>{' '}
+              <span>{archivedBrandSummary.names.join(', ')}.</span>{' '}
+              <span className="text-[#B45309]">
+                Centang item di bawah untuk hapus massal jika sudah tidak diperlukan.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBrandFilter('All')}
+              className="h-7 px-2.5 text-[11px] font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-md hover:bg-[#FAF6F0] whitespace-nowrap"
+            >
+              Kembali ke Semua Klien
+            </button>
+          </div>
+        )}
 
         {/* Display Mode Switcher (Tabel vs Kalender Bulanan) & Quick Date Horizon Bar */}
         <div className="px-6 py-2.5 bg-white border-b border-[#E6DFD5] flex flex-wrap items-center justify-between gap-3">
@@ -3638,7 +3738,8 @@ export function ContentQueueView({
         <RepurposeModal
           brand={
             brands.find(
-              (b) => b.brandName.toLowerCase() === repurposeItem.brandName.toLowerCase()
+              (b) =>
+                b.brandName.trim() === resolveCanonicalActiveBrandName(repurposeItem.brandName)
             ) ?? activeBrand
           }
           sourceItem={repurposeItem}
@@ -3656,7 +3757,11 @@ export function ContentQueueView({
           filteredItems={filteredItems}
           activeFilterSummary={[
             STATUS_FILTERS.find((s) => s.id === statusFilter)?.label || 'Semua',
-            brandFilter === 'All' ? 'Semua Klien' : brandFilter,
+            brandFilter === 'All'
+              ? 'Semua Klien'
+              : brandFilter === ARCHIVED_BRAND_FILTER
+                ? 'Arsip / Brand Dihapus'
+                : brandFilter,
             channelFilter === 'All' ? 'Semua Kanal' : channelFilter,
           ].join(' · ')}
           onMarkItemsInProduction={(ids) => {
@@ -3678,7 +3783,8 @@ export function ContentQueueView({
         if (!previewTarget) return null;
         const previewBrand =
           brands.find(
-            (b) => b.brandName.toLowerCase() === previewTarget.brandName.toLowerCase()
+            (b) =>
+              b.brandName.trim() === resolveCanonicalActiveBrandName(previewTarget.brandName)
           ) ?? activeBrand;
         return (
           <SocialFeedPreviewModal
@@ -3836,7 +3942,7 @@ export function ContentQueueView({
 
       {newsModalOpen && canEdit && (() => {
         const defaultTargetBrand =
-          brandFilter !== 'All'
+          brandFilter !== 'All' && brandFilter !== ARCHIVED_BRAND_FILTER
             ? brands.find((b) => b.brandName === brandFilter) ?? activeBrand
             : activeBrand;
         return (
@@ -3862,7 +3968,7 @@ export function ContentQueueView({
 
       {youtubeModalOpen && canEdit && (() => {
         const defaultTargetBrand =
-          brandFilter !== 'All'
+          brandFilter !== 'All' && brandFilter !== ARCHIVED_BRAND_FILTER
             ? brands.find((b) => b.brandName === brandFilter) ?? activeBrand
             : activeBrand;
         return (
