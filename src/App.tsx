@@ -159,6 +159,12 @@ function formatCloudErrorMessage(err: unknown): string {
   if (raw.includes('permission-denied') || raw.includes('Missing or insufficient permissions')) {
     return 'Akses Cloud Sync ditolak. Pastikan email akun Google terverifikasi lalu masuk ulang.';
   }
+  if (raw.includes('resource-exhausted') || raw.includes('Quota exceeded')) {
+    return 'Kuota harian Firestore sedang penuh. Coba lagi setelah reset kuota harian atau upgrade paket database.';
+  }
+  if (raw.includes('invalid-argument') || raw.includes('exceeds the maximum allowed size')) {
+    return 'Ukuran data terlalu besar untuk disimpan sekaligus ke Cloud. Kurangi teks/lampiran lalu coba simpan lagi.';
+  }
   if (raw.includes('unavailable') || raw.includes('offline')) {
     return 'Perangkat sedang offline. Perubahan tetap aman secara lokal dan akan tersinkronisasi saat online.';
   }

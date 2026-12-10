@@ -385,6 +385,10 @@ export function QueueVisualStudio({
   const cloudDraftSyncTimerRef = useRef<number | null>(null);
   const onSyncVisualDraftRef = useRef(onSyncVisualDraft);
   onSyncVisualDraftRef.current = onSyncVisualDraft;
+  const onAttachVisualRef = useRef(onAttachVisual);
+  onAttachVisualRef.current = onAttachVisual;
+  const onAttachCarouselRef = useRef(onAttachCarousel);
+  onAttachCarouselRef.current = onAttachCarousel;
   const [photoLoadedTick, setPhotoLoadedTick] = useState(0);
   const [logoLoadedTick, setLogoLoadedTick] = useState(0);
   const [fontLoadedTick, setFontLoadedTick] = useState(0);
@@ -1145,6 +1149,10 @@ export function QueueVisualStudio({
 
   async function handleSaveCarouselToQueue() {
     if (carouselUploadProgress || carouselSlides.length === 0) return;
+    if (cloudDraftSyncTimerRef.current) {
+      window.clearTimeout(cloudDraftSyncTimerRef.current);
+      cloudDraftSyncTimerRef.current = null;
+    }
     setError(null);
 
     const total = carouselSlides.length;
@@ -1265,15 +1273,19 @@ export function QueueVisualStudio({
         single: fullDraft.single,
         carousel: fullDraft.carousel,
       });
+      if (cloudDraftSyncTimerRef.current) {
+        window.clearTimeout(cloudDraftSyncTimerRef.current);
+        cloudDraftSyncTimerRef.current = null;
+      }
       setCarouselSlides(hostedSlides);
       void saveLocalVisualDraft(item.id, fullDraft);
 
       const coverUrl = uploadedUrls[0];
       if (coverUrl) {
-        if (onAttachCarousel) {
-          onAttachCarousel(coverUrl, uploadedUrls, carouselRatio, fullDraft);
+        if (onAttachCarouselRef.current) {
+          onAttachCarouselRef.current(coverUrl, uploadedUrls, carouselRatio, fullDraft);
         } else {
-          onAttachVisual(coverUrl, carouselRatio, fullDraft);
+          onAttachVisualRef.current(coverUrl, carouselRatio, fullDraft);
         }
         setManualUrl(coverUrl);
         if (storageWarning) {
@@ -1812,6 +1824,10 @@ export function QueueVisualStudio({
   async function handleSaveStudioCanvas() {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    if (cloudDraftSyncTimerRef.current) {
+      window.clearTimeout(cloudDraftSyncTimerRef.current);
+      cloudDraftSyncTimerRef.current = null;
+    }
     setIsHosting(true);
     setError(null);
     try {
@@ -1839,12 +1855,16 @@ export function QueueVisualStudio({
         single: studioDraft.single,
         carousel: studioDraft.carousel,
       });
+      if (cloudDraftSyncTimerRef.current) {
+        window.clearTimeout(cloudDraftSyncTimerRef.current);
+        cloudDraftSyncTimerRef.current = null;
+      }
       if (hostedBgPhoto && hostedBgPhoto !== bgPhotoSrc) {
         setBgPhotoSrc(hostedBgPhoto);
       }
       void saveLocalVisualDraft(item.id, studioDraft);
 
-      onAttachVisual(res.data.imageUrl, aspectRatio, studioDraft);
+      onAttachVisualRef.current(res.data.imageUrl, aspectRatio, studioDraft);
       setManualUrl(res.data.imageUrl);
       if (res.data.storageWarning) {
         onNotify(res.data.storageWarning);

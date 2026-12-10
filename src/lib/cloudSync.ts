@@ -4,6 +4,7 @@ import {
   deleteField,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   onSnapshot,
   query,
@@ -1116,9 +1117,7 @@ export async function upsertCloudBrand(uid: string, brand: BrandBrain): Promise<
   const path = `workspaces/${uid}/brands/${safeId}`;
   const ref = doc(db, 'workspaces', uid, 'brands', safeId);
   let createdTs = knownCreatedAt.get(path);
-  let fetchedFresh = false;
   if (!createdTs) {
-    fetchedFresh = true;
     try {
       const snap = await getDoc(ref);
       if (snap.exists() && snap.data()?.createdAt instanceof Timestamp) {
@@ -1133,13 +1132,18 @@ export async function upsertCloudBrand(uid: string, brand: BrandBrain): Promise<
     await setDoc(ref, buildBrandPayload(brand, uid, createdTs));
   } catch (err) {
     const code = (err as { code?: string })?.code;
-    if (!fetchedFresh && code === 'permission-denied') {
+    if (code === 'permission-denied') {
       try {
-        const snap = await getDoc(ref);
-        if (snap.exists() && snap.data()?.createdAt instanceof Timestamp) {
-          const freshCreated = snap.data()?.createdAt as Timestamp;
+        const serverSnap = await getDocFromServer(ref);
+        if (serverSnap.exists() && serverSnap.data()?.createdAt instanceof Timestamp) {
+          const freshCreated = serverSnap.data()?.createdAt as Timestamp;
           knownCreatedAt.set(path, freshCreated);
           await setDoc(ref, buildBrandPayload(brand, uid, freshCreated));
+          return;
+        }
+        if (!serverSnap.exists()) {
+          knownCreatedAt.delete(path);
+          await setDoc(ref, buildBrandPayload(brand, uid, undefined));
           return;
         }
       } catch (retryErr) {
@@ -1166,9 +1170,7 @@ export async function upsertCloudQueueItem(uid: string, item: ContentQueueItem):
   const path = `workspaces/${uid}/queue/${safeId}`;
   const ref = doc(db, 'workspaces', uid, 'queue', safeId);
   let createdTs = knownCreatedAt.get(path);
-  let fetchedFresh = false;
   if (!createdTs) {
-    fetchedFresh = true;
     try {
       const snap = await getDoc(ref);
       if (snap.exists() && snap.data()?.createdAt instanceof Timestamp) {
@@ -1182,15 +1184,23 @@ export async function upsertCloudQueueItem(uid: string, item: ContentQueueItem):
   try {
     await setDoc(ref, buildQueueItemPayload(item, uid, createdTs));
   } catch (err) {
-    // If cached createdAt was stale or missed, re-read authoritative createdAt once and retry
+    // Re-read authoritative server state once on permission-denied (handles stale cache,
+    // missing createdAt on local pending writes, or doc recreated/deleted on server)
     const code = (err as { code?: string })?.code;
-    if (!fetchedFresh && code === 'permission-denied') {
+    if (code === 'permission-denied') {
       try {
-        const snap = await getDoc(ref);
-        if (snap.exists() && snap.data()?.createdAt instanceof Timestamp) {
-          const freshCreated = snap.data()?.createdAt as Timestamp;
-          knownCreatedAt.set(path, freshCreated);
-          await setDoc(ref, buildQueueItemPayload(item, uid, freshCreated));
+        const serverSnap = await getDocFromServer(ref);
+        if (serverSnap.exists()) {
+          const serverData = serverSnap.data();
+          if (serverData?.createdAt instanceof Timestamp) {
+            const freshCreated = serverData.createdAt as Timestamp;
+            knownCreatedAt.set(path, freshCreated);
+            await setDoc(ref, buildQueueItemPayload(item, uid, freshCreated));
+            return;
+          }
+        } else {
+          knownCreatedAt.delete(path);
+          await setDoc(ref, buildQueueItemPayload(item, uid, undefined));
           return;
         }
       } catch (retryErr) {
@@ -1219,6 +1229,39 @@ const ACTION_1_KEYS: Array<keyof ContentQueueItem> = [
   'reviewedAt',
 ];
 
+const ACTION_2_KEYS: Array<keyof ContentQueueItem> = [
+  'mediaType',
+  'videoUrl',
+  'videoDurationSec',
+  'leadCtaKeyword',
+  'publishTargets',
+  'tiktokCaption',
+  'imageUrl',
+  'carouselImageUrls',
+  'imageAspectRatio',
+  'visualDraft',
+  'instagramUserTags',
+  'instagramCollaborators',
+];
+
+const ACTION_3_EXTRA_KEYS: Array<keyof ContentQueueItem> = [
+  'campaignId',
+  'brandName',
+  'title',
+  'agentSource',
+  'channel',
+  'contentType',
+  'body',
+  'metadataSummary',
+  'revisionCount',
+];
+
+const ALL_MUTABLE_QUEUE_KEYS: Array<keyof ContentQueueItem> = [
+  ...ACTION_1_KEYS,
+  ...ACTION_2_KEYS,
+  ...ACTION_3_EXTRA_KEYS,
+];
+
 function equalPrimitiveOrJson(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (a == null && b == null) return true;
@@ -1233,9 +1276,222 @@ function equalPrimitiveOrJson(a: unknown, b: unknown): boolean {
   return false;
 }
 
+function assignQueuePatchField(
+  patch: Record<string, unknown>,
+  item: ContentQueueItem,
+  key: keyof ContentQueueItem
+): void {
+  switch (key) {
+    case 'campaignId':
+      patch.campaignId = item.campaignId ? clampString(item.campaignId, 128) : deleteField();
+      break;
+    case 'brandName':
+      patch.brandName = clampNonEmpty(item.brandName, 120, 'Brand');
+      break;
+    case 'title':
+      patch.title = clampNonEmpty(item.title, 300, 'Tanpa Judul');
+      break;
+    case 'agentSource':
+      patch.agentSource = VALID_AGENTS.has(item.agentSource) ? item.agentSource : 'copywriter';
+      break;
+    case 'channel':
+      patch.channel = clampNonEmpty(item.channel, 100, 'Instagram');
+      break;
+    case 'contentType':
+      patch.contentType = clampNonEmpty(item.contentType, 160, 'Konten');
+      break;
+    case 'body':
+      patch.body = clampString(item.body, 40000);
+      break;
+    case 'metadataSummary':
+      patch.metadataSummary = clampString(item.metadataSummary, 400);
+      break;
+    case 'revisionCount':
+      patch.revisionCount = Math.max(0, Math.min(10000, Math.round(Number(item.revisionCount) || 0)));
+      break;
+    case 'status':
+      patch.status = VALID_STATUSES.has(item.status) ? item.status : 'Draft';
+      break;
+    case 'scheduledFor':
+      patch.scheduledFor = clampString(item.scheduledFor, 64);
+      break;
+    case 'scheduledTime':
+      patch.scheduledTime = item.scheduledTime
+        ? clampString(item.scheduledTime, 10)
+        : deleteField();
+      break;
+    case 'autoPublishEnabled':
+      patch.autoPublishEnabled =
+        typeof item.autoPublishEnabled === 'boolean'
+          ? item.autoPublishEnabled
+          : deleteField();
+      break;
+    case 'autoPublishError':
+      patch.autoPublishError = item.autoPublishError
+        ? clampString(item.autoPublishError, 300)
+        : deleteField();
+      break;
+    case 'autoPublishLockId':
+      patch.autoPublishLockId = item.autoPublishLockId
+        ? clampString(item.autoPublishLockId, 128)
+        : deleteField();
+      break;
+    case 'autoPublishLockedUntil':
+      patch.autoPublishLockedUntil =
+        typeof item.autoPublishLockedUntil === 'number' &&
+        Number.isFinite(item.autoPublishLockedUntil) &&
+        item.autoPublishLockedUntil >= 0
+          ? Math.min(9_999_999_999_999, Math.round(item.autoPublishLockedUntil))
+          : deleteField();
+      break;
+    case 'cloudScheduleMessageId':
+      patch.cloudScheduleMessageId = item.cloudScheduleMessageId?.trim()
+        ? clampString(item.cloudScheduleMessageId.trim(), 128)
+        : deleteField();
+      break;
+    case 'cloudScheduleAtIso':
+      patch.cloudScheduleAtIso = item.cloudScheduleAtIso?.trim()
+        ? clampString(item.cloudScheduleAtIso.trim(), 64)
+        : deleteField();
+      break;
+    case 'publishedAt':
+      patch.publishedAt = item.publishedAt ? clampString(item.publishedAt, 64) : deleteField();
+      break;
+    case 'publishedUrl':
+      patch.publishedUrl = item.publishedUrl ? clampString(item.publishedUrl, 500) : deleteField();
+      break;
+    case 'approvalState':
+      patch.approvalState =
+        item.approvalState === 'none' ||
+        item.approvalState === 'pending_review' ||
+        item.approvalState === 'approved' ||
+        item.approvalState === 'changes_requested'
+          ? item.approvalState
+          : deleteField();
+      break;
+    case 'reviewNotes':
+      patch.reviewNotes = item.reviewNotes?.trim()
+        ? clampString(item.reviewNotes.trim(), 2000)
+        : deleteField();
+      break;
+    case 'reviewedBy':
+      patch.reviewedBy = item.reviewedBy?.trim()
+        ? clampString(item.reviewedBy.trim(), 120)
+        : deleteField();
+      break;
+    case 'reviewedAt':
+      patch.reviewedAt = item.reviewedAt?.trim()
+        ? clampString(item.reviewedAt.trim(), 64)
+        : deleteField();
+      break;
+    case 'mediaType':
+      patch.mediaType =
+        item.mediaType === 'image' || item.mediaType === 'video' || item.mediaType === 'carousel'
+          ? item.mediaType
+          : deleteField();
+      break;
+    case 'videoUrl': {
+      const safeVideoUrl = sanitizeSyncImageUrl(item.videoUrl);
+      patch.videoUrl = safeVideoUrl ?? deleteField();
+      break;
+    }
+    case 'videoDurationSec':
+      patch.videoDurationSec =
+        typeof item.videoDurationSec === 'number' &&
+        Number.isFinite(item.videoDurationSec) &&
+        item.videoDurationSec >= 0
+          ? Math.min(3600, Math.round(item.videoDurationSec))
+          : deleteField();
+      break;
+    case 'leadCtaKeyword':
+      patch.leadCtaKeyword = item.leadCtaKeyword?.trim()
+        ? clampString(item.leadCtaKeyword.trim(), 80)
+        : deleteField();
+      break;
+    case 'publishTargets': {
+      const cleanTargets = Array.isArray(item.publishTargets)
+        ? Array.from(
+            new Set(item.publishTargets.filter((t) => t === 'instagram_reels' || t === 'tiktok'))
+          ).slice(0, 4)
+        : [];
+      patch.publishTargets = cleanTargets.length > 0 ? cleanTargets : deleteField();
+      break;
+    }
+    case 'tiktokCaption':
+      patch.tiktokCaption = item.tiktokCaption?.trim()
+        ? clampString(item.tiktokCaption, 4000)
+        : deleteField();
+      break;
+    case 'imageUrl': {
+      const safeImageUrl = sanitizeSyncImageUrl(item.imageUrl);
+      patch.imageUrl = safeImageUrl ?? deleteField();
+      break;
+    }
+    case 'carouselImageUrls': {
+      const safeCarouselUrls = Array.isArray(item.carouselImageUrls)
+        ? item.carouselImageUrls
+            .map((u) => sanitizeSyncImageUrl(u))
+            .filter((u): u is string => Boolean(u))
+            .slice(0, 12)
+        : [];
+      patch.carouselImageUrls = safeCarouselUrls.length > 0 ? safeCarouselUrls : deleteField();
+      break;
+    }
+    case 'imageAspectRatio':
+      patch.imageAspectRatio =
+        item.imageAspectRatio && VALID_RATIOS.has(item.imageAspectRatio)
+          ? item.imageAspectRatio
+          : deleteField();
+      break;
+    case 'visualDraft': {
+      const safeVisualDraft = sanitizeVisualDraftForCloud(item.visualDraft);
+      patch.visualDraft = safeVisualDraft ?? deleteField();
+      break;
+    }
+    case 'instagramUserTags': {
+      const cleanTags = Array.isArray(item.instagramUserTags)
+        ? item.instagramUserTags
+            .map((tag) => ({
+              username: String(tag?.username || '')
+                .trim()
+                .replace(/^@+/, '')
+                .replace(/[^a-zA-Z0-9._]/g, '')
+                .slice(0, 30),
+              x: Math.max(0.05, Math.min(0.95, Number(tag?.x) || 0.5)),
+              y: Math.max(0.05, Math.min(0.95, Number(tag?.y) || 0.5)),
+            }))
+            .filter((tag) => tag.username.length > 0)
+            .slice(0, 20)
+        : [];
+      patch.instagramUserTags = cleanTags.length > 0 ? cleanTags : deleteField();
+      break;
+    }
+    case 'instagramCollaborators': {
+      const cleanCollabs = Array.isArray(item.instagramCollaborators)
+        ? Array.from(
+            new Set(
+              item.instagramCollaborators
+                .map((u) =>
+                  String(u || '')
+                    .trim()
+                    .replace(/^@+/, '')
+                    .replace(/[^a-zA-Z0-9._]/g, '')
+                    .slice(0, 30)
+                )
+                .filter(Boolean)
+            )
+          ).slice(0, 3)
+        : [];
+      patch.instagramCollaborators = cleanCollabs.length > 0 ? cleanCollabs : deleteField();
+      break;
+    }
+  }
+}
+
 /**
  * Surgical Firestore update for Content Queue items:
- * Uses targeted `updateDoc` for status/schedule/autoPublish/review changes (Action 1)
+ * Uses targeted `updateDoc` for Action 1 (status/schedule/autoPublish/review),
+ * Action 2 (cover/poster/carousel/video/visualDraft/tags), and Action 3 (content edits)
  * so immutable fields (`createdAt`, `id`, `ownerId`) and unrelated fields are never overwritten.
  * Automatically falls back to sanitized `upsertCloudQueueItem` if the doc does not exist yet
  * or needs schema normalization.
@@ -1249,130 +1505,24 @@ export async function syncCloudQueueItemUpdate(
   const ref = doc(db, 'workspaces', uid, 'queue', safeId);
 
   if (prevItem) {
-    const nonAction1Changed =
-      !equalPrimitiveOrJson(item.campaignId, prevItem.campaignId) ||
-      !equalPrimitiveOrJson(item.brandName, prevItem.brandName) ||
-      !equalPrimitiveOrJson(item.title, prevItem.title) ||
-      !equalPrimitiveOrJson(item.agentSource, prevItem.agentSource) ||
-      !equalPrimitiveOrJson(item.channel, prevItem.channel) ||
-      !equalPrimitiveOrJson(item.contentType, prevItem.contentType) ||
-      !equalPrimitiveOrJson(item.body, prevItem.body) ||
-      !equalPrimitiveOrJson(item.metadataSummary, prevItem.metadataSummary) ||
-      !equalPrimitiveOrJson(item.mediaType, prevItem.mediaType) ||
-      !equalPrimitiveOrJson(item.videoUrl, prevItem.videoUrl) ||
-      !equalPrimitiveOrJson(item.videoDurationSec, prevItem.videoDurationSec) ||
-      !equalPrimitiveOrJson(item.leadCtaKeyword, prevItem.leadCtaKeyword) ||
-      !equalPrimitiveOrJson(item.publishTargets, prevItem.publishTargets) ||
-      !equalPrimitiveOrJson(item.tiktokCaption, prevItem.tiktokCaption) ||
-      !equalPrimitiveOrJson(item.imageUrl, prevItem.imageUrl) ||
-      !equalPrimitiveOrJson(item.carouselImageUrls, prevItem.carouselImageUrls) ||
-      !equalPrimitiveOrJson(item.imageAspectRatio, prevItem.imageAspectRatio) ||
-      !equalPrimitiveOrJson(item.visualDraft, prevItem.visualDraft) ||
-      !equalPrimitiveOrJson(item.instagramUserTags, prevItem.instagramUserTags) ||
-      !equalPrimitiveOrJson(item.instagramCollaborators, prevItem.instagramCollaborators) ||
-      !equalPrimitiveOrJson(item.revisionCount, prevItem.revisionCount);
+    const patch: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+    };
+    let changedCount = 0;
 
-    if (!nonAction1Changed) {
-      const patch: Record<string, unknown> = {
-        updatedAt: serverTimestamp(),
-      };
-      let changedCount = 0;
+    for (const key of ALL_MUTABLE_QUEUE_KEYS) {
+      if (equalPrimitiveOrJson(item[key], prevItem[key])) continue;
+      changedCount += 1;
+      assignQueuePatchField(patch, item, key);
+    }
 
-      for (const key of ACTION_1_KEYS) {
-        if (equalPrimitiveOrJson(item[key], prevItem[key])) continue;
-        changedCount += 1;
+    if (changedCount === 0) return;
 
-        switch (key) {
-          case 'status':
-            patch.status = VALID_STATUSES.has(item.status) ? item.status : 'Draft';
-            break;
-          case 'scheduledFor':
-            patch.scheduledFor = clampString(item.scheduledFor, 64);
-            break;
-          case 'scheduledTime':
-            patch.scheduledTime = item.scheduledTime
-              ? clampString(item.scheduledTime, 10)
-              : deleteField();
-            break;
-          case 'autoPublishEnabled':
-            patch.autoPublishEnabled =
-              typeof item.autoPublishEnabled === 'boolean'
-                ? item.autoPublishEnabled
-                : deleteField();
-            break;
-          case 'autoPublishError':
-            patch.autoPublishError = item.autoPublishError
-              ? clampString(item.autoPublishError, 300)
-              : deleteField();
-            break;
-          case 'autoPublishLockId':
-            patch.autoPublishLockId = item.autoPublishLockId
-              ? clampString(item.autoPublishLockId, 128)
-              : deleteField();
-            break;
-          case 'autoPublishLockedUntil':
-            patch.autoPublishLockedUntil =
-              typeof item.autoPublishLockedUntil === 'number' &&
-              Number.isFinite(item.autoPublishLockedUntil) &&
-              item.autoPublishLockedUntil >= 0
-                ? Math.min(9_999_999_999_999, Math.round(item.autoPublishLockedUntil))
-                : deleteField();
-            break;
-          case 'cloudScheduleMessageId':
-            patch.cloudScheduleMessageId = item.cloudScheduleMessageId?.trim()
-              ? clampString(item.cloudScheduleMessageId.trim(), 128)
-              : deleteField();
-            break;
-          case 'cloudScheduleAtIso':
-            patch.cloudScheduleAtIso = item.cloudScheduleAtIso?.trim()
-              ? clampString(item.cloudScheduleAtIso.trim(), 64)
-              : deleteField();
-            break;
-          case 'publishedAt':
-            patch.publishedAt = item.publishedAt
-              ? clampString(item.publishedAt, 64)
-              : deleteField();
-            break;
-          case 'publishedUrl':
-            patch.publishedUrl = item.publishedUrl
-              ? clampString(item.publishedUrl, 500)
-              : deleteField();
-            break;
-          case 'approvalState':
-            patch.approvalState =
-              item.approvalState === 'none' ||
-              item.approvalState === 'pending_review' ||
-              item.approvalState === 'approved' ||
-              item.approvalState === 'changes_requested'
-                ? item.approvalState
-                : deleteField();
-            break;
-          case 'reviewNotes':
-            patch.reviewNotes = item.reviewNotes?.trim()
-              ? clampString(item.reviewNotes.trim(), 2000)
-              : deleteField();
-            break;
-          case 'reviewedBy':
-            patch.reviewedBy = item.reviewedBy?.trim()
-              ? clampString(item.reviewedBy.trim(), 120)
-              : deleteField();
-            break;
-          case 'reviewedAt':
-            patch.reviewedAt = item.reviewedAt?.trim()
-              ? clampString(item.reviewedAt.trim(), 64)
-              : deleteField();
-            break;
-        }
-      }
-
-      if (changedCount === 0) return;
-
-      try {
-        await updateDoc(ref, patch);
-        return;
-      } catch {
-        // Fallback to full sanitized upsert (handles not-found or legacy doc field normalization)
-      }
+    try {
+      await updateDoc(ref, patch);
+      return;
+    } catch {
+      // Fallback to full sanitized upsert (handles not-found or legacy doc field normalization)
     }
   }
 
@@ -1733,7 +1883,7 @@ export function subscribeCloudWorkspace(
         const list: BrandBrain[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
-          if (d?.createdAt instanceof Timestamp) {
+          if (!docSnap.metadata.hasPendingWrites && d?.createdAt instanceof Timestamp) {
             knownCreatedAt.set(`${brandsPath}/${docSnap.id}`, d.createdAt);
           }
           list.push({
@@ -1780,7 +1930,7 @@ export function subscribeCloudWorkspace(
         const list: ContentQueueItem[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
-          if (d?.createdAt instanceof Timestamp) {
+          if (!docSnap.metadata.hasPendingWrites && d?.createdAt instanceof Timestamp) {
             knownCreatedAt.set(`${queuePath}/${docSnap.id}`, d.createdAt);
           }
           list.push({
