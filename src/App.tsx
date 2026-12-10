@@ -1,5 +1,5 @@
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { AlertTriangle, Download, Lock } from 'lucide-react';
+import { AlertTriangle, Download, Loader2, Lock } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { AnalystView } from './components/AnalystView';
 import { BlueprintView } from './components/BlueprintView';
@@ -20,7 +20,9 @@ import { useAutoRotateSupport } from './hooks/useAutoRotateSupport';
 import {
   requestCancelCloudWebhookSchedule,
   setActiveBillingWorkspaceId,
+  subscribeApiRetryStatus,
   subscribeSubscriptionLimitEvents,
+  type ApiRetryStatus,
 } from './lib/apiClient';
 import {
   ensureUserSubscriptionInitialized,
@@ -223,6 +225,11 @@ export default function App() {
   const [authTokensByScope, setAuthTokensByScope] = useState<Record<string, string>>({});
   const [pendingSeoQueueItemId, setPendingSeoQueueItemId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [apiRetryNotice, setApiRetryNotice] = useState<ApiRetryStatus | null>(null);
+
+  useEffect(() => {
+    return subscribeApiRetryStatus(setApiRetryNotice);
+  }, []);
 
   // Real-time Cross-Device Cloud Sync & Shared Team Workspace State
   const [cloudUser, setCloudUser] = useState<User | null>(null);
@@ -3136,6 +3143,29 @@ export default function App() {
           void handleCloudSignIn();
         }}
       />
+
+      {apiRetryNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-[80] w-[calc(100%-2rem)] max-w-md px-4 py-3 bg-[#162A47] text-white rounded-xl border border-[#F59E0B]/60 shadow-xl flex items-start gap-3"
+        >
+          <Loader2 className="w-4 h-4 text-[#FBBF24] animate-spin shrink-0 mt-0.5" />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#FDE68A]">
+              <span>Antrean AI Otomatis · Coba Ulang {apiRetryNotice.attempt}/{apiRetryNotice.maxRetries}</span>
+              <span className="tabular-nums font-bold text-white">
+                {apiRetryNotice.waitSec > 0 ? `${apiRetryNotice.waitSec} dtk` : 'Memproses...'}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-200 mt-0.5 leading-snug">
+              {apiRetryNotice.waitSec > 0
+                ? `${apiRetryNotice.reason}. Melanjutkan otomatis dalam ${apiRetryNotice.waitSec} detik — tidak perlu klik ulang.`
+                : 'Sedang melanjutkan permintaan AI secara otomatis...'}
+            </p>
+          </div>
+        </div>
+      )}
 
       {toastMessage && (
         <div

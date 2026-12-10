@@ -1,5 +1,12 @@
 import { GoogleGenAI, ThinkingLevel, type Schema } from '@google/genai';
 import {
+  buildAiCacheKey,
+  notifyGeminiBackpressure,
+  runWithBoundedConcurrency,
+  runWithSmartAiCache,
+  scheduleGeminiCall,
+} from './aiTrafficControl.ts';
+import {
   DEFAULT_BRAND_VISUAL_IDENTITY,
   getBrandVisualIdentity,
   isCommunityBrand,
@@ -188,12 +195,14 @@ const modelCooldownUntil: Record<string, number> = {};
 export class GeminiApiError extends Error {
   readonly statusCode: number;
   readonly retryable: boolean;
+  readonly retryAfterSec?: number;
 
-  constructor(message: string, statusCode: number, retryable: boolean) {
+  constructor(message: string, statusCode: number, retryable: boolean, retryAfterSec?: number) {
     super(message);
     this.name = 'GeminiApiError';
     this.statusCode = statusCode;
     this.retryable = retryable;
+    this.retryAfterSec = retryAfterSec;
   }
 }
 
@@ -293,6 +302,17 @@ function extractCleanErrorMessage(raw: string): string {
   return trimmed;
 }
 
+function extractRetryAfterSec(raw: string, fallbackSec: number): number {
+  const match = raw.match(/retry(?:\s+in|Delay["']?\s*[:=]\s*["']?)\s*(\d+(?:\.\d+)?)s/i);
+  if (match) {
+    const parsed = Number.parseFloat(match[1]);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.max(4, Math.min(Math.ceil(parsed), 25));
+    }
+  }
+  return fallbackSec;
+}
+
 function formatGeminiError(err: unknown): GeminiApiError {
   if (err instanceof GeminiApiError) {
     return err;
@@ -315,7 +335,8 @@ function formatGeminiError(err: unknown): GeminiApiError {
     return new GeminiApiError(
       'Batas kuota kecepatan Gemini API (429) sementara penuh pada model utama maupun cadangan. Tunggu 15–30 detik lalu lanjutkan tahap ini.',
       429,
-      true
+      true,
+      extractRetryAfterSec(raw, 12)
     );
   }
   if (
@@ -331,7 +352,8 @@ function formatGeminiError(err: unknown): GeminiApiError {
     return new GeminiApiError(
       'Server model Gemini sedang mengalami lonjakan trafik sementara (503) di model utama maupun cadangan. Sistem sudah mencoba ulang otomatis — klik lanjutkan tahap ini beberapa detik lagi.',
       503,
-      true
+      true,
+      extractRetryAfterSec(raw, 5)
     );
   }
   if (
@@ -344,7 +366,8 @@ function formatGeminiError(err: unknown): GeminiApiError {
     return new GeminiApiError(
       'Permintaan ke model Gemini melewati batas waktu. Klik lanjutkan tahap ini untuk meneruskan tanpa mengulang dari awal.',
       504,
-      true
+      true,
+      4
     );
   }
   if (
@@ -356,7 +379,8 @@ function formatGeminiError(err: unknown): GeminiApiError {
     return new GeminiApiError(
       'Respons model Gemini sempat terpotong sementara. Klik lanjutkan tahap ini untuk mencoba ulang.',
       503,
-      true
+      true,
+      4
     );
   }
   return new GeminiApiError(
@@ -404,15 +428,22 @@ async function invokeStructuredModel<T>(params: {
     };
   }
 
-  const requestPromise = ai.models.generateContent({
-    model: params.model,
-    contents: params.contents,
-    config,
-  });
-
-  const response = params.timeoutMs
-    ? await withTimeout(requestPromise, params.timeoutMs, `${params.model} structured JSON`)
-    : await requestPromise;
+  const response = await scheduleGeminiCall(
+    () => {
+      const requestPromise = ai.models.generateContent({
+        model: params.model,
+        contents: params.contents,
+        config,
+      });
+      return params.timeoutMs
+        ? withTimeout(requestPromise, params.timeoutMs, `${params.model} structured JSON`)
+        : requestPromise;
+    },
+    {
+      label: `${params.model} structured JSON`,
+      maxWaitMs: params.timeoutMs ? Math.max(4_000, Math.floor(params.timeoutMs * 0.6)) : 18_000,
+    }
+  );
 
   const text = (response.text ?? '').trim();
   if (!text) {
@@ -441,102 +472,116 @@ async function generateStructuredJson<T>(params: {
   totalBudgetMs?: number;
 }): Promise<T> {
   const resolvedContents: MultimodalContents = params.contents ?? params.userPrompt ?? '';
-  const resolvedThinking = params.thinkingLevelOverride ?? AGENT_THINKING_LEVEL[params.agent];
-  const primaryTimeoutMs = params.primaryTimeoutMs ?? 28_000;
-  const fallbackTimeoutMs = params.fallbackTimeoutMs ?? 22_000;
-  const totalBudgetMs = params.totalBudgetMs ?? 50_000;
-  const startedAt = Date.now();
+  const cacheKey = buildAiCacheKey(`structured:${params.agent}`, [
+    params.systemInstruction,
+    resolvedContents,
+    params.schema,
+  ]);
 
-  const orderedCandidates = getOrderedModelCandidates(params.model);
-  // Lean 3-attempt failover plan: try primary -> immediate hop to backup -> 1 final retry on healthier candidate
-  const attemptPlan =
-    orderedCandidates.length >= 2
-      ? [orderedCandidates[0], orderedCandidates[1], orderedCandidates[0]]
-      : [orderedCandidates[0], orderedCandidates[0]];
+  return runWithSmartAiCache<T>({
+    cacheKey,
+    ttlMs: 10 * 60 * 1000,
+    compute: async () => {
+      const resolvedThinking = params.thinkingLevelOverride ?? AGENT_THINKING_LEVEL[params.agent];
+      const primaryTimeoutMs = params.primaryTimeoutMs ?? 28_000;
+      const fallbackTimeoutMs = params.fallbackTimeoutMs ?? 22_000;
+      const totalBudgetMs = params.totalBudgetMs ?? 50_000;
+      const startedAt = Date.now();
 
-  const failedModels = new Set<string>();
-  let sawRateLimit = false;
-  let sawOverload = false;
-  let lastError: unknown;
+      const orderedCandidates = getOrderedModelCandidates(params.model);
+      // Lean 3-attempt failover plan: try primary -> immediate hop to backup -> 1 final retry on healthier candidate
+      const attemptPlan =
+        orderedCandidates.length >= 2
+          ? [orderedCandidates[0], orderedCandidates[1], orderedCandidates[0]]
+          : [orderedCandidates[0], orderedCandidates[0]];
 
-  for (let idx = 0; idx < attemptPlan.length; idx++) {
-    const targetModel = attemptPlan[idx];
-    const elapsedMs = Date.now() - startedAt;
-    const remainingMs = totalBudgetMs - elapsedMs;
+      const failedModels = new Set<string>();
+      let sawRateLimit = false;
+      let sawOverload = false;
+      let lastError: unknown;
 
-    if (idx > 0 && remainingMs < 6_500) {
-      break;
-    }
+      for (let idx = 0; idx < attemptPlan.length; idx++) {
+        const targetModel = attemptPlan[idx];
+        const elapsedMs = Date.now() - startedAt;
+        const remainingMs = totalBudgetMs - elapsedMs;
 
-    const baseCap = targetModel === FALLBACK_LITE_MODEL ? fallbackTimeoutMs : primaryTimeoutMs;
-    const attemptTimeoutMs = Math.min(baseCap, Math.max(6_500, remainingMs - 500));
+        if (idx > 0 && remainingMs < 6_500) {
+          break;
+        }
 
-    try {
-      const result = await invokeStructuredModel<T>({
-        model: targetModel,
-        thinkingLevel: targetModel === 'gemini-4-hydrogen' ? resolvedThinking : undefined,
-        systemInstruction: params.systemInstruction,
-        contents: resolvedContents,
-        schema: params.schema,
-        timeoutMs: attemptTimeoutMs,
-      });
+        const baseCap = targetModel === FALLBACK_LITE_MODEL ? fallbackTimeoutMs : primaryTimeoutMs;
+        const attemptTimeoutMs = Math.min(baseCap, Math.max(6_500, remainingMs - 500));
 
-      clearModelCooldown(targetModel);
-      for (const failedModel of failedModels) {
-        if (failedModel !== targetModel) {
-          markModelUnhealthy(failedModel, MODEL_COOLDOWN_MS);
+        try {
+          const result = await invokeStructuredModel<T>({
+            model: targetModel,
+            thinkingLevel: targetModel === 'gemini-4-hydrogen' ? resolvedThinking : undefined,
+            systemInstruction: params.systemInstruction,
+            contents: resolvedContents,
+            schema: params.schema,
+            timeoutMs: attemptTimeoutMs,
+          });
+
+          clearModelCooldown(targetModel);
+          for (const failedModel of failedModels) {
+            if (failedModel !== targetModel) {
+              markModelUnhealthy(failedModel, MODEL_COOLDOWN_MS);
+            }
+          }
+          return result;
+        } catch (err) {
+          lastError = err;
+          const is429 = isRateLimitError(err);
+          const is5xxOrTransient = isTransientError(err);
+          if (is429) sawRateLimit = true;
+          if (is5xxOrTransient) sawOverload = true;
+
+          if (!is429 && !is5xxOrTransient) {
+            throw formatGeminiError(err);
+          }
+
+          failedModels.add(targetModel);
+          // Mark congested or rate-limited model in cooldown immediately and engage adaptive pacing
+          markModelUnhealthy(targetModel, is429 ? 45_000 : MODEL_COOLDOWN_MS);
+          notifyGeminiBackpressure(is429 ? 45_000 : 25_000);
+
+          if (idx >= attemptPlan.length - 1) {
+            break;
+          }
+
+          const nextModel = attemptPlan[idx + 1];
+          // If both candidates already failed with 429/503, don't burn another 20s retrying a 429 primary immediately
+          if (idx === 1 && is429 && sawRateLimit && orderedCandidates.length >= 2) {
+            break;
+          }
+
+          const remainingAfterErr = totalBudgetMs - (Date.now() - startedAt);
+          if (remainingAfterErr < 7_000) {
+            break;
+          }
+
+          const isFirstImmediateFailover = idx === 0 && nextModel !== targetModel;
+          const round = Math.floor(idx / Math.max(1, orderedCandidates.length));
+          const rawDelay = isFirstImmediateFailover ? 250 : parseRetryDelayMs(err, round);
+          const maxAllowedDelay = Math.max(250, remainingAfterErr - 7_000);
+          const delayMs = Math.min(rawDelay, maxAllowedDelay);
+          await sleep(delayMs);
         }
       }
-      return result;
-    } catch (err) {
-      lastError = err;
-      const is429 = isRateLimitError(err);
-      const is5xxOrTransient = isTransientError(err);
-      if (is429) sawRateLimit = true;
-      if (is5xxOrTransient) sawOverload = true;
 
-      if (!is429 && !is5xxOrTransient) {
-        throw formatGeminiError(err);
+      // Avoid masking a primary 429 quota exhaustion behind a backup model's 503 high-demand error
+      if (sawRateLimit && sawOverload) {
+        throw new GeminiApiError(
+          'Kuota kecepatan API key Gemini pada model utama sedang mencapai batas (429) dan model cadangan padat sementara (503). Sistem antrean sudah melambatkan tempo — coba lanjutkan sesaat lagi atau gunakan API key dengan billing aktif.',
+          429,
+          true,
+          14
+        );
       }
 
-      failedModels.add(targetModel);
-      // Mark congested or rate-limited model in cooldown immediately so concurrent/subsequent calls skip straight to the healthy pool
-      markModelUnhealthy(targetModel, is429 ? 45_000 : MODEL_COOLDOWN_MS);
-
-      if (idx >= attemptPlan.length - 1) {
-        break;
-      }
-
-      const nextModel = attemptPlan[idx + 1];
-      // If both candidates already failed with 429/503, don't burn another 20s retrying a 429 primary immediately
-      if (idx === 1 && is429 && sawRateLimit && orderedCandidates.length >= 2) {
-        break;
-      }
-
-      const remainingAfterErr = totalBudgetMs - (Date.now() - startedAt);
-      if (remainingAfterErr < 7_000) {
-        break;
-      }
-
-      const isFirstImmediateFailover = idx === 0 && nextModel !== targetModel;
-      const round = Math.floor(idx / Math.max(1, orderedCandidates.length));
-      const rawDelay = isFirstImmediateFailover ? 200 : parseRetryDelayMs(err, round);
-      const maxAllowedDelay = Math.max(200, remainingAfterErr - 7_000);
-      const delayMs = Math.min(rawDelay, maxAllowedDelay);
-      await sleep(delayMs);
-    }
-  }
-
-  // Avoid masking a primary 429 quota exhaustion behind a backup model's 503 high-demand error
-  if (sawRateLimit && sawOverload) {
-    throw new GeminiApiError(
-      'Kuota kecepatan API key Gemini pada model utama sedang mencapai batas (429) dan model cadangan padat sementara (503). Tunggu 30–60 detik lalu coba lagi, atau periksa API key Gemini di Settings > Secrets / environment server.',
-      429,
-      true
-    );
-  }
-
-  throw formatGeminiError(lastError);
+      throw formatGeminiError(lastError);
+    },
+  });
 }
 
 async function invokeGroundedGeneration(params: {
@@ -544,80 +589,97 @@ async function invokeGroundedGeneration(params: {
   tool: 'googleSearch' | 'urlContext';
   totalBudgetMs?: number;
 }): Promise<{ text: string; sources: GroundingSource[] }> {
-  const ai = getAiClient();
-  const totalBudgetMs = params.totalBudgetMs ?? 9_000;
-  const startedAt = Date.now();
-  // Prefer primary Gemini 4 Hydrogen unless it is cooling down, since Flash Lite frequently spikes with 503
-  const modelsToTry =
-    isModelCoolingDown('gemini-4-hydrogen') && !isModelCoolingDown(FALLBACK_LITE_MODEL)
-      ? [FALLBACK_LITE_MODEL, 'gemini-4-hydrogen']
-      : ['gemini-4-hydrogen', FALLBACK_LITE_MODEL];
+  const cacheKey = buildAiCacheKey(`grounded:${params.tool}`, [params.contents]);
 
-  for (const model of modelsToTry) {
-    const remainingMs = totalBudgetMs - (Date.now() - startedAt);
-    if (remainingMs < 3_000) break;
+  return runWithSmartAiCache<{ text: string; sources: GroundingSource[] }>({
+    cacheKey,
+    ttlMs: 15 * 60 * 1000,
+    shouldCache: (res) => res.text.trim().length > 0,
+    compute: async () => {
+      const ai = getAiClient();
+      const totalBudgetMs = params.totalBudgetMs ?? 9_000;
+      const startedAt = Date.now();
+      // Prefer primary Gemini 4 Hydrogen unless it is cooling down, since Flash Lite frequently spikes with 503
+      const modelsToTry =
+        isModelCoolingDown('gemini-4-hydrogen') && !isModelCoolingDown(FALLBACK_LITE_MODEL)
+          ? [FALLBACK_LITE_MODEL, 'gemini-4-hydrogen']
+          : ['gemini-4-hydrogen', FALLBACK_LITE_MODEL];
 
-    try {
-      const config: Record<string, unknown> = {
-        tools: [params.tool === 'googleSearch' ? { googleSearch: {} } : { urlContext: {} }],
-      };
-      if (model === 'gemini-4-hydrogen') {
-        config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
-      }
+      for (const model of modelsToTry) {
+        const remainingMs = totalBudgetMs - (Date.now() - startedAt);
+        if (remainingMs < 3_000) break;
 
-      const perModelTimeout = Math.min(remainingMs, Math.max(5_500, Math.floor(totalBudgetMs * 0.72)));
-      const response = await withTimeout(
-        ai.models.generateContent({
-          model,
-          contents: params.contents,
-          config,
-        }),
-        perModelTimeout,
-        `${model} ${params.tool}`
-      );
+        try {
+          const config: Record<string, unknown> = {
+            tools: [params.tool === 'googleSearch' ? { googleSearch: {} } : { urlContext: {} }],
+          };
+          if (model === 'gemini-4-hydrogen') {
+            config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+          }
 
-      const text = (response.text ?? '').trim();
-      const rawChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
-      const seen = new Set<string>();
-      const sources: GroundingSource[] = [];
+          const perModelTimeout = Math.min(remainingMs, Math.max(5_500, Math.floor(totalBudgetMs * 0.72)));
+          const response = await scheduleGeminiCall(
+            () =>
+              withTimeout(
+                ai.models.generateContent({
+                  model,
+                  contents: params.contents,
+                  config,
+                }),
+                perModelTimeout,
+                `${model} ${params.tool}`
+              ),
+            {
+              label: `${model} ${params.tool}`,
+              maxWaitMs: Math.max(2_500, Math.floor(remainingMs * 0.5)),
+            }
+          );
 
-      for (const chunk of rawChunks) {
-        const web = chunk.web;
-        if (web?.uri && !seen.has(web.uri)) {
-          seen.add(web.uri);
-          sources.push({
-            title: web.title || web.uri,
-            uri: web.uri,
-          });
+          const text = (response.text ?? '').trim();
+          const rawChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+          const seen = new Set<string>();
+          const sources: GroundingSource[] = [];
+
+          for (const chunk of rawChunks) {
+            const web = chunk.web;
+            if (web?.uri && !seen.has(web.uri)) {
+              seen.add(web.uri);
+              sources.push({
+                title: web.title || web.uri,
+                uri: web.uri,
+              });
+            }
+          }
+
+          if (text) {
+            clearModelCooldown(model);
+            return { text, sources: sources.slice(0, 8) };
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          const is429 = isRateLimitError(err);
+          const isTransient = isTransientError(err);
+          if (is429 || isTransient) {
+            markModelUnhealthy(model, is429 ? 45_000 : MODEL_COOLDOWN_MS);
+            notifyGeminiBackpressure(is429 ? 45_000 : 25_000);
+          }
+          if (msg.includes('REQUEST_TIMEOUT')) {
+            continue;
+          }
+          if (is429 || isTransient) {
+            const remainingAfterErr = totalBudgetMs - (Date.now() - startedAt);
+            if (remainingAfterErr > 3_200) {
+              await sleep(250);
+              continue;
+            }
+          }
+          // non-fatal for grounding enrichment; fall back to next model or empty summary
         }
       }
 
-      if (text) {
-        clearModelCooldown(model);
-        return { text, sources: sources.slice(0, 8) };
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      const is429 = isRateLimitError(err);
-      const isTransient = isTransientError(err);
-      if (is429 || isTransient) {
-        markModelUnhealthy(model, is429 ? 45_000 : MODEL_COOLDOWN_MS);
-      }
-      if (msg.includes('REQUEST_TIMEOUT')) {
-        continue;
-      }
-      if (is429 || isTransient) {
-        const remainingAfterErr = totalBudgetMs - (Date.now() - startedAt);
-        if (remainingAfterErr > 3_200) {
-          await sleep(250);
-          continue;
-        }
-      }
-      // non-fatal for grounding enrichment; fall back to next model or empty summary
-    }
-  }
-
-  return { text: '', sources: [] };
+      return { text: '', sources: [] };
+    },
+  });
 }
 
 function buildTemporalContext(language: OutputLanguage, marketRegion?: string): string {
@@ -745,7 +807,9 @@ async function fetchLiveMarketGrounding(params: {
   const langName = params.language === 'id' ? 'Bahasa Indonesia' : 'English';
   const refUrls = (params.referenceUrls ?? []).slice(0, 3);
 
-  const tasks: Array<Promise<{ label: string; text: string; sources: GroundingSource[] }>> = [];
+  const taskFactories: Array<
+    () => Promise<{ label: string; text: string; sources: GroundingSource[] } | null>
+  > = [];
 
   if (params.useSearchGrounding) {
     const trendsAndVocPrompt = [
@@ -755,12 +819,14 @@ async function fetchLiveMarketGrounding(params: {
       `Return concise, factual bullet points in ${langName} covering: (1) freshest observable category/seasonal trends in ${region}, (2) real questions/complaints people ask online or in comments/forums, and (3) content formats getting traction now.`,
     ].join('\n');
 
-    tasks.push(
+    taskFactories.push(() =>
       invokeGroundedGeneration({
         contents: trendsAndVocPrompt,
         tool: 'googleSearch',
         totalBudgetMs: 13_000,
-      }).then((res) => ({ label: 'Tren Pasar & Voice of Customer (Google Search)', ...res }))
+      })
+        .then((res) => ({ label: 'Tren Pasar & Voice of Customer (Google Search)', ...res }))
+        .catch(() => null)
     );
 
     if (refUrls.length === 0) {
@@ -770,12 +836,14 @@ async function fetchLiveMarketGrounding(params: {
         `Summarize observed competitor angles and obvious positioning gaps in concise bullet points (${langName}).`,
       ].join('\n');
 
-      tasks.push(
+      taskFactories.push(() =>
         invokeGroundedGeneration({
           contents: competitorSearchPrompt,
           tool: 'googleSearch',
           totalBudgetMs: 13_000,
-        }).then((res) => ({ label: 'Intelijen Kompetitor (Google Search)', ...res }))
+        })
+          .then((res) => ({ label: 'Intelijen Kompetitor (Google Search)', ...res }))
+          .catch(() => null)
       );
     }
   }
@@ -787,31 +855,33 @@ async function fetchLiveMarketGrounding(params: {
       `Return concise bullet points in ${langName}.`,
     ].join('\n');
 
-    tasks.push(
+    taskFactories.push(() =>
       invokeGroundedGeneration({
         contents: urlInspectPrompt,
         tool: 'urlContext',
         totalBudgetMs: 13_500,
-      }).then((res) => ({
-        label: 'Analisis Halaman Referensi / Kompetitor (URL Context)',
-        text: res.text,
-        sources:
-          res.sources.length > 0
-            ? res.sources
-            : res.text
-              ? refUrls.map((u) => {
-                  try {
-                    return { title: new URL(u).hostname.replace(/^www\./, ''), uri: u };
-                  } catch {
-                    return { title: u, uri: u };
-                  }
-                })
-              : [],
-      }))
+      })
+        .then((res) => ({
+          label: 'Analisis Halaman Referensi / Kompetitor (URL Context)',
+          text: res.text,
+          sources:
+            res.sources.length > 0
+              ? res.sources
+              : res.text
+                ? refUrls.map((u) => {
+                    try {
+                      return { title: new URL(u).hostname.replace(/^www\./, ''), uri: u };
+                    } catch {
+                      return { title: u, uri: u };
+                    }
+                  })
+                : [],
+        }))
+        .catch(() => null)
     );
   }
 
-  if (tasks.length === 0) {
+  if (taskFactories.length === 0) {
     return {
       summaryText: '',
       sources: [],
@@ -820,15 +890,15 @@ async function fetchLiveMarketGrounding(params: {
     };
   }
 
-  const settled = await Promise.allSettled(tasks);
+  const outcomes = await runWithBoundedConcurrency(taskFactories, 1);
   const sections: string[] = [];
   const mergedSources: GroundingSource[] = [];
   const seenUris = new Set<string>();
   let urlContextSucceeded = false;
 
-  for (const outcome of settled) {
-    if (outcome.status !== 'fulfilled') continue;
-    const { label, text, sources } = outcome.value;
+  for (const outcome of outcomes) {
+    if (!outcome) continue;
+    const { label, text, sources } = outcome;
     if (text.trim()) {
       sections.push(`### ${label}\n${text.trim()}`);
       if (label.includes('URL Context')) {
@@ -988,9 +1058,9 @@ async function buildContentEvidencePack(params: {
   const region = params.marketRegion?.trim() || (params.language === 'id' ? 'Indonesia' : 'Global');
   const yearNow = new Date().getFullYear();
 
-  const urlTask =
+  const urlResult =
     refUrls.length > 0
-      ? invokeGroundedGeneration({
+      ? await invokeGroundedGeneration({
           tool: 'urlContext',
           totalBudgetMs: 11_000,
           contents: [
@@ -1004,10 +1074,10 @@ async function buildContentEvidencePack(params: {
             `Respond clearly in ${languageLabel(params.language)}. Do NOT fabricate content if a page is unreachable.`,
           ].join('\n'),
         })
-      : Promise.resolve({ text: '', sources: [] as GroundingSource[] });
+      : { text: '', sources: [] as GroundingSource[] };
 
-  const searchTask = wantStats
-    ? invokeGroundedGeneration({
+  const initialSearchResult = wantStats
+    ? await invokeGroundedGeneration({
         tool: 'googleSearch',
         totalBudgetMs: 11_500,
         contents: [
@@ -1017,9 +1087,7 @@ async function buildContentEvidencePack(params: {
           `Summarize concisely in ${languageLabel(params.language)}.`,
         ].join('\n'),
       })
-    : Promise.resolve({ text: '', sources: [] as GroundingSource[] });
-
-  const [urlResult, initialSearchResult] = await Promise.all([urlTask, searchTask]);
+    : { text: '', sources: [] as GroundingSource[] };
 
   let searchResult = initialSearchResult;
   // Fallback Google Search if user passed reference URLs but urlContext returned empty/thin and search didn't run yet
@@ -1895,7 +1963,8 @@ export async function runBrandBrainUrlIngest(params: {
         })()
       : Promise.resolve({ text: '', sources: [] });
 
-  const initialSearchTask = shouldRunInitialSocialSearch
+  const groundedUrl = await urlContextTask;
+  const groundedInitialSearch = shouldRunInitialSocialSearch
     ? (() => {
         extractionModes.push('google_search');
         return invokeGroundedGeneration({
@@ -1905,14 +1974,10 @@ export async function runBrandBrainUrlIngest(params: {
         });
       })()
     : Promise.resolve({ text: '', sources: [] });
-
-  const [groundedUrl, groundedInitialSearch] = await Promise.all([
-    urlContextTask,
-    initialSearchTask,
-  ]);
+  const resolvedInitialSearch = await groundedInitialSearch;
 
   webExtract = groundedUrl.text;
-  socialSearchExtract = groundedInitialSearch.text;
+  socialSearchExtract = resolvedInitialSearch.text;
 
   // Fallback search ONLY if primary brand is a website whose urlContext returned login-wall/thin content and no initial search ran
   if (
@@ -2226,8 +2291,8 @@ export async function runContentCalendarGenerator(params: {
     'Phase focus: Objection handling, transformation recap & crisp invitation / conversion call.',
   ];
 
-  const chunkResults = await Promise.all(
-    chunks.map((chunk, chunkIndex) => {
+  const chunkResults = await runWithBoundedConcurrency(
+    chunks.map((chunk, chunkIndex) => () => {
       const phaseNote =
         chunks.length === 1
           ? 'Cover the full 4-week narrative arc from awareness to conversion.'
@@ -2263,7 +2328,8 @@ export async function runContentCalendarGenerator(params: {
         userPrompt,
         schema: contentCalendarSchema,
       });
-    })
+    }),
+    2
   );
 
   // Merge all batch slots in exact chronological order and normalize defensively
@@ -4142,27 +4208,31 @@ export async function runTextToAudioVoiceover(params: {
           };
         });
 
-        response = await ttsAi.models.generateContent({
-          model: modelName,
-          contents: [{ role: 'user', parts }],
-          config: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              multiSpeakerVoiceConfig: {
-                speakerVoiceConfigs: [
-                  {
-                    speaker: speakerA,
-                    voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceA } },
+        response = await scheduleGeminiCall(
+          () =>
+            ttsAi.models.generateContent({
+              model: modelName,
+              contents: [{ role: 'user', parts }],
+              config: {
+                responseModalities: ['AUDIO'],
+                speechConfig: {
+                  multiSpeakerVoiceConfig: {
+                    speakerVoiceConfigs: [
+                      {
+                        speaker: speakerA,
+                        voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceA } },
+                      },
+                      {
+                        speaker: speakerB,
+                        voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceB } },
+                      },
+                    ],
                   },
-                  {
-                    speaker: speakerB,
-                    voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceB } },
-                  },
-                ],
+                },
               },
-            },
-          },
-        });
+            }),
+          { label: `${modelName} dual-tts`, maxWaitMs: 15_000 }
+        );
         voiceSummary = `${speakerA} (${voiceA}) & ${speakerB} (${voiceB}) · ${preset.label}`;
       } else {
         const spokenText = (params.text || '').trim();
@@ -4170,30 +4240,34 @@ export async function runTextToAudioVoiceover(params: {
           throw new GeminiApiError('Masukkan teks narasi minimal 3 karakter.', 400, false);
         }
 
-        response = await ttsAi.models.generateContent({
-          model: modelName,
-          contents: [
-            {
-              role: 'user',
-              parts: [
+        response = await scheduleGeminiCall(
+          () =>
+            ttsAi.models.generateContent({
+              model: modelName,
+              contents: [
                 {
-                  text: spokenText,
-                  speechMetadata: {
-                    style: composedStyle,
-                  },
+                  role: 'user',
+                  parts: [
+                    {
+                      text: spokenText,
+                      speechMetadata: {
+                        style: composedStyle,
+                      },
+                    },
+                  ],
                 },
               ],
-            },
-          ],
-          config: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: { voiceName: params.voiceName },
+              config: {
+                responseModalities: ['AUDIO'],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName: params.voiceName },
+                  },
+                },
               },
-            },
-          },
-        });
+            }),
+          { label: `${modelName} single-tts`, maxWaitMs: 15_000 }
+        );
         voiceSummary = `${params.voiceName} · ${preset.label}`;
       }
 
@@ -4821,59 +4895,78 @@ CRITICAL: Do NOT invent points that are not spoken or shown in the video. If the
     ...(videoMetadata ? { videoMetadata } : {}),
   };
 
-  const candidates = getOrderedModelCandidates('gemini-4-hydrogen');
-  for (const model of candidates) {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    try {
-      const timeoutPromise = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('YOUTUBE_VIDEO_READ_TIMEOUT')), 24_000);
-      });
+  const ytCacheKey = buildAiCacheKey('youtube-direct-read', [
+    params.canonicalUrl,
+    params.startSec ?? '',
+    params.endSec ?? '',
+    params.language,
+  ]);
 
-      const config: Record<string, unknown> = {};
-      if (model === 'gemini-4-hydrogen') {
-        config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
-      }
+  return runWithSmartAiCache<string>({
+    cacheKey: ytCacheKey,
+    ttlMs: 30 * 60 * 1000,
+    shouldCache: (text) => text.trim().length >= 100,
+    compute: async () => {
+      const candidates = getOrderedModelCandidates('gemini-4-hydrogen');
+      for (const model of candidates) {
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        try {
+          const config: Record<string, unknown> = {};
+          if (model === 'gemini-4-hydrogen') {
+            config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+          }
 
-      const response = await Promise.race([
-        ai.models.generateContent({
-          model,
-          contents: [
-            {
-              role: 'user',
-              parts: [videoPart as never, { text: videoReadPrompt }],
+          const response = await scheduleGeminiCall(
+            () => {
+              const timeoutPromise = new Promise<never>((_, reject) => {
+                timer = setTimeout(() => reject(new Error('YOUTUBE_VIDEO_READ_TIMEOUT')), 24_000);
+              });
+              return Promise.race([
+                ai.models.generateContent({
+                  model,
+                  contents: [
+                    {
+                      role: 'user',
+                      parts: [videoPart as never, { text: videoReadPrompt }],
+                    },
+                  ],
+                  config,
+                }),
+                timeoutPromise,
+              ]);
             },
-          ],
-          config,
-        }),
-        timeoutPromise,
-      ]);
+            { label: `${model} youtube-read`, maxWaitMs: 12_000 }
+          );
 
-      const text = (response.text ?? '').trim();
-      if (!text || text.includes('UNABLE_TO_READ_VIDEO') || text.length < 100) {
-        return '';
-      }
-      clearModelCooldown(model);
-      return text;
-    } catch (err) {
-      const is429 = isRateLimitError(err);
-      const isTransient = isTransientError(err);
-      if (is429 || isTransient) {
-        markModelUnhealthy(model, is429 ? 45_000 : MODEL_COOLDOWN_MS);
-      }
-      console.warn(
-        `[youtube-to-content] Direct Gemini video read fallback (${model}):`,
-        err instanceof Error ? err.message : err
-      );
-      if (is429 || isTransient) {
-        await sleep(300);
-        continue;
+          const text = (response.text ?? '').trim();
+          if (!text || text.includes('UNABLE_TO_READ_VIDEO') || text.length < 100) {
+            return '';
+          }
+          clearModelCooldown(model);
+          return text;
+        } catch (err) {
+          const is429 = isRateLimitError(err);
+          const isTransient = isTransientError(err);
+          if (is429 || isTransient) {
+            markModelUnhealthy(model, is429 ? 45_000 : MODEL_COOLDOWN_MS);
+            notifyGeminiBackpressure(is429 ? 45_000 : 25_000);
+          }
+          console.warn(
+            `[youtube-to-content] Direct Gemini video read fallback (${model}):`,
+            err instanceof Error ? err.message : err
+          );
+          if (is429 || isTransient) {
+            await sleep(300);
+            continue;
+          }
+          return '';
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
       }
       return '';
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
-  }
-  return '';
+    },
+  });
 }
 
 export async function runYoutubeToContentAgent(params: {

@@ -88,6 +88,7 @@ export interface ApiRetryStatus {
   maxRetries: number;
   waitSec: number;
   reason: string;
+  statusCode?: number | null;
 }
 
 type RetryStatusListener = (status: ApiRetryStatus | null) => void;
@@ -96,6 +97,7 @@ const retryStatusListeners = new Set<RetryStatusListener>();
 let currentRetryStatus: ApiRetryStatus | null = null;
 let retryTokenCounter = 0;
 let activeRetryToken = 0;
+const inFlightPostRequests = new Map<string, Promise<{ data: unknown; model: string }>>();
 
 function emitRetryStatus(status: ApiRetryStatus | null, token: number): void {
   if (status === null && token !== activeRetryToken) return;
@@ -190,160 +192,238 @@ async function waitWithCountdown(
   emitRetryStatus({ ...info, waitSec: 0 }, token);
 }
 
+function parseServerRetryAfterMs(
+  response: Response,
+  payload: Record<string, unknown>
+): number | null {
+  if (typeof payload.retryAfterSec === 'number' && Number.isFinite(payload.retryAfterSec) && payload.retryAfterSec > 0) {
+    return Math.ceil(payload.retryAfterSec * 1000);
+  }
+  const headerVal = response.headers.get('Retry-After');
+  if (headerVal) {
+    const parsed = Number.parseFloat(headerVal);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.ceil(parsed * 1000);
+    }
+  }
+  return null;
+}
+
+function computeClientRetryDelayMs(
+  status: number,
+  attemptIndex: number,
+  serverRetryAfterMs: number | null
+): number {
+  const jitter = Math.floor(Math.random() * 800);
+  if (status === 429) {
+    const baseMs =
+      serverRetryAfterMs !== null
+        ? attemptIndex === 0
+          ? serverRetryAfterMs
+          : Math.round(serverRetryAfterMs * 1.45)
+        : attemptIndex === 0
+          ? 12_000
+          : 20_000;
+    const minMs = attemptIndex === 0 ? 8_000 : 15_000;
+    const maxMs = attemptIndex === 0 ? 20_000 : 28_000;
+    return Math.min(maxMs, Math.max(minMs, baseMs)) + jitter;
+  }
+  const baseMs =
+    serverRetryAfterMs !== null
+      ? attemptIndex === 0
+        ? serverRetryAfterMs
+        : Math.round(serverRetryAfterMs * 1.5)
+      : attemptIndex === 0
+        ? 4_000
+        : 8_500;
+  const minMs = attemptIndex === 0 ? 3_200 : 6_500;
+  const maxMs = attemptIndex === 0 ? 10_000 : 15_000;
+  return Math.min(maxMs, Math.max(minMs, baseMs)) + jitter;
+}
+
 async function postJson<T>(url: string, body: unknown): Promise<{ data: T; model: string }> {
-  const canRetry = isAutoRetryableEndpoint(url);
-  // Backend already performs multi-model failover + retry internally; limit client retries to 1 so clicks never burn 16x API quota
-  const maxRetries = canRetry ? 1 : 0;
-  const retryDelaysMs = [2_800];
-  const token = ++retryTokenCounter;
-  let refreshedAuthOnce = false;
+  const serializedBody = JSON.stringify(body);
+  // Deduplicate simultaneous identical clicks while an AI call is already in flight
+  const canCoalesce = isAutoRetryableEndpoint(url) && serializedBody.length <= 120_000;
+  const inFlightKey = canCoalesce ? `${url}::${serializedBody}` : null;
+  if (inFlightKey) {
+    const existing = inFlightPostRequests.get(inFlightKey);
+    if (existing) {
+      return (await existing) as { data: T; model: string };
+    }
+  }
 
-  try {
-    for (let attempt = 0; attempt <= maxRetries; attempt++) {
-      const idToken = await getFirebaseBearerToken(refreshedAuthOnce);
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (idToken) {
-        headers.Authorization = `Bearer ${idToken}`;
-      }
-      if (activeBillingWorkspaceId) {
-        headers['X-Workspace-Owner-Id'] = activeBillingWorkspaceId;
-      }
+  const runRequest = async (): Promise<{ data: T; model: string }> => {
+    const canRetry = isAutoRetryableEndpoint(url);
+    const maxRetries = canRetry ? 2 : 0;
+    const networkRetryDelaysMs = [3_500, 7_500];
+    const token = ++retryTokenCounter;
+    let refreshedAuthOnce = false;
 
-      let response: Response;
-      try {
-        response = await fetch(url, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(body),
-        });
-      } catch (networkErr) {
-        if (attempt < maxRetries) {
-          const jitter = Math.floor(Math.random() * 600);
-          const delayMs = (retryDelaysMs[attempt] ?? 8_500) + jitter;
+    try {
+      for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        const idToken = await getFirebaseBearerToken(refreshedAuthOnce);
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (idToken) {
+          headers.Authorization = `Bearer ${idToken}`;
+        }
+        if (activeBillingWorkspaceId) {
+          headers['X-Workspace-Owner-Id'] = activeBillingWorkspaceId;
+        }
+
+        let response: Response;
+        try {
+          response = await fetch(url, {
+            method: 'POST',
+            headers,
+            body: serializedBody,
+          });
+        } catch (networkErr) {
+          if (attempt < maxRetries) {
+            const jitter = Math.floor(Math.random() * 600);
+            const delayMs = (networkRetryDelaysMs[attempt] ?? 8_000) + jitter;
+            await waitWithCountdown(
+              delayMs,
+              {
+                url,
+                attempt: attempt + 1,
+                maxRetries,
+                reason: getRetryReasonLabel(null),
+                statusCode: null,
+              },
+              token
+            );
+            continue;
+          }
+          throw new Error(
+            networkErr instanceof Error
+              ? `Koneksi ke server terputus: ${networkErr.message}`
+              : 'Koneksi ke server terputus sementara. Silakan coba lagi.'
+          );
+        }
+
+        let payload: Record<string, unknown> = {};
+        try {
+          payload = (await response.json()) as Record<string, unknown>;
+        } catch {
+          // Non-JSON response fallback
+        }
+
+        if (response.ok) {
+          return payload as { data: T; model: string };
+        }
+
+        // If Firebase ID token just expired, refresh once and retry immediately
+        if (response.status === 401 && !refreshedAuthOnce && auth.currentUser) {
+          refreshedAuthOnce = true;
+          const freshToken = await getFirebaseBearerToken(true);
+          if (freshToken) {
+            const retryHeaders: Record<string, string> = {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${freshToken}`,
+            };
+            if (activeBillingWorkspaceId) {
+              retryHeaders['X-Workspace-Owner-Id'] = activeBillingWorkspaceId;
+            }
+            const retryResp = await fetch(url, {
+              method: 'POST',
+              headers: retryHeaders,
+              body: serializedBody,
+            });
+            let retryPayload: Record<string, unknown> = {};
+            try {
+              retryPayload = (await retryResp.json()) as Record<string, unknown>;
+            } catch {
+              // ignore
+            }
+            if (retryResp.ok) {
+              return retryPayload as { data: T; model: string };
+            }
+            response = retryResp;
+            payload = retryPayload;
+          }
+        }
+
+        if (response.status === 401) {
+          const message =
+            typeof payload.error === 'string'
+              ? payload.error
+              : 'Sesi login Google dibutuhkan. Klik tombol "Masuk Google" di pojok kanan atas untuk melanjutkan.';
+          throw new Error(message);
+        }
+
+        if (response.status === 402) {
+          const code = typeof payload.code === 'string' ? payload.code : 'QUOTA_EXCEEDED';
+          const message =
+            typeof payload.error === 'string'
+              ? payload.error
+              : 'Kuota Kredit AI atau masa aktif paket Anda telah habis. Silakan upgrade paket untuk melanjutkan.';
+          const requiredCredits =
+            typeof payload.requiredCredits === 'number' ? payload.requiredCredits : undefined;
+          emitSubscriptionLimitEvent({ code, message, requiredCredits });
+          throw new Error(message);
+        }
+
+        const nonRetryableClientError =
+          response.status === 400 ||
+          response.status === 403 ||
+          response.status === 413 ||
+          response.status === 422;
+
+        const retryableFailure =
+          !nonRetryableClientError &&
+          (isRetryableHttpStatus(response.status) || payload.retryable === true);
+
+        if (retryableFailure && attempt < maxRetries) {
+          const serverRetryAfterMs = parseServerRetryAfterMs(response, payload);
+          const delayMs = computeClientRetryDelayMs(response.status, attempt, serverRetryAfterMs);
           await waitWithCountdown(
             delayMs,
             {
               url,
               attempt: attempt + 1,
               maxRetries,
-              reason: getRetryReasonLabel(null),
+              reason: getRetryReasonLabel(response.status),
+              statusCode: response.status,
             },
             token
           );
           continue;
         }
-        throw new Error(
-          networkErr instanceof Error
-            ? `Koneksi ke server terputus: ${networkErr.message}`
-            : 'Koneksi ke server terputus sementara. Silakan coba lagi.'
-        );
-      }
 
-      let payload: Record<string, unknown> = {};
-      try {
-        payload = (await response.json()) as Record<string, unknown>;
-      } catch {
-        // Non-JSON response fallback
-      }
-
-      if (response.ok) {
-        return payload as { data: T; model: string };
-      }
-
-      // If Firebase ID token just expired, refresh once and retry immediately
-      if (response.status === 401 && !refreshedAuthOnce && auth.currentUser) {
-        refreshedAuthOnce = true;
-        const freshToken = await getFirebaseBearerToken(true);
-        if (freshToken) {
-          const retryHeaders: Record<string, string> = {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${freshToken}`,
-          };
-          if (activeBillingWorkspaceId) {
-            retryHeaders['X-Workspace-Owner-Id'] = activeBillingWorkspaceId;
-          }
-          const retryResp = await fetch(url, {
-            method: 'POST',
-            headers: retryHeaders,
-            body: JSON.stringify(body),
-          });
-          let retryPayload: Record<string, unknown> = {};
-          try {
-            retryPayload = (await retryResp.json()) as Record<string, unknown>;
-          } catch {
-            // ignore
-          }
-          if (retryResp.ok) {
-            return retryPayload as { data: T; model: string };
-          }
-          response = retryResp;
-          payload = retryPayload;
+        let fallbackMessage = `Request failed with status ${response.status}`;
+        if (response.status === 504) {
+          fallbackMessage =
+            'Waktu tunggu server habis (504). Proses AI atau pencarian URL terlalu lama — klik lanjutkan tahap ini beberapa detik lagi.';
+        } else if (response.status === 502 || response.status === 503) {
+          fallbackMessage =
+            'Server Gemini sedang padat sementara (503) meski sudah dicoba ulang otomatis. Tunggu 10 detik lalu klik lanjutkan tahap ini.';
+        } else if (response.status === 413) {
+          fallbackMessage =
+            'Ukuran file terlalu besar untuk batas server (413). Kompres PDF ke bawah 3 MB atau gunakan mode tempel teks dokumen.';
+        } else if (response.status === 429) {
+          fallbackMessage =
+            'Batas kecepatan permintaan sementara penuh (429) meski sudah dicoba ulang otomatis. Tunggu 15–30 detik lalu klik lanjutkan tahap ini.';
         }
-      }
-
-      if (response.status === 401) {
-        const message =
-          typeof payload.error === 'string'
-            ? payload.error
-            : 'Sesi login Google dibutuhkan. Klik tombol "Masuk Google" di pojok kanan atas untuk melanjutkan.';
+        const message = typeof payload.error === 'string' ? payload.error : fallbackMessage;
         throw new Error(message);
       }
 
-      if (response.status === 402) {
-        const code = typeof payload.code === 'string' ? payload.code : 'QUOTA_EXCEEDED';
-        const message =
-          typeof payload.error === 'string'
-            ? payload.error
-            : 'Kuota Kredit AI atau masa aktif paket Anda telah habis. Silakan upgrade paket untuk melanjutkan.';
-        const requiredCredits =
-          typeof payload.requiredCredits === 'number' ? payload.requiredCredits : undefined;
-        emitSubscriptionLimitEvent({ code, message, requiredCredits });
-        throw new Error(message);
-      }
-
-      // Do not immediately hammer the server again on 429 quota exhaustion (backend already tried backup model)
-      const retryableFailure =
-        response.status !== 429 &&
-        (isRetryableHttpStatus(response.status) || payload.retryable === true);
-
-      if (retryableFailure && attempt < maxRetries) {
-        const jitter = Math.floor(Math.random() * 700);
-        const delayMs = (retryDelaysMs[attempt] ?? 8_500) + jitter;
-        await waitWithCountdown(
-          delayMs,
-          {
-            url,
-            attempt: attempt + 1,
-            maxRetries,
-            reason: getRetryReasonLabel(response.status),
-          },
-          token
-        );
-        continue;
-      }
-
-      let fallbackMessage = `Request failed with status ${response.status}`;
-      if (response.status === 504) {
-        fallbackMessage =
-          'Waktu tunggu server habis (504). Proses AI atau pencarian URL terlalu lama — klik lanjutkan tahap ini beberapa detik lagi.';
-      } else if (response.status === 502 || response.status === 503) {
-        fallbackMessage =
-          'Server Gemini sedang padat sementara (503) meski sudah dicoba ulang otomatis. Tunggu 10 detik lalu klik lanjutkan tahap ini.';
-      } else if (response.status === 413) {
-        fallbackMessage =
-          'Ukuran file terlalu besar untuk batas server (413). Kompres PDF ke bawah 3 MB atau gunakan mode tempel teks dokumen.';
-      } else if (response.status === 429) {
-        fallbackMessage =
-          'Batas kecepatan permintaan sementara penuh (429). Tunggu 15–30 detik lalu klik lanjutkan tahap ini.';
-      }
-      const message = typeof payload.error === 'string' ? payload.error : fallbackMessage;
-      throw new Error(message);
+      throw new Error('Permintaan gagal setelah beberapa percobaan ulang otomatis.');
+    } finally {
+      emitRetryStatus(null, token);
     }
+  };
 
-    throw new Error('Permintaan gagal setelah beberapa percobaan ulang otomatis.');
-  } finally {
-    emitRetryStatus(null, token);
+  if (!inFlightKey) {
+    return runRequest();
   }
+
+  const sharedPromise = runRequest().finally(() => {
+    inFlightPostRequests.delete(inFlightKey);
+  });
+  inFlightPostRequests.set(inFlightKey, sharedPromise);
+  return sharedPromise;
 }
 
 export async function fetchBlueprint(): Promise<BlueprintPayload> {

@@ -139,26 +139,36 @@ function normalizeObjective(obj: unknown): AdObjective {
 
 function sendAgentError(res: Response, err: unknown, fallbackMessage: string): void {
   if (err instanceof GeminiApiError) {
+    if (err.retryable && err.retryAfterSec) {
+      res.setHeader('Retry-After', String(err.retryAfterSec));
+    }
     res.status(err.statusCode).json({
       error: err.message,
       retryable: err.retryable,
+      ...(err.retryAfterSec ? { retryAfterSec: err.retryAfterSec } : {}),
     });
     return;
   }
   const message = err instanceof Error ? err.message : fallbackMessage;
   const lower = message.toLowerCase();
+  const isRateLimit = message.includes('429') || lower.includes('resource_exhausted');
   const isTransient =
+    isRateLimit ||
     message.includes('503') ||
     message.includes('502') ||
     message.includes('504') ||
-    message.includes('429') ||
     lower.includes('timeout') ||
     lower.includes('overloaded') ||
     lower.includes('high demand') ||
     lower.includes('unavailable');
-  res.status(isTransient ? 503 : 500).json({
+  const retryAfterSec = isRateLimit ? 12 : isTransient ? 5 : undefined;
+  if (retryAfterSec) {
+    res.setHeader('Retry-After', String(retryAfterSec));
+  }
+  res.status(isRateLimit ? 429 : isTransient ? 503 : 500).json({
     error: message,
     retryable: isTransient,
+    ...(retryAfterSec ? { retryAfterSec } : {}),
   });
 }
 
