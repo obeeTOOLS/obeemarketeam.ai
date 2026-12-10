@@ -30,7 +30,7 @@ import {
   type WebhookDispatchLog,
   type WebhookProfilesStore,
 } from '../shared/marketingTypes';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import {
   DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
   loadSavedDriveFolderId,
@@ -1165,6 +1165,45 @@ export async function deleteCloudBrand(uid: string, brandId: string): Promise<vo
   }
 }
 
+async function recoverAuthAndWorkspaceRoot(uid: string): Promise<void> {
+  try {
+    if (auth.currentUser) {
+      await auth.currentUser.getIdToken(true);
+    }
+  } catch {
+    // ignore token refresh failure
+  }
+  if (auth.currentUser?.uid !== uid) return;
+  const rootRef = doc(db, 'workspaces', uid);
+  try {
+    const rootSnap = await getDocFromServer(rootRef);
+    if (!rootSnap.exists()) {
+      const emailLower = (
+        auth.currentUser.email ||
+        auth.currentUser.providerData?.find((p) => p?.email)?.email ||
+        ''
+      )
+        .trim()
+        .toLowerCase();
+      const isSuperAdminAccount = emailLower === 'obeetools@gmail.com';
+      const payload: Record<string, unknown> = {
+        ownerId: uid,
+        activeBrandId: 'brand_default',
+        driveFolderId: clampString(loadSavedDriveFolderId() || DEFAULT_GOOGLE_DRIVE_FOLDER_ID, 128),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (isSuperAdminAccount) {
+        payload.isSuperAdminWorkspace = true;
+        knownSuperAdminWorkspaceUids.add(uid);
+      }
+      await setDoc(rootRef, payload);
+    }
+  } catch {
+    // non-fatal; caller retry will surface authoritative error if still denied
+  }
+}
+
 export async function upsertCloudQueueItem(uid: string, item: ContentQueueItem): Promise<void> {
   const safeId = sanitizeFirestoreId(item.id, 'q');
   const path = `workspaces/${uid}/queue/${safeId}`;
@@ -1184,11 +1223,12 @@ export async function upsertCloudQueueItem(uid: string, item: ContentQueueItem):
   try {
     await setDoc(ref, buildQueueItemPayload(item, uid, createdTs));
   } catch (err) {
-    // Re-read authoritative server state once on permission-denied (handles stale cache,
-    // missing createdAt on local pending writes, or doc recreated/deleted on server)
+    // Re-read authoritative server state once on permission-denied (handles stale auth token,
+    // missing workspace root doc, stale cache, missing createdAt on local pending writes, or doc recreated/deleted)
     const code = (err as { code?: string })?.code;
     if (code === 'permission-denied') {
       try {
+        await recoverAuthAndWorkspaceRoot(uid);
         const serverSnap = await getDocFromServer(ref);
         if (serverSnap.exists()) {
           const serverData = serverSnap.data();
@@ -1521,7 +1561,8 @@ export async function syncCloudQueueItemUpdate(
     try {
       await updateDoc(ref, patch);
       return;
-    } catch {
+    } catch (updateErr) {
+      console.warn('Queue updateDoc failed, falling back to upsert:', updateErr);
       // Fallback to full sanitized upsert (handles not-found or legacy doc field normalization)
     }
   }

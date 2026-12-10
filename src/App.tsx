@@ -157,7 +157,23 @@ function formatCloudErrorMessage(err: unknown): string {
     return 'Domain aplikasi belum terdaftar di Firebase Authorized Domains.';
   }
   if (raw.includes('permission-denied') || raw.includes('Missing or insufficient permissions')) {
-    return 'Akses Cloud Sync ditolak. Pastikan email akun Google terverifikasi lalu masuk ulang.';
+    let hint = '';
+    try {
+      const parsed = JSON.parse(raw) as {
+        operationType?: string;
+        path?: string;
+        authInfo?: { email?: string | null; emailVerified?: boolean | null };
+      };
+      const op = parsed.operationType ? parsed.operationType.toUpperCase() : '';
+      const shortPath = parsed.path ? parsed.path.split('/').slice(-2).join('/') : '';
+      const hasEmail = Boolean(parsed.authInfo?.email);
+      if (op || shortPath) {
+        hint = ` (${[op, shortPath, hasEmail ? '' : 'tanpa-email'].filter(Boolean).join(' · ')})`;
+      }
+    } catch {
+      // ignore non-JSON error messages
+    }
+    return `Akses Cloud Sync ditolak${hint}. Pastikan email akun Google terverifikasi lalu masuk ulang.`;
   }
   if (raw.includes('resource-exhausted') || raw.includes('Quota exceeded')) {
     return 'Kuota harian Firestore sedang penuh. Coba lagi setelah reset kuota harian atau upgrade paket database.';

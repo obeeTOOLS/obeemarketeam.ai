@@ -102,11 +102,14 @@ service cloud.firestore {
       return isSuperAdmin()
         || (
           exists(/databases/$(database)/documents/workspaces/$(userId))
+          && ('isSuperAdminWorkspace' in get(/databases/$(database)/documents/workspaces/$(userId)).data)
           && get(/databases/$(database)/documents/workspaces/$(userId)).data.isSuperAdminWorkspace == true
         )
         || !exists(/databases/$(database)/documents/subscriptions/$(userId))
         || (
-          get(/databases/$(database)/documents/subscriptions/$(userId)).data.status == 'active'
+          ('status' in get(/databases/$(database)/documents/subscriptions/$(userId)).data)
+          && ('expiresAt' in get(/databases/$(database)/documents/subscriptions/$(userId)).data)
+          && get(/databases/$(database)/documents/subscriptions/$(userId)).data.status == 'active'
           && request.time < get(/databases/$(database)/documents/subscriptions/$(userId)).data.expiresAt
         );
     }
@@ -1141,6 +1144,7 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['activeBrandId', 'workspaceName', 'driveFolderId', 'webhookProfiles', 'webhookLogs', 'updatedAt']) ||
           (
             isSuperAdmin()
+            && 'isSuperAdminWorkspace' in incoming()
             && incoming().isSuperAdminWorkspace == true
             && (
               incoming().diff(existing()).affectedKeys().hasOnly(['isSuperAdminWorkspace', 'updatedAt']) ||
@@ -1396,7 +1400,9 @@ service cloud.firestore {
               'reviewedBy',
               'reviewedAt',
               'updatedAt'
-            ]))
+            ])) ||
+            // Action 5: Super Admin full normalized update (allows cleaning legacy keys while keeping isValidQueueItem + immutable checks)
+            (isSuperAdmin() && isVerifiedOwner(userId))
           );
         allow delete: if canEditWorkspace(userId)
           && hasActiveWorkspaceEntitlement(userId)
