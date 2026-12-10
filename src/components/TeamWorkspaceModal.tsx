@@ -1,4 +1,5 @@
 import {
+  Briefcase,
   Check,
   Copy,
   Crown,
@@ -11,6 +12,7 @@ import {
   PenTool,
   RefreshCw,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   UserPlus,
   Users,
@@ -20,10 +22,17 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { getGoogleOAuthAudienceUrl } from '../lib/googleDriveAuth';
 import {
   isInviteExpired,
+  type BrandAccessScope,
   type TeamRole,
   type WorkspaceMembership,
   type WorkspaceRole,
 } from '../lib/teamSync';
+
+export interface OwnerBrandOption {
+  id: string;
+  brandName: string;
+  industryNiche?: string;
+}
 
 interface TeamWorkspaceModalProps {
   currentUser: {
@@ -35,6 +44,7 @@ interface TeamWorkspaceModalProps {
   activeWorkspaceId: string;
   activeWorkspaceRole: WorkspaceRole;
   isPureTeamAssistant?: boolean;
+  ownerBrands?: OwnerBrandOption[];
   ownedMembers: WorkspaceMembership[];
   incomingMemberships: WorkspaceMembership[];
   initialError?: string | null;
@@ -43,10 +53,17 @@ interface TeamWorkspaceModalProps {
     memberEmail: string;
     memberName: string;
     role: TeamRole;
+    brandAccessScope?: BrandAccessScope;
+    allowedBrandIds?: string[];
     strictEmailMatch?: boolean;
   }) => Promise<WorkspaceMembership | void>;
   onResendInvite?: (membership: WorkspaceMembership) => Promise<WorkspaceMembership | null>;
   onUpdateMemberRole: (membership: WorkspaceMembership, newRole: TeamRole) => Promise<void>;
+  onUpdateMemberBrandAccess?: (
+    membership: WorkspaceMembership,
+    brandAccessScope: BrandAccessScope,
+    allowedBrandIds: string[]
+  ) => Promise<void>;
   onRevokeMember: (membership: WorkspaceMembership) => Promise<void>;
   onAcceptInvite: (membership: WorkspaceMembership) => Promise<void>;
   onJoinByInviteCode?: (rawInput: string) => Promise<void>;
@@ -64,6 +81,7 @@ export function TeamWorkspaceModal({
   activeWorkspaceId,
   activeWorkspaceRole,
   isPureTeamAssistant = false,
+  ownerBrands = [],
   ownedMembers,
   incomingMemberships,
   initialError = null,
@@ -71,6 +89,7 @@ export function TeamWorkspaceModal({
   onInviteMember,
   onResendInvite,
   onUpdateMemberRole,
+  onUpdateMemberBrandAccess,
   onRevokeMember,
   onAcceptInvite,
   onJoinByInviteCode,
@@ -87,8 +106,13 @@ export function TeamWorkspaceModal({
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteName, setInviteName] = useState('');
   const [inviteRole, setInviteRole] = useState<TeamRole>('editor');
+  const [inviteBrandScope, setInviteBrandScope] = useState<BrandAccessScope>('all');
+  const [inviteAllowedBrandIds, setInviteAllowedBrandIds] = useState<string[]>([]);
   const [inviteStrictEmail, setInviteStrictEmail] = useState(false);
   const [isInviting, setIsInviting] = useState(false);
+  const [editingBrandMemberId, setEditingBrandMemberId] = useState<string | null>(null);
+  const [editBrandScope, setEditBrandScope] = useState<BrandAccessScope>('all');
+  const [editAllowedBrandIds, setEditAllowedBrandIds] = useState<string[]>([]);
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [isJoiningByCode, setIsJoiningByCode] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -117,6 +141,45 @@ export function TeamWorkspaceModal({
   const pendingInvites = incomingMemberships.filter((m) => m.status === 'pending');
   const activeSharedWorkspaces = incomingMemberships.filter((m) => m.status === 'active');
 
+  const brandNameById = new Map(ownerBrands.map((b) => [b.id, b.brandName]));
+
+  function toggleBrandIdInList(list: string[], brandId: string): string[] {
+    return list.includes(brandId) ? list.filter((id) => id !== brandId) : [...list, brandId];
+  }
+
+  function openMemberBrandEditor(member: WorkspaceMembership) {
+    if (editingBrandMemberId === member.id) {
+      setEditingBrandMemberId(null);
+      return;
+    }
+    setEditingBrandMemberId(member.id);
+    setEditBrandScope(member.brandAccessScope === 'selected' ? 'selected' : 'all');
+    const validIds = (member.allowedBrandIds ?? []).filter((id) =>
+      ownerBrands.some((b) => b.id === id)
+    );
+    setEditAllowedBrandIds(validIds);
+    setError(null);
+  }
+
+  function summarizeMemberBrandAccess(member: WorkspaceMembership): string {
+    if (member.brandAccessScope !== 'selected') {
+      return 'Semua Brand (otomatis ikut brand baru)';
+    }
+    const matchedNames = (member.allowedBrandIds ?? [])
+      .map((id) => brandNameById.get(id))
+      .filter((name): name is string => Boolean(name));
+    if (matchedNames.length === 0) {
+      return member.allowedBrandIds.length > 0
+        ? `${member.allowedBrandIds.length} Brand ditugaskan`
+        : 'Belum ada brand dipilih';
+    }
+    const preview =
+      matchedNames.length <= 3
+        ? matchedNames.join(', ')
+        : `${matchedNames.slice(0, 3).join(', ')} +${matchedNames.length - 3} lainnya`;
+    return `${matchedNames.length} Brand: ${preview}`;
+  }
+
   async function handleStudioNameSubmit(e: FormEvent) {
     e.preventDefault();
     const trimmed = studioNameDraft.trim();
@@ -140,16 +203,24 @@ export function TeamWorkspaceModal({
       setError('Masukkan alamat email akun Google asisten atau klien terlebih dahulu.');
       return;
     }
+    if (inviteBrandScope === 'selected' && inviteAllowedBrandIds.length === 0) {
+      setError('Pilih minimal 1 Brand Brain untuk asisten ini, atau ubah cakupan ke "Semua Brand".');
+      return;
+    }
     setIsInviting(true);
     try {
       await onInviteMember({
         memberEmail: trimmedEmail,
         memberName: inviteName.trim(),
         role: inviteRole,
+        brandAccessScope: inviteBrandScope,
+        allowedBrandIds: inviteBrandScope === 'selected' ? inviteAllowedBrandIds : [],
         strictEmailMatch: inviteStrictEmail,
       });
       setInviteEmail('');
       setInviteName('');
+      setInviteBrandScope('all');
+      setInviteAllowedBrandIds([]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal mengundang anggota tim.');
     } finally {
@@ -507,6 +578,12 @@ export function TeamWorkspaceModal({
                           <strong>
                             {ws.role === 'editor' ? 'Asisten / Editor' : 'Klien / Viewer (Baca Saja)'}
                           </strong>
+                          {' · '}
+                          <span>
+                            {ws.brandAccessScope === 'selected'
+                              ? `Tugas khusus ${ws.allowedBrandIds.length} Brand`
+                              : 'Semua Brand'}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -724,6 +801,112 @@ export function TeamWorkspaceModal({
                 </div>
               </div>
 
+              {/* Per-Brand Access Scope Picker */}
+              {ownerBrands.length > 0 && (
+                <div className="p-3 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#162A47]">
+                      <Briefcase className="w-3.5 h-3.5 text-[#1A7A62]" />
+                      <span>Akses Brand Brain (Klien)</span>
+                    </div>
+                    <div className="inline-flex rounded-lg border border-[#DDD4C7] bg-white p-0.5 text-[11px] font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setInviteBrandScope('all')}
+                        className={`px-2.5 py-1 rounded-md transition-colors ${
+                          inviteBrandScope === 'all'
+                            ? 'bg-[#162A47] text-white'
+                            : 'text-[#475569] hover:text-[#162A47]'
+                        }`}
+                      >
+                        Semua Brand
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInviteBrandScope('selected')}
+                        className={`px-2.5 py-1 rounded-md transition-colors ${
+                          inviteBrandScope === 'selected'
+                            ? 'bg-[#1A7A62] text-white'
+                            : 'text-[#475569] hover:text-[#162A47]'
+                        }`}
+                      >
+                        Brand Tertentu Saja
+                      </button>
+                    </div>
+                  </div>
+
+                  {inviteBrandScope === 'all' ? (
+                    <p className="text-[11px] text-[#64748B]">
+                      Asisten dapat melihat dan mengerjakan seluruh Brand Brain di workspace ini ({ownerBrands.length} brand), termasuk brand baru yang Anda buat nanti.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#475569]">
+                        <span className="tabular-nums">
+                          Dipilih: <strong className="text-[#162A47]">{inviteAllowedBrandIds.length}</strong> dari {ownerBrands.length} brand
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setInviteAllowedBrandIds(ownerBrands.map((b) => b.id))}
+                            className="font-semibold text-[#1A7A62] hover:underline"
+                          >
+                            Pilih Semua
+                          </button>
+                          <span className="text-[#CBD5E1]">·</span>
+                          <button
+                            type="button"
+                            onClick={() => setInviteAllowedBrandIds([])}
+                            className="font-semibold text-[#64748B] hover:text-[#162A47] hover:underline"
+                          >
+                            Kosongkan
+                          </button>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-1">
+                        {ownerBrands.map((brand) => {
+                          const checked = inviteAllowedBrandIds.includes(brand.id);
+                          return (
+                            <label
+                              key={brand.id}
+                              className={`flex items-start gap-2 p-2 rounded-lg border text-xs cursor-pointer transition-colors ${
+                                checked
+                                  ? 'bg-[#EEF7F4] border-[#1A7A62]/45 text-[#162A47]'
+                                  : 'bg-white border-[#E6DFD5] text-[#475569] hover:border-[#CBD5E1]'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setInviteAllowedBrandIds((prev) =>
+                                    toggleBrandIdInList(prev, brand.id)
+                                  )
+                                }
+                                className="mt-0.5 w-3.5 h-3.5 accent-[#1A7A62] rounded shrink-0"
+                              />
+                              <span className="min-w-0 leading-tight">
+                                <span className="block font-semibold text-[#162A47] truncate">
+                                  {brand.brandName}
+                                </span>
+                                {brand.industryNiche && (
+                                  <span className="block text-[10px] text-[#64748B] truncate mt-0.5">
+                                    {brand.industryNiche}
+                                  </span>
+                                )}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                      <p className="text-[11px] text-[#64748B]">
+                        Hanya Brand Brain yang dicentang (beserta Queue, Kalender, Kampanye &amp; Pustaka fotonya) yang terlihat oleh asisten ini.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <label className="flex items-center gap-2 text-xs text-[#162A47] cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -793,169 +976,351 @@ export function TeamWorkspaceModal({
                       member.status === 'pending' && member.id.startsWith('inv_') && !expired;
                     const isLinkCopied = copiedActionKey === `link:${member.id}`;
                     const isWaCopied = copiedActionKey === `wa:${member.id}`;
+                    const isEditingBrands = editingBrandMemberId === member.id;
                     return (
                       <div
                         key={member.id}
-                        className="p-3 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl flex flex-wrap items-center justify-between gap-3"
+                        className="p-3 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl space-y-2.5"
                       >
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-bold text-[#162A47] truncate">
-                              {member.memberName || member.memberEmail}
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold ${
-                                member.status === 'active'
-                                  ? 'bg-[#EEF7F4] text-[#1A7A62] border border-[#1A7A62]/30'
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-bold text-[#162A47] truncate">
+                                {member.memberName || member.memberEmail}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold ${
+                                  member.status === 'active'
+                                    ? 'bg-[#EEF7F4] text-[#1A7A62] border border-[#1A7A62]/30'
+                                    : expired
+                                      ? 'bg-[#FEF2F0] text-[#DF5B42] border border-[#DF5B42]/30'
+                                      : 'bg-[#FFF7ED] text-[#C65F0E] border border-[#E87D1E]/30'
+                                }`}
+                              >
+                                {member.status === 'active'
+                                  ? 'Aktif Terhubung'
                                   : expired
-                                    ? 'bg-[#FEF2F0] text-[#DF5B42] border border-[#DF5B42]/30'
-                                    : 'bg-[#FFF7ED] text-[#C65F0E] border border-[#E87D1E]/30'
+                                    ? 'Link Kedaluwarsa'
+                                    : 'Menunggu Gabung'}
+                              </span>
+                            </div>
+                            <div className="text-[11px] font-mono text-[#64748B] truncate mt-0.5">
+                              {member.memberEmail}
+                              {member.status === 'active' && (
+                                <span className="ml-2 text-[#1A7A62]">
+                                  · Mengikuti paket Pemilik
+                                </span>
+                              )}
+                              {member.status === 'pending' && member.strictEmailMatch && (
+                                <span className="ml-2 text-[#1A7A62]">· Email Terkunci</span>
+                              )}
+                              {member.status === 'pending' && member.expiresAt && (
+                                <span className={`ml-2 ${expired ? 'text-[#DF5B42]' : 'text-[#9A3412]'}`}>
+                                  · {expired ? 'Link kedaluwarsa' : 'Aktif s/d'}{' '}
+                                  {new Date(member.expiresAt).toLocaleDateString('id-ID')}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5 text-[11px] text-[#475569] mt-1">
+                              <Briefcase className="w-3 h-3 text-[#1A7A62] shrink-0" />
+                              <span className="truncate">
+                                <strong className="text-[#162A47]">Akses Brand:</strong>{' '}
+                                {summarizeMemberBrandAccess(member)}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <select
+                              aria-label={`Ubah peran ${member.memberEmail}`}
+                              disabled={Boolean(busyId)}
+                              value={member.role}
+                              onChange={async (e) => {
+                                const nextRole = e.target.value as TeamRole;
+                                setBusyId(member.id);
+                                setError(null);
+                                try {
+                                  await onUpdateMemberRole(member, nextRole);
+                                } catch (err) {
+                                  setError(
+                                    err instanceof Error ? err.message : 'Gagal memperbarui peran.'
+                                  );
+                                } finally {
+                                  setBusyId(null);
+                                }
+                              }}
+                              className="h-8 px-2 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg"
+                            >
+                              <option value="editor">Asisten / Editor</option>
+                              <option value="viewer">Viewer (Baca Saja)</option>
+                            </select>
+
+                            {onUpdateMemberBrandAccess && ownerBrands.length > 0 && (
+                              <button
+                                type="button"
+                                disabled={Boolean(busyId)}
+                                onClick={() => openMemberBrandEditor(member)}
+                                className={`inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold rounded-lg border transition-colors disabled:opacity-60 ${
+                                  isEditingBrands
+                                    ? 'bg-[#162A47] text-white border-[#162A47]'
+                                    : member.brandAccessScope === 'selected'
+                                      ? 'bg-[#EEF7F4] text-[#1A7A62] border-[#1A7A62]/35 hover:bg-[#DCF0E9]'
+                                      : 'bg-white text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
+                                }`}
+                              >
+                                <SlidersHorizontal className="w-3.5 h-3.5" />
+                                <span>Atur Brand</span>
+                              </button>
+                            )}
+
+                            {(member.status === 'active' || hasValidInviteLink) && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(busyId)}
+                                  onClick={() => void handleCopyDirectLink(member)}
+                                  title={
+                                    member.status === 'active'
+                                      ? 'Salin link akses langsung ke workspace (tanpa memutus akses aktif)'
+                                      : 'Salin URL undangan 1-klik'
+                                  }
+                                  className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg disabled:opacity-60"
+                                >
+                                  {isLinkCopied ? (
+                                    <Check className="w-3.5 h-3.5 text-[#1A7A62]" />
+                                  ) : (
+                                    <Link2 className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>{isLinkCopied ? 'Link Disalin' : 'Salin Link'}</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  disabled={Boolean(busyId)}
+                                  onClick={() => void handleCopyWhatsAppInvite(member)}
+                                  title="Salin pesan panduan lengkap + link siap kirim ke WhatsApp"
+                                  className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#1A7A62] bg-[#EEF7F4] hover:bg-[#DCF0E9] border border-[#1A7A62]/25 rounded-lg disabled:opacity-60"
+                                >
+                                  {isWaCopied ? (
+                                    <Check className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Copy className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>{isWaCopied ? 'WA Disalin' : 'Pesan WA'}</span>
+                                </button>
+                              </>
+                            )}
+
+                            <button
+                              type="button"
+                              disabled={Boolean(busyId)}
+                              onClick={() => void handleResendInviteClick(member)}
+                              title={
+                                member.status === 'active'
+                                  ? 'Reset & buat link undangan 1-klik baru (link aktif 30 hari) lalu langsung salin'
+                                  : 'Buat link undangan 1-klik baru (link aktif 30 hari) lalu langsung salin'
+                              }
+                              className={`inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold rounded-lg disabled:opacity-60 ${
+                                member.status === 'pending' && !hasValidInviteLink
+                                  ? 'text-white bg-[#E87D1E] hover:bg-[#D26D14]'
+                                  : 'text-[#9A3412] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/30'
                               }`}
                             >
-                              {member.status === 'active'
-                                ? 'Aktif Terhubung'
-                                : expired
-                                  ? 'Link Kedaluwarsa'
-                                  : 'Menunggu Gabung'}
-                            </span>
-                          </div>
-                          <div className="text-[11px] font-mono text-[#64748B] truncate mt-0.5">
-                            {member.memberEmail}
-                            {member.status === 'active' && (
-                              <span className="ml-2 text-[#1A7A62]">
-                                · Mengikuti paket Pemilik (tanpa batas tanggal)
+                              {isBusy ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <RefreshCw className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {member.status === 'active'
+                                  ? 'Undang Ulang'
+                                  : hasValidInviteLink
+                                    ? 'Link Baru'
+                                    : 'Buat Link Baru'}
                               </span>
-                            )}
-                            {member.status === 'pending' && member.strictEmailMatch && (
-                              <span className="ml-2 text-[#1A7A62]">· Email Terkunci</span>
-                            )}
-                            {member.status === 'pending' && member.expiresAt && (
-                              <span className={`ml-2 ${expired ? 'text-[#DF5B42]' : 'text-[#9A3412]'}`}>
-                                · {expired ? 'Link undangan kedaluwarsa' : 'Link undangan aktif s/d'}{' '}
-                                {new Date(member.expiresAt).toLocaleDateString('id-ID')}
-                              </span>
-                            )}
-                          </div>
-                        </div>
+                            </button>
 
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <select
-                            aria-label={`Ubah peran ${member.memberEmail}`}
-                            disabled={Boolean(busyId)}
-                            value={member.role}
-                            onChange={async (e) => {
-                              const nextRole = e.target.value as TeamRole;
-                              setBusyId(member.id);
-                              setError(null);
-                              try {
-                                await onUpdateMemberRole(member, nextRole);
-                              } catch (err) {
-                                setError(
-                                  err instanceof Error ? err.message : 'Gagal memperbarui peran.'
-                                );
-                              } finally {
-                                setBusyId(null);
-                              }
-                            }}
-                            className="h-8 px-2 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg"
-                          >
-                            <option value="editor">Asisten / Editor</option>
-                            <option value="viewer">Viewer (Baca Saja)</option>
-                          </select>
-
-                          {(member.status === 'active' || hasValidInviteLink) && (
-                            <>
-                              <button
-                                type="button"
-                                disabled={Boolean(busyId)}
-                                onClick={() => void handleCopyDirectLink(member)}
-                                title={
-                                  member.status === 'active'
-                                    ? 'Salin link akses langsung ke workspace (tanpa memutus akses aktif)'
-                                    : 'Salin URL undangan 1-klik'
+                            <button
+                              type="button"
+                              disabled={Boolean(busyId)}
+                              onClick={async () => {
+                                setBusyId(member.id);
+                                setError(null);
+                                try {
+                                  await onRevokeMember(member);
+                                } catch (err) {
+                                  setError(
+                                    err instanceof Error ? err.message : 'Gagal mencabut akses.'
+                                  );
+                                } finally {
+                                  setBusyId(null);
                                 }
-                                className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg disabled:opacity-60"
-                              >
-                                {isLinkCopied ? (
-                                  <Check className="w-3.5 h-3.5 text-[#1A7A62]" />
-                                ) : (
-                                  <Link2 className="w-3.5 h-3.5" />
-                                )}
-                                <span>{isLinkCopied ? 'Link Disalin' : 'Salin Link'}</span>
-                              </button>
+                              }}
+                              className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#DF5B42] bg-[#FEF2F0] hover:bg-[#FDE4DF] rounded-lg disabled:opacity-60"
+                            >
+                              {isBusy ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Trash2 className="w-3.5 h-3.5" />
+                              )}
+                              <span>Cabut Akses</span>
+                            </button>
+                          </div>
+                        </div>
 
+                        {/* Inline Real-Time Brand Assignment Drawer */}
+                        {isEditingBrands && onUpdateMemberBrandAccess && (
+                          <div className="p-3 bg-white border border-[#DDD4C7] rounded-xl space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-[#162A47]">
+                                Atur Brand Tugas untuk {member.memberName || member.memberEmail}
+                              </span>
+                              <div className="inline-flex rounded-lg border border-[#DDD4C7] bg-[#FAF6F0] p-0.5 text-[11px] font-semibold">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditBrandScope('all')}
+                                  className={`px-2.5 py-1 rounded-md transition-colors ${
+                                    editBrandScope === 'all'
+                                      ? 'bg-[#162A47] text-white'
+                                      : 'text-[#475569] hover:text-[#162A47]'
+                                  }`}
+                                >
+                                  Semua Brand
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditBrandScope('selected')}
+                                  className={`px-2.5 py-1 rounded-md transition-colors ${
+                                    editBrandScope === 'selected'
+                                      ? 'bg-[#1A7A62] text-white'
+                                      : 'text-[#475569] hover:text-[#162A47]'
+                                  }`}
+                                >
+                                  Brand Tertentu Saja
+                                </button>
+                              </div>
+                            </div>
+
+                            {editBrandScope === 'selected' ? (
+                              <div className="space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#475569]">
+                                  <span className="tabular-nums">
+                                    Dipilih:{' '}
+                                    <strong className="text-[#162A47]">
+                                      {editAllowedBrandIds.length}
+                                    </strong>{' '}
+                                    dari {ownerBrands.length} brand
+                                  </span>
+                                  <div className="flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setEditAllowedBrandIds(ownerBrands.map((b) => b.id))
+                                      }
+                                      className="font-semibold text-[#1A7A62] hover:underline"
+                                    >
+                                      Pilih Semua
+                                    </button>
+                                    <span className="text-[#CBD5E1]">·</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditAllowedBrandIds([])}
+                                      className="font-semibold text-[#64748B] hover:text-[#162A47] hover:underline"
+                                    >
+                                      Kosongkan
+                                    </button>
+                                  </div>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto pr-1">
+                                  {ownerBrands.map((brand) => {
+                                    const checked = editAllowedBrandIds.includes(brand.id);
+                                    return (
+                                      <label
+                                        key={brand.id}
+                                        className={`flex items-start gap-2 p-2 rounded-lg border text-xs cursor-pointer transition-colors ${
+                                          checked
+                                            ? 'bg-[#EEF7F4] border-[#1A7A62]/45 text-[#162A47]'
+                                            : 'bg-[#FAF6F0] border-[#E6DFD5] text-[#475569] hover:border-[#CBD5E1]'
+                                        }`}
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={checked}
+                                          onChange={() =>
+                                            setEditAllowedBrandIds((prev) =>
+                                              toggleBrandIdInList(prev, brand.id)
+                                            )
+                                          }
+                                          className="mt-0.5 w-3.5 h-3.5 accent-[#1A7A62] rounded shrink-0"
+                                        />
+                                        <span className="min-w-0 leading-tight">
+                                          <span className="block font-semibold text-[#162A47] truncate">
+                                            {brand.brandName}
+                                          </span>
+                                          {brand.industryNiche && (
+                                            <span className="block text-[10px] text-[#64748B] truncate mt-0.5">
+                                              {brand.industryNiche}
+                                            </span>
+                                          )}
+                                        </span>
+                                      </label>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            ) : (
+                              <p className="text-[11px] text-[#64748B]">
+                                Anggota ini dapat mengakses seluruh Brand Brain Anda ({ownerBrands.length} brand) serta brand baru di masa depan.
+                              </p>
+                            )}
+
+                            <div className="flex flex-wrap items-center justify-end gap-2 pt-1.5 border-t border-[#F0EAE1]">
                               <button
                                 type="button"
-                                disabled={Boolean(busyId)}
-                                onClick={() => void handleCopyWhatsAppInvite(member)}
-                                title="Salin pesan panduan lengkap + link siap kirim ke WhatsApp"
-                                className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#1A7A62] bg-[#EEF7F4] hover:bg-[#DCF0E9] border border-[#1A7A62]/25 rounded-lg disabled:opacity-60"
+                                disabled={isBusy}
+                                onClick={() => setEditingBrandMemberId(null)}
+                                className="h-8 px-3 text-xs font-semibold text-[#475569] bg-[#FAF6F0] hover:bg-[#EFE8DD] rounded-lg"
                               >
-                                {isWaCopied ? (
-                                  <Check className="w-3.5 h-3.5" />
-                                ) : (
-                                  <Copy className="w-3.5 h-3.5" />
-                                )}
-                                <span>{isWaCopied ? 'WA Disalin' : 'Pesan WA'}</span>
+                                Batal
                               </button>
-                            </>
-                          )}
-
-                          <button
-                            type="button"
-                            disabled={Boolean(busyId)}
-                            onClick={() => void handleResendInviteClick(member)}
-                            title={
-                              member.status === 'active'
-                                ? 'Reset & buat link undangan 1-klik baru (link aktif 30 hari) lalu langsung salin'
-                                : 'Buat link undangan 1-klik baru (link aktif 30 hari) lalu langsung salin'
-                            }
-                            className={`inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold rounded-lg disabled:opacity-60 ${
-                              member.status === 'pending' && !hasValidInviteLink
-                                ? 'text-white bg-[#E87D1E] hover:bg-[#D26D14]'
-                                : 'text-[#9A3412] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/30'
-                            }`}
-                          >
-                            {isBusy ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <RefreshCw className="w-3.5 h-3.5" />
-                            )}
-                            <span>
-                              {member.status === 'active'
-                                ? 'Undang Ulang'
-                                : hasValidInviteLink
-                                  ? 'Link Baru'
-                                  : 'Buat Link Baru'}
-                            </span>
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={Boolean(busyId)}
-                            onClick={async () => {
-                              setBusyId(member.id);
-                              setError(null);
-                              try {
-                                await onRevokeMember(member);
-                              } catch (err) {
-                                setError(
-                                  err instanceof Error ? err.message : 'Gagal mencabut akses.'
-                                );
-                              } finally {
-                                setBusyId(null);
-                              }
-                            }}
-                            className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#DF5B42] bg-[#FEF2F0] hover:bg-[#FDE4DF] rounded-lg disabled:opacity-60"
-                          >
-                            {isBusy ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <Trash2 className="w-3.5 h-3.5" />
-                            )}
-                            <span>Cabut Akses</span>
-                          </button>
-                        </div>
+                              <button
+                                type="button"
+                                disabled={
+                                  isBusy ||
+                                  (editBrandScope === 'selected' && editAllowedBrandIds.length === 0)
+                                }
+                                onClick={async () => {
+                                  setBusyId(member.id);
+                                  setError(null);
+                                  try {
+                                    await onUpdateMemberBrandAccess(
+                                      member,
+                                      editBrandScope,
+                                      editBrandScope === 'selected' ? editAllowedBrandIds : []
+                                    );
+                                    setEditingBrandMemberId(null);
+                                  } catch (err) {
+                                    setError(
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Gagal menyimpan pengaturan akses brand.'
+                                    );
+                                  } finally {
+                                    setBusyId(null);
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1.5 h-8 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-50"
+                              >
+                                {isBusy ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Check className="w-3.5 h-3.5" />
+                                )}
+                                <span>Simpan Akses Brand</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     );
                   })}

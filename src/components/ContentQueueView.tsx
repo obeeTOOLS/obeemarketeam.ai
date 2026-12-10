@@ -105,6 +105,7 @@ import { YoutubeToContentModal } from './YoutubeToContentModal';
 interface ContentQueueViewProps {
   brands: BrandBrain[];
   activeBrand: BrandBrain;
+  allowedBrandNames?: string[];
   onSelectBrand: (id: string) => void;
   onSaveBrand?: (brand: BrandBrain) => void;
   campaigns: CampaignKit[];
@@ -388,6 +389,7 @@ function QueueRowCoverThumb({
 export function ContentQueueView({
   brands,
   activeBrand,
+  allowedBrandNames,
   onSelectBrand,
   onSaveBrand,
   campaigns,
@@ -2958,6 +2960,7 @@ export function ContentQueueView({
             {/* Visual Studio & Public imageUrl Attachment (Also acts as Cover Reels 9:16) */}
             <QueueVisualStudio
               activeBrand={selectedItemBrand}
+              allowedBrandNames={allowedBrandNames}
               item={selectedItem}
               cloudWorkspaceId={cloudWorkspaceId}
               onSyncVisualDraft={

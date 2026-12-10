@@ -1,6 +1,6 @@
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { AlertTriangle, Download, Loader2, Lock } from 'lucide-react';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { AlertTriangle, Briefcase, Download, Loader2, Lock } from 'lucide-react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { TopNav, type CloudSyncStatus, type WorkspaceTab } from './components/TopNav';
 import { useAutoPublishScheduler } from './hooks/useAutoPublishScheduler';
@@ -135,7 +135,9 @@ import {
   saveWorkspaceDisplayName,
   subscribeIncomingTeamMemberships,
   subscribeOwnedTeamMemberships,
+  updateTeamMemberBrandAccess,
   updateTeamMemberRole,
+  type BrandAccessScope,
   type TeamRole,
   type WorkspaceMembership,
   type WorkspaceRole,
@@ -470,7 +472,84 @@ export default function App() {
     webhookLogs,
   };
 
-  const activeBrand = brands.find((b) => b.id === activeBrandId) ?? brands[0];
+  // Per-brand isolation for assistants assigned to specific Brand Brains
+  const isBrandRestrictedAssistant = Boolean(
+    !isOwnWorkspace &&
+      activeSharedMembership &&
+      activeSharedMembership.brandAccessScope === 'selected'
+  );
+  const allowedBrandIdSet = useMemo(() => {
+    if (!isBrandRestrictedAssistant || !activeSharedMembership) return null;
+    return new Set(activeSharedMembership.allowedBrandIds ?? []);
+  }, [isBrandRestrictedAssistant, activeSharedMembership]);
+
+  const visibleBrands = useMemo(() => {
+    if (!allowedBrandIdSet) return brands;
+    return brands.filter((b) => allowedBrandIdSet.has(b.id));
+  }, [brands, allowedBrandIdSet]);
+
+  const allowedBrandNames = useMemo(() => {
+    if (!allowedBrandIdSet) return undefined;
+    return visibleBrands.map((b) => b.brandName);
+  }, [allowedBrandIdSet, visibleBrands]);
+
+  const allowedBrandNameLowerSet = useMemo(() => {
+    if (!allowedBrandIdSet) return null;
+    return new Set(visibleBrands.map((b) => b.brandName.trim().toLowerCase()));
+  }, [allowedBrandIdSet, visibleBrands]);
+
+  const visibleQueueItems = useMemo(() => {
+    if (!allowedBrandNameLowerSet) return queueItems;
+    return queueItems.filter((item) =>
+      allowedBrandNameLowerSet.has(item.brandName.trim().toLowerCase())
+    );
+  }, [queueItems, allowedBrandNameLowerSet]);
+
+  const visibleCampaigns = useMemo(() => {
+    if (!allowedBrandIdSet || !allowedBrandNameLowerSet) return campaigns;
+    return campaigns.filter(
+      (c) =>
+        allowedBrandIdSet.has(c.brandId) ||
+        allowedBrandNameLowerSet.has(c.brandName.trim().toLowerCase())
+    );
+  }, [campaigns, allowedBrandIdSet, allowedBrandNameLowerSet]);
+
+  const visibleCalendarsByBrand = useMemo(() => {
+    if (!allowedBrandIdSet) return calendarsByBrand;
+    const scoped: Record<string, ContentCalendarOutput> = {};
+    for (const [bId, cal] of Object.entries(calendarsByBrand)) {
+      if (allowedBrandIdSet.has(bId)) {
+        scoped[bId] = cal;
+      }
+    }
+    return scoped;
+  }, [calendarsByBrand, allowedBrandIdSet]);
+
+  const visiblePerformanceReports = useMemo(() => {
+    if (!allowedBrandIdSet || !allowedBrandNameLowerSet) return performanceReports;
+    return performanceReports.filter(
+      (r) =>
+        allowedBrandIdSet.has(r.brandId) ||
+        allowedBrandNameLowerSet.has(r.brandName.trim().toLowerCase())
+    );
+  }, [performanceReports, allowedBrandIdSet, allowedBrandNameLowerSet]);
+
+  const isAssistantWithoutAssignedBrands = Boolean(
+    isBrandRestrictedAssistant &&
+      visibleBrands.length === 0 &&
+      (cloudStatus === 'synced' || (activeSharedMembership?.allowedBrandIds?.length ?? 0) === 0)
+  );
+
+  const activeBrand =
+    visibleBrands.find((b) => b.id === activeBrandId) ?? visibleBrands[0] ?? brands[0];
+
+  // Auto-select the first allowed brand whenever a restricted assistant's current activeBrandId is outside their assigned scope
+  useEffect(() => {
+    if (!isBrandRestrictedAssistant || visibleBrands.length === 0) return;
+    if (!visibleBrands.some((b) => b.id === activeBrandId)) {
+      setActiveBrandId(visibleBrands[0].id);
+    }
+  }, [isBrandRestrictedAssistant, visibleBrands, activeBrandId]);
 
   // Mirror workspace collections to localStorage ONLY when viewing the user's own workspace
   useEffect(() => {
@@ -1351,6 +1430,9 @@ export default function App() {
   }
 
   function handleSelectBrand(id: string, showToast = false) {
+    if (allowedBrandIdSet && !allowedBrandIdSet.has(id)) {
+      return;
+    }
     setActiveBrandId(id);
     pendingCloudActiveBrandRef.current = id;
     const wsKey = effectiveWorkspaceId || 'local';
@@ -1359,7 +1441,7 @@ export default function App() {
       saveActiveBrandId(id);
     }
     if (showToast) {
-      const selected = brands.find((b) => b.id === id);
+      const selected = visibleBrands.find((b) => b.id === id);
       if (selected) {
         notify(`Konteks aktif beralih ke Brand Brain "${selected.brandName}".`);
       }
@@ -2288,6 +2370,8 @@ export default function App() {
     memberEmail: string;
     memberName: string;
     role: TeamRole;
+    brandAccessScope?: BrandAccessScope;
+    allowedBrandIds?: string[];
     strictEmailMatch?: boolean;
   }) {
     if (!cloudUser || !cloudIdentity.isVerified || !cloudIdentity.email || isPureTeamAssistant) return;
@@ -2314,11 +2398,17 @@ export default function App() {
       memberEmail: params.memberEmail,
       memberName: params.memberName,
       role: params.role,
+      brandAccessScope: params.brandAccessScope ?? 'all',
+      allowedBrandIds: params.allowedBrandIds ?? [],
       strictEmailMatch: params.strictEmailMatch === true,
       existingMembers: ownedMembers,
     });
+    const scopeSummary =
+      created.brandAccessScope === 'selected'
+        ? ` (${created.allowedBrandIds.length} Brand dipilih)`
+        : ' (Semua Brand)';
     notify(
-      `Undangan dibuat untuk ${params.memberEmail.toLowerCase()} (link aktif 30 hari)! Klik "Salin Link" atau "Pesan WA" di daftar anggota.`
+      `Undangan dibuat untuk ${params.memberEmail.toLowerCase()}${scopeSummary}! Klik "Salin Link" atau "Pesan WA" di daftar anggota.`
     );
     return created;
   }
@@ -2340,6 +2430,8 @@ export default function App() {
       memberEmail: membership.memberEmail,
       memberName: membership.memberName,
       role: membership.role,
+      brandAccessScope: membership.brandAccessScope ?? 'all',
+      allowedBrandIds: membership.allowedBrandIds ?? [],
       // Re-issued link uses flexible 1-click token so assistants are never blocked by secondary Gmail/JWT quirks
       strictEmailMatch: false,
       existingMembers: ownedMembers.filter((m) => m.id !== membership.id),
@@ -2357,6 +2449,25 @@ export default function App() {
       `Peran ${membership.memberName || membership.memberEmail} diperbarui menjadi ${
         newRole === 'editor' ? 'Asisten / Editor' : 'Viewer (Baca Saja)'
       }.`
+    );
+  }
+
+  async function handleUpdateTeamMemberBrandAccess(
+    membership: WorkspaceMembership,
+    brandAccessScope: BrandAccessScope,
+    allowedBrandIds: string[]
+  ) {
+    if (!cloudUser || !cloudIdentity.isVerified || isPureTeamAssistant) return;
+    await updateTeamMemberBrandAccess(
+      cloudUser.uid,
+      membership,
+      brandAccessScope,
+      allowedBrandIds
+    );
+    notify(
+      brandAccessScope === 'selected'
+        ? `Akses brand ${membership.memberName || membership.memberEmail} diperbarui (${allowedBrandIds.length} Brand dipilih). Perubahan langsung berlaku.`
+        : `Akses brand ${membership.memberName || membership.memberEmail} diubah menjadi Semua Brand.`
     );
   }
 
@@ -2658,10 +2769,10 @@ export default function App() {
       <TopNav
         activeTab={activeTab}
         onSelectTab={setActiveTab}
-        brands={brands}
+        brands={visibleBrands}
         activeBrand={activeBrand}
         onSelectBrand={(id) => handleSelectBrand(id, true)}
-        queueCount={queueItems.length}
+        queueCount={visibleQueueItems.length}
         mobileOpen={mobileMenuOpen}
         onOpenMobile={() => setMobileMenuOpen(true)}
         onCloseMobile={() => setMobileMenuOpen(false)}
@@ -2675,9 +2786,9 @@ export default function App() {
           unauthorizedDomainHost: cloudDomainIssue?.hostname ?? null,
           unauthorizedDomainUrl: cloudDomainIssue?.consoleUrl ?? null,
           syncCounts: {
-            brands: brands.length,
-            campaigns: campaigns.length,
-            queue: queueItems.length,
+            brands: visibleBrands.length,
+            campaigns: visibleCampaigns.length,
+            queue: visibleQueueItems.length,
           },
           popupHelpNeeded,
           isBusy: isCloudBusy,
@@ -2833,6 +2944,17 @@ export default function App() {
                     ? 'Asisten / Editor (khusus di workspace ini)'
                     : 'Viewer / Klien (Mode Baca + Review & Persetujuan Konten)'}
                 </strong>
+                {isBrandRestrictedAssistant && (
+                  <>
+                    {' · '}
+                    <span>
+                      Fokus Brand:{' '}
+                      <strong>
+                        {visibleBrands.length} Brand ditugaskan
+                      </strong>
+                    </span>
+                  </>
+                )}
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -2956,13 +3078,50 @@ export default function App() {
               </div>
             </div>
           </section>
+        ) : isAssistantWithoutAssignedBrands ? (
+          <section className="max-w-xl mx-auto mt-8 bg-white border border-[#E6DFD5] rounded-2xl overflow-hidden shadow-[0_2px_12px_rgba(22,42,71,0.06)]">
+            <div className="bg-[#162A47] px-6 py-5 text-white flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-white/10 text-[#5EEAD4] flex items-center justify-center shrink-0">
+                <Briefcase className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-[11px] font-mono text-[#5EEAD4]">
+                  Akses Brand Khusus · {activeSharedMembership?.workspaceName}
+                </div>
+                <h1 className="text-base sm:text-lg font-bold mt-0.5">
+                  Belum Ada Brand Brain yang Ditugaskan
+                </h1>
+              </div>
+            </div>
+            <div className="p-6 space-y-4">
+              <p className="text-xs sm:text-sm text-[#475569] leading-relaxed">
+                Pemilik workspace (<strong>{activeSharedMembership?.ownerName}</strong>) membatasi
+                akses Anda ke Brand Brain tertentu, dan saat ini belum ada brand aktif yang dipilih
+                untuk tugas Anda.
+              </p>
+              <p className="text-xs text-[#64748B] leading-relaxed">
+                Silakan hubungi pemilik workspace untuk mencentang Brand Brain tugas Anda di menu{' '}
+                <strong>Mode Tim → Atur Brand</strong>. Begitu dipilih, semua jadwal, konten, dan
+                aset brand tersebut akan langsung muncul di sini.
+              </p>
+              <div className="pt-2 border-t border-[#F0EAE1] flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTeamModalOpen(true)}
+                  className="h-9 px-4 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg"
+                >
+                  Lihat Info Workspace Tim
+                </button>
+              </div>
+            </div>
+          </section>
         ) : (
           <Suspense fallback={<WorkspaceTabFallback />}>
         {activeTab === 'campaign' && (
           <CampaignStudioView
             activeBrand={activeBrand}
-            campaigns={campaigns}
-            performanceReports={performanceReports}
+            campaigns={visibleCampaigns}
+            performanceReports={visiblePerformanceReports}
             activeCampaignId={activeCampaignId}
             onSelectCampaign={setActiveCampaignId}
             onUpsertCampaign={handleUpsertCampaign}
@@ -2973,38 +3132,38 @@ export default function App() {
 
         {activeTab === 'brand' && (
           <BrandBrainView
-            brands={brands}
+            brands={visibleBrands}
             activeBrand={activeBrand}
             workspaceRole={effectiveWorkspaceRole}
             workspaceCounts={{
-              campaigns: campaigns.length,
-              queue: queueItems.length,
+              campaigns: visibleCampaigns.length,
+              queue: visibleQueueItems.length,
             }}
             marketeamStarterReady={{
-              hasBrand: brands.some((b) => b.id === MARKETEAM_BRAND_ID),
+              hasBrand: visibleBrands.some((b) => b.id === MARKETEAM_BRAND_ID),
               missingCarouselCount: MARKETEAM_STARTER_QUEUE_IDS.filter(
-                (id) => !queueItems.some((q) => q.id === id)
+                (id) => !visibleQueueItems.some((q) => q.id === id)
               ).length,
               needsEcosystemUpgrade: needsMarketeamEcosystemUpgrade(
-                brands.find((b) => b.id === MARKETEAM_BRAND_ID)
+                visibleBrands.find((b) => b.id === MARKETEAM_BRAND_ID)
               ),
             }}
             onInstallMarketeamStarterKit={handleInstallMarketeamStarterKit}
             feedKreatifStarterReady={{
-              hasBrand: brands.some((b) => b.id === FEEDKREATIF_BRAND_ID),
+              hasBrand: visibleBrands.some((b) => b.id === FEEDKREATIF_BRAND_ID),
               missingCarouselCount: FEEDKREATIF_STARTER_QUEUE_IDS.filter(
-                (id) => !queueItems.some((q) => q.id === id)
+                (id) => !visibleQueueItems.some((q) => q.id === id)
               ).length,
             }}
             onInstallFeedKreatifStarterKit={handleInstallFeedKreatifStarterKit}
             obeeAcademyStarterReady={{
-              hasBrand: brands.some((b) => b.id === OBEE_ACADEMY_BRAND_ID),
+              hasBrand: visibleBrands.some((b) => b.id === OBEE_ACADEMY_BRAND_ID),
               missingCarouselCount: [
                 ...OBEE_ACADEMY_STARTER_QUEUE_IDS,
                 ...OBEE_ACADEMY_REBRAND_QUEUE_IDS,
-              ].filter((id) => !queueItems.some((q) => q.id === id)).length,
+              ].filter((id) => !visibleQueueItems.some((q) => q.id === id)).length,
               needsVisualUpgrade: needsObeeAcademyVisualUpgrade(
-                brands.find((b) => b.id === OBEE_ACADEMY_BRAND_ID)
+                visibleBrands.find((b) => b.id === OBEE_ACADEMY_BRAND_ID)
               ),
             }}
             onInstallObeeAcademyStarterKit={handleInstallObeeAcademyStarterKit}
@@ -3021,8 +3180,8 @@ export default function App() {
         {activeTab === 'seo' && (
           <SeoStudioView
             activeBrand={activeBrand}
-            campaigns={campaigns}
-            queueItems={queueItems}
+            campaigns={visibleCampaigns}
+            queueItems={visibleQueueItems}
             initialQueueItemId={pendingSeoQueueItemId}
             onConsumeInitialQueueItem={() => setPendingSeoQueueItemId(null)}
             onAddQueueItems={handleAddQueueItems}
@@ -3032,10 +3191,10 @@ export default function App() {
 
         {activeTab === 'analyst' && (
           <AnalystView
-            brands={brands}
+            brands={visibleBrands}
             activeBrand={activeBrand}
-            queueItems={queueItems}
-            performanceReports={performanceReports}
+            queueItems={visibleQueueItems}
+            performanceReports={visiblePerformanceReports}
             workspaceName={activeSharedMembership?.workspaceName || ownWorkspaceName}
             canEdit={effectiveWorkspaceRole !== 'viewer'}
             onSavePerformanceReport={handleSavePerformanceReport}
@@ -3047,12 +3206,13 @@ export default function App() {
 
         {activeTab === 'queue' && (
           <ContentQueueView
-            brands={brands}
+            brands={visibleBrands}
             activeBrand={activeBrand}
+            allowedBrandNames={allowedBrandNames}
             onSelectBrand={(id) => handleSelectBrand(id, false)}
             onSaveBrand={handleSaveBrand}
-            campaigns={campaigns}
-            items={queueItems}
+            campaigns={visibleCampaigns}
+            items={visibleQueueItems}
             workspaceRole={effectiveWorkspaceRole}
             reviewerLabel={cloudIdentity.displayName || cloudIdentity.email || 'Tim / Klien'}
             onUpdateItem={handleUpdateQueueItem}
@@ -3063,7 +3223,7 @@ export default function App() {
             onBulkDeleteItems={handleBulkDeleteQueueItems}
             onSubmitItemReview={handleSubmitQueueItemReview}
             onSendToSeoStudio={handleOpenQueueItemInSeo}
-            calendarsByBrand={calendarsByBrand}
+            calendarsByBrand={visibleCalendarsByBrand}
             onSaveCalendar={handleSaveCalendar}
             webhookProfiles={webhookProfiles}
             onChangeWebhookProfiles={handleChangeWebhookProfiles}
@@ -3108,6 +3268,11 @@ export default function App() {
             activeWorkspaceId={effectiveWorkspaceId || cloudUser.uid}
             activeWorkspaceRole={activeWorkspaceRole}
             isPureTeamAssistant={isPureTeamAssistant}
+            ownerBrands={(isOwnWorkspace ? brands : loadBrands()).map((b) => ({
+              id: b.id,
+              brandName: b.brandName,
+              industryNiche: b.industryNiche,
+            }))}
             ownedMembers={ownedMembers}
             incomingMemberships={mergedIncomingMemberships}
             initialError={inviteResolveError}
@@ -3117,6 +3282,7 @@ export default function App() {
             onInviteMember={handleInviteTeamMember}
             onResendInvite={handleResendTeamInvite}
             onUpdateMemberRole={handleUpdateTeamMemberRole}
+            onUpdateMemberBrandAccess={handleUpdateTeamMemberBrandAccess}
             onRevokeMember={handleRevokeTeamMember}
             onAcceptInvite={handleAcceptWorkspaceInvite}
             onJoinByInviteCode={handleJoinByInviteInput}

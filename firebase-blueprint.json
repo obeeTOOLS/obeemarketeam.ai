@@ -534,6 +534,15 @@
           "type": "string",
           "enum": ["pending", "active", "revoked"]
         },
+        "brandAccessScope": {
+          "type": "string",
+          "enum": ["all", "selected"],
+          "description": "Whether this team member can access all Brand Brains in the workspace or only selected allowedBrandIds."
+        },
+        "allowedBrandIds": {
+          "type": "array",
+          "description": "Bounded list (max 60) of Brand Brain IDs assigned to this team member when brandAccessScope is 'selected'."
+        },
         "strictEmailMatch": {
           "type": "boolean",
           "description": "When true, only the verified Google account matching memberEmail can inspect and accept this invitation."
@@ -608,6 +617,15 @@
         "role": {
           "type": "string",
           "enum": ["editor", "viewer"]
+        },
+        "brandAccessScope": {
+          "type": "string",
+          "enum": ["all", "selected"],
+          "description": "Whether this active member can access all Brand Brains in the workspace or only selected allowedBrandIds."
+        },
+        "allowedBrandIds": {
+          "type": "array",
+          "description": "Bounded list (max 60) of Brand Brain IDs assigned to this active member when brandAccessScope is 'selected'."
         },
         "createdAt": {
           "type": "string",

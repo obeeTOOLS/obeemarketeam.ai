@@ -18,6 +18,7 @@ import { db, handleFirestoreError, OperationType } from './firebase';
 
 export type TeamRole = 'editor' | 'viewer';
 export type WorkspaceRole = 'owner' | TeamRole;
+export type BrandAccessScope = 'all' | 'selected';
 
 export interface WorkspaceMembership {
   id: string;
@@ -30,10 +31,28 @@ export interface WorkspaceMembership {
   memberName: string;
   role: TeamRole;
   status: 'pending' | 'active' | 'revoked';
+  brandAccessScope: BrandAccessScope;
+  allowedBrandIds: string[];
   strictEmailMatch?: boolean;
   expiresAt?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+const VALID_BRAND_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
+
+export function sanitizeAllowedBrandIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const unique = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (trimmed && VALID_BRAND_ID_REGEX.test(trimmed)) {
+      unique.add(trimmed);
+      if (unique.size >= 60) break;
+    }
+  }
+  return Array.from(unique);
 }
 
 // 30 days invite link validity (minus 1 hour buffer so server-side <= 30d rule never rejects due to clock skew)
@@ -96,6 +115,9 @@ function mapMembershipDoc(id: string, d: Record<string, unknown>): WorkspaceMemb
   if (d.createdAt instanceof Timestamp) {
     membershipCreatedAtCache.set(id, d.createdAt);
   }
+  const brandAccessScope: BrandAccessScope =
+    d.brandAccessScope === 'selected' ? 'selected' : 'all';
+  const allowedBrandIds = sanitizeAllowedBrandIds(d.allowedBrandIds);
   return {
     id: String(d.id || id),
     workspaceId: String(d.workspaceId || d.ownerId || ''),
@@ -108,6 +130,8 @@ function mapMembershipDoc(id: string, d: Record<string, unknown>): WorkspaceMemb
     role: d.role === 'viewer' ? 'viewer' : 'editor',
     status:
       d.status === 'active' || d.status === 'revoked' ? d.status : 'pending',
+    brandAccessScope,
+    allowedBrandIds,
     strictEmailMatch:
       typeof d.strictEmailMatch === 'boolean' ? d.strictEmailMatch : false,
     expiresAt: d.expiresAt ? tsToIso(d.expiresAt) : undefined,
@@ -328,6 +352,8 @@ export async function inviteTeamMember(params: {
   memberEmail: string;
   memberName?: string;
   role: TeamRole;
+  brandAccessScope?: BrandAccessScope;
+  allowedBrandIds?: string[];
   strictEmailMatch?: boolean;
   existingMembers?: WorkspaceMembership[];
 }): Promise<WorkspaceMembership> {
@@ -337,6 +363,16 @@ export async function inviteTeamMember(params: {
   }
   if (normalizedTarget === normalizeEmail(params.ownerEmail)) {
     throw new Error('Anda tidak perlu mengundang email pemilik workspace sendiri.');
+  }
+
+  const brandAccessScope: BrandAccessScope =
+    params.brandAccessScope === 'selected' ? 'selected' : 'all';
+  const allowedBrandIds =
+    brandAccessScope === 'selected' ? sanitizeAllowedBrandIds(params.allowedBrandIds) : [];
+  if (brandAccessScope === 'selected' && allowedBrandIds.length === 0) {
+    throw new Error(
+      'Pilih minimal 1 Brand Brain yang boleh diakses asisten, atau ubah cakupan ke "Semua Brand".'
+    );
   }
 
   const duplicate = (params.existingMembers ?? []).find(
@@ -378,6 +414,8 @@ export async function inviteTeamMember(params: {
     memberName: safeMemberName,
     role: (params.role === 'viewer' ? 'viewer' : 'editor') as TeamRole,
     status: 'pending' as const,
+    brandAccessScope,
+    allowedBrandIds,
     strictEmailMatch,
     expiresAt: Timestamp.fromDate(expiresAtDate),
     createdAt: serverTimestamp(),
@@ -408,6 +446,12 @@ export async function acceptWorkspaceInvite(
   const memberGateRef = doc(db, 'workspaces', membership.workspaceId, 'members', user.uid);
 
   let createdTs = membershipCreatedAtCache.get(membership.id);
+  let liveBrandAccessScope: BrandAccessScope =
+    membership.brandAccessScope === 'selected' ? 'selected' : 'all';
+  let liveAllowedBrandIds: string[] =
+    liveBrandAccessScope === 'selected'
+      ? sanitizeAllowedBrandIds(membership.allowedBrandIds)
+      : [];
   try {
     const snap = await getDoc(membershipRef);
     if (!snap.exists()) {
@@ -430,6 +474,11 @@ export async function acceptWorkspaceInvite(
       createdTs = raw.createdAt as Timestamp;
       membershipCreatedAtCache.set(membership.id, createdTs);
     }
+    liveBrandAccessScope = raw?.brandAccessScope === 'selected' ? 'selected' : 'all';
+    liveAllowedBrandIds =
+      liveBrandAccessScope === 'selected'
+        ? sanitizeAllowedBrandIds(raw?.allowedBrandIds)
+        : [];
   } catch (err) {
     if (err instanceof Error && !err.message.includes('permission-denied') && !err.message.includes('Missing or insufficient')) {
       throw err;
@@ -483,6 +532,8 @@ export async function acceptWorkspaceInvite(
       email: cleanEmail,
       displayName: cleanDisplayName,
       role: membership.role,
+      brandAccessScope: liveBrandAccessScope,
+      allowedBrandIds: liveAllowedBrandIds,
       updatedAt: serverTimestamp(),
     });
   } else {
@@ -494,6 +545,8 @@ export async function acceptWorkspaceInvite(
       email: cleanEmail,
       displayName: cleanDisplayName,
       role: membership.role,
+      brandAccessScope: liveBrandAccessScope,
+      allowedBrandIds: liveAllowedBrandIds,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -540,6 +593,47 @@ export async function updateTeamMemberRole(
     const memberGateRef = doc(db, 'workspaces', ownerUid, 'members', membership.memberUid);
     batch.update(memberGateRef, {
       role: newRole,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, membershipPath);
+  }
+}
+
+export async function updateTeamMemberBrandAccess(
+  ownerUid: string,
+  membership: WorkspaceMembership,
+  brandAccessScope: BrandAccessScope,
+  allowedBrandIds: string[]
+): Promise<void> {
+  const cleanScope: BrandAccessScope = brandAccessScope === 'selected' ? 'selected' : 'all';
+  const cleanBrandIds =
+    cleanScope === 'selected' ? sanitizeAllowedBrandIds(allowedBrandIds) : [];
+  if (cleanScope === 'selected' && cleanBrandIds.length === 0) {
+    throw new Error(
+      'Pilih minimal 1 Brand Brain untuk asisten ini, atau ubah cakupan ke "Semua Brand".'
+    );
+  }
+
+  const membershipPath = `workspaceMemberships/${membership.id}`;
+  const membershipRef = doc(db, 'workspaceMemberships', membership.id);
+
+  const batch = writeBatch(db);
+  batch.update(membershipRef, {
+    brandAccessScope: cleanScope,
+    allowedBrandIds: cleanBrandIds,
+    updatedAt: serverTimestamp(),
+  });
+
+  if (membership.status === 'active' && membership.memberUid) {
+    const memberGateRef = doc(db, 'workspaces', ownerUid, 'members', membership.memberUid);
+    batch.update(memberGateRef, {
+      brandAccessScope: cleanScope,
+      allowedBrandIds: cleanBrandIds,
       updatedAt: serverTimestamp(),
     });
   }

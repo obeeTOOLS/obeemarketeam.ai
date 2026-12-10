@@ -77,6 +77,7 @@ import {
 
 interface QueueVisualStudioProps {
   activeBrand: BrandBrain;
+  allowedBrandNames?: string[];
   item: ContentQueueItem;
   cloudWorkspaceId?: string | null;
   onSyncVisualDraft?: (draft: QueueVisualDraft) => void;
@@ -255,6 +256,7 @@ function buildBaselineCarouselSlides(
 
 export function QueueVisualStudio({
   activeBrand,
+  allowedBrandNames,
   item,
   cloudWorkspaceId,
   onSyncVisualDraft,
@@ -4259,6 +4261,7 @@ export function QueueVisualStudio({
       {vaultTarget && (
         <MediaVaultModal
           brandName={activeBrand.brandName}
+          allowedBrandNames={allowedBrandNames}
           cloudWorkspaceId={cloudWorkspaceId}
           onSyncDriveFolderId={onSyncDriveFolderId}
           targetLabel={

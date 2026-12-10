@@ -65,6 +65,24 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/workspaces/$(userId)/members/$(request.auth.uid)).data.role == 'editor';
     }
 
+    function isMemberBrandAllowed(userId, brandId) {
+      let m = get(/databases/$(database)/documents/workspaces/$(userId)/members/$(request.auth.uid)).data;
+      let ids = m.get('allowedBrandIds', []);
+      return m.get('brandAccessScope', 'all') != 'selected'
+        || (ids is list && brandId in ids);
+    }
+
+    function isValidBrandAccessFields(data) {
+      let scope = data.get('brandAccessScope', 'all');
+      let ids = data.get('allowedBrandIds', []);
+      return (!('brandAccessScope' in data) || scope in ['all', 'selected'])
+        && (!('allowedBrandIds' in data) || (
+          ids is list
+          && ids.size() <= 60
+          && (ids.size() == 0 || isValidId(ids[0]))
+        ));
+    }
+
     function isWorkspaceMember(userId) {
       return isVerifiedUser() && isValidId(userId) && isMemberDoc(userId);
     }
@@ -227,6 +245,8 @@ service cloud.firestore {
           'memberName',
           'role',
           'status',
+          'brandAccessScope',
+          'allowedBrandIds',
           'strictEmailMatch',
           'expiresAt',
           'createdAt',
@@ -244,6 +264,7 @@ service cloud.firestore {
         && data.memberName is string && data.memberName.size() <= 120
         && data.role in ['editor', 'viewer']
         && data.status in ['pending', 'active', 'revoked']
+        && isValidBrandAccessFields(data)
         && (!('strictEmailMatch' in data) || data.strictEmailMatch is bool)
         && (!('expiresAt' in data) || data.expiresAt is timestamp)
         && data.createdAt is timestamp
@@ -270,6 +291,8 @@ service cloud.firestore {
           'email',
           'displayName',
           'role',
+          'brandAccessScope',
+          'allowedBrandIds',
           'createdAt',
           'updatedAt'
         ])
@@ -283,6 +306,7 @@ service cloud.firestore {
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
         && data.displayName is string && data.displayName.size() <= 120
         && data.role in ['editor', 'viewer']
+        && isValidBrandAccessFields(data)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -1091,7 +1115,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action 1: Owner updates role, label, or revokes access
+          // Action 1: Owner updates role, brand scope, label, or revokes access
           (
             existing().ownerId == request.auth.uid
             && incoming().memberUid == existing().memberUid
@@ -1100,6 +1124,8 @@ service cloud.firestore {
               'memberName',
               'workspaceName',
               'status',
+              'brandAccessScope',
+              'allowedBrandIds',
               'updatedAt'
             ])
           ) ||
@@ -1211,6 +1237,8 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.status == 'pending'
           && isInviteNotExpired(get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data)
           && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.role == incoming().role
+          && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.get('brandAccessScope', 'all') == incoming().get('brandAccessScope', 'all')
+          && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.get('allowedBrandIds', []) == incoming().get('allowedBrandIds', [])
           && (
             (
               hasTokenEmail()
@@ -1240,7 +1268,13 @@ service cloud.firestore {
               isVerifiedOwner(userId)
               && incoming().membershipId == existing().membershipId
               && incoming().email == existing().email
-              && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'updatedAt'])
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'role',
+                'displayName',
+                'brandAccessScope',
+                'allowedBrandIds',
+                'updatedAt'
+              ])
             ) || (
               request.auth.uid == memberUid
               && memberUid != userId
@@ -1250,6 +1284,8 @@ service cloud.firestore {
               && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.status == 'pending'
               && isInviteNotExpired(get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data)
               && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.role == incoming().role
+              && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.get('brandAccessScope', 'all') == incoming().get('brandAccessScope', 'all')
+              && get(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.get('allowedBrandIds', []) == incoming().get('allowedBrandIds', [])
               && (
                 (
                   hasTokenEmail()
@@ -1266,7 +1302,15 @@ service cloud.firestore {
               )
               && getAfter(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.status == 'active'
               && getAfter(/databases/$(database)/documents/workspaceMemberships/$(incoming().membershipId)).data.memberUid == request.auth.uid
-              && incoming().diff(existing()).affectedKeys().hasOnly(['membershipId', 'email', 'displayName', 'role', 'updatedAt'])
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'membershipId',
+                'email',
+                'displayName',
+                'role',
+                'brandAccessScope',
+                'allowedBrandIds',
+                'updatedAt'
+              ])
             )
           );
         allow delete: if isVerifiedUser()
@@ -1276,7 +1320,10 @@ service cloud.firestore {
 
       // --- Subcollection: Brand Brains ---
       match /brands/{brandId} {
-        allow get: if canReadWorkspace(userId) && isValidId(brandId) && (resource == null || existing().ownerId == userId);
+        allow get: if canReadWorkspace(userId)
+          && isValidId(brandId)
+          && (resource == null || existing().ownerId == userId)
+          && (request.auth.uid == userId || isMemberBrandAllowed(userId, brandId));
         allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
         allow create: if isVerifiedOwner(userId)
           && hasActiveWorkspaceEntitlement(userId)
@@ -1324,9 +1371,10 @@ service cloud.firestore {
                 isSuperAdmin()
               )
             ) ||
-            // Tier 2: Editor can update Showcase Vault, Character Assets & Visual Identity notes
+            // Tier 2: Editor can update Showcase Vault, Character Assets & Visual Identity notes on assigned brands only
             (
               isEditorDoc(userId)
+              && isMemberBrandAllowed(userId, brandId)
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                 'showcaseProjects',
                 'characterAssets',
@@ -1431,12 +1479,15 @@ service cloud.firestore {
 
       // --- Subcollection: Multi-Agent Campaign Kits ---
       match /campaigns/{campaignId} {
-        allow get: if canReadWorkspace(userId) && isValidId(campaignId) && (resource == null || existing().ownerId == userId);
+        allow get: if canReadWorkspace(userId)
+          && isValidId(campaignId)
+          && (resource == null || (existing().ownerId == userId && (request.auth.uid == userId || isMemberBrandAllowed(userId, existing().brandId))));
         allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
         allow create: if canEditWorkspace(userId)
           && hasActiveWorkspaceEntitlement(userId)
           && isValidId(campaignId)
           && isValidCampaignKit(incoming(), userId, campaignId)
+          && (request.auth.uid == userId || isMemberBrandAllowed(userId, incoming().brandId))
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && workspaceExistsOrCreated(userId);
@@ -1444,6 +1495,10 @@ service cloud.firestore {
           && hasActiveWorkspaceEntitlement(userId)
           && isValidId(campaignId)
           && isValidCampaignKit(incoming(), userId, campaignId)
+          && (
+            request.auth.uid == userId
+            || (isMemberBrandAllowed(userId, existing().brandId) && isMemberBrandAllowed(userId, incoming().brandId))
+          )
           && incoming().ownerId == existing().ownerId
           && incoming().id == existing().id
           && incoming().createdAt == existing().createdAt
@@ -1472,12 +1527,16 @@ service cloud.firestore {
 
       // --- Subcollection: 30-Day AI Content Calendars ---
       match /calendars/{brandId} {
-        allow get: if canReadWorkspace(userId) && isValidId(brandId) && (resource == null || existing().ownerId == userId);
+        allow get: if canReadWorkspace(userId)
+          && isValidId(brandId)
+          && (resource == null || existing().ownerId == userId)
+          && (request.auth.uid == userId || isMemberBrandAllowed(userId, brandId));
         allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
         allow create: if canEditWorkspace(userId)
           && hasActiveWorkspaceEntitlement(userId)
           && isValidId(brandId)
           && isValidCalendar(incoming(), userId, brandId)
+          && (request.auth.uid == userId || isMemberBrandAllowed(userId, brandId))
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && workspaceExistsOrCreated(userId);
@@ -1485,6 +1544,7 @@ service cloud.firestore {
           && hasActiveWorkspaceEntitlement(userId)
           && isValidId(brandId)
           && isValidCalendar(incoming(), userId, brandId)
+          && (request.auth.uid == userId || isMemberBrandAllowed(userId, brandId))
           && incoming().ownerId == existing().ownerId
           && incoming().brandId == existing().brandId
           && incoming().createdAt == existing().createdAt
@@ -1506,12 +1566,15 @@ service cloud.firestore {
 
       // --- Subcollection: Post-Publish Lab & Paid Ads Performance Audit Reports ---
       match /performanceReports/{reportId} {
-        allow get: if canReadWorkspace(userId) && isValidId(reportId) && (resource == null || existing().ownerId == userId);
+        allow get: if canReadWorkspace(userId)
+          && isValidId(reportId)
+          && (resource == null || (existing().ownerId == userId && (request.auth.uid == userId || isMemberBrandAllowed(userId, existing().brandId))));
         allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
         allow create: if canEditWorkspace(userId)
           && hasActiveWorkspaceEntitlement(userId)
           && isValidId(reportId)
           && isValidPerformanceReport(incoming(), userId, reportId)
+          && (request.auth.uid == userId || isMemberBrandAllowed(userId, incoming().brandId))
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && workspaceExistsOrCreated(userId);
@@ -1519,6 +1582,10 @@ service cloud.firestore {
           && hasActiveWorkspaceEntitlement(userId)
           && isValidId(reportId)
           && isValidPerformanceReport(incoming(), userId, reportId)
+          && (
+            request.auth.uid == userId
+            || (isMemberBrandAllowed(userId, existing().brandId) && isMemberBrandAllowed(userId, incoming().brandId))
+          )
           && incoming().ownerId == existing().ownerId
           && incoming().id == existing().id
           && incoming().createdAt == existing().createdAt
@@ -1541,6 +1608,7 @@ service cloud.firestore {
           && hasActiveWorkspaceEntitlement(userId)
           && isValidId(reportId)
           && existing().ownerId == userId
+          && (request.auth.uid == userId || isMemberBrandAllowed(userId, existing().brandId))
           && workspaceExists(userId);
       }
 

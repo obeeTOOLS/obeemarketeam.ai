@@ -67,6 +67,7 @@ import type {
 
 interface MediaVaultModalProps {
   brandName: string;
+  allowedBrandNames?: string[];
   cloudWorkspaceId?: string | null;
   onSyncDriveFolderId?: (folderId: string) => void;
   targetLabel: string;
@@ -137,6 +138,7 @@ function DriveThumbImg({
 
 export function MediaVaultModal({
   brandName,
+  allowedBrandNames,
   cloudWorkspaceId,
   onSyncDriveFolderId,
   targetLabel,
@@ -585,13 +587,21 @@ export function MediaVaultModal({
     return list.filter((f) => f.name.toLowerCase().includes(q));
   }, [folderContents, driveSearch]);
 
-  // Local IndexedDB filtering & upload
+  // Local / Cloud Media Vault filtering (strictly isolated to allowedBrandNames when assistant is brand-scoped)
+  const allowedBrandNameSet = useMemo(() => {
+    if (!allowedBrandNames) return null;
+    return new Set(allowedBrandNames.map((n) => n.trim().toLowerCase()));
+  }, [allowedBrandNames]);
+
   const scopedLocalAssets = useMemo(() => {
+    const base = allowedBrandNameSet
+      ? assets.filter((a) => allowedBrandNameSet.has(a.brandName.trim().toLowerCase()))
+      : assets;
     if (brandScope === 'brand') {
-      return assets.filter((a) => a.brandName.toLowerCase() === brandName.toLowerCase());
+      return base.filter((a) => a.brandName.toLowerCase() === brandName.toLowerCase());
     }
-    return assets;
-  }, [assets, brandScope, brandName]);
+    return base;
+  }, [assets, allowedBrandNameSet, brandScope, brandName]);
 
   const filteredLocalAssets = useMemo(() => {
     if (filterCategory === 'Semua') return scopedLocalAssets;
