@@ -1234,7 +1234,7 @@ service cloud.firestore {
 
       // --- Subcollection: Brand Brains ---
       match /brands/{brandId} {
-        allow get: if canReadWorkspace(userId) && isValidId(brandId) && existing().ownerId == userId;
+        allow get: if canReadWorkspace(userId) && isValidId(brandId) && (resource == null || existing().ownerId == userId);
         allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
         allow create: if isVerifiedOwner(userId)
           && hasActiveWorkspaceEntitlement(userId)
@@ -1294,7 +1294,7 @@ service cloud.firestore {
 
       // --- Subcollection: 24/7 Content Queue ---
       match /queue/{itemId} {
-        allow get: if canReadWorkspace(userId) && isValidId(itemId) && existing().ownerId == userId;
+        allow get: if canReadWorkspace(userId) && isValidId(itemId) && (resource == null || existing().ownerId == userId);
         allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
         allow create: if canEditWorkspace(userId)
           && hasActiveWorkspaceEntitlement(userId)
@@ -1407,7 +1407,7 @@ service cloud.firestore {
 
       // --- Subcollection: Multi-Agent Campaign Kits ---
       match /campaigns/{campaignId} {
-        allow get: if canReadWorkspace(userId) && isValidId(campaignId) && existing().ownerId == userId;
+        allow get: if canReadWorkspace(userId) && isValidId(campaignId) && (resource == null || existing().ownerId == userId);
         allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
         allow create: if canEditWorkspace(userId)
           && hasActiveWorkspaceEntitlement(userId)
@@ -1448,7 +1448,7 @@ service cloud.firestore {
 
       // --- Subcollection: 30-Day AI Content Calendars ---
       match /calendars/{brandId} {
-        allow get: if canReadWorkspace(userId) && isValidId(brandId) && existing().ownerId == userId;
+        allow get: if canReadWorkspace(userId) && isValidId(brandId) && (resource == null || existing().ownerId == userId);
         allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
         allow create: if canEditWorkspace(userId)
           && hasActiveWorkspaceEntitlement(userId)
@@ -1482,7 +1482,7 @@ service cloud.firestore {
 
       // --- Subcollection: Post-Publish Lab & Paid Ads Performance Audit Reports ---
       match /performanceReports/{reportId} {
-        allow get: if canReadWorkspace(userId) && isValidId(reportId) && existing().ownerId == userId;
+        allow get: if canReadWorkspace(userId) && isValidId(reportId) && (resource == null || existing().ownerId == userId);
         allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
         allow create: if canEditWorkspace(userId)
           && hasActiveWorkspaceEntitlement(userId)
@@ -1522,7 +1522,7 @@ service cloud.firestore {
 
       // --- Subcollection: Real-Time Teleprompter Remote Sessions ---
       match /teleprompterRemotes/{sessionId} {
-        allow get: if canReadWorkspace(userId) && isValidId(sessionId) && existing().ownerId == userId;
+        allow get: if canReadWorkspace(userId) && isValidId(sessionId) && (resource == null || existing().ownerId == userId);
         allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
         allow create: if canEditWorkspace(userId)
           && hasActiveWorkspaceEntitlement(userId)
@@ -1591,7 +1591,7 @@ service cloud.firestore {
 
       // --- Subcollection: Cross-Device Cloud Media Vault (Pustaka Foto) ---
       match /mediaVault/{assetId} {
-        allow get: if canReadWorkspace(userId) && isValidId(assetId) && existing().ownerId == userId;
+        allow get: if canReadWorkspace(userId) && isValidId(assetId) && (resource == null || existing().ownerId == userId);
         allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
         allow create: if canEditWorkspace(userId)
           && hasActiveWorkspaceEntitlement(userId)

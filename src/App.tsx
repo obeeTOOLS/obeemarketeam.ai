@@ -369,6 +369,10 @@ export default function App() {
     Map<string, { item: ContentQueueItem; token: number; expiresAt: number }>
   >(new Map());
   const pendingQueueTokenRef = useRef<number>(0);
+  const pendingBrandUpsertsRef = useRef<
+    Map<string, { brand: BrandBrain; token: number; expiresAt: number }>
+  >(new Map());
+  const pendingBrandTokenRef = useRef<number>(0);
   const pendingCloudActiveBrandRef = useRef<string | null>(null);
   const latestBundleRef = useRef<LocalWorkspaceBundle>({
     brands,
@@ -556,6 +560,7 @@ export default function App() {
       if (!user) {
         clearKnownCloudTimestamps();
         pendingQueueUpdatesRef.current.clear();
+        pendingBrandUpsertsRef.current.clear();
         setCloudUser(null);
         setActiveWorkspaceId(null);
         setUserSubscription(null);
@@ -950,6 +955,7 @@ export default function App() {
     clearDebouncedTimers();
     clearKnownCloudTimestamps();
     pendingQueueUpdatesRef.current.clear();
+    pendingBrandUpsertsRef.current.clear();
     setWorkspaceIsSuperAdminOwned(viewingOwn && isSuperAdmin);
     setCloudStatus('syncing');
     setCloudError(null);
@@ -1030,25 +1036,39 @@ export default function App() {
             setCloudError(null);
           },
           onBrands: (cloudBrands) => {
-            if (cancelled || cloudBrands.length === 0) return;
-            setBrands(cloudBrands);
+            if (cancelled) return;
+            const nowMs = Date.now();
+            const mergedById = new Map<string, BrandBrain>();
+            for (const b of cloudBrands) {
+              mergedById.set(b.id, b);
+            }
+            for (const [brandId, pending] of pendingBrandUpsertsRef.current.entries()) {
+              if (pending.expiresAt <= nowMs) {
+                pendingBrandUpsertsRef.current.delete(brandId);
+              } else {
+                mergedById.set(brandId, pending.brand);
+              }
+            }
+            const mergedBrands = Array.from(mergedById.values());
+            if (mergedBrands.length === 0) return;
+            setBrands(mergedBrands);
             setActiveBrandId((prevId) => {
               // 1. Respect this user's explicit/current brand selection if it still exists
-              if (prevId && cloudBrands.some((b) => b.id === prevId)) {
+              if (prevId && mergedBrands.some((b) => b.id === prevId)) {
                 pendingCloudActiveBrandRef.current = null;
                 return prevId;
               }
               // 2. Restore this device's saved brand for this workspace (on initial mount / workspace switch)
               const preferred = pendingCloudActiveBrandRef.current;
-              if (preferred && cloudBrands.some((b) => b.id === preferred)) {
+              if (preferred && mergedBrands.some((b) => b.id === preferred)) {
                 pendingCloudActiveBrandRef.current = null;
                 return preferred;
               }
               // 3. Cold-start fallback to workspace default brand or first brand
-              if (fallbackMetaBrandId && cloudBrands.some((b) => b.id === fallbackMetaBrandId)) {
+              if (fallbackMetaBrandId && mergedBrands.some((b) => b.id === fallbackMetaBrandId)) {
                 return fallbackMetaBrandId;
               }
-              return cloudBrands[0].id;
+              return mergedBrands[0].id;
             });
             setCloudStatus('synced');
             setCloudError(null);
@@ -1241,6 +1261,7 @@ export default function App() {
         workspaceName: ownWorkspaceName,
         webhookProfiles: bundle.webhookProfiles,
         webhookLogs: bundle.webhookLogs,
+        isSuperAdminWorkspace: isSuperAdmin,
       });
       setCloudStatus('synced');
       notify(`Sinkronisasi selesai! ${count} item dari perangkat ini sudah diperbarui di Cloud.`);
@@ -1318,6 +1339,23 @@ export default function App() {
     }
   }
 
+  function registerPendingBrandUpsert(brand: BrandBrain): number {
+    const token = (pendingBrandTokenRef.current += 1);
+    pendingBrandUpsertsRef.current.set(brand.id, {
+      brand,
+      token,
+      expiresAt: Date.now() + 15_000,
+    });
+    return token;
+  }
+
+  function clearPendingBrandUpsert(brandId: string, token: number) {
+    const current = pendingBrandUpsertsRef.current.get(brandId);
+    if (current && current.token === token) {
+      pendingBrandUpsertsRef.current.delete(brandId);
+    }
+  }
+
   function handleCreateBrand(brand: BrandBrain) {
     if (!guardCanEdit(true)) return;
     if (cloudUser && !isSuperAdmin && brands.length >= subscriptionAccess.maxBrands) {
@@ -1329,14 +1367,24 @@ export default function App() {
     setBrands((prev) => [brand, ...prev]);
     setActiveBrandId(brand.id);
     pendingCloudActiveBrandRef.current = brand.id;
+    const brandToken = registerPendingBrandUpsert(brand);
     runImmediateCloudWrite(async (uid) => {
-      await upsertCloudBrand(uid, brand);
-      await saveCloudWorkspaceMeta(uid, {
-        activeBrandId: brand.id,
-        workspaceName: ownWorkspaceName,
-        webhookProfiles: latestBundleRef.current.webhookProfiles,
-        webhookLogs: latestBundleRef.current.webhookLogs,
-      });
+      try {
+        await upsertCloudBrand(uid, brand);
+        clearPendingBrandUpsert(brand.id, brandToken);
+        await saveCloudWorkspaceMeta(uid, {
+          activeBrandId: brand.id,
+          workspaceName: ownWorkspaceName,
+          webhookProfiles: latestBundleRef.current.webhookProfiles,
+          webhookLogs: latestBundleRef.current.webhookLogs,
+          isSuperAdminWorkspace: isOwnWorkspace && isSuperAdmin,
+        });
+        setCloudStatus('synced');
+        setCloudError(null);
+      } catch (err) {
+        clearPendingBrandUpsert(brand.id, brandToken);
+        throw err;
+      }
     });
   }
 
@@ -1366,18 +1414,36 @@ export default function App() {
       setQueueItems((prev) => [...missingItems, ...prev]);
     }
 
+    const brandToken = !existingBrand ? registerPendingBrandUpsert(starterBrand) : null;
+    const queueTokens = missingItems.map((it) => ({
+      id: it.id,
+      token: registerPendingQueueUpdate(it),
+    }));
+
     runImmediateCloudWrite(async (uid) => {
-      if (!existingBrand) {
-        await upsertCloudBrand(uid, starterBrand);
-      }
-      await saveCloudWorkspaceMeta(uid, {
-        activeBrandId: starterBrand.id,
-        workspaceName: ownWorkspaceName,
-        webhookProfiles: latestBundleRef.current.webhookProfiles,
-        webhookLogs: latestBundleRef.current.webhookLogs,
-      });
-      if (missingItems.length > 0) {
-        await upsertCloudQueueItems(uid, missingItems);
+      try {
+        if (!existingBrand) {
+          await upsertCloudBrand(uid, starterBrand);
+        }
+        if (brandToken !== null) clearPendingBrandUpsert(starterBrand.id, brandToken);
+        await saveCloudWorkspaceMeta(uid, {
+          activeBrandId: starterBrand.id,
+          workspaceName: ownWorkspaceName,
+          webhookProfiles: latestBundleRef.current.webhookProfiles,
+          webhookLogs: latestBundleRef.current.webhookLogs,
+          isSuperAdminWorkspace: isOwnWorkspace && isSuperAdmin,
+        });
+        if (missingItems.length > 0) {
+          await upsertCloudQueueItems(uid, missingItems);
+        }
+        queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+        setCloudStatus('synced');
+        setCloudError(null);
+      } catch (err) {
+        if (brandToken !== null) clearPendingBrandUpsert(starterBrand.id, brandToken);
+        queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+        notify(`Gagal menyinkronkan Starter Kit FeedKreatif ke Cloud: ${formatCloudErrorMessage(err)}`);
+        throw err;
       }
     });
 
@@ -1432,18 +1498,37 @@ export default function App() {
       setQueueItems((prev) => [...missingItems, ...prev]);
     }
 
+    const brandToken =
+      !existingBrand || shouldUpgradeEcosystem ? registerPendingBrandUpsert(starterBrand) : null;
+    const queueTokens = missingItems.map((it) => ({
+      id: it.id,
+      token: registerPendingQueueUpdate(it),
+    }));
+
     runImmediateCloudWrite(async (uid) => {
-      if (!existingBrand || shouldUpgradeEcosystem) {
-        await upsertCloudBrand(uid, starterBrand);
-      }
-      await saveCloudWorkspaceMeta(uid, {
-        activeBrandId: starterBrand.id,
-        workspaceName: ownWorkspaceName,
-        webhookProfiles: latestBundleRef.current.webhookProfiles,
-        webhookLogs: latestBundleRef.current.webhookLogs,
-      });
-      if (missingItems.length > 0) {
-        await upsertCloudQueueItems(uid, missingItems);
+      try {
+        if (!existingBrand || shouldUpgradeEcosystem) {
+          await upsertCloudBrand(uid, starterBrand);
+        }
+        if (brandToken !== null) clearPendingBrandUpsert(starterBrand.id, brandToken);
+        await saveCloudWorkspaceMeta(uid, {
+          activeBrandId: starterBrand.id,
+          workspaceName: ownWorkspaceName,
+          webhookProfiles: latestBundleRef.current.webhookProfiles,
+          webhookLogs: latestBundleRef.current.webhookLogs,
+          isSuperAdminWorkspace: isOwnWorkspace && isSuperAdmin,
+        });
+        if (missingItems.length > 0) {
+          await upsertCloudQueueItems(uid, missingItems);
+        }
+        queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+        setCloudStatus('synced');
+        setCloudError(null);
+      } catch (err) {
+        if (brandToken !== null) clearPendingBrandUpsert(starterBrand.id, brandToken);
+        queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+        notify(`Gagal menyinkronkan Brand Brain MARKETEAM ke Cloud: ${formatCloudErrorMessage(err)}`);
+        throw err;
       }
     });
 
@@ -1508,18 +1593,37 @@ export default function App() {
       }
     }
 
+    const brandToken =
+      !existingBrand || shouldUpgradeVisual ? registerPendingBrandUpsert(starterBrand) : null;
+    const queueTokens = missingItems.map((it) => ({
+      id: it.id,
+      token: registerPendingQueueUpdate(it),
+    }));
+
     runImmediateCloudWrite(async (uid) => {
-      if (!existingBrand || shouldUpgradeVisual) {
-        await upsertCloudBrand(uid, starterBrand);
-      }
-      await saveCloudWorkspaceMeta(uid, {
-        activeBrandId: starterBrand.id,
-        workspaceName: ownWorkspaceName,
-        webhookProfiles: latestBundleRef.current.webhookProfiles,
-        webhookLogs: latestBundleRef.current.webhookLogs,
-      });
-      if (missingItems.length > 0) {
-        await upsertCloudQueueItems(uid, missingItems);
+      try {
+        if (!existingBrand || shouldUpgradeVisual) {
+          await upsertCloudBrand(uid, starterBrand);
+        }
+        if (brandToken !== null) clearPendingBrandUpsert(starterBrand.id, brandToken);
+        await saveCloudWorkspaceMeta(uid, {
+          activeBrandId: starterBrand.id,
+          workspaceName: ownWorkspaceName,
+          webhookProfiles: latestBundleRef.current.webhookProfiles,
+          webhookLogs: latestBundleRef.current.webhookLogs,
+          isSuperAdminWorkspace: isOwnWorkspace && isSuperAdmin,
+        });
+        if (missingItems.length > 0) {
+          await upsertCloudQueueItems(uid, missingItems);
+        }
+        queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+        setCloudStatus('synced');
+        setCloudError(null);
+      } catch (err) {
+        if (brandToken !== null) clearPendingBrandUpsert(starterBrand.id, brandToken);
+        queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+        notify(`Gagal menyinkronkan Starter Kit obeeAcademy ke Cloud: ${formatCloudErrorMessage(err)}`);
+        throw err;
       }
     });
 

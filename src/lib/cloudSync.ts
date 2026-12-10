@@ -877,74 +877,114 @@ export async function uploadBundleItemsToCloud(
     await fetchExistingCloudIdsAndTimestamps(uid);
   }
 
-  const ops: Array<{ path: string; ref: ReturnType<typeof doc>; data: Record<string, unknown> }> = [];
+  type WriteOp = {
+    path: string;
+    ref: ReturnType<typeof doc>;
+    buildPayload: (createdTs?: Timestamp) => Record<string, unknown>;
+  };
 
-  for (const brand of localData.brands) {
+  const brandOps: WriteOp[] = localData.brands.map((brand) => {
     const safeId = sanitizeFirestoreId(brand.id, 'brand');
     const path = `workspaces/${uid}/brands/${safeId}`;
-    ops.push({
+    return {
       path,
       ref: doc(db, 'workspaces', uid, 'brands', safeId),
-      data: buildBrandPayload(brand, uid, knownCreatedAt.get(path)),
-    });
-  }
+      buildPayload: (createdTs) => buildBrandPayload(brand, uid, createdTs),
+    };
+  });
 
-  for (const item of localData.queue) {
+  const queueOps: WriteOp[] = localData.queue.map((item) => {
     const safeId = sanitizeFirestoreId(item.id, 'q');
     const path = `workspaces/${uid}/queue/${safeId}`;
-    ops.push({
+    return {
       path,
       ref: doc(db, 'workspaces', uid, 'queue', safeId),
-      data: buildQueueItemPayload(item, uid, knownCreatedAt.get(path)),
-    });
-  }
+      buildPayload: (createdTs) => buildQueueItemPayload(item, uid, createdTs),
+    };
+  });
 
-  for (const kit of localData.campaigns.slice(0, 20)) {
+  const campaignOps: WriteOp[] = localData.campaigns.slice(0, 20).map((kit) => {
     const safeId = sanitizeFirestoreId(kit.id, 'cmp');
     const path = `workspaces/${uid}/campaigns/${safeId}`;
-    ops.push({
+    return {
       path,
       ref: doc(db, 'workspaces', uid, 'campaigns', safeId),
-      data: buildCampaignPayload(kit, uid, knownCreatedAt.get(path)),
-    });
-  }
+      buildPayload: (createdTs) => buildCampaignPayload(kit, uid, createdTs),
+    };
+  });
 
-  for (const [brandId, cal] of Object.entries(localData.calendarsByBrand || {})) {
-    const safeBrandId = sanitizeFirestoreId(brandId, 'brand');
-    const path = `workspaces/${uid}/calendars/${safeBrandId}`;
-    ops.push({
-      path,
-      ref: doc(db, 'workspaces', uid, 'calendars', safeBrandId),
-      data: buildCalendarPayload(safeBrandId, cal, uid, knownCreatedAt.get(path)),
-    });
-  }
+  const calendarOps: WriteOp[] = Object.entries(localData.calendarsByBrand || {}).map(
+    ([brandId, cal]) => {
+      const safeBrandId = sanitizeFirestoreId(brandId, 'brand');
+      const path = `workspaces/${uid}/calendars/${safeBrandId}`;
+      return {
+        path,
+        ref: doc(db, 'workspaces', uid, 'calendars', safeBrandId),
+        buildPayload: (createdTs) => buildCalendarPayload(safeBrandId, cal, uid, createdTs),
+      };
+    }
+  );
 
-  for (const report of (localData.performanceReports ?? []).slice(0, 60)) {
+  const reportOps: WriteOp[] = (localData.performanceReports ?? []).slice(0, 60).map((report) => {
     const safeId = sanitizeFirestoreId(report.id, 'rep');
     const path = `workspaces/${uid}/performanceReports/${safeId}`;
-    ops.push({
+    return {
       path,
       ref: doc(db, 'workspaces', uid, 'performanceReports', safeId),
-      data: buildPerformanceReportPayload(report, uid, knownCreatedAt.get(path)),
-    });
-  }
+      buildPayload: (createdTs) => buildPerformanceReportPayload(report, uid, createdTs),
+    };
+  });
 
-  // Commit in chunks of 40 docs to respect Firestore batch limits
+  // Commit each collection independently (brands first!) so an issue in one legacy queue/report doc
+  // can NEVER roll back Brand Brains or other collections. If a batch fails, fall back per-doc with
+  // fresh server createdAt lookup so every valid document still saves cleanly.
+  const groups: WriteOp[][] = [brandOps, queueOps, campaignOps, calendarOps, reportOps];
   const CHUNK_SIZE = 40;
-  for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
-    const chunk = ops.slice(i, i + CHUNK_SIZE);
-    const batch = writeBatch(db);
-    for (const op of chunk) {
-      batch.set(op.ref, op.data);
-    }
-    try {
-      await batch.commit();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, chunk[0]?.path ?? `workspaces/${uid}`);
+  let committedCount = 0;
+  let firstError: { err: unknown; path: string } | null = null;
+
+  for (const ops of groups) {
+    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+      const chunk = ops.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const op of chunk) {
+        batch.set(op.ref, op.buildPayload(knownCreatedAt.get(op.path)));
+      }
+      try {
+        await batch.commit();
+        committedCount += chunk.length;
+      } catch (batchErr) {
+        console.warn('Batch commit failed; retrying documents individually:', batchErr);
+        for (const op of chunk) {
+          try {
+            let createdTs = knownCreatedAt.get(op.path);
+            try {
+              const snap = await getDoc(op.ref);
+              if (snap.exists() && snap.data()?.createdAt instanceof Timestamp) {
+                createdTs = snap.data()?.createdAt as Timestamp;
+                knownCreatedAt.set(op.path, createdTs);
+              }
+            } catch {
+              // proceed with cached/new createdAt
+            }
+            await setDoc(op.ref, op.buildPayload(createdTs));
+            committedCount += 1;
+          } catch (docErr) {
+            console.error(`Cloud sync skipped failed doc (${op.path}):`, docErr);
+            if (!firstError) {
+              firstError = { err: docErr, path: op.path };
+            }
+          }
+        }
+      }
     }
   }
 
-  return ops.length;
+  if (committedCount === 0 && firstError) {
+    handleFirestoreError(firstError.err, OperationType.WRITE, firstError.path);
+  }
+
+  return committedCount;
 }
 
 export async function saveCloudWorkspaceMeta(
@@ -954,45 +994,72 @@ export async function saveCloudWorkspaceMeta(
   const rootPath = `workspaces/${uid}`;
   const rootRef = doc(db, 'workspaces', uid);
   let createdTs = knownCreatedAt.get(rootPath);
+  let fetchedFresh = false;
 
-  if (!createdTs) {
+  if (!createdTs || !knownSuperAdminWorkspaceUids.has(uid)) {
+    fetchedFresh = true;
     try {
       const snap = await getDoc(rootRef);
-      if (snap.exists() && snap.data()?.createdAt instanceof Timestamp) {
-        createdTs = snap.data()?.createdAt as Timestamp;
-        knownCreatedAt.set(rootPath, createdTs);
+      if (snap.exists()) {
+        const d = snap.data();
+        if (d?.createdAt instanceof Timestamp) {
+          createdTs = d.createdAt as Timestamp;
+          knownCreatedAt.set(rootPath, createdTs);
+        }
+        if (d?.isSuperAdminWorkspace === true) {
+          knownSuperAdminWorkspaceUids.add(uid);
+        }
       }
     } catch (err) {
       handleFirestoreError(err, OperationType.GET, rootPath);
     }
   }
 
-  const payload: Record<string, unknown> = {
-    ownerId: uid,
-    activeBrandId: sanitizeFirestoreId(meta.activeBrandId, 'brand'),
-    driveFolderId: clampString(
-      meta.driveFolderId || loadSavedDriveFolderId() || DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
-      128
-    ),
-    createdAt: createdTs ?? serverTimestamp(),
-    updatedAt: serverTimestamp(),
+  const buildRootPayload = (ts?: Timestamp) => {
+    const payload: Record<string, unknown> = {
+      ownerId: uid,
+      activeBrandId: sanitizeFirestoreId(meta.activeBrandId, 'brand'),
+      driveFolderId: clampString(
+        meta.driveFolderId || loadSavedDriveFolderId() || DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
+        128
+      ),
+      createdAt: ts ?? serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof meta.workspaceName === 'string' && meta.workspaceName.trim()) {
+      payload.workspaceName = clampString(meta.workspaceName.trim(), 120);
+    }
+    if (meta.webhookProfiles) {
+      payload.webhookProfiles = stripUndefinedDeep(meta.webhookProfiles);
+    }
+    if (meta.webhookLogs) {
+      payload.webhookLogs = stripUndefinedDeep(meta.webhookLogs.slice(0, 40));
+    }
+    if (meta.isSuperAdminWorkspace || knownSuperAdminWorkspaceUids.has(uid)) {
+      payload.isSuperAdminWorkspace = true;
+    }
+    return payload;
   };
-  if (typeof meta.workspaceName === 'string' && meta.workspaceName.trim()) {
-    payload.workspaceName = clampString(meta.workspaceName.trim(), 120);
-  }
-  if (meta.webhookProfiles) {
-    payload.webhookProfiles = stripUndefinedDeep(meta.webhookProfiles);
-  }
-  if (meta.webhookLogs) {
-    payload.webhookLogs = stripUndefinedDeep(meta.webhookLogs.slice(0, 40));
-  }
-  if (meta.isSuperAdminWorkspace || knownSuperAdminWorkspaceUids.has(uid)) {
-    payload.isSuperAdminWorkspace = true;
-  }
 
   try {
-    await setDoc(rootRef, payload);
+    await setDoc(rootRef, buildRootPayload(createdTs));
   } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (!fetchedFresh && code === 'permission-denied') {
+      try {
+        const snap = await getDoc(rootRef);
+        if (snap.exists()) {
+          const d = snap.data();
+          const freshCreated = d?.createdAt instanceof Timestamp ? (d.createdAt as Timestamp) : createdTs;
+          if (freshCreated) knownCreatedAt.set(rootPath, freshCreated);
+          if (d?.isSuperAdminWorkspace === true) knownSuperAdminWorkspaceUids.add(uid);
+          await setDoc(rootRef, buildRootPayload(freshCreated));
+          return;
+        }
+      } catch (retryErr) {
+        handleFirestoreError(retryErr, OperationType.UPDATE, rootPath);
+      }
+    }
     handleFirestoreError(err, createdTs ? OperationType.UPDATE : OperationType.CREATE, rootPath);
   }
 }
@@ -1049,7 +1116,9 @@ export async function upsertCloudBrand(uid: string, brand: BrandBrain): Promise<
   const path = `workspaces/${uid}/brands/${safeId}`;
   const ref = doc(db, 'workspaces', uid, 'brands', safeId);
   let createdTs = knownCreatedAt.get(path);
+  let fetchedFresh = false;
   if (!createdTs) {
+    fetchedFresh = true;
     try {
       const snap = await getDoc(ref);
       if (snap.exists() && snap.data()?.createdAt instanceof Timestamp) {
@@ -1063,6 +1132,20 @@ export async function upsertCloudBrand(uid: string, brand: BrandBrain): Promise<
   try {
     await setDoc(ref, buildBrandPayload(brand, uid, createdTs));
   } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (!fetchedFresh && code === 'permission-denied') {
+      try {
+        const snap = await getDoc(ref);
+        if (snap.exists() && snap.data()?.createdAt instanceof Timestamp) {
+          const freshCreated = snap.data()?.createdAt as Timestamp;
+          knownCreatedAt.set(path, freshCreated);
+          await setDoc(ref, buildBrandPayload(brand, uid, freshCreated));
+          return;
+        }
+      } catch (retryErr) {
+        handleFirestoreError(retryErr, OperationType.UPDATE, path);
+      }
+    }
     handleFirestoreError(err, createdTs ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
