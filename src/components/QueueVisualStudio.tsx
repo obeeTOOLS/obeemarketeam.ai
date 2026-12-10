@@ -46,6 +46,7 @@ import {
 import {
   clearLocalVisualDraft,
   loadLocalVisualDraft,
+  saveLocalCoverThumbnail,
   saveLocalVisualDraft,
 } from '../lib/visualDraftCache';
 import { MediaVaultModal } from './MediaVaultModal';
@@ -631,10 +632,23 @@ export function QueueVisualStudio({
       const nowIso = new Date().toISOString();
       lastPersistedSignatureRef.current = signature;
       lastSavedAtRef.current = nowIso;
-      void saveLocalVisualDraft(item.id, {
+      const draftPayload: QueueVisualDraft = {
         ...draftCore,
         savedAt: nowIso,
-      });
+      };
+      void (async () => {
+        let coverThumb: string | undefined;
+        if (mode === 'carousel' && carouselPreviewUrls[0]) {
+          coverThumb = await downscaleSourceToCoverThumb(carouselPreviewUrls[0]);
+        } else if (mode === 'studio' && canvasRef.current) {
+          coverThumb = downscaleCanvasToCoverThumb(canvasRef.current);
+        }
+        await saveLocalVisualDraft(
+          item.id,
+          draftPayload,
+          coverThumb ? { coverThumbDataUrl: coverThumb } : undefined
+        );
+      })();
     }, 500);
 
     return () => window.clearTimeout(timer);
@@ -805,6 +819,67 @@ export function QueueVisualStudio({
     fontLoadedTick,
   ]);
 
+  function downscaleCanvasToCoverThumb(
+    sourceCanvas: HTMLCanvasElement,
+    maxWidth = 180
+  ): string | undefined {
+    try {
+      if (!sourceCanvas.width || !sourceCanvas.height) return undefined;
+      const scale = Math.min(1, maxWidth / sourceCanvas.width);
+      const w = Math.max(40, Math.round(sourceCanvas.width * scale));
+      const h = Math.max(40, Math.round(sourceCanvas.height * scale));
+      const thumbCanvas = document.createElement('canvas');
+      thumbCanvas.width = w;
+      thumbCanvas.height = h;
+      const ctx = thumbCanvas.getContext('2d');
+      if (!ctx) return undefined;
+      ctx.drawImage(sourceCanvas, 0, 0, w, h);
+      const dataUrl = thumbCanvas.toDataURL('image/jpeg', 0.78);
+      return dataUrl.startsWith('data:image/jpeg;base64,') ? dataUrl : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function downscaleSourceToCoverThumb(
+    sourceUrl: string | undefined,
+    maxWidth = 180
+  ): Promise<string | undefined> {
+    if (!sourceUrl) return Promise.resolve(undefined);
+    return new Promise((resolve) => {
+      const img = new Image();
+      if (!sourceUrl.startsWith('data:')) {
+        img.crossOrigin = 'anonymous';
+      }
+      img.onload = () => {
+        try {
+          if (!img.naturalWidth || !img.naturalHeight) {
+            resolve(undefined);
+            return;
+          }
+          const scale = Math.min(1, maxWidth / img.naturalWidth);
+          const w = Math.max(40, Math.round(img.naturalWidth * scale));
+          const h = Math.max(40, Math.round(img.naturalHeight * scale));
+          const thumbCanvas = document.createElement('canvas');
+          thumbCanvas.width = w;
+          thumbCanvas.height = h;
+          const ctx = thumbCanvas.getContext('2d');
+          if (!ctx) {
+            resolve(undefined);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, w, h);
+          const dataUrl = thumbCanvas.toDataURL('image/jpeg', 0.78);
+          resolve(dataUrl.startsWith('data:image/jpeg;base64,') ? dataUrl : undefined);
+        } catch {
+          resolve(undefined);
+        }
+      };
+      img.onerror = () => resolve(undefined);
+      img.src = sourceUrl;
+    });
+  }
+
   function resizePhotoFileToDataUrl(
     file: File,
     maxDim = 1600,
@@ -911,6 +986,16 @@ export function QueueVisualStudio({
     }
 
     const dataUrl = await renderCarouselSlideHighResAsync(slideIdx);
+    if (slideIdx === 0) {
+      const thumb = await downscaleSourceToCoverThumb(dataUrl);
+      if (thumb) {
+        void saveLocalCoverThumbnail(
+          item.id,
+          thumb,
+          buildDraftSnapshot('carousel', carouselSlides, bgPhotoSrc, new Date().toISOString())
+        );
+      }
+    }
     const link = document.createElement('a');
     link.download = fileName;
     link.href = dataUrl;
@@ -1704,6 +1789,14 @@ export function QueueVisualStudio({
   function handleDownloadCanvas(fmt: 'jpeg' | 'png' = outputFormat) {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const thumb = downscaleCanvasToCoverThumb(canvas);
+    if (thumb) {
+      void saveLocalCoverThumbnail(
+        item.id,
+        thumb,
+        buildDraftSnapshot('studio', carouselSlides, bgPhotoSrc, new Date().toISOString())
+      );
+    }
     const link = document.createElement('a');
     const ext = fmt === 'png' ? 'png' : 'jpg';
     link.download = `visual-${item.id}-${aspectRatio.replace(':', 'x')}.${ext}`;

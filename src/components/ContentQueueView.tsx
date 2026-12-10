@@ -54,6 +54,11 @@ import {
   exportQueueToMarkdown,
 } from '../lib/exporters';
 import { generateAndUploadAutoPoster } from '../lib/posterRenderer';
+import {
+  loadAllLocalVisualDrafts,
+  subscribeLocalVisualDraftChanges,
+  type LocalVisualDraftEntry,
+} from '../lib/visualDraftCache';
 import type { AutoPublishSchedulerState } from '../hooks/useAutoPublishScheduler';
 import type { WorkspaceRole } from '../lib/teamSync';
 import {
@@ -175,6 +180,207 @@ function findMatchedAvoidWords(text: string, avoidWords: string[]): string[] {
   });
 }
 
+function isSafeQueueThumbSrc(src: string | undefined): src is string {
+  if (typeof src !== 'string') return false;
+  const trimmed = src.trim();
+  if (!trimmed) return false;
+  return (
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('/api/media/') ||
+    /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(trimmed)
+  );
+}
+
+interface QueueRowVisualMeta {
+  thumbCandidates: string[];
+  hasAttachedVisual: boolean;
+  hasDraftWork: boolean;
+  photoCount: number;
+  slideCount: number;
+  isCarousel: boolean;
+}
+
+function resolveQueueRowVisualMeta(
+  item: ContentQueueItem,
+  localEntry?: LocalVisualDraftEntry
+): QueueRowVisualMeta {
+  const remoteDraft = item.visualDraft;
+  const localDraft = localEntry?.draft;
+  const remoteMs = remoteDraft?.savedAt ? Date.parse(remoteDraft.savedAt) || 0 : 0;
+  const localMs = localDraft?.savedAt
+    ? Date.parse(localDraft.savedAt) || localEntry?.updatedAtMs || 0
+    : localEntry?.updatedAtMs || 0;
+  const activeDraft = localDraft && localMs >= remoteMs ? localDraft : remoteDraft ?? localDraft;
+
+  const seen = new Set<string>();
+  const thumbCandidates: string[] = [];
+  const pushCandidate = (url: string | undefined) => {
+    if (!isSafeQueueThumbSrc(url)) return;
+    const clean = url.trim();
+    if (!seen.has(clean)) {
+      seen.add(clean);
+      thumbCandidates.push(clean);
+    }
+  };
+
+  pushCandidate(item.imageUrl);
+  if (Array.isArray(item.carouselImageUrls)) {
+    for (const u of item.carouselImageUrls) {
+      pushCandidate(u);
+      if (thumbCandidates.length >= 2) break;
+    }
+  }
+
+  const draftSlides = activeDraft?.carousel?.slides ?? [];
+  if (draftSlides.length > 0) {
+    const coverSlide = draftSlides[0];
+    pushCandidate(coverSlide?.renderedImageUrl);
+    pushCandidate(coverSlide?.preservedSavedImageUrl);
+  }
+  pushCandidate(localEntry?.coverThumbDataUrl);
+  if (draftSlides.length > 0) {
+    pushCandidate(draftSlides[0]?.photoDataUrl);
+    pushCandidate(draftSlides[0]?.secondaryPhotoDataUrl);
+    for (const slide of draftSlides) {
+      pushCandidate(slide?.renderedImageUrl);
+      pushCandidate(slide?.preservedSavedImageUrl);
+      pushCandidate(slide?.photoDataUrl);
+      pushCandidate(slide?.secondaryPhotoDataUrl);
+      if (thumbCandidates.length >= 6) break;
+    }
+  }
+  pushCandidate(activeDraft?.single?.bgPhotoUrl);
+
+  const attachedCarouselCount = Array.isArray(item.carouselImageUrls)
+    ? item.carouselImageUrls.filter((u) => isSafeQueueThumbSrc(u)).length
+    : 0;
+  const hasAttachedVisual = Boolean(
+    isSafeQueueThumbSrc(item.imageUrl) || attachedCarouselCount > 0
+  );
+
+  let photoCount = 0;
+  if (draftSlides.length > 0) {
+    for (const slide of draftSlides) {
+      if (
+        isSafeQueueThumbSrc(slide?.photoDataUrl) ||
+        isSafeQueueThumbSrc(slide?.secondaryPhotoDataUrl) ||
+        isSafeQueueThumbSrc(slide?.preservedSavedImageUrl)
+      ) {
+        photoCount += 1;
+      }
+    }
+  }
+  if (photoCount === 0 && isSafeQueueThumbSrc(activeDraft?.single?.bgPhotoUrl)) {
+    photoCount = 1;
+  }
+
+  const hasDraftWork = Boolean(
+    activeDraft || isSafeQueueThumbSrc(localEntry?.coverThumbDataUrl)
+  );
+  const slideCount =
+    attachedCarouselCount > 1
+      ? attachedCarouselCount
+      : activeDraft?.mode === 'carousel' && draftSlides.length > 1
+        ? draftSlides.length
+        : 0;
+  const isCarousel = slideCount > 1;
+
+  return {
+    thumbCandidates,
+    hasAttachedVisual,
+    hasDraftWork,
+    photoCount,
+    slideCount,
+    isCarousel,
+  };
+}
+
+function QueueRowCoverThumb({
+  meta,
+  brandPrimaryColor,
+  brandAccentColor,
+  size = 'sm',
+}: {
+  meta: QueueRowVisualMeta;
+  brandPrimaryColor: string;
+  brandAccentColor: string;
+  size?: 'sm' | 'md';
+}) {
+  const candidatesKey = meta.thumbCandidates.join('|');
+  const [candidateIdx, setCandidateIdx] = useState(0);
+
+  useEffect(() => {
+    setCandidateIdx(0);
+  }, [candidatesKey]);
+
+  const activeSrc = meta.thumbCandidates[candidateIdx];
+  const sizeClass = size === 'md' ? 'w-11 h-11 rounded-lg' : 'w-10 h-10 rounded-lg mt-0.5';
+
+  if (activeSrc) {
+    return (
+      <div
+        className={`relative ${sizeClass} overflow-hidden shrink-0 bg-[#FAF6F0] border ${
+          meta.hasAttachedVisual
+            ? 'border-[#1A7A62]/50 shadow-[0_1px_3px_rgba(26,122,98,0.16)]'
+            : 'border-[#E87D1E]/65 shadow-[0_1px_3px_rgba(232,125,30,0.16)]'
+        }`}
+        title={
+          meta.hasAttachedVisual
+            ? 'Cover visual sudah terlampir di Content Queue'
+            : 'Preview draft visual / foto yang sudah dikerjakan'
+        }
+      >
+        <img
+          src={activeSrc}
+          alt=""
+          referrerPolicy="no-referrer"
+          onError={() => setCandidateIdx((prev) => prev + 1)}
+          className="w-full h-full object-cover block"
+        />
+        {meta.isCarousel && (
+          <span className="absolute bottom-0.5 right-0.5 px-1 py-px text-[9px] font-bold leading-none rounded bg-[#162A47]/85 text-white tabular-nums">
+            {meta.slideCount}
+          </span>
+        )}
+        {!meta.hasAttachedVisual && (
+          <span
+            className="absolute top-0.5 left-0.5 w-2 h-2 rounded-full bg-[#E87D1E] ring-1 ring-white"
+            aria-hidden="true"
+          />
+        )}
+      </div>
+    );
+  }
+
+  if (meta.hasAttachedVisual || meta.hasDraftWork) {
+    return (
+      <div
+        className={`relative ${sizeClass} flex items-center justify-center shrink-0 border ${
+          meta.hasAttachedVisual ? 'border-[#1A7A62]/50' : 'border-[#E87D1E]/65'
+        }`}
+        style={{ backgroundColor: brandPrimaryColor || '#162A47' }}
+        title={
+          meta.hasAttachedVisual
+            ? 'Visual sudah terlampir (klik untuk buka Visual Studio)'
+            : 'Draft visual sudah dikerjakan (klik untuk lanjutkan)'
+        }
+      >
+        <ImageIcon className="w-4 h-4 text-white/90" />
+        <span
+          className="absolute bottom-0.5 right-0.5 w-2 h-2 rounded-full ring-1 ring-white"
+          style={{
+            backgroundColor: meta.hasAttachedVisual ? '#1A7A62' : brandAccentColor || '#E87D1E',
+          }}
+          aria-hidden="true"
+        />
+      </div>
+    );
+  }
+
+  return null;
+}
+
 export function ContentQueueView({
   brands,
   activeBrand,
@@ -251,7 +457,25 @@ export function ContentQueueView({
     done: number;
     total: number;
   } | null>(null);
+  const [localDraftsById, setLocalDraftsById] = useState<
+    Record<string, LocalVisualDraftEntry>
+  >({});
   const editorRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const refreshLocalDrafts = () => {
+      void loadAllLocalVisualDrafts().then((entries) => {
+        if (active) setLocalDraftsById(entries);
+      });
+    };
+    refreshLocalDrafts();
+    const unsub = subscribeLocalVisualDraftChanges(refreshLocalDrafts);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -2898,12 +3122,8 @@ export function ContentQueueView({
                 );
                 const aiCheck = guardrailResults[item.id];
                 const isBulkChecked = selectedBulkIds.includes(item.id);
-                const hasSafeThumb = Boolean(
-                  item.imageUrl &&
-                    (item.imageUrl.startsWith('https://') ||
-                      item.imageUrl.startsWith('http://') ||
-                      item.imageUrl.startsWith('/api/media/'))
-                );
+                const visualMeta = resolveQueueRowVisualMeta(item, localDraftsById[item.id]);
+                const rowBrandVisual = getBrandVisualIdentity(rowBrand);
 
                 return (
                   <div
@@ -2942,14 +3162,12 @@ export function ContentQueueView({
                         onClick={() => openItemEditor(item.id, false)}
                         className="flex-1 min-w-0 text-left flex items-start gap-2.5"
                       >
-                        {hasSafeThumb && item.imageUrl && (
-                          <img
-                            src={item.imageUrl}
-                            alt=""
-                            referrerPolicy="no-referrer"
-                            className="w-11 h-11 rounded-lg object-cover border border-[#E6DFD5] shrink-0 bg-[#FAF6F0]"
-                          />
-                        )}
+                        <QueueRowCoverThumb
+                          meta={visualMeta}
+                          brandPrimaryColor={rowBrandVisual.primaryColor}
+                          brandAccentColor={rowBrandVisual.accentColor}
+                          size="md"
+                        />
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="text-sm font-bold text-[#162A47] leading-snug line-clamp-2">
                             {item.title}
@@ -2980,18 +3198,29 @@ export function ContentQueueView({
                                 </span>
                               </>
                             )}
-                            {item.imageUrl && (
+                            {visualMeta.hasAttachedVisual ? (
                               <>
                                 {' · '}
                                 <span className="text-[#1A7A62] font-semibold">
                                   {item.videoUrl
                                     ? `Cover (${item.imageAspectRatio || '9:16'})`
-                                    : item.carouselImageUrls && item.carouselImageUrls.length > 1
-                                      ? `Carousel ${item.carouselImageUrls.length} slide`
+                                    : visualMeta.isCarousel
+                                      ? `Carousel ${visualMeta.slideCount} slide`
                                       : `Visual (${item.imageAspectRatio || '1:1'})`}
                                 </span>
                               </>
-                            )}
+                            ) : visualMeta.hasDraftWork ? (
+                              <>
+                                {' · '}
+                                <span className="text-[#D26D14] font-semibold">
+                                  {visualMeta.photoCount > 0
+                                    ? `Draft Visual (${visualMeta.photoCount} foto)`
+                                    : visualMeta.isCarousel
+                                      ? `Draft Visual (${visualMeta.slideCount} slide)`
+                                      : 'Draft Visual'}
+                                </span>
+                              </>
+                            ) : null}
                             {aiCheck && (
                               <>
                                 {' · '}
@@ -3122,9 +3351,11 @@ export function ContentQueueView({
                           type="button"
                           onClick={() => openItemEditor(item.id, true)}
                           className={`min-h-[40px] px-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
-                            item.imageUrl
+                            visualMeta.hasAttachedVisual
                               ? 'bg-[#E6F4F0] text-[#1A7A62] border-[#1A7A62]/35'
-                              : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7]'
+                              : visualMeta.hasDraftWork
+                                ? 'bg-[#FFF4E5] text-[#D26D14] border-[#E87D1E]/40'
+                                : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7]'
                           }`}
                         >
                           <ImageIcon className="w-3.5 h-3.5 shrink-0" />
@@ -3323,6 +3554,8 @@ export function ContentQueueView({
                     );
                     const aiCheck = guardrailResults[item.id];
                     const isBulkChecked = selectedBulkIds.includes(item.id);
+                    const visualMeta = resolveQueueRowVisualMeta(item, localDraftsById[item.id]);
+                    const rowBrandVisual = getBrandVisualIdentity(rowBrand);
                     return (
                       <tr
                         key={item.id}
@@ -3358,17 +3591,12 @@ export function ContentQueueView({
                             onClick={() => openItemEditor(item.id, false)}
                             className="w-full text-left group flex items-start gap-2.5"
                           >
-                            {item.imageUrl &&
-                              (item.imageUrl.startsWith('https://') ||
-                                item.imageUrl.startsWith('http://') ||
-                                item.imageUrl.startsWith('/api/media/')) && (
-                                <img
-                                  src={item.imageUrl}
-                                  alt=""
-                                  referrerPolicy="no-referrer"
-                                  className="w-9 h-9 rounded-md object-cover border border-[#E6DFD5] shrink-0 mt-0.5 bg-[#FAF6F0]"
-                                />
-                              )}
+                            <QueueRowCoverThumb
+                              meta={visualMeta}
+                              brandPrimaryColor={rowBrandVisual.primaryColor}
+                              brandAccentColor={rowBrandVisual.accentColor}
+                              size="sm"
+                            />
                             <div className="min-w-0 flex-1">
                               <div className="text-sm font-bold text-[#162A47] group-hover:text-[#D26D14] truncate">
                                 {item.title}
@@ -3427,20 +3655,31 @@ export function ContentQueueView({
                                     </>
                                   );
                                 })()}
-                                {item.imageUrl && (
+                                {visualMeta.hasAttachedVisual ? (
                                   <>
                                     {' '}
                                     ·{' '}
                                     <span className="text-[#1A7A62] font-semibold">
                                       {item.videoUrl
                                         ? `Cover (${item.imageAspectRatio || '9:16'})`
-                                        : item.carouselImageUrls &&
-                                            item.carouselImageUrls.length > 1
-                                          ? `Carousel (${item.carouselImageUrls.length} slide · ${item.imageAspectRatio || '4:5'})`
+                                        : visualMeta.isCarousel
+                                          ? `Carousel (${visualMeta.slideCount} slide · ${item.imageAspectRatio || '4:5'})`
                                           : `Visual (${item.imageAspectRatio || '1:1'})`}
                                     </span>
                                   </>
-                                )}
+                                ) : visualMeta.hasDraftWork ? (
+                                  <>
+                                    {' '}
+                                    ·{' '}
+                                    <span className="text-[#D26D14] font-semibold">
+                                      {visualMeta.photoCount > 0
+                                        ? `Draft Visual (${visualMeta.photoCount} foto)`
+                                        : visualMeta.isCarousel
+                                          ? `Draft Visual (${visualMeta.slideCount} slide)`
+                                          : 'Draft Visual'}
+                                    </span>
+                                  </>
+                                ) : null}
                                 {item.leadCtaKeyword && (
                                   <>
                                     {' '}
@@ -3612,15 +3851,19 @@ export function ContentQueueView({
                                 type="button"
                                 onClick={() => openItemEditor(item.id, true)}
                                 title={
-                                  item.imageUrl
-                                    ? 'Edit Poster / Carousel Visual'
-                                    : 'Buka Visual Studio'
+                                  visualMeta.hasAttachedVisual
+                                    ? 'Edit Poster / Carousel Visual (Sudah Terlampir)'
+                                    : visualMeta.hasDraftWork
+                                      ? 'Lanjutkan Draft Visual / Lampirkan ke Queue'
+                                      : 'Buka Visual Studio'
                                 }
                                 aria-label="Buka Visual Studio untuk konten ini"
                                 className={`p-1.5 rounded-md transition-colors ${
-                                  item.imageUrl
-                                    ? 'text-[#1A7A62] bg-[#E6F4F0]/70 hover:bg-[#D5ECE6]'
-                                    : 'text-[#475569] hover:text-[#D26D14] hover:bg-[#FEF3E7]'
+                                  visualMeta.hasAttachedVisual
+                                    ? 'text-[#1A7A62] bg-[#E6F4F0]/80 hover:bg-[#D5ECE6]'
+                                    : visualMeta.hasDraftWork
+                                      ? 'text-[#D26D14] bg-[#FFF4E5] hover:bg-[#FFE6C7]'
+                                      : 'text-[#475569] hover:text-[#D26D14] hover:bg-[#FEF3E7]'
                                 }`}
                               >
                                 <ImageIcon className="w-4 h-4" />
