@@ -110,6 +110,7 @@ service cloud.firestore {
           ('status' in get(/databases/$(database)/documents/subscriptions/$(userId)).data)
           && ('expiresAt' in get(/databases/$(database)/documents/subscriptions/$(userId)).data)
           && get(/databases/$(database)/documents/subscriptions/$(userId)).data.status == 'active'
+          && get(/databases/$(database)/documents/subscriptions/$(userId)).data.expiresAt is timestamp
           && request.time < get(/databases/$(database)/documents/subscriptions/$(userId)).data.expiresAt
         );
     }
@@ -404,13 +405,13 @@ service cloud.firestore {
         && isOptionalBoundedString(data, 'publishedAt', 64)
         && isOptionalBoundedString(data, 'publishedUrl', 500)
         && (!('mediaType' in data) || data.mediaType in ['image', 'video', 'carousel'])
-        && isOptionalBoundedString(data, 'videoUrl', 1000)
+        && isOptionalBoundedString(data, 'videoUrl', 2000)
         && (!('videoDurationSec' in data) || (data.videoDurationSec is number && data.videoDurationSec >= 0 && data.videoDurationSec <= 3600))
         && isOptionalBoundedString(data, 'leadCtaKeyword', 80)
         && isOptionalBoundedList(data, 'publishTargets', 4)
         && (!('publishTargets' in data) || data.publishTargets.size() == 0 || data.publishTargets[0] is string)
         && isOptionalBoundedString(data, 'tiktokCaption', 4000)
-        && isOptionalBoundedString(data, 'imageUrl', 1000)
+        && isOptionalBoundedString(data, 'imageUrl', 2000)
         && isOptionalBoundedList(data, 'carouselImageUrls', 12)
         && (!('carouselImageUrls' in data) || data.carouselImageUrls.size() == 0 || data.carouselImageUrls[0] is string)
         && (!('imageAspectRatio' in data) || data.imageAspectRatio in ['1:1', '4:5', '9:16', '16:9'])
@@ -1251,9 +1252,9 @@ service cloud.firestore {
           && hasActiveWorkspaceEntitlement(userId)
           && isValidId(brandId)
           && isValidBrandBrain(incoming(), userId, brandId)
-          && incoming().ownerId == existing().ownerId
-          && incoming().id == existing().id
-          && incoming().createdAt == existing().createdAt
+          && (!('ownerId' in existing()) || incoming().ownerId == existing().ownerId)
+          && (!('id' in existing()) || incoming().id == existing().id)
+          && (!('createdAt' in existing()) || !(existing().createdAt is timestamp) || incoming().createdAt == existing().createdAt)
           && incoming().updatedAt == request.time
           && workspaceExists(userId)
           && (
@@ -1287,7 +1288,9 @@ service cloud.firestore {
                 'visualIdentity',
                 'updatedAt'
               ])
-            )
+            ) ||
+            // Tier 3: Super Admin normalized Brand Brain self-heal (cleans legacy keys while enforcing isValidBrandBrain)
+            (isSuperAdmin() && isVerifiedOwner(userId))
           );
         allow delete: if isVerifiedOwner(userId)
           && hasActiveWorkspaceEntitlement(userId)
@@ -1310,9 +1313,9 @@ service cloud.firestore {
         allow update: if isValidId(itemId)
           && hasActiveWorkspaceEntitlement(userId)
           && isValidQueueItem(incoming(), userId, itemId)
-          && incoming().ownerId == existing().ownerId
-          && incoming().id == existing().id
-          && incoming().createdAt == existing().createdAt
+          && (!('ownerId' in existing()) || incoming().ownerId == existing().ownerId)
+          && (!('id' in existing()) || incoming().id == existing().id)
+          && (!('createdAt' in existing()) || !(existing().createdAt is timestamp) || incoming().createdAt == existing().createdAt)
           && incoming().updatedAt == request.time
           && workspaceExists(userId)
           && (

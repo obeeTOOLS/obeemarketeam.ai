@@ -160,6 +160,7 @@ function formatCloudErrorMessage(err: unknown): string {
     let hint = '';
     try {
       const parsed = JSON.parse(raw) as {
+        error?: string;
         operationType?: string;
         path?: string;
         authInfo?: { email?: string | null; emailVerified?: boolean | null };
@@ -167,8 +168,10 @@ function formatCloudErrorMessage(err: unknown): string {
       const op = parsed.operationType ? parsed.operationType.toUpperCase() : '';
       const shortPath = parsed.path ? parsed.path.split('/').slice(-2).join('/') : '';
       const hasEmail = Boolean(parsed.authInfo?.email);
-      if (op || shortPath) {
-        hint = ` (${[op, shortPath, hasEmail ? '' : 'tanpa-email'].filter(Boolean).join(' · ')})`;
+      const diagMatch = typeof parsed.error === 'string' ? parsed.error.match(/\[([a-z0-9,-]+)\]/i) : null;
+      const diagTag = diagMatch ? diagMatch[1] : '';
+      if (op || shortPath || diagTag) {
+        hint = ` (${[op, shortPath, diagTag, hasEmail ? '' : 'tanpa-email'].filter(Boolean).join(' · ')})`;
       }
     } catch {
       // ignore non-JSON error messages

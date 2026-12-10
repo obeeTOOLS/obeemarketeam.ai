@@ -181,7 +181,7 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): 
   });
 }
 
-const FALLBACK_LITE_MODEL = 'gemini-3.1-flash-lite';
+const FALLBACK_LITE_MODEL = 'gemini-3.5-flash-lite';
 const MODEL_COOLDOWN_MS = 90_000;
 const modelCooldownUntil: Record<string, number> = {};
 
@@ -216,15 +216,14 @@ function clearModelCooldown(model: string): void {
 }
 
 function getOrderedModelCandidates(primaryModel: string): string[] {
-  if (primaryModel === FALLBACK_LITE_MODEL) {
-    return [FALLBACK_LITE_MODEL];
-  }
+  const secondaryModel =
+    primaryModel === FALLBACK_LITE_MODEL ? 'gemini-4-hydrogen' : FALLBACK_LITE_MODEL;
   const primaryCooling = isModelCoolingDown(primaryModel);
-  const liteCooling = isModelCoolingDown(FALLBACK_LITE_MODEL);
-  if (primaryCooling && !liteCooling) {
-    return [FALLBACK_LITE_MODEL, primaryModel];
+  const secondaryCooling = isModelCoolingDown(secondaryModel);
+  if (primaryCooling && !secondaryCooling) {
+    return [secondaryModel, primaryModel];
   }
-  return [primaryModel, FALLBACK_LITE_MODEL];
+  return [primaryModel, secondaryModel];
 }
 
 function isRateLimitError(err: unknown): boolean {
@@ -531,7 +530,7 @@ async function generateStructuredJson<T>(params: {
   // Avoid masking a primary 429 quota exhaustion behind a backup model's 503 high-demand error
   if (sawRateLimit && sawOverload) {
     throw new GeminiApiError(
-      'Kuota kecepatan API key Gemini pada model utama sedang mencapai batas (429) dan model cadangan padat sementara (503). Tunggu 30–60 detik atau pastikan API key Gemini di Vercel sudah terhubung ke billing aktif.',
+      'Kuota kecepatan API key Gemini pada model utama sedang mencapai batas (429) dan model cadangan padat sementara (503). Tunggu 30–60 detik lalu coba lagi, atau periksa API key Gemini di Settings > Secrets / environment server.',
       429,
       true
     );
@@ -4561,6 +4560,226 @@ async function fetchYoutubeOembedMetadata(canonicalUrl: string): Promise<{
   }
 }
 
+function decodeHtmlEntitiesSimple(input: string): string {
+  return input
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, num) => {
+      const code = Number.parseInt(num, 10);
+      return Number.isFinite(code) ? String.fromCharCode(code) : '';
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCharCode(code) : '';
+    });
+}
+
+function extractBalancedJsonAfterMarker(source: string, marker: string): string | null {
+  const idx = source.indexOf(marker);
+  if (idx < 0) return null;
+  const start = source.indexOf('{', idx + marker.length);
+  if (start < 0) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  const maxScan = Math.min(source.length, start + 650_000);
+  for (let i = start; i < maxScan; i++) {
+    const ch = source[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        return source.slice(start, i + 1);
+      }
+    }
+  }
+  return null;
+}
+
+interface YoutubeCaptionTrack {
+  baseUrl?: string;
+  languageCode?: string;
+  kind?: string;
+}
+
+function pickBestYoutubeCaptionTrack(tracks: YoutubeCaptionTrack[]): YoutubeCaptionTrack | null {
+  const valid = tracks.filter((t) => typeof t?.baseUrl === 'string' && t.baseUrl.startsWith('http'));
+  if (valid.length === 0) return null;
+  const rank = (t: YoutubeCaptionTrack): number => {
+    const lang = (t.languageCode || '').toLowerCase();
+    const isAsr = t.kind === 'asr';
+    if (lang.startsWith('id') && !isAsr) return 1;
+    if (lang.startsWith('id') && isAsr) return 2;
+    if (lang.startsWith('en') && !isAsr) return 3;
+    if (lang.startsWith('en') && isAsr) return 4;
+    if (!isAsr) return 5;
+    return 6;
+  };
+  return [...valid].sort((a, b) => rank(a) - rank(b))[0] ?? null;
+}
+
+async function fetchYoutubeCaptionText(
+  baseUrl: string,
+  startSec: number | null,
+  endSec: number | null
+): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5_500);
+  try {
+    const jsonUrl = baseUrl.includes('fmt=') ? baseUrl : `${baseUrl}&fmt=json3`;
+    const response = await fetch(jsonUrl, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: {
+        Accept: 'application/json, text/xml, */*',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      },
+    });
+    if (!response.ok) return '';
+    const raw = (await response.text()).trim();
+    if (!raw) return '';
+
+    const segments: string[] = [];
+    if (raw.startsWith('{')) {
+      const parsed = JSON.parse(raw) as {
+        events?: Array<{ tStartMs?: number; segs?: Array<{ utf8?: string }> }>;
+      };
+      for (const ev of parsed.events ?? []) {
+        const sec = typeof ev.tStartMs === 'number' ? ev.tStartMs / 1000 : null;
+        if (sec !== null) {
+          if (startSec !== null && sec < startSec) continue;
+          if (endSec !== null && sec > endSec) continue;
+        }
+        const piece = (ev.segs ?? [])
+          .map((s) => (typeof s?.utf8 === 'string' ? s.utf8 : ''))
+          .join('')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (piece) segments.push(piece);
+      }
+    } else if (raw.includes('<text')) {
+      const textTagRe = /<text\b([^>]*)>([\s\S]*?)<\/text>/gi;
+      let match: RegExpExecArray | null;
+      while ((match = textTagRe.exec(raw)) !== null) {
+        const attrs = match[1] || '';
+        const startMatch = attrs.match(/start="([\d.]+)"/i);
+        const sec = startMatch ? Number.parseFloat(startMatch[1]) : null;
+        if (sec !== null && Number.isFinite(sec)) {
+          if (startSec !== null && sec < startSec) continue;
+          if (endSec !== null && sec > endSec) continue;
+        }
+        const piece = decodeHtmlEntitiesSimple(match[2] || '')
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (piece) segments.push(piece);
+      }
+    }
+
+    return segments.join(' ').replace(/\s+/g, ' ').trim().slice(0, 13_500);
+  } catch {
+    return '';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchYoutubeWatchPageContext(params: {
+  videoId: string;
+  startSec: number | null;
+  endSec: number | null;
+}): Promise<{
+  title: string;
+  channelName: string;
+  description: string;
+  transcript: string;
+}> {
+  if (!params.videoId) {
+    return { title: '', channelName: '', description: '', transcript: '' };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5_500);
+  try {
+    const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(params.videoId)}&hl=id`;
+    const response = await fetch(watchUrl, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: {
+        Accept: 'text/html,application/xhtml+xml',
+        'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      },
+    });
+    if (!response.ok) {
+      return { title: '', channelName: '', description: '', transcript: '' };
+    }
+    const html = await response.text();
+    const playerJsonStr =
+      extractBalancedJsonAfterMarker(html, 'var ytInitialPlayerResponse =') ??
+      extractBalancedJsonAfterMarker(html, 'ytInitialPlayerResponse =');
+    if (!playerJsonStr) {
+      return { title: '', channelName: '', description: '', transcript: '' };
+    }
+
+    const player = JSON.parse(playerJsonStr) as {
+      videoDetails?: {
+        title?: string;
+        author?: string;
+        shortDescription?: string;
+      };
+      captions?: {
+        playerCaptionsTracklistRenderer?: {
+          captionTracks?: YoutubeCaptionTrack[];
+        };
+      };
+    };
+
+    const title =
+      typeof player.videoDetails?.title === 'string'
+        ? player.videoDetails.title.trim().slice(0, 260)
+        : '';
+    const channelName =
+      typeof player.videoDetails?.author === 'string'
+        ? player.videoDetails.author.trim().slice(0, 120)
+        : '';
+    const description =
+      typeof player.videoDetails?.shortDescription === 'string'
+        ? player.videoDetails.shortDescription.trim().slice(0, 3_500)
+        : '';
+
+    const tracks = player.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [];
+    const chosenTrack = pickBestYoutubeCaptionTrack(tracks);
+    const transcript = chosenTrack?.baseUrl
+      ? await fetchYoutubeCaptionText(chosenTrack.baseUrl, params.startSec, params.endSec)
+      : '';
+
+    return { title, channelName, description, transcript };
+  } catch {
+    return { title: '', channelName: '', description: '', transcript: '' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function extractYoutubeVideoDirectlyWithGemini(params: {
   canonicalUrl: string;
   startSec: number | null;
@@ -4602,39 +4821,59 @@ CRITICAL: Do NOT invent points that are not spoken or shown in the video. If the
     ...(videoMetadata ? { videoMetadata } : {}),
   };
 
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  try {
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('YOUTUBE_VIDEO_READ_TIMEOUT')), 28_000);
-    });
+  const candidates = getOrderedModelCandidates('gemini-4-hydrogen');
+  for (const model of candidates) {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('YOUTUBE_VIDEO_READ_TIMEOUT')), 24_000);
+      });
 
-    const response = await Promise.race([
-      ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: [
-          {
-            role: 'user',
-            parts: [videoPart as never, { text: videoReadPrompt }],
-          },
-        ],
-        config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        },
-      }),
-      timeoutPromise,
-    ]);
+      const config: Record<string, unknown> = {};
+      if (model === 'gemini-4-hydrogen') {
+        config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+      }
 
-    const text = (response.text ?? '').trim();
-    if (!text || text.includes('UNABLE_TO_READ_VIDEO') || text.length < 100) {
+      const response = await Promise.race([
+        ai.models.generateContent({
+          model,
+          contents: [
+            {
+              role: 'user',
+              parts: [videoPart as never, { text: videoReadPrompt }],
+            },
+          ],
+          config,
+        }),
+        timeoutPromise,
+      ]);
+
+      const text = (response.text ?? '').trim();
+      if (!text || text.includes('UNABLE_TO_READ_VIDEO') || text.length < 100) {
+        return '';
+      }
+      clearModelCooldown(model);
+      return text;
+    } catch (err) {
+      const is429 = isRateLimitError(err);
+      const isTransient = isTransientError(err);
+      if (is429 || isTransient) {
+        markModelUnhealthy(model, is429 ? 45_000 : MODEL_COOLDOWN_MS);
+      }
+      console.warn(
+        `[youtube-to-content] Direct Gemini video read fallback (${model}):`,
+        err instanceof Error ? err.message : err
+      );
+      if (is429 || isTransient) {
+        await sleep(300);
+        continue;
+      }
       return '';
+    } finally {
+      if (timer) clearTimeout(timer);
     }
-    return text;
-  } catch (err) {
-    console.warn('[youtube-to-content] Direct Gemini video read fallback:', err instanceof Error ? err.message : err);
-    return '';
-  } finally {
-    if (timer) clearTimeout(timer);
   }
+  return '';
 }
 
 export async function runYoutubeToContentAgent(params: {
@@ -4678,26 +4917,59 @@ export async function runYoutubeToContentAgent(params: {
   let extractionMode: YoutubeToContentOutput['extractionMode'] = 'pasted_transcript';
 
   if (canonicalUrl) {
-    const oembed = await fetchYoutubeOembedMetadata(canonicalUrl);
-    oembedTitle = oembed.title;
-    oembedChannel = oembed.channelName;
+    // Layer 0 (Zero Gemini tokens): Fetch free YouTube oEmbed + Watch Page metadata & captions in parallel
+    const [oembed, watchCtx] = await Promise.all([
+      fetchYoutubeOembedMetadata(canonicalUrl),
+      fetchYoutubeWatchPageContext({
+        videoId,
+        startSec: validRange.startSec,
+        endSec: validRange.endSec,
+      }),
+    ]);
+    oembedTitle = oembed.title || watchCtx.title;
+    oembedChannel = oembed.channelName || watchCtx.channelName;
 
-    // Layer 1: Native Gemini multimodal YouTube video understanding
-    const directVideoBrief = await extractYoutubeVideoDirectlyWithGemini({
-      canonicalUrl,
-      startSec: validRange.startSec,
-      endSec: validRange.endSec,
-      oembedTitle,
-      oembedChannel,
-      language: params.language,
-    });
-
-    if (directVideoBrief) {
-      extractedEvidence = directVideoBrief;
+    if (cleanTranscript.length >= 250) {
+      // User already provided substantial transcript/notes: skip heavy multimodal video read to save quota
+      if (watchCtx.description.length >= 80) {
+        extractedEvidence = `VIDEO DESCRIPTION & CHAPTERS:\n${watchCtx.description}`;
+      }
+      extractionMode = 'pasted_transcript';
+    } else if (watchCtx.transcript.length >= 180) {
+      // Captions extracted directly from YouTube with ZERO Gemini video-token cost -> single lightweight AI call!
+      extractedEvidence = [
+        watchCtx.description.length >= 60
+          ? `VIDEO DESCRIPTION & CHAPTERS:\n${watchCtx.description}`
+          : '',
+        `VERBATIM YOUTUBE CAPTIONS / TRANSCRIPT:\n${watchCtx.transcript}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
       extractionMode = cleanTranscript ? 'video_plus_transcript' : 'youtube_video';
     } else {
-      // Layer 2: Grounded Google Search fallback using canonical URL + oEmbed title/channel
-      const searchPrompt = `Find and summarize the exact educational content, steps, and key insights of this YouTube video:
+      // Layer 1: Native Gemini multimodal YouTube video understanding (cooldown-aware across primary & fallback)
+      const directVideoBrief = await extractYoutubeVideoDirectlyWithGemini({
+        canonicalUrl,
+        startSec: validRange.startSec,
+        endSec: validRange.endSec,
+        oembedTitle,
+        oembedChannel,
+        language: params.language,
+      });
+
+      if (directVideoBrief) {
+        extractedEvidence = [
+          watchCtx.description.length >= 60
+            ? `VIDEO DESCRIPTION & CHAPTERS:\n${watchCtx.description}`
+            : '',
+          directVideoBrief,
+        ]
+          .filter(Boolean)
+          .join('\n\n');
+        extractionMode = cleanTranscript ? 'video_plus_transcript' : 'youtube_video';
+      } else {
+        // Layer 2: Grounded Google Search fallback using canonical URL + oEmbed title/channel
+        const searchPrompt = `Find and summarize the exact educational content, steps, and key insights of this YouTube video:
 YouTube URL: ${canonicalUrl}
 ${oembedTitle ? `Video Title: ${oembedTitle}` : ''}
 ${oembedChannel ? `Channel Name: ${oembedChannel}` : ''}
@@ -4710,26 +4982,38 @@ Extract ONLY verifiable details discussed in this specific video:
 
 Write a dense factual brief in ${languageLabel(params.language)}. If no verifiable content for this video can be found, reply strictly with "NO_VIDEO_FOUND".`;
 
-      const searchRes = await invokeGroundedGeneration({
-        contents: searchPrompt,
-        tool: 'googleSearch',
-        totalBudgetMs: 12_000,
-      });
+        const searchRes = await invokeGroundedGeneration({
+          contents: searchPrompt,
+          tool: 'googleSearch',
+          totalBudgetMs: 12_000,
+        });
 
-      if (
-        searchRes.text &&
-        !searchRes.text.includes('NO_VIDEO_FOUND') &&
-        !isThinOrBlockedArticleText(searchRes.text)
-      ) {
-        extractedEvidence = searchRes.text;
-        extractionMode = cleanTranscript ? 'video_plus_transcript' : 'google_search';
+        if (
+          searchRes.text &&
+          !searchRes.text.includes('NO_VIDEO_FOUND') &&
+          !isThinOrBlockedArticleText(searchRes.text)
+        ) {
+          extractedEvidence = [
+            watchCtx.description.length >= 60
+              ? `VIDEO DESCRIPTION & CHAPTERS:\n${watchCtx.description}`
+              : '',
+            searchRes.text,
+          ]
+            .filter(Boolean)
+            .join('\n\n');
+          extractionMode = cleanTranscript ? 'video_plus_transcript' : 'google_search';
+        } else if (watchCtx.description.length >= 220) {
+          // Layer 3: Fall back to rich official YouTube description/chapters if both video read & search were throttled
+          extractedEvidence = `VIDEO DESCRIPTION & CHAPTERS:\n${watchCtx.description}`;
+          extractionMode = cleanTranscript ? 'video_plus_transcript' : 'youtube_video';
+        }
       }
     }
   }
 
   if (!extractedEvidence && !cleanTranscript) {
     throw new GeminiApiError(
-      'Video YouTube ini dibatasi (private/terbatas usia/durasi panjang) sehingga belum bisa dibaca otomatis. Silakan salin transkrip dari YouTube ("Show transcript") lalu tempel di kolom "Transkrip / Catatan Cadangan" di bawah.',
+      'Video YouTube ini dibatasi (private/terbatas usia/tanpa subtitle publik) sehingga belum bisa dibaca otomatis. Silakan salin transkrip dari YouTube ("Show transcript") lalu tempel di kolom "Transkrip / Catatan Cadangan" di bawah.',
       422,
       false
     );

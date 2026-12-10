@@ -75,7 +75,7 @@ function sanitizeSyncImageUrl(url: string | undefined): string | null {
   if (typeof url !== 'string') return null;
   const trimmed = url.trim();
   if (!trimmed || trimmed.startsWith('data:')) return null;
-  return trimmed.length <= 1000 ? trimmed : null;
+  return trimmed.length <= 2000 ? trimmed : null;
 }
 
 function sanitizeVisualDraftForCloud(
@@ -1133,21 +1133,29 @@ export async function upsertCloudBrand(uid: string, brand: BrandBrain): Promise<
   } catch (err) {
     const code = (err as { code?: string })?.code;
     if (code === 'permission-denied') {
+      let retryOp = OperationType.UPDATE;
       try {
+        await recoverAuthAndWorkspaceRoot(uid);
         const serverSnap = await getDocFromServer(ref);
-        if (serverSnap.exists() && serverSnap.data()?.createdAt instanceof Timestamp) {
-          const freshCreated = serverSnap.data()?.createdAt as Timestamp;
-          knownCreatedAt.set(path, freshCreated);
-          await setDoc(ref, buildBrandPayload(brand, uid, freshCreated));
-          return;
-        }
-        if (!serverSnap.exists()) {
+        if (serverSnap.exists()) {
+          const serverData = serverSnap.data();
+          if (serverData?.createdAt instanceof Timestamp) {
+            const freshCreated = serverData.createdAt as Timestamp;
+            knownCreatedAt.set(path, freshCreated);
+            await setDoc(ref, buildBrandPayload(brand, uid, freshCreated));
+            return;
+          }
+          // Self-heal legacy brand doc missing a Timestamp createdAt
           knownCreatedAt.delete(path);
           await setDoc(ref, buildBrandPayload(brand, uid, undefined));
           return;
         }
+        retryOp = OperationType.CREATE;
+        knownCreatedAt.delete(path);
+        await setDoc(ref, buildBrandPayload(brand, uid, undefined));
+        return;
       } catch (retryErr) {
-        handleFirestoreError(retryErr, OperationType.UPDATE, path);
+        handleFirestoreError(retryErr, retryOp, path);
       }
     }
     handleFirestoreError(err, createdTs ? OperationType.UPDATE : OperationType.CREATE, path);
@@ -1165,7 +1173,10 @@ export async function deleteCloudBrand(uid: string, brandId: string): Promise<vo
   }
 }
 
-async function recoverAuthAndWorkspaceRoot(uid: string): Promise<void> {
+async function recoverAuthAndWorkspaceRoot(uid: string): Promise<{
+  workspaceExists: boolean;
+  isOwnWorkspace: boolean;
+}> {
   try {
     if (auth.currentUser) {
       await auth.currentUser.getIdToken(true);
@@ -1173,19 +1184,23 @@ async function recoverAuthAndWorkspaceRoot(uid: string): Promise<void> {
   } catch {
     // ignore token refresh failure
   }
-  if (auth.currentUser?.uid !== uid) return;
+  const isOwnWorkspace = auth.currentUser?.uid === uid;
   const rootRef = doc(db, 'workspaces', uid);
   try {
     const rootSnap = await getDocFromServer(rootRef);
+    const emailLower = (
+      auth.currentUser?.email ||
+      auth.currentUser?.providerData?.find((p) => p?.email)?.email ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
+    const isSuperAdminAccount = emailLower === 'obeetools@gmail.com';
+
     if (!rootSnap.exists()) {
-      const emailLower = (
-        auth.currentUser.email ||
-        auth.currentUser.providerData?.find((p) => p?.email)?.email ||
-        ''
-      )
-        .trim()
-        .toLowerCase();
-      const isSuperAdminAccount = emailLower === 'obeetools@gmail.com';
+      if (!isOwnWorkspace) {
+        return { workspaceExists: false, isOwnWorkspace: false };
+      }
       const payload: Record<string, unknown> = {
         ownerId: uid,
         activeBrandId: 'brand_default',
@@ -1198,9 +1213,24 @@ async function recoverAuthAndWorkspaceRoot(uid: string): Promise<void> {
         knownSuperAdminWorkspaceUids.add(uid);
       }
       await setDoc(rootRef, payload);
+      return { workspaceExists: true, isOwnWorkspace: true };
     }
+
+    if (isOwnWorkspace && isSuperAdminAccount && rootSnap.data()?.isSuperAdminWorkspace !== true) {
+      knownSuperAdminWorkspaceUids.add(uid);
+      try {
+        await updateDoc(rootRef, {
+          isSuperAdminWorkspace: true,
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // non-fatal
+      }
+    }
+    return { workspaceExists: true, isOwnWorkspace };
   } catch {
     // non-fatal; caller retry will surface authoritative error if still denied
+    return { workspaceExists: false, isOwnWorkspace };
   }
 }
 
@@ -1224,27 +1254,45 @@ export async function upsertCloudQueueItem(uid: string, item: ContentQueueItem):
     await setDoc(ref, buildQueueItemPayload(item, uid, createdTs));
   } catch (err) {
     // Re-read authoritative server state once on permission-denied (handles stale auth token,
-    // missing workspace root doc, stale cache, missing createdAt on local pending writes, or doc recreated/deleted)
+    // missing workspace root doc, stale cache, legacy non-Timestamp createdAt, or doc recreated/deleted)
     const code = (err as { code?: string })?.code;
     if (code === 'permission-denied') {
+      let retryOp = OperationType.UPDATE;
+      const diagTags: string[] = [];
       try {
-        await recoverAuthAndWorkspaceRoot(uid);
+        const rootCheck = await recoverAuthAndWorkspaceRoot(uid);
+        if (!rootCheck.isOwnWorkspace) diagTags.push('shared-ws');
+        if (!rootCheck.workspaceExists) diagTags.push('ws-missing');
+
         const serverSnap = await getDocFromServer(ref);
         if (serverSnap.exists()) {
           const serverData = serverSnap.data();
+          if (serverData?.ownerId && serverData.ownerId !== uid) diagTags.push('owner-mismatch');
+          if (serverData?.id && serverData.id !== safeId) diagTags.push('id-mismatch');
           if (serverData?.createdAt instanceof Timestamp) {
             const freshCreated = serverData.createdAt as Timestamp;
             knownCreatedAt.set(path, freshCreated);
             await setDoc(ref, buildQueueItemPayload(item, uid, freshCreated));
             return;
           }
+          // Self-heal legacy queue doc missing a Timestamp createdAt
+          diagTags.push('legacy-ts');
+          knownCreatedAt.delete(path);
+          await setDoc(ref, buildQueueItemPayload(item, uid, undefined));
+          return;
         } else {
+          retryOp = OperationType.CREATE;
           knownCreatedAt.delete(path);
           await setDoc(ref, buildQueueItemPayload(item, uid, undefined));
           return;
         }
       } catch (retryErr) {
-        handleFirestoreError(retryErr, OperationType.UPDATE, path);
+        const suffix = diagTags.length > 0 ? ` [${diagTags.join(',')}]` : '';
+        const annotated =
+          retryErr instanceof Error && suffix
+            ? new Error(`${retryErr.message}${suffix}`)
+            : retryErr;
+        handleFirestoreError(annotated, retryOp, path);
       }
     }
     handleFirestoreError(err, createdTs ? OperationType.UPDATE : OperationType.CREATE, path);
