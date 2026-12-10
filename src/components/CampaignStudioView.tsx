@@ -1473,34 +1473,6 @@ export function CampaignStudioView({
             </div>
           </div>
 
-          {/* Live Automatic Retry Banner */}
-          {isPipelineRunning && retryNotice && (
-            <div className="mt-5 p-4 bg-[#FFFBEB] border border-[#E87D1E]/40 rounded-xl flex items-start sm:items-center gap-3">
-              <Loader2 className="w-4 h-4 text-[#D26D14] animate-spin shrink-0 mt-0.5 sm:mt-0" />
-              <div className="text-sm text-[#92400E]">
-                <strong className="font-semibold">{retryNotice.reason}.</strong>{' '}
-                {retryNotice.waitSec > 0 ? (
-                  <>
-                    Otomatis mencoba ulang tahap ini (percobaan{' '}
-                    <span className="font-mono font-semibold">
-                      {retryNotice.attempt}/{retryNotice.maxRetries}
-                    </span>
-                    ) dalam <span className="font-mono font-semibold">{retryNotice.waitSec} detik</span>
-                    ... Mohon tunggu sebentar, kampanye tetap berjalan.
-                  </>
-                ) : (
-                  <>
-                    Sedang menghubungi ulang model Gemini (percobaan{' '}
-                    <span className="font-mono font-semibold">
-                      {retryNotice.attempt}/{retryNotice.maxRetries}
-                    </span>
-                    )...
-                  </>
-                )}
-              </div>
-            </div>
-          )}
-
           {/* Step Error Recovery Banner */}
           {stepErrors[activeResultTab] && (
             <div className="mt-5 p-4 bg-[#FEF2F0] border border-[#DF5B42]/40 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">

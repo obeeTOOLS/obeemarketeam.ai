@@ -3,6 +3,7 @@ import {
   Briefcase,
   Camera,
   Check,
+  ChevronDown,
   Code2,
   DatabaseBackup,
   Download,
@@ -288,6 +289,7 @@ export function BrandBrainView({
   const isOwner = workspaceRole === 'owner';
   const isViewer = workspaceRole === 'viewer';
   const isCoreLocked = !isOwner;
+  const [showStarterDrawer, setShowStarterDrawer] = useState(false);
   const initialPersonal = getPersonalBrandProfile(activeBrand);
   const [brandName, setBrandName] = useState(activeBrand.brandName);
   const [brandMode, setBrandMode] = useState<BrandMode>(resolveBrandMode(activeBrand));
@@ -1261,243 +1263,240 @@ export function BrandBrainView({
           </div>
         </div>
 
-        {isOwner &&
-          onInstallMarketeamStarterKit &&
-          marketeamStarterReady &&
-          (!marketeamStarterReady.hasBrand ||
-            marketeamStarterReady.missingCarouselCount > 0 ||
-            marketeamStarterReady.needsEcosystemUpgrade) && (
-            <div className="px-6 py-4 bg-[#FAF6F0] border-b border-[#162A47]/20 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-bold text-[#162A47] uppercase tracking-wide">
-                    {marketeamStarterReady.hasBrand && marketeamStarterReady.needsEcosystemUpgrade
-                      ? 'Update Brand Brain · Sinergi obeeAcademy & Ekosistem MARKETEAM'
-                      : 'Brand Brain Resmi · MARKETEAM (MARK · MARKET · TEAM)'}
+        {(() => {
+          const showMarketeamKit = Boolean(
+            isOwner &&
+              onInstallMarketeamStarterKit &&
+              marketeamStarterReady &&
+              (!marketeamStarterReady.hasBrand ||
+                marketeamStarterReady.missingCarouselCount > 0 ||
+                marketeamStarterReady.needsEcosystemUpgrade)
+          );
+          const showObeeKit = Boolean(
+            isOwner &&
+              onInstallObeeAcademyStarterKit &&
+              obeeAcademyStarterReady &&
+              (!obeeAcademyStarterReady.hasBrand ||
+                obeeAcademyStarterReady.missingCarouselCount > 0 ||
+                obeeAcademyStarterReady.needsVisualUpgrade)
+          );
+          const showFeedKreatifKit = Boolean(
+            isOwner &&
+              onInstallFeedKreatifStarterKit &&
+              feedKreatifStarterReady &&
+              (!feedKreatifStarterReady.hasBrand ||
+                feedKreatifStarterReady.missingCarouselCount > 0)
+          );
+          const availableKitCount =
+            (showMarketeamKit ? 1 : 0) + (showObeeKit ? 1 : 0) + (showFeedKreatifKit ? 1 : 0);
+
+          return (
+            <>
+              {/* Compact Single-Row Toolbar: Company Profile Deck + Collapsible Starter Kits */}
+              <div className="px-6 py-3 bg-[#F6F9FC] border-b border-[#E6DFD5] flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#475569] min-w-0">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#162A47]">
+                    <Presentation className="w-3.5 h-3.5 text-[#E87D1E] shrink-0" />
+                    <span>Company Profile Deck (12 Slide)</span>
                   </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#162A47]" title="#162A47 Deep Navy" />
-                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#FAF6F0]" title="#FAF6F0 Warm Cream" />
-                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#E87D1E]" title="#E87D1E Signature Orange" />
-                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#1A7A62]" title="#1A7A62 Growth Teal" />
+                  <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
+                  <span className="font-medium text-[#1A7A62] truncate max-w-[200px]">
+                    {brandName.trim() || activeBrand.brandName}
                   </span>
-                </div>
-                <p className="text-xs text-[#475569] leading-relaxed">
-                  {marketeamStarterReady.hasBrand && marketeamStarterReady.needsEcosystemUpgrade ? (
-                    <>
-                      Tambahkan strategi promosi via <strong>obeeAcademy</strong> (demo live sesi mengajar <em>Show, Don&apos;t Sell</em>, bundling kelas B2C &amp; nilai tambah B2B) serta aturan ekosistem produk digital <strong>obeeTools</strong> langsung ke Brand Brain MARKETEAM tanpa menimpa editan Anda.
-                    </>
-                  ) : (
-                    <>
-                      Pasang kerangka resmi <strong>Brand Brain MARKETEAM</strong> berbasis 3 DNA (<strong>MARK</strong> · <strong>MARKET</strong> · <strong>TEAM</strong>), strategi sinergi <strong>obeeAcademy &amp; Ekosistem</strong>, monogram logo resmi, 5 pilar konten &amp; brandbook beserta{' '}
-                      <strong>3 Naskah Pin Carousel Pembuka (4:5)</strong> ke Content Queue agar langsung siap diproduksi.
-                    </>
+                  {deckExportError && (
+                    <span className="text-[#B91C1C] font-medium">— {deckExportError}</span>
                   )}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => onInstallMarketeamStarterKit(false)}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-bold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg whitespace-nowrap transition-colors"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-[#E87D1E]" />
-                  <span>
-                    {marketeamStarterReady.hasBrand && marketeamStarterReady.needsEcosystemUpgrade
-                      ? 'Terapkan Update Sinergi'
-                      : 'Pasang MARKETEAM + 3 Pin'}
-                  </span>
-                </button>
-                {(!marketeamStarterReady.hasBrand ||
-                  marketeamStarterReady.missingCarouselCount > 0) && (
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => onInstallMarketeamStarterKit(true)}
-                    className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#EFE7DC] border border-[#162A47]/30 rounded-lg whitespace-nowrap transition-colors"
+                    onClick={() => handleExportCompanyDeck('pptx')}
+                    disabled={exportingDeckFormat !== null}
+                    className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#1F3A5F] hover:bg-[#152A47] disabled:opacity-60 rounded-lg whitespace-nowrap transition-colors"
                   >
-                    <span>Pasang &amp; Buka Content Queue →</span>
+                    {exportingDeckFormat === 'pptx' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F28C28]" />
+                    ) : (
+                      <Presentation className="w-3.5 h-3.5 text-[#F28C28]" />
+                    )}
+                    <span>{exportingDeckFormat === 'pptx' ? 'Menyusun...' : 'Unduh .PPTX'}</span>
                   </button>
-                )}
-              </div>
-            </div>
-          )}
-
-        {isOwner &&
-          onInstallObeeAcademyStarterKit &&
-          obeeAcademyStarterReady &&
-          (!obeeAcademyStarterReady.hasBrand ||
-            obeeAcademyStarterReady.missingCarouselCount > 0 ||
-            obeeAcademyStarterReady.needsVisualUpgrade) && (
-            <div className="px-6 py-4 bg-[#FFF7EC] border-b border-[#F28C28]/35 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-bold text-[#1F3A5F] uppercase tracking-wide">
-                    {obeeAcademyStarterReady.hasBrand && obeeAcademyStarterReady.needsVisualUpgrade
-                      ? 'Upgrade Identitas Visual Opsi A · obeeAcademy (by Obeecreatives)'
-                      : 'Starter Kit Hybrid Baru · obeeAcademy (by Obeecreatives)'}
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#1F3A5F]" title="#1F3A5F Navy" />
-                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#F28C28]" title="#F28C28 Warm Orange" />
-                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#1A7A62]" title="#1A7A62 Fresh Teal" />
-                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#FFF7EC]" title="#FFF7EC Warm Cream" />
-                  </span>
-                </div>
-                <p className="text-xs text-[#475569] leading-relaxed">
-                  {obeeAcademyStarterReady.hasBrand && obeeAcademyStarterReady.needsVisualUpgrade ? (
-                    <>
-                      Pasang <strong>Logo Monogram Resmi obeeAcademy</strong>, watermark{' '}
-                      <strong>@obeeacademy · by Obeecreatives</strong>, <strong>Aturan Porsi Warna (B2C 60/25/15 vs B2B 55/35/10)</strong>, dan <strong>3 Standar Fotografi Autentik</strong> langsung ke Brand Brain &amp; Company Profile Deck tanpa menimpa editan Anda.
-                    </>
-                  ) : (
-                    <>
-                      Pasang langsung profil <strong>Brand Brain obeeAcademy</strong> (Logo Monogram Resmi, Sistem Warna Opsi A B2C/B2B, 12+ modul kurikulum &amp; 5 Pilar Konten) beserta{' '}
-                      <strong>3 Naskah Pin Carousel Aktivasi Awal (4:5)</strong> ke Content Queue agar langsung siap diproduksi.
-                    </>
-                  )}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => onInstallObeeAcademyStarterKit(false)}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-bold text-white bg-[#1F3A5F] hover:bg-[#152A47] rounded-lg whitespace-nowrap transition-colors"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-[#F28C28]" />
-                  <span>
-                    {obeeAcademyStarterReady.hasBrand && obeeAcademyStarterReady.needsVisualUpgrade
-                      ? 'Terapkan Upgrade Visual & Logo'
-                      : 'Pasang obeeAcademy + 3 Pin'}
-                  </span>
-                </button>
-                {(!obeeAcademyStarterReady.hasBrand ||
-                  obeeAcademyStarterReady.missingCarouselCount > 0) && (
                   <button
                     type="button"
-                    onClick={() => onInstallObeeAcademyStarterKit(true)}
-                    className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#1F3A5F] bg-white hover:bg-[#F3E7D6] border border-[#1F3A5F]/30 rounded-lg whitespace-nowrap transition-colors"
+                    onClick={() => handleExportCompanyDeck('pdf')}
+                    disabled={exportingDeckFormat !== null}
+                    className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#1F3A5F] bg-white hover:bg-[#EAF1F8] disabled:opacity-60 border border-[#CBD5E1] rounded-lg whitespace-nowrap transition-colors"
                   >
-                    <span>Pasang &amp; Buka Content Queue →</span>
+                    {exportingDeckFormat === 'pdf' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1A7A62]" />
+                    ) : (
+                      <FileText className="w-3.5 h-3.5 text-[#1A7A62]" />
+                    )}
+                    <span>{exportingDeckFormat === 'pdf' ? 'Menyusun...' : 'Unduh .PDF'}</span>
                   </button>
-                )}
-              </div>
-            </div>
-          )}
-
-        {isOwner &&
-          onInstallFeedKreatifStarterKit &&
-          feedKreatifStarterReady &&
-          (!feedKreatifStarterReady.hasBrand ||
-            feedKreatifStarterReady.missingCarouselCount > 0) && (
-            <div className="px-6 py-4 bg-[#F5EFE8] border-b border-[#DDD4C7] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-bold text-[#3C1F20] uppercase tracking-wide">
-                    Starter Kit Siap Pakai · FeedKreatif Editorial Studio
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#A2C0C0]" title="#A2C0C0" />
-                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#D3A3A3]" title="#D3A3A3" />
-                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#F3BE8B]" title="#F3BE8B" />
-                    <span className="w-3 h-3 rounded-full border border-black/15 inline-block bg-[#3C1F20]" title="#3C1F20" />
-                  </span>
+                  {availableKitCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowStarterDrawer((prev) => !prev)}
+                      className={`inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg border whitespace-nowrap transition-colors ${
+                        showStarterDrawer
+                          ? 'bg-[#162A47] text-white border-[#162A47]'
+                          : 'bg-[#FFF7ED] text-[#C65F0E] border-[#FED7AA] hover:bg-[#FFEDD5]'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Template &amp; Starter Kit ({availableKitCount})</span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 transition-transform ${
+                          showStarterDrawer ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                  )}
                 </div>
-                <p className="text-xs text-[#475569] leading-relaxed">
-                  Pasang langsung profil <strong>Brand Brain FeedKreatif</strong> (palet editorial, 5 Pillars, katalog layanan &amp; studi kasus dari PDF) beserta{' '}
-                  <strong>3 Draft Carousel Pinned (4:5)</strong> ke Content Queue agar siap di-render &amp; disambungkan ke Webhook Auto-Publish.
-                </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => onInstallFeedKreatifStarterKit(false)}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-bold text-white bg-[#3C1F20] hover:bg-[#2A1516] rounded-lg whitespace-nowrap transition-colors"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-[#F3BE8B]" />
-                  <span>Pasang Brand + 3 Carousel</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onInstallFeedKreatifStarterKit(true)}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#3C1F20] bg-white hover:bg-[#EBE2D7] border border-[#3C1F20]/30 rounded-lg whitespace-nowrap transition-colors"
-                >
-                  <span>Pasang &amp; Buka Content Queue →</span>
-                </button>
-              </div>
-            </div>
-          )}
 
-        {/* Company Profile & Pitch Deck Exporter (12 Slide 16:9 · .PPTX & .PDF) */}
-        <div className="px-6 py-4 bg-[#F6F9FC] border-b border-[#D8E2EE] flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1F3A5F] uppercase tracking-wide">
-                <Presentation className="w-3.5 h-3.5 text-[#F28C28]" />
-                Company Profile &amp; Pitch Deck (12 Slide · 16:9)
-              </span>
-              <span className="text-xs font-semibold text-[#1A7A62]">
-                · {brandName.trim() || activeBrand.brandName}
-              </span>
-              <span className="inline-flex items-center gap-1 ml-0.5">
-                <span
-                  className="w-3 h-3 rounded-full border border-black/15 inline-block"
-                  style={{ backgroundColor: visualIdentity.primaryColor }}
-                  title={`Primary ${visualIdentity.primaryColor}`}
-                />
-                <span
-                  className="w-3 h-3 rounded-full border border-black/15 inline-block"
-                  style={{ backgroundColor: visualIdentity.accentColor }}
-                  title={`Accent ${visualIdentity.accentColor}`}
-                />
-                <span
-                  className="w-3 h-3 rounded-full border border-black/15 inline-block"
-                  style={{ backgroundColor: visualIdentity.secondaryColor }}
-                  title={`Secondary ${visualIdentity.secondaryColor}`}
-                />
-              </span>
-            </div>
-            <p className="text-xs text-[#475569] leading-relaxed max-w-3xl">
-              Susun otomatis deck profesional 12 slide dari Brand Brain aktif: Cover, Cerita &amp; Manifesto, Masalah Pasar, Value Proposition &amp; Positioning, Nilai &amp; Tone, Segmen Target B2C/B2B, Identitas Visual + Kode HEX, Arsitektur Produk/Value Ladder, Kurikulum &amp; Platform, Portofolio, 5 Pilar Konten &amp; Roadmap 30 Hari, serta Kontak. Versi <strong>.PPTX</strong> 100% editable di PowerPoint, Google Slides, dan Canva.
-            </p>
-            {deckExportError && (
-              <p className="text-xs font-medium text-[#B91C1C]">
-                {deckExportError}
-              </p>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => handleExportCompanyDeck('pptx')}
-              disabled={exportingDeckFormat !== null}
-              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-bold text-white bg-[#1F3A5F] hover:bg-[#152A47] disabled:opacity-60 rounded-lg whitespace-nowrap transition-colors"
-            >
-              {exportingDeckFormat === 'pptx' ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F28C28]" />
-              ) : (
-                <Presentation className="w-3.5 h-3.5 text-[#F28C28]" />
+              {/* On-Demand Collapsible Starter Kits Drawer */}
+              {showStarterDrawer && availableKitCount > 0 && (
+                <div className="divide-y divide-[#E6DFD5] border-b border-[#E6DFD5]">
+                  {showMarketeamKit && marketeamStarterReady && onInstallMarketeamStarterKit && (
+                    <div className="px-6 py-4 bg-[#FAF6F0] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="text-xs font-bold text-[#162A47]">
+                          {marketeamStarterReady.hasBrand &&
+                          marketeamStarterReady.needsEcosystemUpgrade
+                            ? 'Update Brand Brain · Sinergi obeeAcademy & Ekosistem MARKETEAM'
+                            : 'Brand Brain Resmi · MARKETEAM (MARK · MARKET · TEAM)'}
+                        </div>
+                        <p className="text-xs text-[#475569] leading-relaxed">
+                          {marketeamStarterReady.hasBrand &&
+                          marketeamStarterReady.needsEcosystemUpgrade ? (
+                            <>
+                              Tambahkan strategi promosi via <strong>obeeAcademy</strong> serta aturan ekosistem produk digital <strong>obeeTools</strong> ke Brand Brain MARKETEAM tanpa menimpa editan Anda.
+                            </>
+                          ) : (
+                            <>
+                              Pasang kerangka resmi <strong>Brand Brain MARKETEAM</strong> beserta{' '}
+                              <strong>3 Naskah Pin Carousel Pembuka (4:5)</strong> ke Content Queue agar langsung siap diproduksi.
+                            </>
+                          )}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onInstallMarketeamStarterKit(false)}
+                          className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-bold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg whitespace-nowrap transition-colors"
+                        >
+                          <Sparkles className="w-3.5 h-3.5 text-[#E87D1E]" />
+                          <span>
+                            {marketeamStarterReady.hasBrand &&
+                            marketeamStarterReady.needsEcosystemUpgrade
+                              ? 'Terapkan Update Sinergi'
+                              : 'Pasang MARKETEAM + 3 Pin'}
+                          </span>
+                        </button>
+                        {(!marketeamStarterReady.hasBrand ||
+                          marketeamStarterReady.missingCarouselCount > 0) && (
+                          <button
+                            type="button"
+                            onClick={() => onInstallMarketeamStarterKit(true)}
+                            className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#EFE7DC] border border-[#162A47]/30 rounded-lg whitespace-nowrap transition-colors"
+                          >
+                            <span>Pasang &amp; Buka Content Queue →</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {showObeeKit && obeeAcademyStarterReady && onInstallObeeAcademyStarterKit && (
+                    <div className="px-6 py-4 bg-[#FFF7EC] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="text-xs font-bold text-[#1F3A5F]">
+                          {obeeAcademyStarterReady.hasBrand &&
+                          obeeAcademyStarterReady.needsVisualUpgrade
+                            ? 'Upgrade Identitas Visual · obeeAcademy (by Obeecreatives)'
+                            : 'Starter Kit Hybrid · obeeAcademy (by Obeecreatives)'}
+                        </div>
+                        <p className="text-xs text-[#475569] leading-relaxed">
+                          {obeeAcademyStarterReady.hasBrand &&
+                          obeeAcademyStarterReady.needsVisualUpgrade ? (
+                            <>
+                              Pasang <strong>Logo Monogram Resmi obeeAcademy</strong>, aturan porsi warna B2C/B2B, dan standar fotografi autentik tanpa menimpa editan Anda.
+                            </>
+                          ) : (
+                            <>
+                              Pasang profil <strong>Brand Brain obeeAcademy</strong> beserta{' '}
+                              <strong>3 Naskah Pin Carousel Aktivasi Awal (4:5)</strong> ke Content Queue.
+                            </>
+                          )}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onInstallObeeAcademyStarterKit(false)}
+                          className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-bold text-white bg-[#1F3A5F] hover:bg-[#152A47] rounded-lg whitespace-nowrap transition-colors"
+                        >
+                          <Sparkles className="w-3.5 h-3.5 text-[#F28C28]" />
+                          <span>
+                            {obeeAcademyStarterReady.hasBrand &&
+                            obeeAcademyStarterReady.needsVisualUpgrade
+                              ? 'Terapkan Upgrade Visual & Logo'
+                              : 'Pasang obeeAcademy + 3 Pin'}
+                          </span>
+                        </button>
+                        {(!obeeAcademyStarterReady.hasBrand ||
+                          obeeAcademyStarterReady.missingCarouselCount > 0) && (
+                          <button
+                            type="button"
+                            onClick={() => onInstallObeeAcademyStarterKit(true)}
+                            className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#1F3A5F] bg-white hover:bg-[#F3E7D6] border border-[#1F3A5F]/30 rounded-lg whitespace-nowrap transition-colors"
+                          >
+                            <span>Pasang &amp; Buka Content Queue →</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {showFeedKreatifKit && onInstallFeedKreatifStarterKit && (
+                    <div className="px-6 py-4 bg-[#F5EFE8] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="text-xs font-bold text-[#3C1F20]">
+                          Starter Kit Siap Pakai · FeedKreatif Editorial Studio
+                        </div>
+                        <p className="text-xs text-[#475569] leading-relaxed">
+                          Pasang profil <strong>Brand Brain FeedKreatif</strong> beserta{' '}
+                          <strong>3 Draft Carousel Pinned (4:5)</strong> ke Content Queue agar siap diproduksi.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onInstallFeedKreatifStarterKit(false)}
+                          className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-bold text-white bg-[#3C1F20] hover:bg-[#2A1516] rounded-lg whitespace-nowrap transition-colors"
+                        >
+                          <Sparkles className="w-3.5 h-3.5 text-[#F3BE8B]" />
+                          <span>Pasang Brand + 3 Carousel</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onInstallFeedKreatifStarterKit(true)}
+                          className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#3C1F20] bg-white hover:bg-[#EBE2D7] border border-[#3C1F20]/30 rounded-lg whitespace-nowrap transition-colors"
+                        >
+                          <span>Pasang &amp; Buka Content Queue →</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
-              <span>
-                {exportingDeckFormat === 'pptx' ? 'Menyusun .PPTX...' : 'Unduh .PPTX (Editable)'}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleExportCompanyDeck('pdf')}
-              disabled={exportingDeckFormat !== null}
-              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#1F3A5F] bg-white hover:bg-[#EAF1F8] disabled:opacity-60 border border-[#1F3A5F]/35 rounded-lg whitespace-nowrap transition-colors"
-            >
-              {exportingDeckFormat === 'pdf' ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1A7A62]" />
-              ) : (
-                <FileText className="w-3.5 h-3.5 text-[#1A7A62]" />
-              )}
-              <span>
-                {exportingDeckFormat === 'pdf' ? 'Menyusun .PDF...' : 'Unduh .PDF (Siap Kirim)'}
-              </span>
-            </button>
-          </div>
-        </div>
+            </>
+          );
+        })()}
 
         {!isOwner && (
           <div className="px-6 py-3 bg-[#FFFBEB] border-b border-[#FDE68A] text-xs text-[#92400E] leading-relaxed">

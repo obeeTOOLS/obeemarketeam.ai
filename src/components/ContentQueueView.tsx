@@ -1001,6 +1001,19 @@ export function ContentQueueView({
     });
   }, [baseFilteredItems, dateHorizon, todayYmd, weekEndYmd]);
 
+  const QUEUE_PAGE_SIZE = 30;
+  const [visibleLimit, setVisibleLimit] = useState<number>(QUEUE_PAGE_SIZE);
+
+  useEffect(() => {
+    setVisibleLimit(QUEUE_PAGE_SIZE);
+  }, [channelFilter, statusFilter, brandFilter, dateHorizon, searchQuery]);
+
+  const visibleItems = useMemo(
+    () => filteredItems.slice(0, visibleLimit),
+    [filteredItems, visibleLimit]
+  );
+  const remainingCount = Math.max(0, filteredItems.length - visibleItems.length);
+
   const counts = useMemo((): Record<StatusFilterOption, number> => {
     const draft = items.filter((i) => i.status === 'Draft').length;
     const inProd = items.filter((i) => i.status === 'In Production').length;
@@ -3126,7 +3139,7 @@ export function ContentQueueView({
                 </div>
               )}
 
-              {filteredItems.map((item) => {
+              {visibleItems.map((item) => {
                 const rowBrand =
                   brands.find((b) => b.brandName.toLowerCase() === item.brandName.toLowerCase()) ??
                   activeBrand;
@@ -3557,7 +3570,7 @@ export function ContentQueueView({
                       </td>
                     </tr>
                   )}
-                  {filteredItems.map((item) => {
+                  {visibleItems.map((item) => {
                     const rowBrand =
                       brands.find(
                         (b) => b.brandName.toLowerCase() === item.brandName.toLowerCase()
@@ -3939,6 +3952,47 @@ export function ContentQueueView({
                 </tbody>
               </table>
             </div>
+
+            {filteredItems.length > QUEUE_PAGE_SIZE && (
+              <div className="px-4 py-3 bg-[#FAF6F0] border-t border-[#E6DFD5] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                <span className="text-[#475569] tabular-nums">
+                  Menampilkan <strong className="font-mono text-[#162A47]">{visibleItems.length}</strong> dari{' '}
+                  <strong className="font-mono text-[#162A47]">{filteredItems.length}</strong> konten
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {remainingCount > 0 ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setVisibleLimit((prev) =>
+                            Math.min(filteredItems.length, prev + QUEUE_PAGE_SIZE)
+                          )
+                        }
+                        className="inline-flex items-center justify-center h-8 px-3.5 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg transition-colors whitespace-nowrap"
+                      >
+                        Muat {Math.min(QUEUE_PAGE_SIZE, remainingCount)} Berikutnya
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setVisibleLimit(filteredItems.length)}
+                        className="inline-flex items-center justify-center h-8 px-3 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg transition-colors whitespace-nowrap tabular-nums"
+                      >
+                        Tampilkan Semua ({filteredItems.length})
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleLimit(QUEUE_PAGE_SIZE)}
+                      className="inline-flex items-center justify-center h-8 px-3 text-xs font-semibold text-[#475569] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      Ringkas ke {QUEUE_PAGE_SIZE} Teratas
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </>
         )}
           </>

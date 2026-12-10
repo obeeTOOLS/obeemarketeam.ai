@@ -152,6 +152,11 @@ export function MediaVaultModal({
 
   // Cloud / Local Media Vault state
   const [assets, setAssets] = useState<MediaVaultAsset[]>([]);
+  const [unsyncedLocalAssets, setUnsyncedLocalAssets] = useState<MediaVaultAsset[]>([]);
+  const [isSyncingLocalToCloud, setIsSyncingLocalToCloud] = useState(false);
+  const [syncLocalProgress, setSyncLocalProgress] = useState<{ done: number; total: number } | null>(
+    null
+  );
   const [isLoadingLocal, setIsLoadingLocal] = useState(true);
   const [isUploadingLocal, setIsUploadingLocal] = useState(false);
   const [uploadCategory, setUploadCategory] = useState<MediaVaultCategory>('Mengajar');
@@ -206,20 +211,26 @@ export function MediaVaultModal({
           setAssets(cloudList);
           setIsLoadingLocal(false);
 
-          // One-time silent migration of any legacy local IndexedDB vault photos to Cloud
-          if (migratedWorkspaceRef.current !== targetWs) {
-            migratedWorkspaceRef.current = targetWs;
-            void (async () => {
-              try {
-                const localList = await listMediaVaultAssets();
-                const existingIds = new Set(cloudList.map((a) => a.id));
-                const toMigrate = localList
-                  .filter((a) => !existingIds.has(a.id) && Boolean(a.dataUrl))
-                  .slice(0, 20);
-                if (toMigrate.length === 0) return;
+          // Inspect any remaining local IndexedDB photos not yet in Cloud Vault
+          void (async () => {
+            try {
+              const localList = await listMediaVaultAssets();
+              const existingIds = new Set(cloudList.map((a) => a.id));
+              const pendingLocal = localList.filter(
+                (a) => !existingIds.has(a.id) && Boolean(a.dataUrl)
+              );
+              if (active) {
+                setUnsyncedLocalAssets(pendingLocal);
+              }
 
+              // One-time automatic migration of up to 10 pending local photos on first open
+              if (migratedWorkspaceRef.current !== targetWs && pendingLocal.length > 0) {
+                migratedWorkspaceRef.current = targetWs;
+                const batch = pendingLocal.slice(0, 10);
                 let migratedCount = 0;
-                for (const localAsset of toMigrate) {
+                const stillPending: MediaVaultAsset[] = [...pendingLocal];
+
+                for (const localAsset of batch) {
                   try {
                     let hostedUrl = localAsset.dataUrl;
                     if (hostedUrl.startsWith('data:')) {
@@ -241,20 +252,25 @@ export function MediaVaultModal({
                       height: localAsset.height,
                     });
                     migratedCount += 1;
+                    const idx = stillPending.findIndex((p) => p.id === localAsset.id);
+                    if (idx !== -1) stillPending.splice(idx, 1);
                   } catch {
-                    // skip individual photo failure gracefully
+                    // keep in stillPending so user can retry via 1-click button
                   }
                 }
-                if (active && migratedCount > 0) {
-                  onNotify(
-                    `${migratedCount} foto dari perangkat ini otomatis disinkronkan ke Pustaka Cloud.`
-                  );
+                if (active) {
+                  setUnsyncedLocalAssets(stillPending);
+                  if (migratedCount > 0) {
+                    onNotify(
+                      `${migratedCount} foto dari perangkat ini otomatis disinkronkan ke Pustaka Cloud.`
+                    );
+                  }
                 }
-              } catch {
-                // ignore migration read errors
               }
-            })();
-          }
+            } catch {
+              // ignore local vault inspection errors
+            }
+          })();
         },
         () => {
           if (!active) return;
@@ -262,6 +278,7 @@ export function MediaVaultModal({
           void listMediaVaultAssets().then((localList) => {
             if (active) {
               setAssets(localList);
+              setUnsyncedLocalAssets([]);
               setIsLoadingLocal(false);
             }
           });
@@ -276,6 +293,7 @@ export function MediaVaultModal({
     listMediaVaultAssets().then((list) => {
       if (active) {
         setAssets(list);
+        setUnsyncedLocalAssets([]);
         setIsLoadingLocal(false);
       }
     });
@@ -652,6 +670,66 @@ export function MediaVaultModal({
       );
     } finally {
       setIsUploadingLocal(false);
+    }
+  }
+
+  async function handleSyncUnsyncedLocalToCloud() {
+    if (!cloudWorkspaceId || isSyncingLocalToCloud || unsyncedLocalAssets.length === 0) return;
+    setIsSyncingLocalToCloud(true);
+    setError(null);
+    const queue = [...unsyncedLocalAssets];
+    setSyncLocalProgress({ done: 0, total: queue.length });
+
+    let uploadedCount = 0;
+    const failedAssets: MediaVaultAsset[] = [];
+
+    try {
+      for (let i = 0; i < queue.length; i++) {
+        const localAsset = queue[i];
+        try {
+          let hostedUrl = localAsset.dataUrl;
+          if (hostedUrl.startsWith('data:')) {
+            const uploaded = await uploadQueueVisualMedia({
+              dataUrl: hostedUrl,
+              aspectRatio: '4:5',
+            });
+            hostedUrl = uploaded.data?.imageUrl || '';
+          }
+          if (!hostedUrl) {
+            throw new Error('URL media tidak tersedia.');
+          }
+          await upsertCloudMediaVaultAsset(cloudWorkspaceId, {
+            id: localAsset.id,
+            brandName: localAsset.brandName,
+            label: localAsset.label,
+            category: localAsset.category,
+            imageUrl: hostedUrl,
+            thumbUrl: hostedUrl,
+            width: localAsset.width,
+            height: localAsset.height,
+          });
+          uploadedCount += 1;
+        } catch {
+          failedAssets.push(localAsset);
+        } finally {
+          setSyncLocalProgress({ done: i + 1, total: queue.length });
+        }
+      }
+
+      setUnsyncedLocalAssets(failedAssets);
+      if (uploadedCount > 0) {
+        onNotify(
+          `${uploadedCount} foto lokal berhasil diunggah ke Pustaka Cloud & kini sinkron di semua perangkat.`
+        );
+      }
+      if (failedAssets.length > 0) {
+        setError(
+          `${failedAssets.length} foto lokal belum berhasil diunggah ke Cloud. Periksa koneksi internet lalu coba klik Sinkronkan lagi.`
+        );
+      }
+    } finally {
+      setIsSyncingLocalToCloud(false);
+      setSyncLocalProgress(null);
     }
   }
 
@@ -1388,7 +1466,58 @@ export function MediaVaultModal({
               )}
             </div>
 
-            {/* Local Photo Grid */}
+            {/* Cross-Device Cloud vs Device-Local Sync Status Strip */}
+            {isCloudVaultEnabled ? (
+              unsyncedLocalAssets.length > 0 ? (
+                <div className="px-5 py-2.5 bg-[#FFF7ED] border-b border-[#FED7AA] flex flex-wrap items-center justify-between gap-2 text-xs text-[#9A3412] shrink-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <HardDrive className="w-3.5 h-3.5 text-[#D26D14] shrink-0" />
+                    <span className="leading-snug">
+                      <strong className="font-semibold tabular-nums">
+                        {unsyncedLocalAssets.length} foto lokal
+                      </strong>{' '}
+                      di perangkat ini belum tersinkron ke Cloud.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isSyncingLocalToCloud}
+                    onClick={() => void handleSyncUnsyncedLocalToCloud()}
+                    className="inline-flex items-center gap-1.5 h-7 px-3 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {isSyncingLocalToCloud ? (
+                      <>
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        <span className="tabular-nums">
+                          Menyinkronkan {syncLocalProgress?.done ?? 0}/{syncLocalProgress?.total ?? unsyncedLocalAssets.length}...
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <RefreshCw className="w-3 h-3" />
+                        <span>Sinkronkan ke Cloud Sekarang</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              ) : (
+                <div className="px-5 py-2 bg-[#EEF7F4] border-b border-[#CBE5DC] flex items-center gap-2 text-[11px] text-[#14634F] shrink-0">
+                  <Cloud className="w-3.5 h-3.5 text-[#1A7A62] shrink-0" />
+                  <span>
+                    Sinkronisasi Cloud Aktif · Semua foto di tab ini otomatis tersedia di laptop, HP, dan anggota tim.
+                  </span>
+                </div>
+              )
+            ) : (
+              <div className="px-5 py-2.5 bg-[#FFFBEB] border-b border-[#FDE68A] flex items-start sm:items-center gap-2 text-[11px] text-[#92400E] shrink-0">
+                <HardDrive className="w-3.5 h-3.5 text-[#D97706] shrink-0 mt-0.5 sm:mt-0" />
+                <span>
+                  <strong className="font-semibold">Penyimpanan Lokal Perangkat:</strong> Foto yang diunggah di sini hanya tersimpan di browser perangkat ini. Masuk akun Google di atas atau gunakan tab <strong>Google Drive</strong> agar foto ikut sinkron antar-perangkat.
+                </span>
+              </div>
+            )}
+
+            {/* Local / Cloud Photo Grid */}
             <div className="flex-1 overflow-y-auto p-5">
               {isLoadingLocal ? (
                 <div className="py-16 flex items-center justify-center gap-2 text-sm text-[#64748B]">
@@ -1415,47 +1544,64 @@ export function MediaVaultModal({
                 </div>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
-                  {filteredLocalAssets.map((asset) => (
-                    <div
-                      key={asset.id}
-                      className="group relative bg-[#FAF6F0] border border-[#E6DFD5] hover:border-[#E87D1E] rounded-xl overflow-hidden flex flex-col transition-all"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSelectPhoto(asset);
-                          onClose();
-                        }}
-                        className="text-left flex-1 flex flex-col"
+                  {filteredLocalAssets.map((asset) => {
+                    const isHostedCloudAsset =
+                      Boolean(asset.dataUrl) && !asset.dataUrl.startsWith('data:');
+                    return (
+                      <div
+                        key={asset.id}
+                        className="group relative bg-[#FAF6F0] border border-[#E6DFD5] hover:border-[#E87D1E] rounded-xl overflow-hidden flex flex-col transition-all"
                       >
-                        <div className="w-full aspect-[4/3] bg-[#E6DFD5] overflow-hidden">
-                          <img
-                            src={asset.thumbDataUrl || asset.dataUrl}
-                            alt={asset.label}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                          />
-                        </div>
-                        <div className="p-2.5 space-y-0.5">
-                          <div className="text-[11px] font-bold text-[#1A7A62] truncate">
-                            {asset.category}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectPhoto(asset);
+                            onClose();
+                          }}
+                          className="text-left flex-1 flex flex-col"
+                        >
+                          <div className="w-full aspect-[4/3] bg-[#E6DFD5] overflow-hidden">
+                            <img
+                              src={asset.thumbDataUrl || asset.dataUrl}
+                              alt={asset.label}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                            />
                           </div>
-                          <div className="text-xs font-semibold text-[#162A47] truncate">
-                            {asset.label}
+                          <div className="p-2.5 space-y-0.5">
+                            <div className="text-[11px] font-medium text-[#475569] truncate">
+                              <span className="font-semibold text-[#1A7A62]">{asset.category}</span>
+                              <span aria-hidden="true" className="mx-1 text-[#CBD5E1]">·</span>
+                              <span
+                                className={
+                                  isHostedCloudAsset ? 'text-[#14634F]' : 'text-[#B45309]'
+                                }
+                              >
+                                {isHostedCloudAsset ? 'Cloud' : 'Lokal Perangkat'}
+                              </span>
+                            </div>
+                            <div className="text-xs font-semibold text-[#162A47] truncate">
+                              {asset.label}
+                            </div>
                           </div>
-                        </div>
-                      </button>
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteLocal(asset)}
-                        title="Hapus dari Pustaka Lokal"
-                        aria-label={`Hapus ${asset.label}`}
-                        className="absolute top-2 right-2 w-7 h-7 inline-flex items-center justify-center rounded-md bg-[#0B1424]/75 hover:bg-[#DF5B42] text-white transition-colors"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteLocal(asset)}
+                          title={
+                            isCloudVaultEnabled
+                              ? 'Hapus dari Pustaka Cloud'
+                              : 'Hapus dari Pustaka Lokal'
+                          }
+                          aria-label={`Hapus ${asset.label}`}
+                          className="absolute top-2 right-2 w-7 h-7 inline-flex items-center justify-center rounded-md bg-[#0B1424]/75 hover:bg-[#DF5B42] text-white transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

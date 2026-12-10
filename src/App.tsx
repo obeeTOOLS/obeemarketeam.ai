@@ -1,22 +1,62 @@
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { AlertTriangle, Download, Loader2, Lock } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { AnalystView } from './components/AnalystView';
-import { BlueprintView } from './components/BlueprintView';
-import { BrandBrainView } from './components/BrandBrainView';
-import { CampaignStudioView } from './components/CampaignStudioView';
-import { ContentQueueView } from './components/ContentQueueView';
-import { GuideView } from './components/GuideView';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { SaasAdminView } from './components/SaasAdminView';
-import { SeoStudioView } from './components/SeoStudioView';
-import { SubscriptionUpgradeModal } from './components/SubscriptionUpgradeModal';
-import { TeamWorkspaceModal } from './components/TeamWorkspaceModal';
-import { TeleprompterRemoteScannerModal } from './components/TeleprompterRemoteScannerModal';
-import { TeleprompterRemoteView } from './components/TeleprompterRemoteView';
 import { TopNav, type CloudSyncStatus, type WorkspaceTab } from './components/TopNav';
 import { useAutoPublishScheduler } from './hooks/useAutoPublishScheduler';
 import { useAutoRotateSupport } from './hooks/useAutoRotateSupport';
+
+const AnalystView = lazy(() =>
+  import('./components/AnalystView').then((m) => ({ default: m.AnalystView }))
+);
+const BlueprintView = lazy(() =>
+  import('./components/BlueprintView').then((m) => ({ default: m.BlueprintView }))
+);
+const BrandBrainView = lazy(() =>
+  import('./components/BrandBrainView').then((m) => ({ default: m.BrandBrainView }))
+);
+const CampaignStudioView = lazy(() =>
+  import('./components/CampaignStudioView').then((m) => ({ default: m.CampaignStudioView }))
+);
+const ContentQueueView = lazy(() =>
+  import('./components/ContentQueueView').then((m) => ({ default: m.ContentQueueView }))
+);
+const GuideView = lazy(() =>
+  import('./components/GuideView').then((m) => ({ default: m.GuideView }))
+);
+const SaasAdminView = lazy(() =>
+  import('./components/SaasAdminView').then((m) => ({ default: m.SaasAdminView }))
+);
+const SeoStudioView = lazy(() =>
+  import('./components/SeoStudioView').then((m) => ({ default: m.SeoStudioView }))
+);
+const SubscriptionUpgradeModal = lazy(() =>
+  import('./components/SubscriptionUpgradeModal').then((m) => ({
+    default: m.SubscriptionUpgradeModal,
+  }))
+);
+const TeamWorkspaceModal = lazy(() =>
+  import('./components/TeamWorkspaceModal').then((m) => ({ default: m.TeamWorkspaceModal }))
+);
+const TeleprompterRemoteScannerModal = lazy(() =>
+  import('./components/TeleprompterRemoteScannerModal').then((m) => ({
+    default: m.TeleprompterRemoteScannerModal,
+  }))
+);
+const TeleprompterRemoteView = lazy(() =>
+  import('./components/TeleprompterRemoteView').then((m) => ({
+    default: m.TeleprompterRemoteView,
+  }))
+);
+
+function WorkspaceTabFallback() {
+  return (
+    <div className="w-full py-20 flex flex-col items-center justify-center gap-2.5 text-[#475569]">
+      <Loader2 className="w-6 h-6 animate-spin text-[#E87D1E]" />
+      <span className="text-xs font-semibold text-[#162A47]">Memuat ruang kerja...</span>
+    </div>
+  );
+}
 import {
   requestCancelCloudWebhookSchedule,
   setActiveBillingWorkspaceId,
@@ -2585,29 +2625,31 @@ export default function App() {
 
   if (remoteRouteActive) {
     return (
-      <TeleprompterRemoteView
-        initialTarget={remoteTarget}
-        isSignedIn={Boolean(cloudUser)}
-        isVerified={cloudIdentity.isVerified}
-        userEmail={cloudIdentity.email}
-        defaultWorkspaceId={effectiveWorkspaceId || cloudUser?.uid || null}
-        isAuthBusy={isCloudBusy}
-        onSignIn={() => void handleCloudSignIn()}
-        onSignInRedirect={() => void handleCloudSignInRedirect()}
-        onExitRemote={() => {
-          setRemoteRouteActive(false);
-          setRemoteTarget(null);
-          try {
-            const url = new URL(window.location.href);
-            url.searchParams.delete('remoteWorkspace');
-            url.searchParams.delete('remoteSession');
-            url.searchParams.delete('remote');
-            window.history.replaceState({}, '', url.pathname + url.search + url.hash);
-          } catch {
-            // ignore history errors
-          }
-        }}
-      />
+      <Suspense fallback={<WorkspaceTabFallback />}>
+        <TeleprompterRemoteView
+          initialTarget={remoteTarget}
+          isSignedIn={Boolean(cloudUser)}
+          isVerified={cloudIdentity.isVerified}
+          userEmail={cloudIdentity.email}
+          defaultWorkspaceId={effectiveWorkspaceId || cloudUser?.uid || null}
+          isAuthBusy={isCloudBusy}
+          onSignIn={() => void handleCloudSignIn()}
+          onSignInRedirect={() => void handleCloudSignInRedirect()}
+          onExitRemote={() => {
+            setRemoteRouteActive(false);
+            setRemoteTarget(null);
+            try {
+              const url = new URL(window.location.href);
+              url.searchParams.delete('remoteWorkspace');
+              url.searchParams.delete('remoteSession');
+              url.searchParams.delete('remote');
+              window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+            } catch {
+              // ignore history errors
+            }
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -2915,7 +2957,7 @@ export default function App() {
             </div>
           </section>
         ) : (
-          <>
+          <Suspense fallback={<WorkspaceTabFallback />}>
         {activeTab === 'campaign' && (
           <CampaignStudioView
             activeBrand={activeBrand}
@@ -3048,101 +3090,105 @@ export default function App() {
         {activeTab === 'admin' && isSuperAdmin && (
           <SaasAdminView billingConfig={billingConfig} onNotify={notify} />
         )}
-          </>
+          </Suspense>
         )}
       </main>
 
       <OfflineIndicator />
 
-      {teamModalOpen && cloudUser && (
-        <TeamWorkspaceModal
-          currentUser={{
-            uid: cloudUser.uid,
-            email: cloudIdentity.email || '',
-            displayName: cloudIdentity.displayName || cloudIdentity.email || 'Akun Google',
-          }}
-          ownWorkspaceName={ownWorkspaceName}
-          activeWorkspaceId={effectiveWorkspaceId || cloudUser.uid}
-          activeWorkspaceRole={activeWorkspaceRole}
-          isPureTeamAssistant={isPureTeamAssistant}
-          ownedMembers={ownedMembers}
-          incomingMemberships={mergedIncomingMemberships}
-          initialError={inviteResolveError}
-          onRefreshAuth={() => void handleCloudSignIn(true)}
-          onSwitchGoogleAccount={() => void handleCloudSignIn(true)}
-          onSaveWorkspaceName={handleSaveStudioWorkspaceName}
-          onInviteMember={handleInviteTeamMember}
-          onResendInvite={handleResendTeamInvite}
-          onUpdateMemberRole={handleUpdateTeamMemberRole}
-          onRevokeMember={handleRevokeTeamMember}
-          onAcceptInvite={handleAcceptWorkspaceInvite}
-          onJoinByInviteCode={handleJoinByInviteInput}
-          onSwitchWorkspace={(targetId) => {
-            const goingOwn = targetId === cloudUser.uid;
-            if (goingOwn && isPureTeamAssistant) {
-              notify(
-                'Akun Asisten hanya diizinkan bekerja di dalam Workspace Tim yang disediakan pemilik.'
-              );
-              return;
-            }
-            setExplicitOwnWorkspace(goingOwn);
-            setActiveWorkspaceId(targetId);
-            try {
-              if (goingOwn) {
-                window.localStorage.setItem(`marketeam_explicit_own_ws_v1_${cloudUser.uid}`, '1');
-              } else {
-                window.localStorage.removeItem(`marketeam_explicit_own_ws_v1_${cloudUser.uid}`);
+      <Suspense fallback={null}>
+        {teamModalOpen && cloudUser && (
+          <TeamWorkspaceModal
+            currentUser={{
+              uid: cloudUser.uid,
+              email: cloudIdentity.email || '',
+              displayName: cloudIdentity.displayName || cloudIdentity.email || 'Akun Google',
+            }}
+            ownWorkspaceName={ownWorkspaceName}
+            activeWorkspaceId={effectiveWorkspaceId || cloudUser.uid}
+            activeWorkspaceRole={activeWorkspaceRole}
+            isPureTeamAssistant={isPureTeamAssistant}
+            ownedMembers={ownedMembers}
+            incomingMemberships={mergedIncomingMemberships}
+            initialError={inviteResolveError}
+            onRefreshAuth={() => void handleCloudSignIn(true)}
+            onSwitchGoogleAccount={() => void handleCloudSignIn(true)}
+            onSaveWorkspaceName={handleSaveStudioWorkspaceName}
+            onInviteMember={handleInviteTeamMember}
+            onResendInvite={handleResendTeamInvite}
+            onUpdateMemberRole={handleUpdateTeamMemberRole}
+            onRevokeMember={handleRevokeTeamMember}
+            onAcceptInvite={handleAcceptWorkspaceInvite}
+            onJoinByInviteCode={handleJoinByInviteInput}
+            onSwitchWorkspace={(targetId) => {
+              const goingOwn = targetId === cloudUser.uid;
+              if (goingOwn && isPureTeamAssistant) {
+                notify(
+                  'Akun Asisten hanya diizinkan bekerja di dalam Workspace Tim yang disediakan pemilik.'
+                );
+                return;
               }
-              window.localStorage.setItem(
-                `marketeam_active_workspace_v1_${cloudUser.uid}`,
-                targetId
-              );
-            } catch {
-              // ignore
-            }
-            const targetName =
-              goingOwn
-                ? ownWorkspaceName
-                : mergedIncomingMemberships.find((m) => m.workspaceId === targetId)
-                    ?.workspaceName || 'Workspace Bersama';
-            notify(`Beralih ke "${targetName}"...`);
-          }}
-          onLeaveWorkspace={handleLeaveSharedWorkspace}
-          onNotify={notify}
-          onClose={() => {
-            setInviteResolveError(null);
-            setTeamModalOpen(false);
-          }}
-        />
-      )}
+              setExplicitOwnWorkspace(goingOwn);
+              setActiveWorkspaceId(targetId);
+              try {
+                if (goingOwn) {
+                  window.localStorage.setItem(`marketeam_explicit_own_ws_v1_${cloudUser.uid}`, '1');
+                } else {
+                  window.localStorage.removeItem(`marketeam_explicit_own_ws_v1_${cloudUser.uid}`);
+                }
+                window.localStorage.setItem(
+                  `marketeam_active_workspace_v1_${cloudUser.uid}`,
+                  targetId
+                );
+              } catch {
+                // ignore
+              }
+              const targetName =
+                goingOwn
+                  ? ownWorkspaceName
+                  : mergedIncomingMemberships.find((m) => m.workspaceId === targetId)
+                      ?.workspaceName || 'Workspace Bersama';
+              notify(`Beralih ke "${targetName}"...`);
+            }}
+            onLeaveWorkspace={handleLeaveSharedWorkspace}
+            onNotify={notify}
+            onClose={() => {
+              setInviteResolveError(null);
+              setTeamModalOpen(false);
+            }}
+          />
+        )}
 
-      {remoteScannerOpen && (
-        <TeleprompterRemoteScannerModal
-          workspaceId={effectiveWorkspaceId || cloudUser?.uid || null}
-          isSignedIn={Boolean(cloudUser && cloudIdentity.isVerified)}
-          isAuthBusy={isCloudBusy}
-          onSignIn={() => void handleCloudSignIn()}
-          onConnect={(target) => {
-            setRemoteScannerOpen(false);
-            setRemoteTarget(target);
-            setRemoteRouteActive(true);
-          }}
-          onClose={() => setRemoteScannerOpen(false)}
-        />
-      )}
+        {remoteScannerOpen && (
+          <TeleprompterRemoteScannerModal
+            workspaceId={effectiveWorkspaceId || cloudUser?.uid || null}
+            isSignedIn={Boolean(cloudUser && cloudIdentity.isVerified)}
+            isAuthBusy={isCloudBusy}
+            onSignIn={() => void handleCloudSignIn()}
+            onConnect={(target) => {
+              setRemoteScannerOpen(false);
+              setRemoteTarget(target);
+              setRemoteRouteActive(true);
+            }}
+            onClose={() => setRemoteScannerOpen(false)}
+          />
+        )}
 
-      <SubscriptionUpgradeModal
-        isOpen={upgradeModalOpen}
-        onClose={() => setUpgradeModalOpen(false)}
-        access={subscriptionAccess}
-        billingConfig={billingConfig}
-        userEmail={cloudIdentity.email || ''}
-        reasonMessage={upgradeModalReason}
-        onSignInGoogle={() => {
-          setUpgradeModalOpen(false);
-          void handleCloudSignIn();
-        }}
-      />
+        {upgradeModalOpen && (
+          <SubscriptionUpgradeModal
+            isOpen={upgradeModalOpen}
+            onClose={() => setUpgradeModalOpen(false)}
+            access={subscriptionAccess}
+            billingConfig={billingConfig}
+            userEmail={cloudIdentity.email || ''}
+            reasonMessage={upgradeModalReason}
+            onSignInGoogle={() => {
+              setUpgradeModalOpen(false);
+              void handleCloudSignIn();
+            }}
+          />
+        )}
+      </Suspense>
 
       {apiRetryNotice && (
         <div
