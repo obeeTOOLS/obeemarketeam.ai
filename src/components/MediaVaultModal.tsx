@@ -19,8 +19,13 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from 'react';
-import { requestDrivePhotoRecommendations } from '../lib/apiClient';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { requestDrivePhotoRecommendations, uploadQueueVisualMedia } from '../lib/apiClient';
+import {
+  deleteCloudMediaVaultAsset,
+  subscribeCloudMediaVault,
+  upsertCloudMediaVaultAsset,
+} from '../lib/cloudSync';
 import {
   DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
   DEFAULT_GOOGLE_DRIVE_FOLDER_URL,
@@ -62,6 +67,8 @@ import type {
 
 interface MediaVaultModalProps {
   brandName: string;
+  cloudWorkspaceId?: string | null;
+  onSyncDriveFolderId?: (folderId: string) => void;
   targetLabel: string;
   carouselSlideCount?: number;
   contentContext?: DrivePhotoContentContext;
@@ -130,6 +137,8 @@ function DriveThumbImg({
 
 export function MediaVaultModal({
   brandName,
+  cloudWorkspaceId,
+  onSyncDriveFolderId,
   targetLabel,
   carouselSlideCount,
   contentContext,
@@ -138,15 +147,17 @@ export function MediaVaultModal({
   onNotify,
   onClose,
 }: MediaVaultModalProps) {
+  const isCloudVaultEnabled = Boolean(cloudWorkspaceId);
   const [sourceTab, setSourceTab] = useState<'drive' | 'local'>('drive');
 
-  // Local IndexedDB state
+  // Cloud / Local Media Vault state
   const [assets, setAssets] = useState<MediaVaultAsset[]>([]);
   const [isLoadingLocal, setIsLoadingLocal] = useState(true);
   const [isUploadingLocal, setIsUploadingLocal] = useState(false);
   const [uploadCategory, setUploadCategory] = useState<MediaVaultCategory>('Mengajar');
   const [filterCategory, setFilterCategory] = useState<'Semua' | MediaVaultCategory>('Semua');
   const [brandScope, setBrandScope] = useState<'all' | 'brand'>('all');
+  const migratedWorkspaceRef = useRef<string | null>(null);
 
   // Google Drive state
   const [driveToken, setDriveToken] = useState<string | null>(() => getGoogleDriveAccessToken());
@@ -181,9 +192,87 @@ export function MediaVaultModal({
   const [unauthorizedDomain, setUnauthorizedDomain] = useState<GoogleAuthErrorDetail | null>(null);
   const [copiedDomain, setCopiedDomain] = useState(false);
 
-  // Load local IndexedDB assets
+  // Load Media Vault assets (Real-time Cloud Sync when signed in, local IndexedDB fallback when signed out)
   useEffect(() => {
     let active = true;
+    setIsLoadingLocal(true);
+
+    if (cloudWorkspaceId) {
+      const targetWs = cloudWorkspaceId;
+      const unsub = subscribeCloudMediaVault(
+        targetWs,
+        (cloudList) => {
+          if (!active) return;
+          setAssets(cloudList);
+          setIsLoadingLocal(false);
+
+          // One-time silent migration of any legacy local IndexedDB vault photos to Cloud
+          if (migratedWorkspaceRef.current !== targetWs) {
+            migratedWorkspaceRef.current = targetWs;
+            void (async () => {
+              try {
+                const localList = await listMediaVaultAssets();
+                const existingIds = new Set(cloudList.map((a) => a.id));
+                const toMigrate = localList
+                  .filter((a) => !existingIds.has(a.id) && Boolean(a.dataUrl))
+                  .slice(0, 20);
+                if (toMigrate.length === 0) return;
+
+                let migratedCount = 0;
+                for (const localAsset of toMigrate) {
+                  try {
+                    let hostedUrl = localAsset.dataUrl;
+                    if (hostedUrl.startsWith('data:')) {
+                      const uploaded = await uploadQueueVisualMedia({
+                        dataUrl: hostedUrl,
+                        aspectRatio: '4:5',
+                      });
+                      hostedUrl = uploaded.data?.imageUrl || '';
+                    }
+                    if (!hostedUrl) continue;
+                    await upsertCloudMediaVaultAsset(targetWs, {
+                      id: localAsset.id,
+                      brandName: localAsset.brandName,
+                      label: localAsset.label,
+                      category: localAsset.category,
+                      imageUrl: hostedUrl,
+                      thumbUrl: hostedUrl,
+                      width: localAsset.width,
+                      height: localAsset.height,
+                    });
+                    migratedCount += 1;
+                  } catch {
+                    // skip individual photo failure gracefully
+                  }
+                }
+                if (active && migratedCount > 0) {
+                  onNotify(
+                    `${migratedCount} foto dari perangkat ini otomatis disinkronkan ke Pustaka Cloud.`
+                  );
+                }
+              } catch {
+                // ignore migration read errors
+              }
+            })();
+          }
+        },
+        () => {
+          if (!active) return;
+          // Fallback to local IndexedDB if cloud subscription fails
+          void listMediaVaultAssets().then((localList) => {
+            if (active) {
+              setAssets(localList);
+              setIsLoadingLocal(false);
+            }
+          });
+        }
+      );
+      return () => {
+        active = false;
+        unsub();
+      };
+    }
+
     listMediaVaultAssets().then((list) => {
       if (active) {
         setAssets(list);
@@ -193,7 +282,7 @@ export function MediaVaultModal({
     return () => {
       active = false;
     };
-  }, []);
+  }, [cloudWorkspaceId, onNotify]);
 
   // Listen to Firebase Google Auth state
   useEffect(() => {
@@ -329,6 +418,7 @@ export function MediaVaultModal({
     }
     setError(null);
     saveDriveFolderId(parsed);
+    onSyncDriveFolderId?.(parsed);
     setRootFolderId(parsed);
     setFolderPath([]);
     setEditingFolderUrl(false);
@@ -336,7 +426,7 @@ export function MediaVaultModal({
     if (driveToken) {
       void loadDriveFolder(parsed, driveToken);
     }
-    onNotify('Folder utama Google Drive diperbarui.');
+    onNotify('Folder utama Google Drive diperbarui & disinkronkan.');
   }
 
   async function handleSelectDrivePhoto(
@@ -507,18 +597,48 @@ export function MediaVaultModal({
             brandName,
             category: uploadCategory,
           });
-          created.push(item);
+          if (cloudWorkspaceId) {
+            const uploaded = await uploadQueueVisualMedia({
+              dataUrl: item.dataUrl,
+              aspectRatio: '4:5',
+            });
+            const hostedUrl = uploaded.data?.imageUrl;
+            if (!hostedUrl) {
+              throw new Error('Gagal mengunggah foto ke server media.');
+            }
+            await upsertCloudMediaVaultAsset(cloudWorkspaceId, {
+              id: item.id,
+              brandName: item.brandName,
+              label: item.label,
+              category: item.category,
+              imageUrl: hostedUrl,
+              thumbUrl: hostedUrl,
+              width: item.width,
+              height: item.height,
+            });
+            created.push({
+              ...item,
+              dataUrl: hostedUrl,
+              thumbDataUrl: hostedUrl,
+            });
+          } else {
+            created.push(item);
+          }
         } catch {
           failedNames.push(file.name);
         }
       }
 
       if (created.length > 0) {
-        await saveMediaVaultAssets(created);
-        setAssets((prev) => [...created, ...prev]);
+        if (!cloudWorkspaceId) {
+          await saveMediaVaultAssets(created);
+          setAssets((prev) => [...created, ...prev]);
+        }
         setFilterCategory(uploadCategory);
         onNotify(
-          `${created.length} foto disimpan permanen ke Pustaka Foto Lokal (${uploadCategory}).`
+          cloudWorkspaceId
+            ? `${created.length} foto disimpan ke Pustaka Cloud (${uploadCategory}) & otomatis sinkron di semua perangkat.`
+            : `${created.length} foto disimpan ke Pustaka Foto Lokal (${uploadCategory}).`
         );
       }
       if (failedNames.length > 0) {
@@ -528,7 +648,7 @@ export function MediaVaultModal({
       }
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Gagal menyimpan foto ke Pustaka Foto browser.'
+        err instanceof Error ? err.message : 'Gagal menyimpan foto ke Pustaka Foto.'
       );
     } finally {
       setIsUploadingLocal(false);
@@ -537,11 +657,21 @@ export function MediaVaultModal({
 
   async function handleDeleteLocal(asset: MediaVaultAsset) {
     try {
-      await deleteMediaVaultAsset(asset.id);
-      setAssets((prev) => prev.filter((a) => a.id !== asset.id));
-      onNotify(`Foto "${asset.label}" dihapus dari Pustaka Lokal.`);
+      if (cloudWorkspaceId) {
+        await deleteCloudMediaVaultAsset(cloudWorkspaceId, asset.id);
+        void deleteMediaVaultAsset(asset.id).catch(() => undefined);
+        onNotify(`Foto "${asset.label}" dihapus dari Pustaka Cloud.`);
+      } else {
+        await deleteMediaVaultAsset(asset.id);
+        setAssets((prev) => prev.filter((a) => a.id !== asset.id));
+        onNotify(`Foto "${asset.label}" dihapus dari Pustaka Lokal.`);
+      }
     } catch {
-      setError('Gagal menghapus foto dari Pustaka Lokal.');
+      setError(
+        cloudWorkspaceId
+          ? 'Gagal menghapus foto dari Pustaka Cloud.'
+          : 'Gagal menghapus foto dari Pustaka Lokal.'
+      );
     }
   }
 
@@ -558,7 +688,11 @@ export function MediaVaultModal({
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-mono text-[#5EEAD4]">
               <FolderOpen className="w-3.5 h-3.5" />
-              <span>Pustaka Foto Aset · Google Drive Bersama &amp; Lokal</span>
+              <span>
+                {isCloudVaultEnabled
+                  ? 'Pustaka Foto Aset · Google Drive & Pustaka Cloud (Sinkron Semua Perangkat)'
+                  : 'Pustaka Foto Aset · Google Drive Bersama & Lokal'}
+              </span>
             </div>
             <h2 className="text-base sm:text-lg font-bold text-white mt-0.5">
               Pilih Foto untuk {targetLabel}
@@ -594,8 +728,16 @@ export function MediaVaultModal({
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
-                <HardDrive className="w-3.5 h-3.5" />
-                <span>Lokal ({assets.length})</span>
+                {isCloudVaultEnabled ? (
+                  <Cloud className="w-3.5 h-3.5" />
+                ) : (
+                  <HardDrive className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {isCloudVaultEnabled
+                    ? `Pustaka Cloud (${assets.length})`
+                    : `Lokal (${assets.length})`}
+                </span>
               </button>
             </div>
 
@@ -806,6 +948,7 @@ export function MediaVaultModal({
                             type="button"
                             onClick={() => {
                               saveDriveFolderId(DEFAULT_GOOGLE_DRIVE_FOLDER_ID);
+                              onSyncDriveFolderId?.(DEFAULT_GOOGLE_DRIVE_FOLDER_ID);
                               setRootFolderId(DEFAULT_GOOGLE_DRIVE_FOLDER_ID);
                               setFolderPath([]);
                               setFolderUrlDraft(DEFAULT_GOOGLE_DRIVE_FOLDER_URL);
@@ -1156,12 +1299,16 @@ export function MediaVaultModal({
                   {isUploadingLocal ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Menyimpan Foto...</span>
+                      <span>{isCloudVaultEnabled ? 'Mengunggah ke Cloud...' : 'Menyimpan Foto...'}</span>
                     </>
                   ) : (
                     <>
                       <Upload className="w-3.5 h-3.5" />
-                      <span>+ Tambah Foto Lokal (Bisa Banyak)</span>
+                      <span>
+                        {isCloudVaultEnabled
+                          ? '+ Tambah Foto Cloud (Bisa Banyak)'
+                          : '+ Tambah Foto Lokal (Bisa Banyak)'}
+                      </span>
                     </>
                   )}
                   <input
@@ -1246,18 +1393,24 @@ export function MediaVaultModal({
               {isLoadingLocal ? (
                 <div className="py-16 flex items-center justify-center gap-2 text-sm text-[#64748B]">
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Memuat Pustaka Lokal...</span>
+                  <span>
+                    {isCloudVaultEnabled ? 'Memuat Pustaka Cloud...' : 'Memuat Pustaka Lokal...'}
+                  </span>
                 </div>
               ) : filteredLocalAssets.length === 0 ? (
                 <div className="py-14 text-center space-y-2 max-w-md mx-auto">
                   <Camera className="w-8 h-8 text-[#94A3B8] mx-auto" />
                   <h3 className="text-sm font-bold text-[#162A47]">
                     {assets.length === 0
-                      ? 'Pustaka Foto Lokal Masih Kosong'
+                      ? isCloudVaultEnabled
+                        ? 'Pustaka Foto Cloud Masih Kosong'
+                        : 'Pustaka Foto Lokal Masih Kosong'
                       : `Belum Ada Foto di Kategori "${filterCategory}"`}
                   </h3>
                   <p className="text-xs text-[#64748B] leading-relaxed">
-                    Anda bisa memakai tab <strong>Google Drive</strong> di atas untuk aset bersama asisten, atau unggah foto cadangan di sini khusus untuk perangkat ini.
+                    {isCloudVaultEnabled
+                      ? 'Unggah foto di sini agar otomatis tersimpan di Cloud dan langsung tersedia di laptop, HP, tablet, maupun akun asisten tim Anda.'
+                      : 'Anda bisa memakai tab Google Drive di atas untuk aset bersama asisten, atau masuk dengan akun Google agar foto di sini tersinkron ke semua perangkat.'}
                   </p>
                 </div>
               ) : (

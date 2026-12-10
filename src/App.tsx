@@ -38,9 +38,12 @@ import {
   deleteCloudQueueItem,
   deleteCloudQueueItems,
   ensureCloudWorkspaceInitialized,
+  patchCloudQueueVisualDraft,
+  saveCloudDriveFolderId,
   saveCloudWorkspaceMeta,
   submitCloudQueueItemReview,
   subscribeCloudWorkspace,
+  syncCloudQueueItemUpdate,
   updateCloudBrandAsEditor,
   uploadBundleItemsToCloud,
   upsertCloudBrand,
@@ -132,6 +135,7 @@ import type {
   ContentCalendarOutput,
   ContentQueueItem,
   PerformanceReportRecord,
+  QueueVisualDraft,
   WebhookDispatchLog,
   WebhookProfilesStore,
 } from './shared/marketingTypes';
@@ -361,6 +365,10 @@ export default function App() {
   const debouncedTimersRef = useRef<
     Map<string, { timerId: number; run: () => Promise<void> }>
   >(new Map());
+  const pendingQueueUpdatesRef = useRef<
+    Map<string, { item: ContentQueueItem; token: number; expiresAt: number }>
+  >(new Map());
+  const pendingQueueTokenRef = useRef<number>(0);
   const pendingCloudActiveBrandRef = useRef<string | null>(null);
   const latestBundleRef = useRef<LocalWorkspaceBundle>({
     brands,
@@ -547,6 +555,7 @@ export default function App() {
 
       if (!user) {
         clearKnownCloudTimestamps();
+        pendingQueueUpdatesRef.current.clear();
         setCloudUser(null);
         setActiveWorkspaceId(null);
         setUserSubscription(null);
@@ -940,6 +949,7 @@ export default function App() {
 
     clearDebouncedTimers();
     clearKnownCloudTimestamps();
+    pendingQueueUpdatesRef.current.clear();
     setWorkspaceIsSuperAdminOwned(viewingOwn && isSuperAdmin);
     setCloudStatus('syncing');
     setCloudError(null);
@@ -1045,7 +1055,17 @@ export default function App() {
           },
           onQueue: (cloudQueue) => {
             if (cancelled) return;
-            setQueueItems(cloudQueue);
+            const nowMs = Date.now();
+            const mergedQueue = cloudQueue.map((cloudItem) => {
+              const pending = pendingQueueUpdatesRef.current.get(cloudItem.id);
+              if (!pending) return cloudItem;
+              if (pending.expiresAt <= nowMs) {
+                pendingQueueUpdatesRef.current.delete(cloudItem.id);
+                return cloudItem;
+              }
+              return pending.item;
+            });
+            setQueueItems(mergedQueue);
             setCloudStatus('synced');
             setCloudError(null);
           },
@@ -1700,10 +1720,33 @@ export default function App() {
     }
   }
 
+  function registerPendingQueueUpdate(item: ContentQueueItem): number {
+    const token = (pendingQueueTokenRef.current += 1);
+    pendingQueueUpdatesRef.current.set(item.id, {
+      item,
+      token,
+      expiresAt: Date.now() + 12_000,
+    });
+    return token;
+  }
+
+  function clearPendingQueueUpdate(itemId: string, token: number) {
+    const current = pendingQueueUpdatesRef.current.get(itemId);
+    if (current && current.token === token) {
+      pendingQueueUpdatesRef.current.delete(itemId);
+    }
+  }
+
   function handleUpdateQueueItem(updated: ContentQueueItem) {
     if (!guardCanEdit(false)) return;
     const prevItem = queueItemsRef.current.find((it) => it.id === updated.id);
     const shouldFlushImmediately =
+      updated.status !== prevItem?.status ||
+      updated.scheduledFor !== prevItem?.scheduledFor ||
+      updated.scheduledTime !== prevItem?.scheduledTime ||
+      updated.autoPublishEnabled !== prevItem?.autoPublishEnabled ||
+      updated.publishedAt !== prevItem?.publishedAt ||
+      updated.approvalState !== prevItem?.approvalState ||
       updated.visualDraft?.savedAt !== prevItem?.visualDraft?.savedAt ||
       updated.imageUrl !== prevItem?.imageUrl ||
       (updated.carouselImageUrls?.join('|') ?? '') !==
@@ -1712,32 +1755,106 @@ export default function App() {
     setQueueItems((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
     if (cloudUser && cloudIdentity.isVerified && effectiveWorkspaceId) {
       const targetWs = effectiveWorkspaceId;
+      const token = registerPendingQueueUpdate(updated);
+      const executeWrite = async () => {
+        try {
+          await syncCloudQueueItemUpdate(targetWs, updated, prevItem);
+          clearPendingQueueUpdate(updated.id, token);
+          setCloudStatus('synced');
+          setCloudError(null);
+        } catch (err) {
+          clearPendingQueueUpdate(updated.id, token);
+          if (prevItem) {
+            setQueueItems((prev) =>
+              prev.map((item) => (item.id === updated.id ? prevItem : item))
+            );
+          }
+          const msg = formatCloudErrorMessage(err);
+          console.error('Cloud sync queue update error:', err);
+          setCloudStatus('error');
+          setCloudError(msg);
+          notify(`Gagal menyimpan perubahan ke Cloud: ${msg}`);
+        }
+      };
+
       if (shouldFlushImmediately) {
         const pending = debouncedTimersRef.current.get(`queue:${updated.id}`);
         if (pending) {
           window.clearTimeout(pending.timerId);
           debouncedTimersRef.current.delete(`queue:${updated.id}`);
         }
-        runImmediateCloudWrite((wsId) => upsertCloudQueueItem(wsId, updated));
+        void executeWrite();
       } else {
-        scheduleDebouncedCloudWrite(
-          `queue:${updated.id}`,
-          () => upsertCloudQueueItem(targetWs, updated),
-          450
-        );
+        scheduleDebouncedCloudWrite(`queue:${updated.id}`, executeWrite, 450);
       }
     }
   }
 
   function handleUpdateQueueItemImmediate(updated: ContentQueueItem) {
     if (!guardCanEdit(false)) return;
+    const prevItem = queueItemsRef.current.find((it) => it.id === updated.id);
     const pending = debouncedTimersRef.current.get(`queue:${updated.id}`);
     if (pending) {
       window.clearTimeout(pending.timerId);
       debouncedTimersRef.current.delete(`queue:${updated.id}`);
     }
     setQueueItems((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
-    runImmediateCloudWrite((wsId) => upsertCloudQueueItem(wsId, updated));
+    if (cloudUser && cloudIdentity.isVerified && effectiveWorkspaceId) {
+      const targetWs = effectiveWorkspaceId;
+      const token = registerPendingQueueUpdate(updated);
+      void syncCloudQueueItemUpdate(targetWs, updated, prevItem)
+        .then(() => {
+          clearPendingQueueUpdate(updated.id, token);
+          setCloudStatus('synced');
+          setCloudError(null);
+        })
+        .catch((err) => {
+          clearPendingQueueUpdate(updated.id, token);
+          if (prevItem) {
+            setQueueItems((prev) =>
+              prev.map((item) => (item.id === updated.id ? prevItem : item))
+            );
+          }
+          const msg = formatCloudErrorMessage(err);
+          console.error('Cloud sync immediate queue update error:', err);
+          setCloudStatus('error');
+          setCloudError(msg);
+          notify(`Gagal menyimpan perubahan ke Cloud: ${msg}`);
+        });
+    }
+  }
+
+  function handleSyncQueueVisualDraft(itemId: string, visualDraft: QueueVisualDraft) {
+    if (effectiveWorkspaceRole === 'viewer' || isSubscriptionLocked) return;
+    const existingItem = queueItemsRef.current.find((it) => it.id === itemId);
+    if (!existingItem) return;
+    const updatedItem: ContentQueueItem = {
+      ...existingItem,
+      visualDraft,
+      updatedAt: new Date().toISOString(),
+    };
+    setQueueItems((prev) => prev.map((item) => (item.id === itemId ? updatedItem : item)));
+    if (cloudUser && cloudIdentity.isVerified && effectiveWorkspaceId) {
+      const targetWs = effectiveWorkspaceId;
+      const token = registerPendingQueueUpdate(updatedItem);
+      void patchCloudQueueVisualDraft(targetWs, itemId, visualDraft, updatedItem)
+        .then(() => {
+          clearPendingQueueUpdate(itemId, token);
+          setCloudStatus('synced');
+          setCloudError(null);
+        })
+        .catch((err) => {
+          clearPendingQueueUpdate(itemId, token);
+          console.error('Cloud sync visual draft error:', err);
+        });
+    }
+  }
+
+  function handleSyncDriveFolderId(folderId: string) {
+    if (!cloudUser || !cloudIdentity.isVerified || !effectiveWorkspaceId || !isOwnWorkspace) return;
+    void saveCloudDriveFolderId(effectiveWorkspaceId, folderId).catch((err) => {
+      console.error('Cloud sync Drive folder error:', err);
+    });
   }
 
   function handleDeleteQueueItem(id: string) {
@@ -1751,6 +1868,7 @@ export default function App() {
       window.clearTimeout(entry.timerId);
       debouncedTimersRef.current.delete(`queue:${id}`);
     }
+    pendingQueueUpdatesRef.current.delete(id);
     setQueueItems((prev) => prev.filter((item) => item.id !== id));
     runImmediateCloudWrite((wsId) => deleteCloudQueueItem(wsId, id));
   }
@@ -1758,15 +1876,37 @@ export default function App() {
   function handleBulkUpdateQueueItems(updatedItems: ContentQueueItem[]) {
     if (!guardCanEdit(false) || updatedItems.length === 0) return;
     const updatedMap = new Map(updatedItems.map((it) => [it.id, it]));
-    for (const id of updatedMap.keys()) {
+    const tokensById = new Map<string, number>();
+    for (const [id, item] of updatedMap.entries()) {
       const pending = debouncedTimersRef.current.get(`queue:${id}`);
       if (pending) {
         window.clearTimeout(pending.timerId);
         debouncedTimersRef.current.delete(`queue:${id}`);
       }
+      tokensById.set(id, registerPendingQueueUpdate(item));
     }
     setQueueItems((prev) => prev.map((item) => updatedMap.get(item.id) ?? item));
-    runImmediateCloudWrite((wsId) => upsertCloudQueueItems(wsId, updatedItems));
+    if (cloudUser && cloudIdentity.isVerified && effectiveWorkspaceId) {
+      const targetWs = effectiveWorkspaceId;
+      void upsertCloudQueueItems(targetWs, updatedItems)
+        .then(() => {
+          for (const [id, token] of tokensById.entries()) {
+            clearPendingQueueUpdate(id, token);
+          }
+          setCloudStatus('synced');
+          setCloudError(null);
+        })
+        .catch((err) => {
+          for (const [id, token] of tokensById.entries()) {
+            clearPendingQueueUpdate(id, token);
+          }
+          const msg = formatCloudErrorMessage(err);
+          console.error('Cloud sync bulk queue update error:', err);
+          setCloudStatus('error');
+          setCloudError(msg);
+          notify(`Gagal menyimpan perubahan massal ke Cloud: ${msg}`);
+        });
+    }
   }
 
   function handleBulkDeleteQueueItems(ids: string[]) {
@@ -2725,6 +2865,11 @@ export default function App() {
             webhookLogs={webhookLogs}
             onAppendWebhookLog={handleAppendWebhookLog}
             autoPublishScheduler={autoPublishScheduler}
+            cloudWorkspaceId={
+              cloudUser && cloudIdentity.isVerified ? effectiveWorkspaceId : null
+            }
+            onSyncVisualDraft={handleSyncQueueVisualDraft}
+            onSyncDriveFolderId={handleSyncDriveFolderId}
             onNotify={notify}
           />
         )}

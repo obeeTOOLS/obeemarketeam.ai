@@ -1025,6 +1025,72 @@
         }
       },
       "required": ["plans", "whatsappNumber", "whatsappTemplate", "announcementNote", "updatedAt"]
+    },
+    "MediaVaultAssetDoc": {
+      "title": "MediaVaultAssetDoc",
+      "description": "Cloud-synced workspace photo asset stored in Pustaka Foto (hosted URL, category, brand tag, dimensions) accessible across all devices and active team members.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "brandName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Mengajar", "Produksi Foto", "Produksi Video", "Behind The Scene", "Hasil Karya", "Lainnya"]
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "thumbUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "width": {
+          "type": "number"
+        },
+        "height": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "brandName",
+        "label",
+        "category",
+        "imageUrl",
+        "width",
+        "height",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1059,6 +1125,10 @@
     "/workspaces/{userId}/teleprompterRemotes/{sessionId}": {
       "schema": { "$ref": "#/entities/TeleprompterRemoteSessionDoc" },
       "description": "Real-time cross-device Teleprompter Remote sessions owned by userId and controllable by workspace owner or active editors."
+    },
+    "/workspaces/{userId}/mediaVault/{assetId}": {
+      "schema": { "$ref": "#/entities/MediaVaultAssetDoc" },
+      "description": "Cross-device cloud-synced Pustaka Foto assets owned by userId and shared with active workspace members."
     },
     "/workspaceMemberships/{membershipId}": {
       "schema": { "$ref": "#/entities/WorkspaceMembershipDoc" },

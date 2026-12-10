@@ -79,6 +79,7 @@ import {
   type ContentQueueItem,
   type GuardrailCheckOutput,
   type QueueStatus,
+  type QueueVisualDraft,
   type ReelsLeadCopyOutput,
   type VideoPublishTarget,
   type WebhookConfig,
@@ -136,6 +137,9 @@ interface ContentQueueViewProps {
   webhookLogs: WebhookDispatchLog[];
   onAppendWebhookLog: (entry: WebhookDispatchLog) => void;
   autoPublishScheduler: AutoPublishSchedulerState;
+  cloudWorkspaceId?: string | null;
+  onSyncVisualDraft?: (itemId: string, visualDraft: QueueVisualDraft) => void;
+  onSyncDriveFolderId?: (folderId: string) => void;
   onNotify: (message: string) => void;
 }
 
@@ -406,6 +410,9 @@ export function ContentQueueView({
   webhookLogs,
   onAppendWebhookLog,
   autoPublishScheduler,
+  cloudWorkspaceId,
+  onSyncVisualDraft,
+  onSyncDriveFolderId,
   onNotify,
 }: ContentQueueViewProps) {
   const isViewer = workspaceRole === 'viewer';
@@ -2939,6 +2946,13 @@ export function ContentQueueView({
             <QueueVisualStudio
               activeBrand={selectedItemBrand}
               item={selectedItem}
+              cloudWorkspaceId={cloudWorkspaceId}
+              onSyncVisualDraft={
+                onSyncVisualDraft && !isViewer
+                  ? (draft) => onSyncVisualDraft(selectedItem.id, draft)
+                  : undefined
+              }
+              onSyncDriveFolderId={onSyncDriveFolderId}
               onUpdateBrandFontStyle={
                 onSaveBrand && !isViewer
                   ? (nextFontStyle) => {

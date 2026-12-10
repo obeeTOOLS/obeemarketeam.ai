@@ -1,6 +1,7 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -34,6 +35,7 @@ import {
   loadSavedDriveFolderId,
   saveDriveFolderId,
 } from './googleDriveAssets';
+import type { MediaVaultAsset, MediaVaultCategory } from './mediaVault';
 
 // Track original Firestore createdAt timestamps so updates preserve immutable createdAt verbatim
 const knownCreatedAt = new Map<string, Timestamp>();
@@ -995,6 +997,21 @@ export async function saveCloudWorkspaceMeta(
   }
 }
 
+export async function saveCloudDriveFolderId(uid: string, folderId: string): Promise<void> {
+  const safeFolder = clampString(folderId.trim(), 128);
+  if (!safeFolder) return;
+  const rootPath = `workspaces/${uid}`;
+  const rootRef = doc(db, 'workspaces', uid);
+  try {
+    await updateDoc(rootRef, {
+      driveFolderId: safeFolder,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, rootPath);
+  }
+}
+
 export async function updateCloudBrandAsEditor(
   workspaceId: string,
   brand: BrandBrain
@@ -1066,7 +1083,9 @@ export async function upsertCloudQueueItem(uid: string, item: ContentQueueItem):
   const path = `workspaces/${uid}/queue/${safeId}`;
   const ref = doc(db, 'workspaces', uid, 'queue', safeId);
   let createdTs = knownCreatedAt.get(path);
+  let fetchedFresh = false;
   if (!createdTs) {
+    fetchedFresh = true;
     try {
       const snap = await getDoc(ref);
       if (snap.exists() && snap.data()?.createdAt instanceof Timestamp) {
@@ -1080,7 +1099,233 @@ export async function upsertCloudQueueItem(uid: string, item: ContentQueueItem):
   try {
     await setDoc(ref, buildQueueItemPayload(item, uid, createdTs));
   } catch (err) {
+    // If cached createdAt was stale or missed, re-read authoritative createdAt once and retry
+    const code = (err as { code?: string })?.code;
+    if (!fetchedFresh && code === 'permission-denied') {
+      try {
+        const snap = await getDoc(ref);
+        if (snap.exists() && snap.data()?.createdAt instanceof Timestamp) {
+          const freshCreated = snap.data()?.createdAt as Timestamp;
+          knownCreatedAt.set(path, freshCreated);
+          await setDoc(ref, buildQueueItemPayload(item, uid, freshCreated));
+          return;
+        }
+      } catch (retryErr) {
+        handleFirestoreError(retryErr, OperationType.UPDATE, path);
+      }
+    }
     handleFirestoreError(err, createdTs ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+const ACTION_1_KEYS: Array<keyof ContentQueueItem> = [
+  'status',
+  'scheduledFor',
+  'scheduledTime',
+  'autoPublishEnabled',
+  'autoPublishError',
+  'autoPublishLockId',
+  'autoPublishLockedUntil',
+  'cloudScheduleMessageId',
+  'cloudScheduleAtIso',
+  'publishedAt',
+  'publishedUrl',
+  'approvalState',
+  'reviewNotes',
+  'reviewedBy',
+  'reviewedAt',
+];
+
+function equalPrimitiveOrJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a == null && b == null) return true;
+  if (typeof a !== typeof b) return false;
+  if (typeof a === 'object') {
+    try {
+      return JSON.stringify(a) === JSON.stringify(b);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * Surgical Firestore update for Content Queue items:
+ * Uses targeted `updateDoc` for status/schedule/autoPublish/review changes (Action 1)
+ * so immutable fields (`createdAt`, `id`, `ownerId`) and unrelated fields are never overwritten.
+ * Automatically falls back to sanitized `upsertCloudQueueItem` if the doc does not exist yet
+ * or needs schema normalization.
+ */
+export async function syncCloudQueueItemUpdate(
+  uid: string,
+  item: ContentQueueItem,
+  prevItem?: ContentQueueItem
+): Promise<void> {
+  const safeId = sanitizeFirestoreId(item.id, 'q');
+  const ref = doc(db, 'workspaces', uid, 'queue', safeId);
+
+  if (prevItem) {
+    const nonAction1Changed =
+      !equalPrimitiveOrJson(item.campaignId, prevItem.campaignId) ||
+      !equalPrimitiveOrJson(item.brandName, prevItem.brandName) ||
+      !equalPrimitiveOrJson(item.title, prevItem.title) ||
+      !equalPrimitiveOrJson(item.agentSource, prevItem.agentSource) ||
+      !equalPrimitiveOrJson(item.channel, prevItem.channel) ||
+      !equalPrimitiveOrJson(item.contentType, prevItem.contentType) ||
+      !equalPrimitiveOrJson(item.body, prevItem.body) ||
+      !equalPrimitiveOrJson(item.metadataSummary, prevItem.metadataSummary) ||
+      !equalPrimitiveOrJson(item.mediaType, prevItem.mediaType) ||
+      !equalPrimitiveOrJson(item.videoUrl, prevItem.videoUrl) ||
+      !equalPrimitiveOrJson(item.videoDurationSec, prevItem.videoDurationSec) ||
+      !equalPrimitiveOrJson(item.leadCtaKeyword, prevItem.leadCtaKeyword) ||
+      !equalPrimitiveOrJson(item.publishTargets, prevItem.publishTargets) ||
+      !equalPrimitiveOrJson(item.tiktokCaption, prevItem.tiktokCaption) ||
+      !equalPrimitiveOrJson(item.imageUrl, prevItem.imageUrl) ||
+      !equalPrimitiveOrJson(item.carouselImageUrls, prevItem.carouselImageUrls) ||
+      !equalPrimitiveOrJson(item.imageAspectRatio, prevItem.imageAspectRatio) ||
+      !equalPrimitiveOrJson(item.visualDraft, prevItem.visualDraft) ||
+      !equalPrimitiveOrJson(item.instagramUserTags, prevItem.instagramUserTags) ||
+      !equalPrimitiveOrJson(item.instagramCollaborators, prevItem.instagramCollaborators) ||
+      !equalPrimitiveOrJson(item.revisionCount, prevItem.revisionCount);
+
+    if (!nonAction1Changed) {
+      const patch: Record<string, unknown> = {
+        updatedAt: serverTimestamp(),
+      };
+      let changedCount = 0;
+
+      for (const key of ACTION_1_KEYS) {
+        if (equalPrimitiveOrJson(item[key], prevItem[key])) continue;
+        changedCount += 1;
+
+        switch (key) {
+          case 'status':
+            patch.status = VALID_STATUSES.has(item.status) ? item.status : 'Draft';
+            break;
+          case 'scheduledFor':
+            patch.scheduledFor = clampString(item.scheduledFor, 64);
+            break;
+          case 'scheduledTime':
+            patch.scheduledTime = item.scheduledTime
+              ? clampString(item.scheduledTime, 10)
+              : deleteField();
+            break;
+          case 'autoPublishEnabled':
+            patch.autoPublishEnabled =
+              typeof item.autoPublishEnabled === 'boolean'
+                ? item.autoPublishEnabled
+                : deleteField();
+            break;
+          case 'autoPublishError':
+            patch.autoPublishError = item.autoPublishError
+              ? clampString(item.autoPublishError, 300)
+              : deleteField();
+            break;
+          case 'autoPublishLockId':
+            patch.autoPublishLockId = item.autoPublishLockId
+              ? clampString(item.autoPublishLockId, 128)
+              : deleteField();
+            break;
+          case 'autoPublishLockedUntil':
+            patch.autoPublishLockedUntil =
+              typeof item.autoPublishLockedUntil === 'number' &&
+              Number.isFinite(item.autoPublishLockedUntil) &&
+              item.autoPublishLockedUntil >= 0
+                ? Math.min(9_999_999_999_999, Math.round(item.autoPublishLockedUntil))
+                : deleteField();
+            break;
+          case 'cloudScheduleMessageId':
+            patch.cloudScheduleMessageId = item.cloudScheduleMessageId?.trim()
+              ? clampString(item.cloudScheduleMessageId.trim(), 128)
+              : deleteField();
+            break;
+          case 'cloudScheduleAtIso':
+            patch.cloudScheduleAtIso = item.cloudScheduleAtIso?.trim()
+              ? clampString(item.cloudScheduleAtIso.trim(), 64)
+              : deleteField();
+            break;
+          case 'publishedAt':
+            patch.publishedAt = item.publishedAt
+              ? clampString(item.publishedAt, 64)
+              : deleteField();
+            break;
+          case 'publishedUrl':
+            patch.publishedUrl = item.publishedUrl
+              ? clampString(item.publishedUrl, 500)
+              : deleteField();
+            break;
+          case 'approvalState':
+            patch.approvalState =
+              item.approvalState === 'none' ||
+              item.approvalState === 'pending_review' ||
+              item.approvalState === 'approved' ||
+              item.approvalState === 'changes_requested'
+                ? item.approvalState
+                : deleteField();
+            break;
+          case 'reviewNotes':
+            patch.reviewNotes = item.reviewNotes?.trim()
+              ? clampString(item.reviewNotes.trim(), 2000)
+              : deleteField();
+            break;
+          case 'reviewedBy':
+            patch.reviewedBy = item.reviewedBy?.trim()
+              ? clampString(item.reviewedBy.trim(), 120)
+              : deleteField();
+            break;
+          case 'reviewedAt':
+            patch.reviewedAt = item.reviewedAt?.trim()
+              ? clampString(item.reviewedAt.trim(), 64)
+              : deleteField();
+            break;
+        }
+      }
+
+      if (changedCount === 0) return;
+
+      try {
+        await updateDoc(ref, patch);
+        return;
+      } catch {
+        // Fallback to full sanitized upsert (handles not-found or legacy doc field normalization)
+      }
+    }
+  }
+
+  await upsertCloudQueueItem(uid, item);
+}
+
+/**
+ * Targeted cloud sync for Visual Studio in-progress drafts (Action 2) so slides, text,
+ * colors, and hosted source photos sync automatically across all devices.
+ */
+export async function patchCloudQueueVisualDraft(
+  uid: string,
+  itemId: string,
+  visualDraft: QueueVisualDraft,
+  fallbackItem?: ContentQueueItem
+): Promise<void> {
+  const safeId = sanitizeFirestoreId(itemId, 'q');
+  const path = `workspaces/${uid}/queue/${safeId}`;
+  const ref = doc(db, 'workspaces', uid, 'queue', safeId);
+  const safeDraft = sanitizeVisualDraftForCloud(visualDraft);
+  if (!safeDraft) return;
+  try {
+    await updateDoc(ref, {
+      visualDraft: safeDraft,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    if (fallbackItem) {
+      await upsertCloudQueueItem(uid, {
+        ...fallbackItem,
+        visualDraft,
+        updatedAt: new Date().toISOString(),
+      });
+      return;
+    }
+    handleFirestoreError(err, OperationType.UPDATE, path);
   }
 }
 
@@ -1678,4 +1923,141 @@ export function subscribeCloudWorkspace(
       unsub();
     }
   };
+}
+
+// ============================================================================
+// Cross-Device Cloud Media Vault (workspaces/{uid}/mediaVault/{assetId})
+// ============================================================================
+
+const VALID_MEDIA_VAULT_CATEGORIES = new Set<MediaVaultCategory>([
+  'Mengajar',
+  'Produksi Foto',
+  'Produksi Video',
+  'Behind The Scene',
+  'Hasil Karya',
+  'Lainnya',
+]);
+
+function normalizeVaultCategory(raw: unknown): MediaVaultCategory {
+  return typeof raw === 'string' && VALID_MEDIA_VAULT_CATEGORIES.has(raw as MediaVaultCategory)
+    ? (raw as MediaVaultCategory)
+    : 'Lainnya';
+}
+
+export function subscribeCloudMediaVault(
+  uid: string,
+  onAssets: (assets: MediaVaultAsset[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const vaultPath = `workspaces/${uid}/mediaVault`;
+  const q = query(collection(db, 'workspaces', uid, 'mediaVault'), where('ownerId', '==', uid));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: MediaVaultAsset[] = [];
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        if (d?.createdAt instanceof Timestamp) {
+          knownCreatedAt.set(`${vaultPath}/${docSnap.id}`, d.createdAt);
+        }
+        const imageUrl = typeof d.imageUrl === 'string' ? d.imageUrl.trim() : '';
+        if (!imageUrl) return;
+        const thumbUrl =
+          typeof d.thumbUrl === 'string' && d.thumbUrl.trim() ? d.thumbUrl.trim() : imageUrl;
+        list.push({
+          id: String(d.id || docSnap.id),
+          brandName: String(d.brandName || 'Brand'),
+          label: String(d.label || 'Foto Aset'),
+          category: normalizeVaultCategory(d.category),
+          dataUrl: imageUrl,
+          thumbDataUrl: thumbUrl,
+          width:
+            typeof d.width === 'number' && Number.isFinite(d.width) && d.width > 0
+              ? Math.round(d.width)
+              : 1200,
+          height:
+            typeof d.height === 'number' && Number.isFinite(d.height) && d.height > 0
+              ? Math.round(d.height)
+              : 900,
+          createdAt: timestampToIso(d.createdAt),
+        });
+      });
+      list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      onAssets(list);
+    },
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, vaultPath);
+      } catch (wrapped) {
+        onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function upsertCloudMediaVaultAsset(
+  uid: string,
+  input: {
+    id: string;
+    brandName: string;
+    label: string;
+    category: MediaVaultCategory;
+    imageUrl: string;
+    thumbUrl?: string;
+    width: number;
+    height: number;
+  }
+): Promise<void> {
+  const safeId = sanitizeFirestoreId(input.id, 'vault');
+  const safeImageUrl = sanitizeSyncImageUrl(input.imageUrl);
+  if (!safeImageUrl) {
+    throw new Error('URL foto aset tidak valid untuk Cloud Sync.');
+  }
+  const safeThumbUrl = sanitizeSyncImageUrl(input.thumbUrl) ?? safeImageUrl;
+  const path = `workspaces/${uid}/mediaVault/${safeId}`;
+  const ref = doc(db, 'workspaces', uid, 'mediaVault', safeId);
+
+  let createdTs = knownCreatedAt.get(path);
+  if (!createdTs) {
+    try {
+      const snap = await getDoc(ref);
+      if (snap.exists() && snap.data()?.createdAt instanceof Timestamp) {
+        createdTs = snap.data()?.createdAt as Timestamp;
+        knownCreatedAt.set(path, createdTs);
+      }
+    } catch {
+      // proceed as new create
+    }
+  }
+
+  const payload: Record<string, unknown> = {
+    id: safeId,
+    ownerId: uid,
+    brandName: clampNonEmpty(input.brandName, 120, 'Brand'),
+    label: clampNonEmpty(input.label, 160, 'Foto Aset'),
+    category: normalizeVaultCategory(input.category),
+    imageUrl: safeImageUrl,
+    thumbUrl: safeThumbUrl,
+    width: Math.max(1, Math.min(8000, Math.round(Number(input.width) || 1200))),
+    height: Math.max(1, Math.min(8000, Math.round(Number(input.height) || 900))),
+    createdAt: createdTs ?? serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(ref, payload);
+  } catch (err) {
+    handleFirestoreError(err, createdTs ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteCloudMediaVaultAsset(uid: string, assetId: string): Promise<void> {
+  const safeId = sanitizeFirestoreId(assetId, 'vault');
+  const path = `workspaces/${uid}/mediaVault/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'workspaces', uid, 'mediaVault', safeId));
+    knownCreatedAt.delete(path);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
 }

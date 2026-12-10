@@ -78,6 +78,9 @@ import {
 interface QueueVisualStudioProps {
   activeBrand: BrandBrain;
   item: ContentQueueItem;
+  cloudWorkspaceId?: string | null;
+  onSyncVisualDraft?: (draft: QueueVisualDraft) => void;
+  onSyncDriveFolderId?: (folderId: string) => void;
   onUpdateBrandFontStyle?: (fontStyle: VisualFontStyle) => void;
   onAttachVisual: (
     imageUrl: string,
@@ -253,6 +256,9 @@ function buildBaselineCarouselSlides(
 export function QueueVisualStudio({
   activeBrand,
   item,
+  cloudWorkspaceId,
+  onSyncVisualDraft,
+  onSyncDriveFolderId,
   onUpdateBrandFontStyle,
   onAttachVisual,
   onAttachCarousel,
@@ -375,6 +381,10 @@ export function QueueVisualStudio({
   const isHydratingRef = useRef<boolean>(true);
   const lastSavedAtRef = useRef<string | undefined>(item.visualDraft?.savedAt);
   const lastPersistedSignatureRef = useRef<string>('');
+  const hostedAssetCacheRef = useRef<Map<string, string>>(new Map());
+  const cloudDraftSyncTimerRef = useRef<number | null>(null);
+  const onSyncVisualDraftRef = useRef(onSyncVisualDraft);
+  onSyncVisualDraftRef.current = onSyncVisualDraft;
   const [photoLoadedTick, setPhotoLoadedTick] = useState(0);
   const [logoLoadedTick, setLogoLoadedTick] = useState(0);
   const [fontLoadedTick, setFontLoadedTick] = useState(0);
@@ -649,11 +659,75 @@ export function QueueVisualStudio({
           coverThumb ? { coverThumbDataUrl: coverThumb } : undefined
         );
       })();
+
+      // Also sync in-progress Visual Studio draft to Cloud Firestore (debounced 1.8s)
+      // so all devices immediately see slide copy, styles, and uploaded photos.
+      if (cloudWorkspaceId && onSyncVisualDraftRef.current) {
+        if (cloudDraftSyncTimerRef.current) {
+          window.clearTimeout(cloudDraftSyncTimerRef.current);
+        }
+        const targetItemId = item.id;
+        cloudDraftSyncTimerRef.current = window.setTimeout(() => {
+          cloudDraftSyncTimerRef.current = null;
+          if (isHydratingRef.current || hydratedItemIdRef.current !== targetItemId) return;
+          void (async () => {
+            const cache = hostedAssetCacheRef.current;
+            const hostedBg = await ensureHostedAssetUrl(
+              draftPayload.single?.bgPhotoUrl,
+              draftPayload.single?.aspectRatio || aspectRatio,
+              cache
+            );
+            const hostedSlides = await Promise.all(
+              (draftPayload.carousel?.slides ?? []).map(async (slide) => {
+                const hostedPhoto = await ensureHostedAssetUrl(
+                  slide.photoDataUrl,
+                  draftPayload.carousel?.aspectRatio || carouselRatio,
+                  cache
+                );
+                const hostedSecondary = await ensureHostedAssetUrl(
+                  slide.secondaryPhotoDataUrl,
+                  draftPayload.carousel?.aspectRatio || carouselRatio,
+                  cache
+                );
+                return {
+                  ...slide,
+                  photoDataUrl: hostedPhoto,
+                  secondaryPhotoDataUrl: hostedSecondary,
+                };
+              })
+            );
+            if (isHydratingRef.current || hydratedItemIdRef.current !== targetItemId) return;
+            const cloudDraft: QueueVisualDraft = {
+              ...draftPayload,
+              single: draftPayload.single
+                ? {
+                    ...draftPayload.single,
+                    bgPhotoUrl: hostedBg,
+                  }
+                : undefined,
+              carousel: draftPayload.carousel
+                ? {
+                    ...draftPayload.carousel,
+                    slides: hostedSlides,
+                  }
+                : undefined,
+            };
+            onSyncVisualDraftRef.current?.(cloudDraft);
+          })();
+        }, 1800);
+      }
     }, 500);
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      if (cloudDraftSyncTimerRef.current) {
+        window.clearTimeout(cloudDraftSyncTimerRef.current);
+        cloudDraftSyncTimerRef.current = null;
+      }
+    };
   }, [
     item.id,
+    cloudWorkspaceId,
     mode,
     theme,
     layoutStyle,
@@ -4165,6 +4239,8 @@ export function QueueVisualStudio({
       {vaultTarget && (
         <MediaVaultModal
           brandName={activeBrand.brandName}
+          cloudWorkspaceId={cloudWorkspaceId}
+          onSyncDriveFolderId={onSyncDriveFolderId}
           targetLabel={
             vaultTarget === 'single'
               ? 'Kartu Visual (Poster Tunggal)'
