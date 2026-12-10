@@ -695,9 +695,9 @@ service cloud.firestore {
         && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 120
         && data.label is string && data.label.size() >= 1 && data.label.size() <= 160
         && data.category in ['Mengajar', 'Produksi Foto', 'Produksi Video', 'Behind The Scene', 'Hasil Karya', 'Lainnya']
-        && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 1000
+        && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 2000
         && (data.imageUrl.matches('^https://.*') || data.imageUrl.matches('^/api/media/.*'))
-        && isOptionalBoundedString(data, 'thumbUrl', 1000)
+        && isOptionalBoundedString(data, 'thumbUrl', 2000)
         && data.width is number && data.width >= 1 && data.width <= 8000
         && data.height is number && data.height >= 1 && data.height <= 8000
         && data.createdAt is timestamp
@@ -1133,16 +1133,22 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
       allow update: if isVerifiedOwner(userId)
         && isValidWorkspaceMeta(incoming(), userId)
-        && incoming().ownerId == existing().ownerId
-        && incoming().createdAt == existing().createdAt
+        && (!('ownerId' in existing()) || incoming().ownerId == existing().ownerId)
+        && (!('createdAt' in existing()) || !(existing().createdAt is timestamp) || incoming().createdAt == existing().createdAt)
         && incoming().updatedAt == request.time
         && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['activeBrandId', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['workspaceName', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['driveFolderId', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['webhookProfiles', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['webhookLogs', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['activeBrandId', 'workspaceName', 'driveFolderId', 'webhookProfiles', 'webhookLogs', 'updatedAt']) ||
+          (
+            (!('createdAt' in existing()) || !(existing().createdAt is timestamp))
+            && incoming().createdAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['ownerId', 'activeBrandId', 'workspaceName', 'driveFolderId', 'webhookProfiles', 'webhookLogs', 'createdAt', 'updatedAt'])
+          ) ||
           (
             isSuperAdmin()
             && 'isSuperAdminWorkspace' in incoming()
@@ -1289,7 +1295,33 @@ service cloud.firestore {
                 'updatedAt'
               ])
             ) ||
-            // Tier 3: Super Admin normalized Brand Brain self-heal (cleans legacy keys while enforcing isValidBrandBrain)
+            // Tier 3: Legacy Brand Brain self-heal for owner when existing doc lacks valid Timestamp createdAt
+            (
+              isVerifiedOwner(userId)
+              && (!('createdAt' in existing()) || !(existing().createdAt is timestamp))
+              && incoming().createdAt == request.time
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'id',
+                'ownerId',
+                'brandName',
+                'brandMode',
+                'personalProfile',
+                'showcaseProjects',
+                'characterAssets',
+                'knowledgeDocs',
+                'industryNiche',
+                'productDetails',
+                'usp',
+                'targetAudience',
+                'toneOfVoice',
+                'competitors',
+                'defaultLanguage',
+                'visualIdentity',
+                'createdAt',
+                'updatedAt'
+              ])
+            ) ||
+            // Tier 4: Super Admin normalized Brand Brain self-heal (cleans legacy keys while enforcing isValidBrandBrain)
             (isSuperAdmin() && isVerifiedOwner(userId))
           );
         allow delete: if isVerifiedOwner(userId)
@@ -1404,7 +1436,55 @@ service cloud.firestore {
               'reviewedAt',
               'updatedAt'
             ])) ||
-            // Action 5: Super Admin full normalized update (allows cleaning legacy keys while keeping isValidQueueItem + immutable checks)
+            // Action 5: Legacy Queue item self-heal when existing doc lacks valid Timestamp createdAt
+            (
+              canEditWorkspace(userId)
+              && (!('createdAt' in existing()) || !(existing().createdAt is timestamp))
+              && incoming().createdAt == request.time
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'id',
+                'ownerId',
+                'campaignId',
+                'brandName',
+                'title',
+                'agentSource',
+                'channel',
+                'contentType',
+                'body',
+                'metadataSummary',
+                'status',
+                'scheduledFor',
+                'scheduledTime',
+                'autoPublishEnabled',
+                'autoPublishError',
+                'autoPublishLockId',
+                'autoPublishLockedUntil',
+                'cloudScheduleMessageId',
+                'cloudScheduleAtIso',
+                'publishedAt',
+                'publishedUrl',
+                'mediaType',
+                'videoUrl',
+                'videoDurationSec',
+                'leadCtaKeyword',
+                'publishTargets',
+                'tiktokCaption',
+                'imageUrl',
+                'carouselImageUrls',
+                'imageAspectRatio',
+                'visualDraft',
+                'instagramUserTags',
+                'instagramCollaborators',
+                'approvalState',
+                'reviewNotes',
+                'reviewedBy',
+                'reviewedAt',
+                'revisionCount',
+                'createdAt',
+                'updatedAt'
+              ])
+            ) ||
+            // Action 6: Super Admin full normalized update (allows cleaning legacy keys while keeping isValidQueueItem + immutable checks)
             (isSuperAdmin() && isVerifiedOwner(userId))
           );
         allow delete: if canEditWorkspace(userId)

@@ -1173,68 +1173,282 @@ export async function deleteCloudBrand(uid: string, brandId: string): Promise<vo
   }
 }
 
-async function recoverAuthAndWorkspaceRoot(uid: string): Promise<{
+interface RecoveryDiagnosticResult {
   workspaceExists: boolean;
   isOwnWorkspace: boolean;
+  hasSuperAdminFlag: boolean;
+  jwtHasEmail: boolean;
+  jwtEmailVerified: boolean;
+  jwtProvider: string;
+  jwtIsSuperAdmin: boolean;
+  subscriptionState: 'none' | 'active' | 'expired' | 'suspended' | 'unknown';
+}
+
+const ALLOWED_QUEUE_DOC_KEYS = new Set<string>([
+  'id',
+  'ownerId',
+  'campaignId',
+  'brandName',
+  'title',
+  'agentSource',
+  'channel',
+  'contentType',
+  'body',
+  'metadataSummary',
+  'status',
+  'scheduledFor',
+  'scheduledTime',
+  'autoPublishEnabled',
+  'autoPublishError',
+  'autoPublishLockId',
+  'autoPublishLockedUntil',
+  'cloudScheduleMessageId',
+  'cloudScheduleAtIso',
+  'publishedAt',
+  'publishedUrl',
+  'mediaType',
+  'videoUrl',
+  'videoDurationSec',
+  'leadCtaKeyword',
+  'publishTargets',
+  'tiktokCaption',
+  'imageUrl',
+  'carouselImageUrls',
+  'imageAspectRatio',
+  'visualDraft',
+  'instagramUserTags',
+  'instagramCollaborators',
+  'approvalState',
+  'reviewNotes',
+  'reviewedBy',
+  'reviewedAt',
+  'revisionCount',
+  'createdAt',
+  'updatedAt',
+]);
+
+async function inspectAuthJwtClaims(): Promise<{
+  jwtHasEmail: boolean;
+  jwtEmailVerified: boolean;
+  jwtProvider: string;
+  jwtEmailLower: string;
 }> {
-  try {
-    if (auth.currentUser) {
-      await auth.currentUser.getIdToken(true);
-    }
-  } catch {
-    // ignore token refresh failure
+  if (!auth.currentUser) {
+    return {
+      jwtHasEmail: false,
+      jwtEmailVerified: false,
+      jwtProvider: 'none',
+      jwtEmailLower: '',
+    };
   }
-  const isOwnWorkspace = auth.currentUser?.uid === uid;
-  const rootRef = doc(db, 'workspaces', uid);
   try {
-    const rootSnap = await getDocFromServer(rootRef);
-    const emailLower = (
+    const tokenResult = await auth.currentUser.getIdTokenResult(true);
+    const claims = tokenResult.claims as Record<string, unknown>;
+    const firebaseClaim =
+      claims.firebase && typeof claims.firebase === 'object'
+        ? (claims.firebase as Record<string, unknown>)
+        : {};
+    const provider =
+      typeof firebaseClaim.sign_in_provider === 'string'
+        ? firebaseClaim.sign_in_provider
+        : 'unknown';
+    const directEmail = typeof claims.email === 'string' ? claims.email.trim().toLowerCase() : '';
+    const identities =
+      firebaseClaim.identities && typeof firebaseClaim.identities === 'object'
+        ? (firebaseClaim.identities as Record<string, unknown>)
+        : {};
+    const idEmails = Array.isArray(identities.email) ? identities.email : [];
+    const identityEmail =
+      typeof idEmails[0] === 'string' ? idEmails[0].trim().toLowerCase() : '';
+    const resolvedEmail = directEmail || identityEmail;
+    return {
+      jwtHasEmail: resolvedEmail.length >= 3,
+      jwtEmailVerified: claims.email_verified === true || provider === 'google.com',
+      jwtProvider: provider,
+      jwtEmailLower: resolvedEmail,
+    };
+  } catch {
+    return {
+      jwtHasEmail: Boolean(auth.currentUser.email),
+      jwtEmailVerified: Boolean(auth.currentUser.emailVerified),
+      jwtProvider: 'unknown',
+      jwtEmailLower: (auth.currentUser.email || '').trim().toLowerCase(),
+    };
+  }
+}
+
+async function recoverAuthAndWorkspaceRoot(uid: string): Promise<RecoveryDiagnosticResult> {
+  const jwt = await inspectAuthJwtClaims();
+  const isOwnWorkspace = auth.currentUser?.uid === uid;
+  const emailLower =
+    jwt.jwtEmailLower ||
+    (
       auth.currentUser?.email ||
       auth.currentUser?.providerData?.find((p) => p?.email)?.email ||
       ''
     )
       .trim()
       .toLowerCase();
-    const isSuperAdminAccount = emailLower === 'obeetools@gmail.com';
+  const isSuperAdminAccount = emailLower === 'obeetools@gmail.com';
+  const jwtIsSuperAdmin = jwt.jwtHasEmail && jwt.jwtEmailVerified && jwt.jwtEmailLower === 'obeetools@gmail.com';
 
+  let subscriptionState: RecoveryDiagnosticResult['subscriptionState'] = 'unknown';
+  try {
+    const subSnap = await getDocFromServer(doc(db, 'subscriptions', uid));
+    if (!subSnap.exists()) {
+      subscriptionState = 'none';
+    } else {
+      const subData = subSnap.data();
+      if (subData?.status !== 'active') {
+        subscriptionState = 'suspended';
+      } else if (
+        !(subData?.expiresAt instanceof Timestamp) ||
+        subData.expiresAt.toMillis() <= Date.now()
+      ) {
+        subscriptionState = 'expired';
+      } else {
+        subscriptionState = 'active';
+      }
+    }
+  } catch {
+    subscriptionState = 'unknown';
+  }
+
+  const rootRef = doc(db, 'workspaces', uid);
+  try {
+    const rootSnap = await getDocFromServer(rootRef);
     if (!rootSnap.exists()) {
       if (!isOwnWorkspace) {
-        return { workspaceExists: false, isOwnWorkspace: false };
+        return {
+          workspaceExists: false,
+          isOwnWorkspace: false,
+          hasSuperAdminFlag: false,
+          jwtHasEmail: jwt.jwtHasEmail,
+          jwtEmailVerified: jwt.jwtEmailVerified,
+          jwtProvider: jwt.jwtProvider,
+          jwtIsSuperAdmin,
+          subscriptionState,
+        };
       }
-      const payload: Record<string, unknown> = {
+      const basePayload: Record<string, unknown> = {
         ownerId: uid,
         activeBrandId: 'brand_default',
         driveFolderId: clampString(loadSavedDriveFolderId() || DEFAULT_GOOGLE_DRIVE_FOLDER_ID, 128),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
-      if (isSuperAdminAccount) {
-        payload.isSuperAdminWorkspace = true;
-        knownSuperAdminWorkspaceUids.add(uid);
+      if (isSuperAdminAccount && jwtIsSuperAdmin) {
+        try {
+          await setDoc(rootRef, { ...basePayload, isSuperAdminWorkspace: true });
+          knownSuperAdminWorkspaceUids.add(uid);
+          return {
+            workspaceExists: true,
+            isOwnWorkspace: true,
+            hasSuperAdminFlag: true,
+            jwtHasEmail: jwt.jwtHasEmail,
+            jwtEmailVerified: jwt.jwtEmailVerified,
+            jwtProvider: jwt.jwtProvider,
+            jwtIsSuperAdmin,
+            subscriptionState,
+          };
+        } catch {
+          // Fallback without isSuperAdminWorkspace in case token claim differs
+        }
       }
-      await setDoc(rootRef, payload);
-      return { workspaceExists: true, isOwnWorkspace: true };
+      await setDoc(rootRef, basePayload);
+      return {
+        workspaceExists: true,
+        isOwnWorkspace: true,
+        hasSuperAdminFlag: false,
+        jwtHasEmail: jwt.jwtHasEmail,
+        jwtEmailVerified: jwt.jwtEmailVerified,
+        jwtProvider: jwt.jwtProvider,
+        jwtIsSuperAdmin,
+        subscriptionState,
+      };
     }
 
-    if (isOwnWorkspace && isSuperAdminAccount && rootSnap.data()?.isSuperAdminWorkspace !== true) {
+    const rootData = rootSnap.data();
+    let hasSuperAdminFlag = rootData?.isSuperAdminWorkspace === true;
+    if (hasSuperAdminFlag) {
+      knownSuperAdminWorkspaceUids.add(uid);
+    }
+
+    // Self-heal legacy workspace root missing a valid Timestamp createdAt
+    if (isOwnWorkspace && !(rootData?.createdAt instanceof Timestamp)) {
+      try {
+        const healedRoot: Record<string, unknown> = {
+          ownerId: uid,
+          activeBrandId: sanitizeFirestoreId(
+            typeof rootData?.activeBrandId === 'string' ? rootData.activeBrandId : 'brand_default',
+            'brand'
+          ),
+          driveFolderId: clampString(
+            typeof rootData?.driveFolderId === 'string' && rootData.driveFolderId
+              ? rootData.driveFolderId
+              : loadSavedDriveFolderId() || DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
+            128
+          ),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        if (typeof rootData?.workspaceName === 'string' && rootData.workspaceName.trim()) {
+          healedRoot.workspaceName = clampString(rootData.workspaceName.trim(), 120);
+        }
+        if (rootData?.webhookProfiles && typeof rootData.webhookProfiles === 'object') {
+          healedRoot.webhookProfiles = rootData.webhookProfiles;
+        }
+        if (Array.isArray(rootData?.webhookLogs)) {
+          healedRoot.webhookLogs = rootData.webhookLogs.slice(0, 40);
+        }
+        await setDoc(rootRef, healedRoot);
+      } catch {
+        // non-fatal
+      }
+    }
+
+    if (isOwnWorkspace && isSuperAdminAccount && jwtIsSuperAdmin && !hasSuperAdminFlag) {
       knownSuperAdminWorkspaceUids.add(uid);
       try {
         await updateDoc(rootRef, {
           isSuperAdminWorkspace: true,
           updatedAt: serverTimestamp(),
         });
+        hasSuperAdminFlag = true;
       } catch {
         // non-fatal
       }
     }
-    return { workspaceExists: true, isOwnWorkspace };
+
+    return {
+      workspaceExists: true,
+      isOwnWorkspace,
+      hasSuperAdminFlag,
+      jwtHasEmail: jwt.jwtHasEmail,
+      jwtEmailVerified: jwt.jwtEmailVerified,
+      jwtProvider: jwt.jwtProvider,
+      jwtIsSuperAdmin,
+      subscriptionState,
+    };
   } catch {
-    // non-fatal; caller retry will surface authoritative error if still denied
-    return { workspaceExists: false, isOwnWorkspace };
+    return {
+      workspaceExists: false,
+      isOwnWorkspace,
+      hasSuperAdminFlag: false,
+      jwtHasEmail: jwt.jwtHasEmail,
+      jwtEmailVerified: jwt.jwtEmailVerified,
+      jwtProvider: jwt.jwtProvider,
+      jwtIsSuperAdmin,
+      subscriptionState,
+    };
   }
 }
 
-export async function upsertCloudQueueItem(uid: string, item: ContentQueueItem): Promise<void> {
+export async function upsertCloudQueueItem(
+  uid: string,
+  item: ContentQueueItem,
+  updateErrCode?: string
+): Promise<void> {
   const safeId = sanitizeFirestoreId(item.id, 'q');
   const path = `workspaces/${uid}/queue/${safeId}`;
   const ref = doc(db, 'workspaces', uid, 'queue', safeId);
@@ -1259,16 +1473,29 @@ export async function upsertCloudQueueItem(uid: string, item: ContentQueueItem):
     if (code === 'permission-denied') {
       let retryOp = OperationType.UPDATE;
       const diagTags: string[] = [];
+      if (updateErrCode) diagTags.push(`upd-${updateErrCode}`);
       try {
         const rootCheck = await recoverAuthAndWorkspaceRoot(uid);
         if (!rootCheck.isOwnWorkspace) diagTags.push('shared-ws');
         if (!rootCheck.workspaceExists) diagTags.push('ws-missing');
+        if (!rootCheck.jwtHasEmail) diagTags.push('jwt-no-email');
+        if (!rootCheck.jwtEmailVerified) diagTags.push('jwt-unverified');
+        if (rootCheck.subscriptionState === 'expired' && !rootCheck.jwtIsSuperAdmin && !rootCheck.hasSuperAdminFlag) {
+          diagTags.push('sub-expired');
+        }
+        if (rootCheck.subscriptionState === 'suspended' && !rootCheck.jwtIsSuperAdmin && !rootCheck.hasSuperAdminFlag) {
+          diagTags.push('sub-suspended');
+        }
 
         const serverSnap = await getDocFromServer(ref);
         if (serverSnap.exists()) {
           const serverData = serverSnap.data();
           if (serverData?.ownerId && serverData.ownerId !== uid) diagTags.push('owner-mismatch');
           if (serverData?.id && serverData.id !== safeId) diagTags.push('id-mismatch');
+          const unknownKeys = Object.keys(serverData || {}).filter(
+            (k) => !ALLOWED_QUEUE_DOC_KEYS.has(k)
+          );
+          if (unknownKeys.length > 0) diagTags.push('extra-keys');
           if (serverData?.createdAt instanceof Timestamp) {
             const freshCreated = serverData.createdAt as Timestamp;
             knownCreatedAt.set(path, freshCreated);
@@ -1610,8 +1837,13 @@ export async function syncCloudQueueItemUpdate(
       await updateDoc(ref, patch);
       return;
     } catch (updateErr) {
+      const updateCode =
+        typeof (updateErr as { code?: unknown })?.code === 'string'
+          ? ((updateErr as { code: string }).code || '').replace(/[^a-z0-9-]/gi, '').slice(0, 24)
+          : 'err';
       console.warn('Queue updateDoc failed, falling back to upsert:', updateErr);
-      // Fallback to full sanitized upsert (handles not-found or legacy doc field normalization)
+      await upsertCloudQueueItem(uid, item, updateCode);
+      return;
     }
   }
 
@@ -2382,4 +2614,151 @@ export async function deleteCloudMediaVaultAsset(uid: string, assetId: string): 
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
+}
+
+export interface CloudSyncVerificationCheck {
+  label: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface CloudSyncVerificationReport {
+  ok: boolean;
+  summary: string;
+  checks: CloudSyncVerificationCheck[];
+}
+
+/**
+ * Runs a live end-to-end Cloud Sync verification & auto-repair directly against
+ * Firebase Auth + Firestore: validates JWT claims, repairs/verifies workspace root
+ * write access, checks subscription entitlement, and audits queue document schema.
+ */
+export async function runCloudSyncSelfVerification(
+  workspaceId: string
+): Promise<CloudSyncVerificationReport> {
+  const checks: CloudSyncVerificationCheck[] = [];
+
+  if (!auth.currentUser) {
+    return {
+      ok: false,
+      summary: 'Belum masuk akun Google.',
+      checks: [
+        {
+          label: 'Sesi Google Auth',
+          ok: false,
+          detail: 'Silakan masuk dengan akun Google terlebih dahulu.',
+        },
+      ],
+    };
+  }
+
+  const recovery = await recoverAuthAndWorkspaceRoot(workspaceId);
+  const authOk = recovery.jwtHasEmail && recovery.jwtEmailVerified;
+  checks.push({
+    label: 'Token & Email Google',
+    ok: authOk,
+    detail: authOk
+      ? `Terverifikasi (${recovery.jwtProvider}${recovery.jwtIsSuperAdmin ? ' · Super Admin' : ''})`
+      : 'Token email Google belum lengkap — klik Masuk Ulang dengan Google.',
+  });
+
+  const subOk =
+    recovery.jwtIsSuperAdmin ||
+    recovery.hasSuperAdminFlag ||
+    recovery.subscriptionState === 'none' ||
+    recovery.subscriptionState === 'active';
+  checks.push({
+    label: 'Akses Paket & Izin Tulis',
+    ok: subOk,
+    detail: recovery.jwtIsSuperAdmin || recovery.hasSuperAdminFlag
+      ? 'Super Admin (tanpa batas)'
+      : recovery.subscriptionState === 'active' || recovery.subscriptionState === 'none'
+      ? 'Aktif'
+      : recovery.subscriptionState === 'expired'
+      ? 'Masa aktif paket telah berakhir'
+      : recovery.subscriptionState === 'suspended'
+      ? 'Langganan sedang dinonaktifkan'
+      : 'Status langganan belum terbaca',
+  });
+
+  // Live write probe on workspace root (for owner) or member doc check (for editor)
+  let writeProbeOk = false;
+  let writeProbeDetail = '';
+  if (recovery.isOwnWorkspace) {
+    try {
+      await updateDoc(doc(db, 'workspaces', workspaceId), {
+        updatedAt: serverTimestamp(),
+      });
+      writeProbeOk = true;
+      writeProbeDetail = 'Tulis ke Cloud berhasil diverifikasi';
+    } catch (err) {
+      const code = (err as { code?: string })?.code || 'unknown';
+      writeProbeOk = false;
+      writeProbeDetail = `Gagal tulis ke workspace (${code})`;
+    }
+  } else {
+    try {
+      const memberSnap = await getDocFromServer(
+        doc(db, 'workspaces', workspaceId, 'members', auth.currentUser.uid)
+      );
+      const role = memberSnap.exists() ? memberSnap.data()?.role : null;
+      writeProbeOk = role === 'editor';
+      writeProbeDetail =
+        role === 'editor'
+          ? 'Terdaftar sebagai Editor di Workspace Tim'
+          : role === 'viewer'
+          ? 'Peran Anda Viewer (hanya baca & review)'
+          : 'Keanggotaan tim tidak ditemukan';
+    } catch (err) {
+      const code = (err as { code?: string })?.code || 'unknown';
+      writeProbeOk = false;
+      writeProbeDetail = `Gagal cek peran tim (${code})`;
+    }
+  }
+  checks.push({
+    label: 'Uji Tulis Database Cloud',
+    ok: writeProbeOk,
+    detail: writeProbeDetail,
+  });
+
+  // Queue read & schema audit
+  let queueOk = false;
+  let queueDetail = '';
+  try {
+    const queueSnap = await getDocs(
+      query(collection(db, 'workspaces', workspaceId, 'queue'), where('ownerId', '==', workspaceId))
+    );
+    let legacyTsCount = 0;
+    let extraKeyCount = 0;
+    queueSnap.forEach((d) => {
+      const data = d.data();
+      if (!(data?.createdAt instanceof Timestamp)) legacyTsCount += 1;
+      if (Object.keys(data || {}).some((k) => !ALLOWED_QUEUE_DOC_KEYS.has(k))) {
+        extraKeyCount += 1;
+      }
+    });
+    queueOk = true;
+    queueDetail =
+      legacyTsCount > 0 || extraKeyCount > 0
+        ? `${queueSnap.size} item terbaca (${legacyTsCount} timestamp lama, ${extraKeyCount} field lama — otomatis diperbaiki saat disimpan)`
+        : `${queueSnap.size} item Queue siap disinkronkan`;
+  } catch (err) {
+    const code = (err as { code?: string })?.code || 'unknown';
+    queueOk = false;
+    queueDetail = `Gagal membaca Queue (${code})`;
+  }
+  checks.push({
+    label: 'Audit Dokumen Content Queue',
+    ok: queueOk,
+    detail: queueDetail,
+  });
+
+  const allOk = checks.every((c) => c.ok);
+  return {
+    ok: allOk,
+    summary: allOk
+      ? 'Semua jalur Cloud Sync normal! Simpan cover & ubah status siap dipakai.'
+      : 'Ditemukan kendala pada Cloud Sync — cek detail di bawah.',
+    checks,
+  };
 }

@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import type { CloudSyncVerificationReport } from '../lib/cloudSync';
 import { isCommunityBrand, isPersonalBrand, type BrandBrain } from '../shared/marketingTypes';
 import type { SubscriptionAccessEvaluation } from '../shared/saasTypes';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -53,6 +54,7 @@ export interface CloudSyncNavProps {
   onExportBackup?: () => void;
   onSignOut: () => void;
   onForceSync: () => void;
+  onRunVerification?: () => Promise<CloudSyncVerificationReport>;
   onOpenTeamModal?: () => void;
   teamPendingInvites?: number;
   teamMembersCount?: number;
@@ -136,7 +138,16 @@ export function TopNav({
   saas,
 }: TopNavProps) {
   const [cloudMenuOpen, setCloudMenuOpen] = useState(false);
+  const [verifyingCloud, setVerifyingCloud] = useState(false);
+  const [verificationReport, setVerificationReport] =
+    useState<CloudSyncVerificationReport | null>(null);
   const cloudMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (cloudSync.status === 'signed-out') {
+      setVerificationReport(null);
+    }
+  }, [cloudSync.status]);
 
   useEffect(() => {
     if (cloudSync.unauthorizedDomainHost || cloudSync.popupHelpNeeded) {
@@ -461,7 +472,60 @@ export function TopNav({
                         </div>
                       )}
 
+                      {verificationReport && (
+                        <div
+                          className={`text-[11px] rounded-lg px-2.5 py-2 border space-y-1.5 ${
+                            verificationReport.ok
+                              ? 'bg-[#EEF7F4] border-[#B6DDD2] text-[#14634F]'
+                              : 'bg-[#FFF7ED] border-[#FED7AA] text-[#9A3412]'
+                          }`}
+                        >
+                          <p className="font-semibold leading-snug">{verificationReport.summary}</p>
+                          <ul className="space-y-1">
+                            {verificationReport.checks.map((chk) => (
+                              <li key={chk.label} className="flex items-start gap-1.5 leading-snug">
+                                <span className="shrink-0 font-bold">
+                                  {chk.ok ? '✓' : '✕'}
+                                </span>
+                                <span>
+                                  <strong className="font-semibold">{chk.label}:</strong>{' '}
+                                  {chk.detail}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
                       <div className="flex flex-col gap-1.5 pt-1 border-t border-[#F0EAE1]">
+                        {cloudSync.onRunVerification && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (verifyingCloud || !cloudSync.onRunVerification) return;
+                              setVerifyingCloud(true);
+                              try {
+                                const res = await cloudSync.onRunVerification();
+                                setVerificationReport(res);
+                              } finally {
+                                setVerifyingCloud(false);
+                              }
+                            }}
+                            disabled={verifyingCloud || cloudSync.isBusy}
+                            className="w-full inline-flex items-center justify-center gap-2 h-8 px-3 text-xs font-semibold text-[#14634F] bg-[#EEF7F4] hover:bg-[#E1F2EC] border border-[#B6DDD2] rounded-lg transition-colors disabled:opacity-60"
+                          >
+                            {verifyingCloud ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                            )}
+                            <span>
+                              {verifyingCloud
+                                ? 'Memverifikasi Cloud Sync...'
+                                : 'Verifikasi & Perbaiki Cloud Sync'}
+                            </span>
+                          </button>
+                        )}
                         {cloudSync.userEmail ? (
                           !saas?.isPureTeamAssistant && !saas?.isSharedWorkspace && (
                             <button

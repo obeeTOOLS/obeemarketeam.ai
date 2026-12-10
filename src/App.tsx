@@ -39,6 +39,7 @@ import {
   deleteCloudQueueItems,
   ensureCloudWorkspaceInitialized,
   patchCloudQueueVisualDraft,
+  runCloudSyncSelfVerification,
   saveCloudDriveFolderId,
   saveCloudWorkspaceMeta,
   submitCloudQueueItemReview,
@@ -52,6 +53,7 @@ import {
   upsertCloudPerformanceReport,
   upsertCloudQueueItem,
   upsertCloudQueueItems,
+  type CloudSyncVerificationReport,
   type LocalWorkspaceBundle,
 } from './lib/cloudSync';
 import { exportJsonFile } from './lib/exporters';
@@ -1881,6 +1883,10 @@ export default function App() {
       (updated.carouselImageUrls?.join('|') ?? '') !==
         (prevItem?.carouselImageUrls?.join('|') ?? '');
 
+    const nextQueue = queueItemsRef.current.map((item) =>
+      item.id === updated.id ? updated : item
+    );
+    queueItemsRef.current = nextQueue;
     setQueueItems((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
     if (cloudUser && cloudIdentity.isVerified && effectiveWorkspaceId) {
       const targetWs = effectiveWorkspaceId;
@@ -1894,6 +1900,9 @@ export default function App() {
         } catch (err) {
           clearPendingQueueUpdate(updated.id, token);
           if (prevItem) {
+            queueItemsRef.current = queueItemsRef.current.map((item) =>
+              item.id === updated.id ? prevItem : item
+            );
             setQueueItems((prev) =>
               prev.map((item) => (item.id === updated.id ? prevItem : item))
             );
@@ -1927,6 +1936,9 @@ export default function App() {
       window.clearTimeout(pending.timerId);
       debouncedTimersRef.current.delete(`queue:${updated.id}`);
     }
+    queueItemsRef.current = queueItemsRef.current.map((item) =>
+      item.id === updated.id ? updated : item
+    );
     setQueueItems((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
     if (cloudUser && cloudIdentity.isVerified && effectiveWorkspaceId) {
       const targetWs = effectiveWorkspaceId;
@@ -1940,6 +1952,9 @@ export default function App() {
         .catch((err) => {
           clearPendingQueueUpdate(updated.id, token);
           if (prevItem) {
+            queueItemsRef.current = queueItemsRef.current.map((item) =>
+              item.id === updated.id ? prevItem : item
+            );
             setQueueItems((prev) =>
               prev.map((item) => (item.id === updated.id ? prevItem : item))
             );
@@ -1962,6 +1977,9 @@ export default function App() {
       visualDraft,
       updatedAt: new Date().toISOString(),
     };
+    queueItemsRef.current = queueItemsRef.current.map((item) =>
+      item.id === itemId ? updatedItem : item
+    );
     setQueueItems((prev) => prev.map((item) => (item.id === itemId ? updatedItem : item)));
     if (cloudUser && cloudIdentity.isVerified && effectiveWorkspaceId) {
       const targetWs = effectiveWorkspaceId;
@@ -1998,6 +2016,7 @@ export default function App() {
       debouncedTimersRef.current.delete(`queue:${id}`);
     }
     pendingQueueUpdatesRef.current.delete(id);
+    queueItemsRef.current = queueItemsRef.current.filter((item) => item.id !== id);
     setQueueItems((prev) => prev.filter((item) => item.id !== id));
     runImmediateCloudWrite((wsId) => deleteCloudQueueItem(wsId, id));
   }
@@ -2014,6 +2033,7 @@ export default function App() {
       }
       tokensById.set(id, registerPendingQueueUpdate(item));
     }
+    queueItemsRef.current = queueItemsRef.current.map((item) => updatedMap.get(item.id) ?? item);
     setQueueItems((prev) => prev.map((item) => updatedMap.get(item.id) ?? item));
     if (cloudUser && cloudIdentity.isVerified && effectiveWorkspaceId) {
       const targetWs = effectiveWorkspaceId;
@@ -2617,6 +2637,17 @@ export default function App() {
           onExportBackup: handleExportWorkspaceBackup,
           onSignOut: () => void handleCloudSignOut(),
           onForceSync: () => void handleForceSyncLocalToCloud(),
+          onRunVerification: effectiveWorkspaceId
+            ? async (): Promise<CloudSyncVerificationReport> => {
+                const report = await runCloudSyncSelfVerification(effectiveWorkspaceId);
+                if (report.ok) {
+                  setCloudStatus('synced');
+                  setCloudError(null);
+                  notify(report.summary);
+                }
+                return report;
+              }
+            : undefined,
           onOpenTeamModal: () => setTeamModalOpen(true),
           teamPendingInvites: pendingInvites.length,
           teamMembersCount: ownedMembers.length,
