@@ -936,53 +936,68 @@ export async function uploadBundleItemsToCloud(
     };
   });
 
-  // Commit each collection independently (brands first!) so an issue in one legacy queue/report doc
-  // can NEVER roll back Brand Brains or other collections. If a batch fails, fall back per-doc with
-  // fresh server createdAt lookup so every valid document still saves cleanly.
+  // Commit each collection with bounded parallel single-document writes (brands first!) so every
+  // document gets its own full Firestore Security Rules expression budget (avoiding the 1,000-expr
+  // per-batch limit) and one legacy doc can NEVER roll back Brand Brains or other items.
   const groups: WriteOp[][] = [brandOps, queueOps, campaignOps, calendarOps, reportOps];
-  const CHUNK_SIZE = 40;
+  const CONCURRENCY = 6;
   let committedCount = 0;
-  let firstError: { err: unknown; path: string } | null = null;
+  const errorHolder: { first: { err: unknown; path: string } | null } = { first: null };
 
   for (const ops of groups) {
-    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
-      const chunk = ops.slice(i, i + CHUNK_SIZE);
-      const batch = writeBatch(db);
-      for (const op of chunk) {
-        batch.set(op.ref, op.buildPayload(knownCreatedAt.get(op.path)));
-      }
-      try {
-        await batch.commit();
-        committedCount += chunk.length;
-      } catch (batchErr) {
-        console.warn('Batch commit failed; retrying documents individually:', batchErr);
-        for (const op of chunk) {
+    for (let i = 0; i < ops.length; i += CONCURRENCY) {
+      const slice = ops.slice(i, i + CONCURRENCY);
+      await Promise.all(
+        slice.map(async (op) => {
           try {
             let createdTs = knownCreatedAt.get(op.path);
-            try {
-              const snap = await getDoc(op.ref);
-              if (snap.exists() && snap.data()?.createdAt instanceof Timestamp) {
-                createdTs = snap.data()?.createdAt as Timestamp;
-                knownCreatedAt.set(op.path, createdTs);
+            if (!createdTs) {
+              try {
+                const snap = await getDoc(op.ref);
+                if (snap.exists() && snap.data()?.createdAt instanceof Timestamp) {
+                  createdTs = snap.data()?.createdAt as Timestamp;
+                  knownCreatedAt.set(op.path, createdTs);
+                }
+              } catch {
+                // proceed with new createdAt
               }
-            } catch {
-              // proceed with cached/new createdAt
             }
             await setDoc(op.ref, op.buildPayload(createdTs));
             committedCount += 1;
           } catch (docErr) {
+            // One retry with authoritative server createdAt if permission-denied
+            const code = (docErr as { code?: string })?.code;
+            if (code === 'permission-denied') {
+              try {
+                const serverSnap = await getDocFromServer(op.ref);
+                const freshCreated =
+                  serverSnap.exists() && serverSnap.data()?.createdAt instanceof Timestamp
+                    ? (serverSnap.data()?.createdAt as Timestamp)
+                    : undefined;
+                if (freshCreated) knownCreatedAt.set(op.path, freshCreated);
+                await setDoc(op.ref, op.buildPayload(freshCreated));
+                committedCount += 1;
+                return;
+              } catch (retryErr) {
+                console.error(`Cloud sync skipped failed doc (${op.path}):`, retryErr);
+                if (!errorHolder.first) {
+                  errorHolder.first = { err: retryErr, path: op.path };
+                }
+                return;
+              }
+            }
             console.error(`Cloud sync skipped failed doc (${op.path}):`, docErr);
-            if (!firstError) {
-              firstError = { err: docErr, path: op.path };
+            if (!errorHolder.first) {
+              errorHolder.first = { err: docErr, path: op.path };
             }
           }
-        }
-      }
+        })
+      );
     }
   }
 
-  if (committedCount === 0 && firstError) {
-    handleFirestoreError(firstError.err, OperationType.WRITE, firstError.path);
+  if (committedCount === 0 && errorHolder.first) {
+    handleFirestoreError(errorHolder.first.err, OperationType.WRITE, errorHolder.first.path);
   }
 
   return committedCount;
@@ -1889,46 +1904,12 @@ export async function upsertCloudQueueItems(
 ): Promise<void> {
   if (items.length === 0) return;
 
-  // Prime createdAt for any item that might already exist in Firestore
-  const missingChecks = items.filter(
-    (item) => !knownCreatedAt.has(`workspaces/${uid}/queue/${sanitizeFirestoreId(item.id, 'q')}`)
-  );
-  if (missingChecks.length > 0 && missingChecks.length <= 15) {
-    await Promise.all(
-      missingChecks.map(async (item) => {
-        const safeId = sanitizeFirestoreId(item.id, 'q');
-        const path = `workspaces/${uid}/queue/${safeId}`;
-        try {
-          const snap = await getDoc(doc(db, 'workspaces', uid, 'queue', safeId));
-          if (snap.exists() && snap.data()?.createdAt instanceof Timestamp) {
-            knownCreatedAt.set(path, snap.data()?.createdAt as Timestamp);
-          }
-        } catch {
-          // ignore prefetch miss; writeBatch error handler will report real issues
-        }
-      })
-    );
-  }
-
-  const CHUNK_SIZE = 40;
-  for (let i = 0; i < items.length; i += CHUNK_SIZE) {
-    const chunk = items.slice(i, i + CHUNK_SIZE);
-    const batch = writeBatch(db);
-    let firstPath = `workspaces/${uid}/queue`;
-    for (const item of chunk) {
-      const safeId = sanitizeFirestoreId(item.id, 'q');
-      const path = `workspaces/${uid}/queue/${safeId}`;
-      firstPath = path;
-      batch.set(
-        doc(db, 'workspaces', uid, 'queue', safeId),
-        buildQueueItemPayload(item, uid, knownCreatedAt.get(path))
-      );
-    }
-    try {
-      await batch.commit();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, firstPath);
-    }
+  // Write in bounded parallel single-document requests so each queue item gets its own
+  // 1,000-expression Firestore Security Rules budget and full per-document self-healing.
+  const CONCURRENCY = 6;
+  for (let i = 0; i < items.length; i += CONCURRENCY) {
+    const slice = items.slice(i, i + CONCURRENCY);
+    await Promise.all(slice.map((item) => upsertCloudQueueItem(uid, item)));
   }
 }
 
@@ -1945,23 +1926,10 @@ export async function deleteCloudQueueItem(uid: string, itemId: string): Promise
 
 export async function deleteCloudQueueItems(uid: string, itemIds: string[]): Promise<void> {
   if (itemIds.length === 0) return;
-  const CHUNK_SIZE = 100;
-  for (let i = 0; i < itemIds.length; i += CHUNK_SIZE) {
-    const chunk = itemIds.slice(i, i + CHUNK_SIZE);
-    const batch = writeBatch(db);
-    let firstPath = `workspaces/${uid}/queue`;
-    for (const rawId of chunk) {
-      const safeId = sanitizeFirestoreId(rawId, 'q');
-      const path = `workspaces/${uid}/queue/${safeId}`;
-      firstPath = path;
-      batch.delete(doc(db, 'workspaces', uid, 'queue', safeId));
-      knownCreatedAt.delete(path);
-    }
-    try {
-      await batch.commit();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, firstPath);
-    }
+  const CONCURRENCY = 6;
+  for (let i = 0; i < itemIds.length; i += CONCURRENCY) {
+    const slice = itemIds.slice(i, i + CONCURRENCY);
+    await Promise.all(slice.map((rawId) => deleteCloudQueueItem(uid, rawId)));
   }
 }
 

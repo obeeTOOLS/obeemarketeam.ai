@@ -7,50 +7,40 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // --- Shared Security Primitives ---
+    // --- Shared Security Primitives (flattened to stay far under Firestore's 1,000-expression limit) ---
     function isSignedIn() {
       return request.auth != null;
     }
 
     function isGoogleAuthUser() {
-      return isSignedIn()
-        && 'firebase' in request.auth.token
-        && 'sign_in_provider' in request.auth.token.firebase
-        && request.auth.token.firebase.sign_in_provider == 'google.com';
-    }
-
-    function hasDirectTokenEmail() {
-      return isSignedIn()
-        && 'email' in request.auth.token
-        && request.auth.token.email is string
-        && request.auth.token.email.size() >= 3
-        && (
-          ('email_verified' in request.auth.token && request.auth.token.email_verified == true)
-          || isGoogleAuthUser()
-        );
-    }
-
-    function hasGoogleIdentityEmail() {
-      return isGoogleAuthUser()
-        && 'identities' in request.auth.token.firebase
-        && 'email' in request.auth.token.firebase.identities
-        && request.auth.token.firebase.identities.email is list
-        && request.auth.token.firebase.identities.email.size() > 0
-        && request.auth.token.firebase.identities.email[0] is string
-        && request.auth.token.firebase.identities.email[0].size() >= 3;
+      return request.auth != null
+        && request.auth.token.get(['firebase', 'sign_in_provider'], '') == 'google.com';
     }
 
     function hasTokenEmail() {
-      return hasDirectTokenEmail() || hasGoogleIdentityEmail();
+      let email = request.auth.token.get('email', '');
+      let provider = request.auth.token.get(['firebase', 'sign_in_provider'], '');
+      return request.auth != null && (
+        (email is string && email.size() >= 3
+          && (request.auth.token.get('email_verified', false) == true || provider == 'google.com'))
+        || (provider == 'google.com'
+            && request.auth.token.get(['firebase', 'identities', 'email'], []).size() > 0)
+      );
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && (hasTokenEmail() || isGoogleAuthUser());
+      let email = request.auth.token.get('email', '');
+      return request.auth != null && (
+        request.auth.token.get(['firebase', 'sign_in_provider'], '') == 'google.com'
+        || (request.auth.token.get('email_verified', false) == true
+            && email is string && email.size() >= 3)
+      );
     }
 
     function authEmailLower() {
-      return hasDirectTokenEmail()
-        ? request.auth.token.email.lower()
+      let email = request.auth.token.get('email', '');
+      return email is string && email.size() >= 3
+        ? email.lower()
         : request.auth.token.firebase.identities.email[0].lower();
     }
 
@@ -66,21 +56,33 @@ service cloud.firestore {
       return isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
     }
 
-    function isWorkspaceMember(userId) {
-      return isVerifiedUser()
-        && isValidId(userId)
-        && exists(/databases/$(database)/documents/workspaces/$(userId)/members/$(request.auth.uid));
+    function isMemberDoc(userId) {
+      return exists(/databases/$(database)/documents/workspaces/$(userId)/members/$(request.auth.uid));
     }
 
-    function isWorkspaceEditor(userId) {
-      return isWorkspaceMember(userId)
+    function isEditorDoc(userId) {
+      return isMemberDoc(userId)
         && get(/databases/$(database)/documents/workspaces/$(userId)/members/$(request.auth.uid)).data.role == 'editor';
     }
 
+    function isWorkspaceMember(userId) {
+      return isVerifiedUser() && isValidId(userId) && isMemberDoc(userId);
+    }
+
+    function isWorkspaceEditor(userId) {
+      return isWorkspaceMember(userId) && isEditorDoc(userId);
+    }
+
     function isSuperAdmin() {
-      return isVerifiedUser()
-        && hasTokenEmail()
-        && authEmailLower() == 'obeetools@gmail.com';
+      let email = request.auth.token.get('email', '');
+      let idEmails = request.auth.token.get(['firebase', 'identities', 'email'], []);
+      return request.auth != null
+        && (request.auth.token.get('email_verified', false) == true
+            || request.auth.token.get(['firebase', 'sign_in_provider'], '') == 'google.com')
+        && (
+          (email is string && email.lower() == 'obeetools@gmail.com')
+          || (idEmails is list && idEmails.size() > 0 && idEmails[0] is string && idEmails[0].lower() == 'obeetools@gmail.com')
+        );
     }
 
     function isValidEmailDocId(id) {
@@ -91,28 +93,28 @@ service cloud.firestore {
     }
 
     function canReadWorkspace(userId) {
-      return isVerifiedOwner(userId) || isWorkspaceMember(userId);
+      return isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isMemberDoc(userId));
     }
 
     function canEditWorkspace(userId) {
-      return isVerifiedOwner(userId) || isWorkspaceEditor(userId);
+      return isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isEditorDoc(userId));
+    }
+
+    function hasActiveSubDoc(userId) {
+      let sub = get(/databases/$(database)/documents/subscriptions/$(userId)).data;
+      return sub.get('status', '') == 'active'
+        && sub.get('expiresAt', null) is timestamp
+        && request.time < sub.expiresAt;
     }
 
     function hasActiveWorkspaceEntitlement(userId) {
       return isSuperAdmin()
         || (
           exists(/databases/$(database)/documents/workspaces/$(userId))
-          && ('isSuperAdminWorkspace' in get(/databases/$(database)/documents/workspaces/$(userId)).data)
-          && get(/databases/$(database)/documents/workspaces/$(userId)).data.isSuperAdminWorkspace == true
+          && get(/databases/$(database)/documents/workspaces/$(userId)).data.get('isSuperAdminWorkspace', false) == true
         )
         || !exists(/databases/$(database)/documents/subscriptions/$(userId))
-        || (
-          ('status' in get(/databases/$(database)/documents/subscriptions/$(userId)).data)
-          && ('expiresAt' in get(/databases/$(database)/documents/subscriptions/$(userId)).data)
-          && get(/databases/$(database)/documents/subscriptions/$(userId)).data.status == 'active'
-          && get(/databases/$(database)/documents/subscriptions/$(userId)).data.expiresAt is timestamp
-          && request.time < get(/databases/$(database)/documents/subscriptions/$(userId)).data.expiresAt
-        );
+        || hasActiveSubDoc(userId);
     }
 
     function incoming() {
@@ -133,15 +135,36 @@ service cloud.firestore {
     }
 
     function isOptionalBoundedString(data, field, maxLen) {
-      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+      let v = data.get(field, '');
+      return v is string && v.size() <= maxLen;
     }
 
     function isOptionalBoundedList(data, field, maxItems) {
-      return !(field in data) || (data[field] is list && data[field].size() <= maxItems);
+      let v = data.get(field, []);
+      return v is list && v.size() <= maxItems;
+    }
+
+    function isOptionalStringList(data, field, maxItems) {
+      let v = data.get(field, []);
+      return v is list && v.size() <= maxItems && (v.size() == 0 || v[0] is string);
+    }
+
+    function isOptionalMapList(data, field, maxItems) {
+      let v = data.get(field, []);
+      return v is list && v.size() <= maxItems && (v.size() == 0 || v[0] is map);
     }
 
     function isOptionalMap(data, field) {
-      return !(field in data) || (data[field] is map);
+      return data.get(field, {}) is map;
+    }
+
+    function isOptionalBool(data, field) {
+      return data.get(field, false) is bool;
+    }
+
+    function isOptionalNumRange(data, field, maxVal) {
+      let v = data.get(field, 0);
+      return v is number && v >= 0 && v <= maxVal;
     }
 
     // --- Entity Validation Blueprints ---
@@ -381,9 +404,7 @@ service cloud.firestore {
           'createdAt',
           'updatedAt'
         ])
-        && isValidId(data.id)
         && data.id == itemId
-        && isValidId(data.ownerId)
         && data.ownerId == userId
         && isOptionalBoundedString(data, 'campaignId', 128)
         && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 120
@@ -396,31 +417,27 @@ service cloud.firestore {
         && data.status in ['Draft', 'In Production', 'Approved', 'Scheduled', 'Published']
         && data.scheduledFor is string && data.scheduledFor.size() <= 64
         && isOptionalBoundedString(data, 'scheduledTime', 10)
-        && (!('autoPublishEnabled' in data) || data.autoPublishEnabled is bool)
+        && isOptionalBool(data, 'autoPublishEnabled')
         && isOptionalBoundedString(data, 'autoPublishError', 300)
         && isOptionalBoundedString(data, 'autoPublishLockId', 128)
-        && (!('autoPublishLockedUntil' in data) || (data.autoPublishLockedUntil is number && data.autoPublishLockedUntil >= 0 && data.autoPublishLockedUntil <= 9999999999999))
+        && isOptionalNumRange(data, 'autoPublishLockedUntil', 9999999999999)
         && isOptionalBoundedString(data, 'cloudScheduleMessageId', 128)
         && isOptionalBoundedString(data, 'cloudScheduleAtIso', 64)
         && isOptionalBoundedString(data, 'publishedAt', 64)
         && isOptionalBoundedString(data, 'publishedUrl', 500)
-        && (!('mediaType' in data) || data.mediaType in ['image', 'video', 'carousel'])
+        && data.get('mediaType', 'image') in ['image', 'video', 'carousel']
         && isOptionalBoundedString(data, 'videoUrl', 2000)
-        && (!('videoDurationSec' in data) || (data.videoDurationSec is number && data.videoDurationSec >= 0 && data.videoDurationSec <= 3600))
+        && isOptionalNumRange(data, 'videoDurationSec', 3600)
         && isOptionalBoundedString(data, 'leadCtaKeyword', 80)
-        && isOptionalBoundedList(data, 'publishTargets', 4)
-        && (!('publishTargets' in data) || data.publishTargets.size() == 0 || data.publishTargets[0] is string)
+        && isOptionalStringList(data, 'publishTargets', 4)
         && isOptionalBoundedString(data, 'tiktokCaption', 4000)
         && isOptionalBoundedString(data, 'imageUrl', 2000)
-        && isOptionalBoundedList(data, 'carouselImageUrls', 12)
-        && (!('carouselImageUrls' in data) || data.carouselImageUrls.size() == 0 || data.carouselImageUrls[0] is string)
-        && (!('imageAspectRatio' in data) || data.imageAspectRatio in ['1:1', '4:5', '9:16', '16:9'])
+        && isOptionalStringList(data, 'carouselImageUrls', 12)
+        && data.get('imageAspectRatio', '4:5') in ['1:1', '4:5', '9:16', '16:9']
         && isOptionalMap(data, 'visualDraft')
-        && isOptionalBoundedList(data, 'instagramUserTags', 20)
-        && (!('instagramUserTags' in data) || data.instagramUserTags.size() == 0 || data.instagramUserTags[0] is map)
-        && isOptionalBoundedList(data, 'instagramCollaborators', 3)
-        && (!('instagramCollaborators' in data) || data.instagramCollaborators.size() == 0 || data.instagramCollaborators[0] is string)
-        && (!('approvalState' in data) || data.approvalState in ['none', 'pending_review', 'approved', 'changes_requested'])
+        && isOptionalMapList(data, 'instagramUserTags', 20)
+        && isOptionalStringList(data, 'instagramCollaborators', 3)
+        && data.get('approvalState', 'none') in ['none', 'pending_review', 'approved', 'changes_requested']
         && isOptionalBoundedString(data, 'reviewNotes', 2000)
         && isOptionalBoundedString(data, 'reviewedBy', 120)
         && isOptionalBoundedString(data, 'reviewedAt', 64)
@@ -1132,31 +1149,45 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerifiedOwner(userId)
-        && isValidWorkspaceMeta(incoming(), userId)
-        && (!('ownerId' in existing()) || incoming().ownerId == existing().ownerId)
-        && (!('createdAt' in existing()) || !(existing().createdAt is timestamp) || incoming().createdAt == existing().createdAt)
-        && incoming().updatedAt == request.time
+        && isValidWorkspaceMeta(request.resource.data, userId)
+        && (!('ownerId' in resource.data) || request.resource.data.ownerId == resource.data.ownerId)
+        && (!('createdAt' in resource.data) || !(resource.data.createdAt is timestamp) || request.resource.data.createdAt == resource.data.createdAt)
+        && request.resource.data.updatedAt == request.time
         && (
-          incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt']) ||
-          incoming().diff(existing()).affectedKeys().hasOnly(['activeBrandId', 'updatedAt']) ||
-          incoming().diff(existing()).affectedKeys().hasOnly(['workspaceName', 'updatedAt']) ||
-          incoming().diff(existing()).affectedKeys().hasOnly(['driveFolderId', 'updatedAt']) ||
-          incoming().diff(existing()).affectedKeys().hasOnly(['webhookProfiles', 'updatedAt']) ||
-          incoming().diff(existing()).affectedKeys().hasOnly(['webhookLogs', 'updatedAt']) ||
-          incoming().diff(existing()).affectedKeys().hasOnly(['activeBrandId', 'workspaceName', 'driveFolderId', 'webhookProfiles', 'webhookLogs', 'updatedAt']) ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'activeBrandId',
+            'workspaceName',
+            'driveFolderId',
+            'webhookProfiles',
+            'webhookLogs',
+            'updatedAt'
+          ]) ||
           (
-            (!('createdAt' in existing()) || !(existing().createdAt is timestamp))
-            && incoming().createdAt == request.time
-            && incoming().diff(existing()).affectedKeys().hasOnly(['ownerId', 'activeBrandId', 'workspaceName', 'driveFolderId', 'webhookProfiles', 'webhookLogs', 'createdAt', 'updatedAt'])
+            (!('createdAt' in resource.data) || !(resource.data.createdAt is timestamp))
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'ownerId',
+              'activeBrandId',
+              'workspaceName',
+              'driveFolderId',
+              'webhookProfiles',
+              'webhookLogs',
+              'createdAt',
+              'updatedAt'
+            ])
           ) ||
           (
             isSuperAdmin()
-            && 'isSuperAdminWorkspace' in incoming()
-            && incoming().isSuperAdminWorkspace == true
-            && (
-              incoming().diff(existing()).affectedKeys().hasOnly(['isSuperAdminWorkspace', 'updatedAt']) ||
-              incoming().diff(existing()).affectedKeys().hasOnly(['activeBrandId', 'workspaceName', 'driveFolderId', 'webhookProfiles', 'webhookLogs', 'isSuperAdminWorkspace', 'updatedAt'])
-            )
+            && request.resource.data.get('isSuperAdminWorkspace', false) == true
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'activeBrandId',
+              'workspaceName',
+              'driveFolderId',
+              'webhookProfiles',
+              'webhookLogs',
+              'isSuperAdminWorkspace',
+              'updatedAt'
+            ])
           )
         );
       allow delete: if isVerifiedOwner(userId) && existing().ownerId == request.auth.uid;
@@ -1254,75 +1285,55 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && workspaceExistsOrCreated(userId);
-        allow update: if canEditWorkspace(userId)
-          && hasActiveWorkspaceEntitlement(userId)
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
           && isValidId(brandId)
-          && isValidBrandBrain(incoming(), userId, brandId)
-          && (!('ownerId' in existing()) || incoming().ownerId == existing().ownerId)
-          && (!('id' in existing()) || incoming().id == existing().id)
-          && (!('createdAt' in existing()) || !(existing().createdAt is timestamp) || incoming().createdAt == existing().createdAt)
-          && incoming().updatedAt == request.time
+          && hasActiveWorkspaceEntitlement(userId)
+          && isValidBrandBrain(request.resource.data, userId, brandId)
+          && (!('ownerId' in resource.data) || request.resource.data.ownerId == resource.data.ownerId)
+          && (!('id' in resource.data) || request.resource.data.id == resource.data.id)
+          && (!('createdAt' in resource.data) || !(resource.data.createdAt is timestamp) || request.resource.data.createdAt == resource.data.createdAt)
+          && request.resource.data.updatedAt == request.time
           && workspaceExists(userId)
           && (
-            // Tier 1: Owner full Brand Brain edit
+            // Tier 1: Owner full Brand Brain edit (plus legacy createdAt / Super Admin self-heal)
             (
-              isVerifiedOwner(userId)
-              && incoming().diff(existing()).affectedKeys().hasOnly([
-                'brandName',
-                'brandMode',
-                'personalProfile',
-                'showcaseProjects',
-                'characterAssets',
-                'knowledgeDocs',
-                'industryNiche',
-                'productDetails',
-                'usp',
-                'targetAudience',
-                'toneOfVoice',
-                'competitors',
-                'defaultLanguage',
-                'visualIdentity',
-                'updatedAt'
-              ])
+              request.auth.uid == userId
+              && (
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'brandName',
+                  'brandMode',
+                  'personalProfile',
+                  'showcaseProjects',
+                  'characterAssets',
+                  'knowledgeDocs',
+                  'industryNiche',
+                  'productDetails',
+                  'usp',
+                  'targetAudience',
+                  'toneOfVoice',
+                  'competitors',
+                  'defaultLanguage',
+                  'visualIdentity',
+                  'updatedAt'
+                ]) ||
+                (
+                  (!('createdAt' in resource.data) || !(resource.data.createdAt is timestamp))
+                  && request.resource.data.createdAt == request.time
+                ) ||
+                isSuperAdmin()
+              )
             ) ||
             // Tier 2: Editor can update Showcase Vault, Character Assets & Visual Identity notes
             (
-              isWorkspaceEditor(userId)
-              && incoming().diff(existing()).affectedKeys().hasOnly([
+              isEditorDoc(userId)
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                 'showcaseProjects',
                 'characterAssets',
                 'visualIdentity',
                 'updatedAt'
               ])
-            ) ||
-            // Tier 3: Legacy Brand Brain self-heal for owner when existing doc lacks valid Timestamp createdAt
-            (
-              isVerifiedOwner(userId)
-              && (!('createdAt' in existing()) || !(existing().createdAt is timestamp))
-              && incoming().createdAt == request.time
-              && incoming().diff(existing()).affectedKeys().hasOnly([
-                'id',
-                'ownerId',
-                'brandName',
-                'brandMode',
-                'personalProfile',
-                'showcaseProjects',
-                'characterAssets',
-                'knowledgeDocs',
-                'industryNiche',
-                'productDetails',
-                'usp',
-                'targetAudience',
-                'toneOfVoice',
-                'competitors',
-                'defaultLanguage',
-                'visualIdentity',
-                'createdAt',
-                'updatedAt'
-              ])
-            ) ||
-            // Tier 4: Super Admin normalized Brand Brain self-heal (cleans legacy keys while enforcing isValidBrandBrain)
-            (isSuperAdmin() && isVerifiedOwner(userId))
+            )
           );
         allow delete: if isVerifiedOwner(userId)
           && hasActiveWorkspaceEntitlement(userId)
@@ -1338,57 +1349,24 @@ service cloud.firestore {
         allow create: if canEditWorkspace(userId)
           && hasActiveWorkspaceEntitlement(userId)
           && isValidId(itemId)
-          && isValidQueueItem(incoming(), userId, itemId)
-          && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time
+          && isValidQueueItem(request.resource.data, userId, itemId)
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time
           && workspaceExistsOrCreated(userId);
-        allow update: if isValidId(itemId)
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(itemId)
           && hasActiveWorkspaceEntitlement(userId)
-          && isValidQueueItem(incoming(), userId, itemId)
-          && (!('ownerId' in existing()) || incoming().ownerId == existing().ownerId)
-          && (!('id' in existing()) || incoming().id == existing().id)
-          && (!('createdAt' in existing()) || !(existing().createdAt is timestamp) || incoming().createdAt == existing().createdAt)
-          && incoming().updatedAt == request.time
+          && isValidQueueItem(request.resource.data, userId, itemId)
+          && (!('ownerId' in resource.data) || request.resource.data.ownerId == resource.data.ownerId)
+          && (!('id' in resource.data) || request.resource.data.id == resource.data.id)
+          && (!('createdAt' in resource.data) || !(resource.data.createdAt is timestamp) || request.resource.data.createdAt == resource.data.createdAt)
+          && request.resource.data.updatedAt == request.time
           && workspaceExists(userId)
           && (
-            (canEditWorkspace(userId) && (
-              // Action 1: Status, Schedule, Review & Auto-Publish Tracking Update
-              incoming().diff(existing()).affectedKeys().hasOnly([
-                'status',
-                'scheduledFor',
-                'scheduledTime',
-                'autoPublishEnabled',
-                'autoPublishError',
-                'autoPublishLockId',
-                'autoPublishLockedUntil',
-                'cloudScheduleMessageId',
-                'cloudScheduleAtIso',
-                'publishedAt',
-                'publishedUrl',
-                'approvalState',
-                'reviewNotes',
-                'reviewedBy',
-                'reviewedAt',
-                'updatedAt'
-              ]) ||
-              // Action 2: Visual Poster / Video Reels / Carousel / Instagram Tag & Collab Attachment Update
-              incoming().diff(existing()).affectedKeys().hasOnly([
-                'mediaType',
-                'videoUrl',
-                'videoDurationSec',
-                'leadCtaKeyword',
-                'publishTargets',
-                'tiktokCaption',
-                'imageUrl',
-                'carouselImageUrls',
-                'imageAspectRatio',
-                'visualDraft',
-                'instagramUserTags',
-                'instagramCollaborators',
-                'updatedAt'
-              ]) ||
-              // Action 3: Full Content / Script / Guardrail / Review Editor Update
-              incoming().diff(existing()).affectedKeys().hasOnly([
+            ((request.auth.uid == userId || isEditorDoc(userId)) && (
+              // Tier 1: Owner/Editor mutable queue fields (status, schedule, visual cover/carousel, copy, review)
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                 'campaignId',
                 'brandName',
                 'title',
@@ -1426,66 +1404,23 @@ service cloud.firestore {
                 'reviewedAt',
                 'revisionCount',
                 'updatedAt'
-              ])
+              ]) ||
+              // Tier 1b: Self-heal legacy queue doc missing valid Timestamp createdAt
+              (
+                (!('createdAt' in resource.data) || !(resource.data.createdAt is timestamp))
+                && request.resource.data.createdAt == request.time
+              ) ||
+              // Tier 1c: Super Admin normalized self-heal (cleans legacy extra keys while enforcing isValidQueueItem)
+              (isSuperAdmin() && request.auth.uid == userId)
             )) ||
-            // Action 4: Least-Privilege Client/Viewer Review & Approval Submission Only
-            (canReadWorkspace(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
+            // Tier 2: Least-Privilege Client/Viewer Review & Approval Submission Only
+            (isMemberDoc(userId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'approvalState',
               'reviewNotes',
               'reviewedBy',
               'reviewedAt',
               'updatedAt'
-            ])) ||
-            // Action 5: Legacy Queue item self-heal when existing doc lacks valid Timestamp createdAt
-            (
-              canEditWorkspace(userId)
-              && (!('createdAt' in existing()) || !(existing().createdAt is timestamp))
-              && incoming().createdAt == request.time
-              && incoming().diff(existing()).affectedKeys().hasOnly([
-                'id',
-                'ownerId',
-                'campaignId',
-                'brandName',
-                'title',
-                'agentSource',
-                'channel',
-                'contentType',
-                'body',
-                'metadataSummary',
-                'status',
-                'scheduledFor',
-                'scheduledTime',
-                'autoPublishEnabled',
-                'autoPublishError',
-                'autoPublishLockId',
-                'autoPublishLockedUntil',
-                'cloudScheduleMessageId',
-                'cloudScheduleAtIso',
-                'publishedAt',
-                'publishedUrl',
-                'mediaType',
-                'videoUrl',
-                'videoDurationSec',
-                'leadCtaKeyword',
-                'publishTargets',
-                'tiktokCaption',
-                'imageUrl',
-                'carouselImageUrls',
-                'imageAspectRatio',
-                'visualDraft',
-                'instagramUserTags',
-                'instagramCollaborators',
-                'approvalState',
-                'reviewNotes',
-                'reviewedBy',
-                'reviewedAt',
-                'revisionCount',
-                'createdAt',
-                'updatedAt'
-              ])
-            ) ||
-            // Action 6: Super Admin full normalized update (allows cleaning legacy keys while keeping isValidQueueItem + immutable checks)
-            (isSuperAdmin() && isVerifiedOwner(userId))
+            ]))
           );
         allow delete: if canEditWorkspace(userId)
           && hasActiveWorkspaceEntitlement(userId)
