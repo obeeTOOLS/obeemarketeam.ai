@@ -944,6 +944,34 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidHttpsOrEmpty(val) {
+      return val is string && val.size() <= 500 && (val.size() == 0 || val.matches('^https://.*$'));
+    }
+
+    function isValidSaasInfraConfig(data) {
+      return data.keys().hasAll([
+          'firestoreDataUrl',
+          'firestoreRulesUrl',
+          'vercelUrl',
+          'githubUrl',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'firestoreDataUrl',
+          'firestoreRulesUrl',
+          'vercelUrl',
+          'githubUrl',
+          'customNote',
+          'updatedAt'
+        ])
+        && isValidHttpsOrEmpty(data.firestoreDataUrl)
+        && isValidHttpsOrEmpty(data.firestoreRulesUrl)
+        && isValidHttpsOrEmpty(data.vercelUrl)
+        && isValidHttpsOrEmpty(data.githubUrl)
+        && (!('customNote' in data) || (data.customNote is string && data.customNote.size() <= 500))
+        && data.updatedAt is timestamp;
+    }
+
     // --- Top-Level SaaS Subscriptions, Pre-Login Grants & Billing Config ---
     match /subscriptions/{userId} {
       allow get: if isValidId(userId) && (
@@ -1120,16 +1148,21 @@ service cloud.firestore {
     }
 
     match /saasConfig/{configId} {
-      allow get: if isSignedIn() && configId == 'billing';
+      allow get: if (isSignedIn() && configId == 'billing')
+        || (isSuperAdmin() && configId == 'infra');
       allow list: if false;
       allow create: if isSuperAdmin()
-        && configId == 'billing'
-        && isValidSaasBillingConfig(incoming())
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          (configId == 'billing' && isValidSaasBillingConfig(incoming()))
+          || (configId == 'infra' && isValidSaasInfraConfig(incoming()))
+        );
       allow update: if isSuperAdmin()
-        && configId == 'billing'
-        && isValidSaasBillingConfig(incoming())
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          (configId == 'billing' && isValidSaasBillingConfig(incoming()))
+          || (configId == 'infra' && isValidSaasInfraConfig(incoming()))
+        );
       allow delete: if false;
     }
 

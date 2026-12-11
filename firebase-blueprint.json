@@ -1109,6 +1109,26 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SaasInfraConfigDoc": {
+      "title": "SaasInfraConfigDoc",
+      "description": "Super Admin-only private infrastructure shortcut URLs (Firestore Data, Firestore Rules, Vercel, GitHub). Strictly inaccessible to assistants and clients.",
+      "type": "object",
+      "properties": {
+        "firestoreDataUrl": { "type": "string", "maxLength": 500 },
+        "firestoreRulesUrl": { "type": "string", "maxLength": 500 },
+        "vercelUrl": { "type": "string", "maxLength": 500 },
+        "githubUrl": { "type": "string", "maxLength": 500 },
+        "customNote": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "firestoreDataUrl",
+        "firestoreRulesUrl",
+        "vercelUrl",
+        "githubUrl",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1162,7 +1182,7 @@
     },
     "/saasConfig/{configId}": {
       "schema": { "$ref": "#/entities/SaasBillingConfigDoc" },
-      "description": "Global SaaS pricing and Mayar/Lynk.id/WhatsApp payment link configuration (doc ID: billing)."
+      "description": "Global SaaS pricing config (doc ID: billing) and Super Admin-only infrastructure links (doc ID: infra)."
     }
   }
 }

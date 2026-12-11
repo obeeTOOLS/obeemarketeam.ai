@@ -1,13 +1,22 @@
 import {
+  Check,
   CheckCircle2,
+  Copy,
   CreditCard,
+  Database,
+  ExternalLink,
+  GitBranch,
+  Globe,
   Loader2,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   Search,
+  Server,
   Settings2,
   ShieldAlert,
+  ShieldCheck,
   Trash2,
   UserCheck,
   Users,
@@ -16,9 +25,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   adminDeleteSubscriptionGrant,
   adminDeleteUserSubscription,
+  adminSaveInfraLinks,
   adminSaveSaasBillingConfig,
   adminUpdateUserSubscription,
   adminUpsertSubscriptionGrant,
+  fetchAdminInfraLinks,
   fetchAllSubscriptionGrantsAdmin,
   fetchAllSubscriptionsAdmin,
 } from '../lib/subscriptionSync';
@@ -28,13 +39,16 @@ import {
   type WorkspaceMembership,
 } from '../lib/teamSync';
 import {
+  DEFAULT_SAAS_INFRA_LINKS,
   evaluateSubscriptionAccess,
   formatIdr,
   formatShortIdDate,
   getPlanDisplayName,
   normalizeEmail,
+  sanitizeHttpsInfraUrl,
   type PaidPlanId,
   type SaasBillingConfig,
+  type SaasInfraLinksConfig,
   type SubscriptionBillingCycle,
   type SubscriptionGrantRecord,
   type SubscriptionPlanId,
@@ -46,7 +60,7 @@ interface SaasAdminViewProps {
   onNotify: (message: string) => void;
 }
 
-type AdminSubTab = 'users' | 'team' | 'grants' | 'billing';
+type AdminSubTab = 'users' | 'team' | 'grants' | 'billing' | 'infra';
 type UserFilterMode = 'all' | 'paid' | 'trial' | 'locked';
 
 const PAID_PLAN_IDS: PaidPlanId[] = ['starter', 'pro', 'agency'];
@@ -87,6 +101,12 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
   const [configDraft, setConfigDraft] = useState<SaasBillingConfig>(billingConfig);
   const [savingConfig, setSavingConfig] = useState(false);
 
+  // Super Admin-only Infrastructure shortcut links (Firestore Data/Rules, Vercel, GitHub)
+  const [infraLinks, setInfraLinks] = useState<SaasInfraLinksConfig>(DEFAULT_SAAS_INFRA_LINKS);
+  const [infraDraft, setInfraDraft] = useState<SaasInfraLinksConfig>(DEFAULT_SAAS_INFRA_LINKS);
+  const [savingInfra, setSavingInfra] = useState(false);
+  const [copiedInfraKey, setCopiedInfraKey] = useState<string | null>(null);
+
   useEffect(() => {
     setConfigDraft(billingConfig);
   }, [billingConfig]);
@@ -95,14 +115,17 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const [subsList, grantsList, membershipsList] = await Promise.all([
+      const [subsList, grantsList, membershipsList, loadedInfra] = await Promise.all([
         fetchAllSubscriptionsAdmin(),
         fetchAllSubscriptionGrantsAdmin(),
         fetchAllWorkspaceMembershipsAdmin().catch(() => [] as WorkspaceMembership[]),
+        fetchAdminInfraLinks().catch(() => ({ ...DEFAULT_SAAS_INFRA_LINKS })),
       ]);
       setSubscriptions(subsList);
       setGrants(grantsList);
       setTeamMemberships(membershipsList);
+      setInfraLinks(loadedInfra);
+      setInfraDraft(loadedInfra);
     } catch (err) {
       setLoadError(
         err instanceof Error ? err.message : 'Gagal memuat daftar pelanggan dari Firestore.'
@@ -428,6 +451,47 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
     }
   }
 
+  async function handleCopyInfraLink(key: string, url: string, label: string) {
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedInfraKey(key);
+      onNotify(`Link ${label} disalin ke clipboard.`);
+      window.setTimeout(() => {
+        setCopiedInfraKey((curr) => (curr === key ? null : curr));
+      }, 1800);
+    } catch {
+      onNotify('Gagal menyalin link otomatis. Silakan salin dari kolom URL.');
+    }
+  }
+
+  async function handleSaveInfraLinks(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingInfra(true);
+    try {
+      const saved = await adminSaveInfraLinks(infraDraft);
+      const merged: SaasInfraLinksConfig = {
+        firestoreDataUrl: saved.firestoreDataUrl || DEFAULT_SAAS_INFRA_LINKS.firestoreDataUrl,
+        firestoreRulesUrl: saved.firestoreRulesUrl || DEFAULT_SAAS_INFRA_LINKS.firestoreRulesUrl,
+        vercelUrl: saved.vercelUrl || DEFAULT_SAAS_INFRA_LINKS.vercelUrl,
+        githubUrl: saved.githubUrl || DEFAULT_SAAS_INFRA_LINKS.githubUrl,
+        customNote: saved.customNote,
+      };
+      setInfraLinks(merged);
+      setInfraDraft(merged);
+      onNotify('Shortcut infrastruktur (Firebase, Vercel & GitHub) berhasil disimpan khusus Super Admin.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal menyimpan link infrastruktur.');
+    } finally {
+      setSavingInfra(false);
+    }
+  }
+
+  function handleResetInfraDefaults() {
+    setInfraDraft({ ...DEFAULT_SAAS_INFRA_LINKS, customNote: infraDraft.customNote });
+    onNotify('Form link dikembalikan ke alamat default. Klik Simpan untuk menyinkronkan ke Cloud.');
+  }
+
   return (
     <div className="w-full space-y-5">
       {/* Main Container */}
@@ -545,6 +609,18 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
               <Settings2 className="w-3.5 h-3.5 shrink-0" />
               <span className="sm:hidden">Link Bayar</span>
               <span className="hidden sm:inline">Harga &amp; Link Bayar</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('infra')}
+              className={`col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                subTab === 'infra'
+                  ? 'bg-[#162A47] text-white'
+                  : 'text-[#475569] hover:text-[#162A47]'
+              }`}
+            >
+              <Server className="w-3.5 h-3.5 shrink-0" />
+              <span>Infrastruktur</span>
             </button>
           </div>
         </div>
@@ -1446,6 +1522,248 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
               </button>
             </div>
           </form>
+        )}
+
+        {/* TAB 4: Super Admin-Only Infrastructure Shortcuts (Firestore, Vercel, GitHub) */}
+        {subTab === 'infra' && (
+          <div className="p-3.5 sm:p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#E6DFD5]">
+              <div>
+                <h2 className="text-sm sm:text-base font-bold text-[#162A47]">
+                  Shortcut Infrastruktur &amp; Deployment (Khusus Super Admin)
+                </h2>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  Akses cepat ke database Firestore, aturan keamanan, dashboard Vercel, dan repositori GitHub. Hanya terlihat oleh akun Super Admin dan tidak dapat diakses oleh asisten maupun klien.
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-[#1A7A62] bg-[#EDF7F4] border border-[#1A7A62]/25 rounded-md whitespace-nowrap self-start sm:self-center">
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>Privat · Super Admin Only</span>
+              </span>
+            </div>
+
+            {/* 2x2 Quick-Launch Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {[
+                {
+                  key: 'firestoreData',
+                  title: 'Firebase Firestore — Data Database',
+                  subtitle:
+                    'Lihat & periksa koleksi Brand Brain, Content Queue, Campaign, Kalender, dan data tim secara langsung.',
+                  url: sanitizeHttpsInfraUrl(infraLinks.firestoreDataUrl),
+                  icon: Database,
+                  accentClass: 'text-[#D97706] bg-[#FEF3C7] border-[#F59E0B]/30',
+                },
+                {
+                  key: 'firestoreRules',
+                  title: 'Firebase Firestore — Aturan Keamanan (Rules)',
+                  subtitle:
+                    'Tinjau dan audit aturan izin baca/tulis database serta riwayat publikasi rules keamanan.',
+                  url: sanitizeHttpsInfraUrl(infraLinks.firestoreRulesUrl),
+                  icon: ShieldCheck,
+                  accentClass: 'text-[#1A7A62] bg-[#EDF7F4] border-[#1A7A62]/30',
+                },
+                {
+                  key: 'vercel',
+                  title: 'Vercel — Dashboard Hosting & Deployment',
+                  subtitle:
+                    'Pantau status build, log serverless API, domain produksi, Vercel Blob, dan Environment Variables.',
+                  url: sanitizeHttpsInfraUrl(infraLinks.vercelUrl),
+                  icon: Globe,
+                  accentClass: 'text-[#162A47] bg-[#EEF2F7] border-[#162A47]/20',
+                },
+                {
+                  key: 'github',
+                  title: 'GitHub — Repositori Kode Sumber',
+                  subtitle:
+                    'Kelola riwayat commit, branch, dan sinkronisasi kode sumber utama obeemarketeam.ai.',
+                  url: sanitizeHttpsInfraUrl(infraLinks.githubUrl),
+                  icon: GitBranch,
+                  accentClass: 'text-[#1E3A8A] bg-[#EFF6FF] border-[#1E3A8A]/25',
+                },
+              ].map((card) => {
+                const Icon = card.icon;
+                const isCopied = copiedInfraKey === card.key;
+                return (
+                  <div
+                    key={card.key}
+                    className="p-4 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl flex flex-col justify-between gap-3.5"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-start gap-3">
+                        <div
+                          className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${card.accentClass}`}
+                        >
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-bold text-[#162A47] leading-snug">
+                            {card.title}
+                          </h3>
+                          <p className="text-[11px] text-[#64748B] mt-0.5 leading-relaxed">
+                            {card.subtitle}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="px-2.5 py-1.5 bg-white border border-[#E6DFD5] rounded-md text-[11px] font-mono text-[#475569] truncate">
+                        {card.url || 'URL belum diatur'}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1">
+                      {card.url ? (
+                        <a
+                          href={card.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#233D63] rounded-lg transition-colors"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                          <span>Buka di Tab Baru</span>
+                        </a>
+                      ) : (
+                        <span className="flex-1 inline-flex items-center justify-center h-8 px-3 text-xs font-semibold text-[#94A3B8] bg-[#F1ECE4] rounded-lg">
+                          URL Kosong
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        disabled={!card.url}
+                        onClick={() => void handleCopyInfraLink(card.key, card.url, card.title)}
+                        className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F3ECE2] border border-[#DDD4C7] rounded-lg transition-colors disabled:opacity-50"
+                      >
+                        {isCopied ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-[#1A7A62]" />
+                            <span className="text-[#1A7A62]">Disalin</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>Salin</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Editable Cloud-Synced Infra Links Form */}
+            <form
+              onSubmit={(e) => void handleSaveInfraLinks(e)}
+              className="p-4 bg-white border border-[#E6DFD5] rounded-xl space-y-4"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-[#EFE9DF]">
+                <div>
+                  <h3 className="text-xs sm:text-sm font-bold text-[#162A47]">
+                    Ubah atau Perbarui Alamat Shortcut
+                  </h3>
+                  <p className="text-[11px] text-[#64748B]">
+                    Semua link wajib menggunakan HTTPS dan tersimpan aman di Cloud khusus Super Admin.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleResetInfraDefaults}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-[11px] font-semibold text-[#475569] hover:text-[#162A47] bg-[#FAF6F0] hover:bg-[#F3ECE2] border border-[#DDD4C7] rounded-lg self-start sm:self-center"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset Default</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#475569] mb-1">
+                    URL Firebase Firestore (Data)
+                  </label>
+                  <input
+                    type="url"
+                    value={infraDraft.firestoreDataUrl}
+                    onChange={(e) =>
+                      setInfraDraft((prev) => ({ ...prev, firestoreDataUrl: e.target.value }))
+                    }
+                    placeholder="https://console.firebase.google.com/..."
+                    className="w-full h-9 px-3 text-xs font-mono text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#475569] mb-1">
+                    URL Firebase Firestore (Rules)
+                  </label>
+                  <input
+                    type="url"
+                    value={infraDraft.firestoreRulesUrl}
+                    onChange={(e) =>
+                      setInfraDraft((prev) => ({ ...prev, firestoreRulesUrl: e.target.value }))
+                    }
+                    placeholder="https://console.firebase.google.com/..."
+                    className="w-full h-9 px-3 text-xs font-mono text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#475569] mb-1">
+                    URL Vercel Dashboard
+                  </label>
+                  <input
+                    type="url"
+                    value={infraDraft.vercelUrl}
+                    onChange={(e) =>
+                      setInfraDraft((prev) => ({ ...prev, vercelUrl: e.target.value }))
+                    }
+                    placeholder="https://vercel.com/..."
+                    className="w-full h-9 px-3 text-xs font-mono text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#475569] mb-1">
+                    URL GitHub Repository
+                  </label>
+                  <input
+                    type="url"
+                    value={infraDraft.githubUrl}
+                    onChange={(e) =>
+                      setInfraDraft((prev) => ({ ...prev, githubUrl: e.target.value }))
+                    }
+                    placeholder="https://github.com/..."
+                    className="w-full h-9 px-3 text-xs font-mono text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-[11px] font-semibold text-[#475569] mb-1">
+                    Catatan Operasional Pribadi (Opsional — mis. akun email login, catatan deploy)
+                  </label>
+                  <textarea
+                    rows={2}
+                    maxLength={500}
+                    value={infraDraft.customNote}
+                    onChange={(e) =>
+                      setInfraDraft((prev) => ({ ...prev, customNote: e.target.value }))
+                    }
+                    placeholder="Mis. Login Firebase & Vercel pakai akun obeetools@gmail.com. Pastikan BLOB_READ_WRITE_TOKEN aktif di Vercel."
+                    className="w-full p-2.5 text-xs text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={savingInfra}
+                  className="inline-flex items-center gap-1.5 h-9 px-5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-60"
+                >
+                  {savingInfra ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5" />
+                  )}
+                  <span>Simpan Shortcut Infrastruktur</span>
+                </button>
+              </div>
+            </form>
+          </div>
         )}
       </section>
     </div>

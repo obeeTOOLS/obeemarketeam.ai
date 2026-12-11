@@ -443,3 +443,36 @@ export function buildWhatsAppUpgradeUrl(params: {
     .replace(/\{\{EMAIL\}\}/g, params.userEmail || '(belum login)');
   return `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(message)}`;
 }
+
+export interface SaasInfraLinksConfig {
+  firestoreDataUrl: string;
+  firestoreRulesUrl: string;
+  vercelUrl: string;
+  githubUrl: string;
+  customNote: string;
+}
+
+export const DEFAULT_SAAS_INFRA_LINKS: SaasInfraLinksConfig = {
+  firestoreDataUrl:
+    'https://console.firebase.google.com/project/gen-lang-client-0736726611/firestore/databases/ai-studio-marketeamai-1be40967-116a-4e62-8fe4-775ff1cdaeb3/data',
+  firestoreRulesUrl:
+    'https://console.firebase.google.com/project/gen-lang-client-0736726611/firestore/databases/ai-studio-marketeamai-1be40967-116a-4e62-8fe4-775ff1cdaeb3/rules',
+  vercelUrl: 'https://vercel.com/obeetools/obeemarketeam.ai',
+  githubUrl: 'https://github.com/obeeTOOLS/obeemarketeam.ai',
+  customNote: '',
+};
+
+export function sanitizeHttpsInfraUrl(url?: string): string {
+  const trimmed = (url ?? '').trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:') {
+      return parsed.toString().slice(0, 500);
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+

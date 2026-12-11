@@ -16,9 +16,11 @@ import {
 } from 'firebase/firestore';
 import {
   DEFAULT_SAAS_BILLING_CONFIG,
+  DEFAULT_SAAS_INFRA_LINKS,
   isSuperAdminEmail,
   normalizeEmail,
   sanitizeCheckoutUrl,
+  sanitizeHttpsInfraUrl,
   TRIAL_CREDIT_LIMIT,
   TRIAL_DURATION_DAYS,
   TRIAL_MAX_BRANDS,
@@ -26,6 +28,7 @@ import {
   type PaidPlanId,
   type PlanTierDefinition,
   type SaasBillingConfig,
+  type SaasInfraLinksConfig,
   type SubscriptionBillingCycle,
   type SubscriptionGrantRecord,
   type SubscriptionPlanId,
@@ -524,5 +527,53 @@ export async function adminSaveSaasBillingConfig(config: SaasBillingConfig): Pro
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'saasConfig/billing');
+  }
+}
+
+export async function fetchAdminInfraLinks(): Promise<SaasInfraLinksConfig> {
+  try {
+    const snap = await getDoc(doc(db, 'saasConfig', 'infra'));
+    if (!snap.exists()) {
+      return { ...DEFAULT_SAAS_INFRA_LINKS };
+    }
+    const d = snap.data() as Record<string, unknown>;
+    return {
+      firestoreDataUrl:
+        sanitizeHttpsInfraUrl(typeof d.firestoreDataUrl === 'string' ? d.firestoreDataUrl : '') ||
+        DEFAULT_SAAS_INFRA_LINKS.firestoreDataUrl,
+      firestoreRulesUrl:
+        sanitizeHttpsInfraUrl(typeof d.firestoreRulesUrl === 'string' ? d.firestoreRulesUrl : '') ||
+        DEFAULT_SAAS_INFRA_LINKS.firestoreRulesUrl,
+      vercelUrl:
+        sanitizeHttpsInfraUrl(typeof d.vercelUrl === 'string' ? d.vercelUrl : '') ||
+        DEFAULT_SAAS_INFRA_LINKS.vercelUrl,
+      githubUrl:
+        sanitizeHttpsInfraUrl(typeof d.githubUrl === 'string' ? d.githubUrl : '') ||
+        DEFAULT_SAAS_INFRA_LINKS.githubUrl,
+      customNote: typeof d.customNote === 'string' ? d.customNote.slice(0, 500) : '',
+    };
+  } catch {
+    return { ...DEFAULT_SAAS_INFRA_LINKS };
+  }
+}
+
+export async function adminSaveInfraLinks(config: SaasInfraLinksConfig): Promise<SaasInfraLinksConfig> {
+  const sanitized: SaasInfraLinksConfig = {
+    firestoreDataUrl: sanitizeHttpsInfraUrl(config.firestoreDataUrl),
+    firestoreRulesUrl: sanitizeHttpsInfraUrl(config.firestoreRulesUrl),
+    vercelUrl: sanitizeHttpsInfraUrl(config.vercelUrl),
+    githubUrl: sanitizeHttpsInfraUrl(config.githubUrl),
+    customNote: (config.customNote || '').trim().slice(0, 500),
+  };
+
+  try {
+    await setDoc(doc(db, 'saasConfig', 'infra'), {
+      ...sanitized,
+      updatedAt: serverTimestamp(),
+    });
+    return sanitized;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'saasConfig/infra');
+    return sanitized;
   }
 }
