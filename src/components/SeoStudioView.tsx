@@ -36,6 +36,7 @@ import type {
   SeoOutputFormat,
 } from '../shared/marketingTypes';
 import { ArticleToReelsPanel } from './ArticleToReelsPanel';
+import { computeOverallVpVerdict, verdictBadgeStyles } from './BrandVpArchitectSection';
 import {
   ContentEvidencePackCard,
   ContentSourceGroundingControl,
@@ -1226,6 +1227,65 @@ export function SeoStudioView({
                 onNotify={onNotify}
                 onClose={convertedReels ? undefined : () => setShowReelsConverter(false)}
               />
+            </div>
+          )}
+
+          {result.vpThreeTestsCheck && (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/35 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-indigo-900">
+                  Auto-Check 3 Alat Uji Value Proposition (Sinkron Brand Brain)
+                </div>
+                {(() => {
+                  const overallVerdict = computeOverallVpVerdict(result.vpThreeTestsCheck);
+                  const overall = verdictBadgeStyles(overallVerdict);
+                  return (
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-bold ${overall.bg} ${overall.text} ${overall.border}`}
+                    >
+                      {overall.icon}
+                      Vonis: {overallVerdict}
+                    </span>
+                  );
+                })()}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                {[
+                  {
+                    label: '1. Uji "Lalu Kenapa?" (So What?)',
+                    data: result.vpThreeTestsCheck.soWhat,
+                  },
+                  {
+                    label: '2. Uji "Bisa Dibantah?" (Bukti Terukur)',
+                    data: result.vpThreeTestsCheck.canBeDisputed,
+                  },
+                  {
+                    label: '3. Uji "Bisa Ditiru Pesaing?"',
+                    data: result.vpThreeTestsCheck.canCompetitorCopy,
+                  },
+                ].map((item) => {
+                  const st = verdictBadgeStyles(item.data.verdict);
+                  return (
+                    <div
+                      key={item.label}
+                      className={`rounded-lg border p-2.5 text-xs ${st.border} bg-white`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="font-semibold text-[#162A47]">{item.label}</span>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold shrink-0 ${st.bg} ${st.text}`}
+                        >
+                          {st.icon}
+                          {item.data.verdict}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] leading-relaxed text-[#475569]">
+                        {item.data.reason}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 

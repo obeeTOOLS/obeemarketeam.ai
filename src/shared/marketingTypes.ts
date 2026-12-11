@@ -439,6 +439,66 @@ export interface BrandDocumentIngestResult {
   extractionNotes: string;
 }
 
+export type VpTestVerdict = 'LOLOS' | 'SETENGAH LOLOS' | 'BELUM LOLOS';
+
+export interface VpSingleTestOutcome {
+  verdict: VpTestVerdict;
+  reason: string;
+}
+
+export interface VpThreeTestsResult {
+  soWhat: VpSingleTestOutcome;
+  canBeDisputed: VpSingleTestOutcome;
+  canCompetitorCopy: VpSingleTestOutcome;
+}
+
+export interface VpSegmentProposition {
+  segmentName: string;
+  targetBuyer: string;
+  jobsToBeDone: string;
+  biggestDoubt: string;
+  vpFormulaSentence: string;
+  measurableProofPoints: string[];
+}
+
+export interface VpRationalValueCalculator {
+  hasPricingData: boolean;
+  costPerUseSummary: string;
+  comparisonVsCheap: string;
+  comparisonVsExpensive: string;
+  kotlerFourCosts: {
+    money: string;
+    time: string;
+    energy: string;
+    risk: string;
+  };
+}
+
+export interface VpEmotionalAndCompliance {
+  emotionalPromise: string;
+  physicalProofBindings: string[];
+  ethicsAndComplianceGuardrails: string[];
+  itemsToVerifyByClient: string[];
+}
+
+export interface VpFourTouchpointsCopy {
+  bioIgTiktok: string;
+  marketplaceProductTitle: string;
+  photoSlide1To3AndPackaging: string;
+  whatsappAdminGreetingScript: string;
+}
+
+export interface BrandValuePropositionArchitecture {
+  updatedAt: string;
+  sourceMode: 'url-screenshot-audit' | 'new-brand-deep-research' | 'manual';
+  readinessScore?: number;
+  segmentPropositions: VpSegmentProposition[];
+  rationalValue: VpRationalValueCalculator;
+  emotionalAndCompliance: VpEmotionalAndCompliance;
+  threeTestsCheck: VpThreeTestsResult;
+  fourTouchpoints: VpFourTouchpointsCopy;
+}
+
 export interface BrandBrain {
   id: string;
   brandName: string;
@@ -447,6 +507,7 @@ export interface BrandBrain {
   showcaseProjects?: ShowcaseProject[];
   characterAssets?: BrandCharacterAsset[];
   knowledgeDocs?: BrandKnowledgeDocument[];
+  valuePropositionArchitecture?: BrandValuePropositionArchitecture;
   industryNiche: string;
   productDetails: string;
   usp: string;
@@ -718,6 +779,7 @@ export interface SeoContentOutput {
   fullArticleMarkdown: string;
   evidencePack?: ContentEvidencePack;
   manualAudit?: SeoManualAuditReport;
+  vpThreeTestsCheck?: VpThreeTestsResult;
 }
 
 export interface CampaignMetricsInput {
@@ -1336,6 +1398,29 @@ export interface BlueprintPayload {
   campaignOutputSchemaOutline: Record<string, unknown>;
 }
 
+export interface UrlVisualAuditPillarScore {
+  pillar: string;
+  score: number;
+  verdict: string;
+  fixAction: string;
+}
+
+export interface UrlVisualAuditRevision {
+  area: string;
+  beforeText: string;
+  afterText: string;
+  whyBetter: string;
+}
+
+export interface UrlVisualAuditReport {
+  readinessScore: number;
+  analyzedScreenshotsCount: number;
+  first3SecondsVisualAudit: string;
+  clicheAndUnmeasuredCopyFindings: string[];
+  pillarScores: UrlVisualAuditPillarScore[];
+  beforeAfterRevisions: UrlVisualAuditRevision[];
+}
+
 export interface UrlIngestResult {
   brandName: string;
   industryNiche: string;
@@ -1354,6 +1439,62 @@ export interface UrlIngestResult {
   competitors: string[];
   defaultLanguage: OutputLanguage;
   extractionNotes: string;
+  visualAudit?: UrlVisualAuditReport;
+  valuePropositionArchitecture?: BrandValuePropositionArchitecture;
+}
+
+export type PosterVisualAuditSegment =
+  | 'auto'
+  | 'retail'
+  | 'beginner'
+  | 'gift-corporate'
+  | 'b2b-wholesale';
+
+export interface PosterPillarAuditItem {
+  score: number;
+  status: VpTestVerdict;
+  diagnosis: string;
+  fix: string;
+}
+
+export interface PosterVisualAuditResult {
+  auditedAt: string;
+  analyzedImagesCount: number;
+  targetSegmentLabel: string;
+  aestheticsScore: number;
+  silentSellingScore: number;
+  executiveVerdict: string;
+  missingBrandBrainGold: string[];
+  fivePillars: {
+    hook3Seconds: PosterPillarAuditItem;
+    segmentCollision: PosterPillarAuditItem & {
+      hasCollision: boolean;
+      splitRecommendation: string;
+    };
+    rationalValueAndPriceAnchoring: PosterPillarAuditItem;
+    trustSignalsAndCompliance: PosterPillarAuditItem & {
+      complianceRisk: boolean;
+    };
+    ctaAndOrderFriction: PosterPillarAuditItem;
+  };
+  threeTestsCheck: VpThreeTestsResult;
+  designerRevisionKit: {
+    headlineOptions: string[];
+    subheadlineProof: string;
+    priceAndCostPerUseBadges: string[];
+    trustSignalReplacements: string[];
+    footerCtaCopy: string;
+    beforeAfterSummary: Array<{
+      element: string;
+      before: string;
+      after: string;
+    }>;
+  };
+  syncCopyDraft: {
+    captionDraft: string;
+    whatsappFollowupScript: string;
+    adsHookAngle: string;
+  };
 }
 
 export interface GuardrailIssue {
@@ -1513,6 +1654,8 @@ export interface BrandDeepMarketResearchResult {
   };
   groundingSources: GroundingSource[];
   dataCoverageNote?: string;
+  valuePropositionArchitecture?: BrandValuePropositionArchitecture;
+  clientVerificationChecklist?: string[];
 }
 
 export const BRAND_BRAIN_PRESETS: BrandBrain[] = [

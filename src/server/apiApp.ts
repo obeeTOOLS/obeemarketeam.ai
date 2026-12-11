@@ -51,6 +51,7 @@ import {
   runPerformanceAds,
   runPhotoPromptDirector,
   runPhotoToVideoPromptDirector,
+  runPosterVisualAudit,
   runReelsLeadCopyOptimizer,
   runSeoWriter,
   runTextToAudioVoiceover,
@@ -90,6 +91,7 @@ import {
   type PhotoPromptMode,
   type PhotoToVideoAspectRatio,
   type PhotoToVideoStyle,
+  type PosterVisualAuditSegment,
   type RepurposeTargetChannel,
   type VideoPublishTarget,
   type VoiceoverDialogueTurn,
@@ -1739,13 +1741,85 @@ export function createApiApp(): Express {
     }
   });
 
+  const sanitizeUploadedImageList = (
+    raw: unknown,
+    maxCount = 4
+  ): Array<{ dataUrl: string; label?: string }> => {
+    if (!Array.isArray(raw)) return [];
+    const results: Array<{ dataUrl: string; label?: string }> = [];
+    for (const item of raw) {
+      if (results.length >= maxCount) break;
+      const dataUrl =
+        typeof item === 'string'
+          ? item.trim()
+          : item && typeof item === 'object' && typeof (item as { dataUrl?: unknown }).dataUrl === 'string'
+            ? ((item as { dataUrl: string }).dataUrl).trim()
+            : '';
+      const label =
+        item && typeof item === 'object' && typeof (item as { label?: unknown }).label === 'string'
+          ? ((item as { label: string }).label).trim().slice(0, 80)
+          : undefined;
+      if (!/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\s]+$/i.test(dataUrl)) {
+        continue;
+      }
+      // Keep individual image payload comfortably bounded (~2.8 MB base64)
+      if (dataUrl.length > 3_800_000) continue;
+      results.push({ dataUrl, label });
+    }
+    return results;
+  };
+
+  app.post('/api/agents/audit-poster-vp', async (req: Request, res: Response) => {
+    try {
+      const { brand, posterImages, targetSegment, posterContextNote, language } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Brand Brain aktif wajib tersedia sebelum audit poster.' });
+        return;
+      }
+
+      const validImages = sanitizeUploadedImageList(posterImages, 4);
+      if (validImages.length === 0) {
+        res.status(400).json({
+          error: 'Unggah atau tempel minimal 1 gambar poster/slide (PNG, JPG, atau WebP, maks. 4 gambar).',
+        });
+        return;
+      }
+
+      const allowedSegments = new Set<PosterVisualAuditSegment>([
+        'auto',
+        'retail',
+        'beginner',
+        'gift-corporate',
+        'b2b-wholesale',
+      ]);
+      const safeSegment: PosterVisualAuditSegment =
+        typeof targetSegment === 'string' && allowedSegments.has(targetSegment as PosterVisualAuditSegment)
+          ? (targetSegment as PosterVisualAuditSegment)
+          : 'auto';
+
+      const data = await runPosterVisualAudit({
+        brand,
+        posterImages: validImages,
+        targetSegment: safeSegment,
+        posterContextNote:
+          typeof posterContextNote === 'string' ? posterContextNote.trim().slice(0, 500) : undefined,
+        language: normalizeLanguage(language ?? brand.defaultLanguage),
+      });
+      res.json({ data, model: AGENT_MODELS.analyst });
+    } catch (err) {
+      sendAgentError(res, err, 'Audit Poster & Visual Value Proposition gagal diproses.');
+    }
+  });
+
   app.post('/api/agents/ingest-url', async (req: Request, res: Response) => {
     try {
-      const { brandUrl, competitorUrls, socialSnippet, brandMode, language } = req.body ?? {};
+      const { brandUrl, competitorUrls, socialSnippet, screenshotImages, brandMode, language } =
+        req.body ?? {};
       const rawUrl = typeof brandUrl === 'string' ? brandUrl.trim() : '';
       const validBrandUrl = rawUrl ? sanitizePublicUrl(rawUrl) : null;
       const cleanedSnippet =
         typeof socialSnippet === 'string' ? socialSnippet.trim().slice(0, 6000) : '';
+      const validScreenshots = sanitizeUploadedImageList(screenshotImages, 4);
       const normalizedBrandMode =
         brandMode === 'personal'
           ? 'personal'
@@ -1761,10 +1835,10 @@ export function createApiApp(): Express {
         return;
       }
 
-      if (!validBrandUrl && cleanedSnippet.length < 25) {
+      if (!validBrandUrl && cleanedSnippet.length < 25 && validScreenshots.length === 0) {
         res.status(400).json({
           error:
-            'Masukkan URL website/media sosial publik, atau tempel Bio & contoh caption minimal 25 karakter.',
+            'Masukkan URL website/media sosial publik, unggah 1–4 screenshot website, atau tempel Bio & info produk minimal 25 karakter.',
         });
         return;
       }
@@ -1783,18 +1857,19 @@ export function createApiApp(): Express {
         brandUrl: validBrandUrl ?? undefined,
         competitorUrls: validCompetitors,
         socialSnippet: cleanedSnippet || undefined,
+        screenshotImages: validScreenshots.length > 0 ? validScreenshots : undefined,
         brandMode: normalizedBrandMode,
         language: normalizeLanguage(language),
       });
       res.json({ data, model: AGENT_MODELS.researcher });
     } catch (err) {
-      sendAgentError(res, err, 'URL Auto-Ingest gagal diproses.');
+      sendAgentError(res, err, 'URL & Screenshot Visual Audit gagal diproses.');
     }
   });
 
   app.post('/api/agents/deep-brand-research', async (req: Request, res: Response) => {
     try {
-      const { brand, focusArea, language } = req.body ?? {};
+      const { brand, focusArea, rawClientBrief, language } = req.body ?? {};
       if (!isValidBrand(brand)) {
         res.status(400).json({
           error: 'Brand Brain aktif (nama brand & niche industri) wajib diisi sebelum menjalankan Riset Google Mendalam.',
@@ -1804,10 +1879,28 @@ export function createApiApp(): Express {
 
       const cleanedFocus =
         typeof focusArea === 'string' ? focusArea.trim().slice(0, 300) : undefined;
+      const cleanedRawBrief =
+        rawClientBrief && typeof rawClientBrief === 'object'
+          ? {
+              priceAndSize:
+                typeof rawClientBrief.priceAndSize === 'string'
+                  ? rawClientBrief.priceAndSize.trim().slice(0, 260)
+                  : undefined,
+              originCity:
+                typeof rawClientBrief.originCity === 'string'
+                  ? rawClientBrief.originCity.trim().slice(0, 120)
+                  : undefined,
+              rawStrengths:
+                typeof rawClientBrief.rawStrengths === 'string'
+                  ? rawClientBrief.rawStrengths.trim().slice(0, 600)
+                  : undefined,
+            }
+          : undefined;
 
       const data = await runDeepBrandMarketResearch({
         brand,
         focusArea: cleanedFocus || undefined,
+        rawClientBrief: cleanedRawBrief,
         language: normalizeLanguage(language ?? brand.defaultLanguage),
       });
 

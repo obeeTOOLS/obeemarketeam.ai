@@ -49,6 +49,8 @@ import type {
   PhotoToVideoAspectRatio,
   PhotoToVideoPromptOutput,
   PhotoToVideoStyle,
+  PosterVisualAuditResult,
+  PosterVisualAuditSegment,
   ReelsLeadCopyOutput,
   RepurposeTargetChannel,
   SeoContentOutput,
@@ -575,6 +577,7 @@ export function requestBrandBrainUrlIngest(params: {
   brandUrl?: string;
   competitorUrls: string[];
   socialSnippet?: string;
+  screenshotImages?: Array<{ dataUrl: string; label?: string }>;
   brandMode?: BrandMode;
   language: OutputLanguage;
 }) {
@@ -596,9 +599,24 @@ export function requestBrandDocumentIngest(params: {
 export function requestDeepBrandMarketResearch(params: {
   brand: BrandBrain;
   focusArea?: string;
+  rawClientBrief?: {
+    priceAndSize?: string;
+    originCity?: string;
+    rawStrengths?: string;
+  };
   language: OutputLanguage;
 }) {
   return postJson<BrandDeepMarketResearchResult>('/api/agents/deep-brand-research', params);
+}
+
+export function requestPosterVisualAudit(params: {
+  brand: BrandBrain;
+  posterImages: Array<{ dataUrl: string; label?: string }>;
+  targetSegment?: PosterVisualAuditSegment;
+  posterContextNote?: string;
+  language: OutputLanguage;
+}) {
+  return postJson<PosterVisualAuditResult>('/api/agents/audit-poster-vp', params);
 }
 
 export function requestAdsFromAnalysis(params: {

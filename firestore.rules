@@ -336,6 +336,7 @@ service cloud.firestore {
           'showcaseProjects',
           'characterAssets',
           'knowledgeDocs',
+          'valuePropositionArchitecture',
           'industryNiche',
           'productDetails',
           'usp',
@@ -357,6 +358,7 @@ service cloud.firestore {
         && isOptionalBoundedList(data, 'showcaseProjects', 25)
         && isOptionalBoundedList(data, 'characterAssets', 8)
         && isOptionalBoundedList(data, 'knowledgeDocs', 10)
+        && isOptionalMap(data, 'valuePropositionArchitecture')
         && data.industryNiche is string && data.industryNiche.size() <= 300
         && data.productDetails is string && data.productDetails.size() <= 4000
         && data.usp is string && data.usp.size() <= 2000

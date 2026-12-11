@@ -4,6 +4,7 @@ import {
   BarChart3,
   CheckCircle2,
   Download,
+  Eye,
   FileSpreadsheet,
   FileText,
   LayoutDashboard,
@@ -34,6 +35,7 @@ import {
 } from '../lib/exporters';
 import type { ReportTimeframe } from '../lib/progressAnalytics';
 import {
+  getBrandVisualIdentity,
   SAMPLE_METRICS_PRESETS,
   SAMPLE_ORGANIC_METRICS_PRESET,
   type AbTestRecommendation,
@@ -47,8 +49,10 @@ import {
   type ParsedCsvCampaignRow,
   type PerformanceAdsOutput,
   type PerformanceReportRecord,
+  type PosterVisualAuditResult,
 } from '../shared/marketingTypes';
 import { ClientReportPrintModal } from './ClientReportPrintModal';
+import { PosterVisualAuditPanel } from './PosterVisualAuditPanel';
 import { ProgressDashboardPanel } from './ProgressDashboardPanel';
 import { RefineBar } from './RefineBar';
 import { TeleprompterModal } from './TeleprompterModal';
@@ -63,6 +67,7 @@ interface AnalystViewProps {
   onSavePerformanceReport?: (report: PerformanceReportRecord) => void;
   onDeletePerformanceReport?: (reportId: string) => void;
   onAddQueueItems: (items: ContentQueueItem[]) => void;
+  onOpenPosterInVisualStudio?: (item: ContentQueueItem) => void;
   onNotify: (message: string) => void;
 }
 
@@ -85,6 +90,7 @@ export function AnalystView({
   onSavePerformanceReport,
   onDeletePerformanceReport,
   onAddQueueItems,
+  onOpenPosterInVisualStudio,
   onNotify,
 }: AnalystViewProps) {
   const [sectionTab, setSectionTab] = useState<'dashboard' | 'lab'>('dashboard');
@@ -93,7 +99,7 @@ export function AnalystView({
   const [printModalBrandFilter, setPrintModalBrandFilter] = useState<string | null>(null);
   const [activeReportId, setActiveReportId] = useState<string | null>(null);
 
-  const [analystMode, setAnalystMode] = useState<'paid' | 'organic'>('paid');
+  const [analystMode, setAnalystMode] = useState<'paid' | 'organic' | 'poster'>('paid');
   const [metrics, setMetrics] = useState<CampaignMetricsInput>(SAMPLE_METRICS_PRESETS[0]);
   const [organicMetrics, setOrganicMetrics] = useState<OrganicMetricsInput>(
     SAMPLE_ORGANIC_METRICS_PRESET
@@ -435,7 +441,7 @@ export function AnalystView({
       });
       setAnalysis(res.data);
       setRevisionCount((c) => c + 1);
-      if (activeReportId) {
+      if (activeReportId && (analystMode === 'paid' || analystMode === 'organic')) {
         persistAnalysisToCloud(analystMode, res.data, activeReportId);
       }
       onNotify('Revisi laporan analisis selesai diterapkan & diperbarui di Cloud.');
@@ -444,6 +450,91 @@ export function AnalystView({
     } finally {
       setIsRevising(false);
     }
+  }
+
+  function buildQueueItemFromPosterAudit(
+    audit: PosterVisualAuditResult,
+    intent: 'visual-studio' | 'copy-ads'
+  ): ContentQueueItem {
+    const nowIso = new Date().toISOString();
+    const visual = getBrandVisualIdentity(activeBrand);
+    const bestHeadline =
+      audit.designerRevisionKit.headlineOptions[0] || `Revisi Poster ${activeBrand.brandName}`;
+    const priceBadge = audit.designerRevisionKit.priceAndCostPerUseBadges[0] || '';
+    const trustBadge = audit.designerRevisionKit.trustSignalReplacements[0] || '';
+    const subcopy = [
+      audit.designerRevisionKit.subheadlineProof,
+      priceBadge ? `• ${priceBadge}` : '',
+      trustBadge ? `• ${trustBadge}` : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .slice(0, 220);
+    const ctaText = audit.designerRevisionKit.footerCtaCopy.slice(0, 90);
+
+    const bodySections = [
+      `[HASIL REVISI AUDIT SILENT SELLING — SKOR AWAL VP ${audit.silentSellingScore}/100]`,
+      '',
+      `HEADLINE POSTER 4:5: ${bestHeadline}`,
+      `SUB-HEADLINE: ${audit.designerRevisionKit.subheadlineProof}`,
+      priceBadge
+        ? `HARGA & HITUNG PAKAI: ${audit.designerRevisionKit.priceAndCostPerUseBadges.join(' | ')}`
+        : '',
+      trustBadge
+        ? `TRUST BADGE PENGGANTI: ${audit.designerRevisionKit.trustSignalReplacements.join(' | ')}`
+        : '',
+      `FOOTER CTA: ${audit.designerRevisionKit.footerCtaCopy}`,
+      '',
+      '=== CAPTION SOSIAL MEDIA ===',
+      audit.syncCopyDraft.captionDraft,
+      '',
+      '=== SKRIP FOLLOW-UP WHATSAPP ADMIN ===',
+      audit.syncCopyDraft.whatsappFollowupScript,
+      '',
+      '=== ANGLE HOOK ADS (META / TIKTOK ADS) ===',
+      audit.syncCopyDraft.adsHookAngle,
+    ]
+      .filter((line) => line !== undefined)
+      .join('\n');
+
+    return {
+      id: `q_poster_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      brandName: activeBrand.brandName,
+      agentSource: intent === 'visual-studio' ? 'copywriter' : 'ads',
+      channel: intent === 'visual-studio' ? 'Instagram Feed 4:5' : 'Meta Ads & Copy',
+      contentType:
+        intent === 'visual-studio' ? 'Poster 4:5 (Revisi VP)' : 'Copy + Ads Hook (Revisi Poster)',
+      title:
+        intent === 'visual-studio'
+          ? `Poster 4:5 · ${bestHeadline}`.slice(0, 110)
+          : `Copy & Ads · ${bestHeadline}`.slice(0, 110),
+      body: bodySections,
+      metadataSummary: `Audit Silent Selling · Estetika ${audit.aestheticsScore}/100 · VP ${audit.silentSellingScore}/100 · Segmen: ${audit.targetSegmentLabel}`,
+      status: 'Draft',
+      scheduledFor: nowIso.slice(0, 10),
+      revisionCount: 0,
+      mediaType: 'image',
+      imageAspectRatio: '4:5',
+      visualDraft: {
+        mode: 'studio',
+        theme: 'brand-guideline',
+        layoutStyle: visual.layoutStyle,
+        fontStyle: visual.fontStyle,
+        single: {
+          aspectRatio: '4:5',
+          badgeText: (priceBadge || activeBrand.brandName.toUpperCase()).slice(0, 42),
+          headline: bestHeadline,
+          subcopy,
+          ctaText,
+          reelsSafeZone: false,
+          bgOverlayTone: 'brand-accent',
+          bgOverlayOpacity: 65,
+          bgTextTone: 'auto',
+        },
+        savedAt: nowIso,
+      },
+      updatedAt: nowIso,
+    };
   }
 
   function severityStyle(severity: string): string {
@@ -474,6 +565,18 @@ export function AnalystView({
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => {
+                setSectionTab('lab');
+                setAnalystMode('poster');
+                setError(null);
+              }}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg whitespace-nowrap"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>Audit Poster (Silent Selling)</span>
+            </button>
+            <button
+              type="button"
               onClick={() =>
                 setPrintModalBrandFilter(
                   sectionTab === 'dashboard' ? dashboardBrandFilter : activeBrand.brandName
@@ -485,34 +588,34 @@ export function AnalystView({
               <span>Laporan PDF Klien</span>
             </button>
             {sectionTab === 'lab' &&
-              (analystMode === 'paid' ? (
-                SAMPLE_METRICS_PRESETS.map((preset, idx) => (
-                  <button
-                    key={preset.campaignTitle}
-                    type="button"
-                    onClick={() => {
-                      setMetrics(preset);
-                      setCsvRows([]);
-                    }}
-                    className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-white bg-[#233D63] hover:bg-[#2C4B78] border border-[#355582] rounded-lg whitespace-nowrap"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Skenario {idx + 1}</span>
-                  </button>
-                ))
-              ) : (
+              analystMode === 'paid' &&
+              SAMPLE_METRICS_PRESETS.map((preset, idx) => (
                 <button
+                  key={preset.campaignTitle}
                   type="button"
                   onClick={() => {
-                    setOrganicMetrics(SAMPLE_ORGANIC_METRICS_PRESET);
-                    setSelectedOrganicQueueId('');
+                    setMetrics(preset);
+                    setCsvRows([]);
                   }}
                   className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-white bg-[#233D63] hover:bg-[#2C4B78] border border-[#355582] rounded-lg whitespace-nowrap"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Muat Contoh Reels</span>
+                  <span>Skenario {idx + 1}</span>
                 </button>
               ))}
+            {sectionTab === 'lab' && analystMode === 'organic' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOrganicMetrics(SAMPLE_ORGANIC_METRICS_PRESET);
+                  setSelectedOrganicQueueId('');
+                }}
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-white bg-[#233D63] hover:bg-[#2C4B78] border border-[#355582] rounded-lg whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Muat Contoh Reels</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -557,10 +660,10 @@ export function AnalystView({
           </span>
         </div>
 
-        {/* Mode Switcher: Paid Ads Funnel vs Organic Creator Post-Publish Lab (Lab Tab Only) */}
+        {/* Mode Switcher: Paid Ads Funnel vs Organic Creator vs Poster Silent Selling Audit */}
         {sectionTab === 'lab' && (
           <div className="px-6 py-3 bg-white border-b border-[#E6DFD5] flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex p-1 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg">
+            <div className="inline-flex flex-wrap p-1 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg gap-0.5">
               <button
                 type="button"
                 onClick={() => {
@@ -592,12 +695,55 @@ export function AnalystView({
                 <BarChart3 className="w-3.5 h-3.5" />
                 <span>Organik Kreator (Post-Publish Lab)</span>
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAnalystMode('poster');
+                  setError(null);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  analystMode === 'poster'
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-[#475569] hover:text-[#162A47]'
+                }`}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>Audit Poster &amp; Visual VP</span>
+              </button>
             </div>
             <span className="text-xs text-[#64748B]">
               {analystMode === 'paid'
                 ? 'Audit CTR, CPC, ROAS, CSV Meta/Google Ads & buat iklan Challenger'
-                : 'Audit 3s Hold Rate, Avg Watch %, Non-Follower Reach, DM Shares & Saves'}
+                : analystMode === 'organic'
+                  ? 'Audit 3s Hold Rate, Avg Watch %, Non-Follower Reach, DM Shares & Saves'
+                  : 'Silent Selling Tester: Uji Estetika vs Kekuatan VP, Tabrakan Segmen, BPOM Guardrail & 3 Alat Uji VP'}
             </span>
+          </div>
+        )}
+
+        {sectionTab === 'lab' && analystMode === 'poster' && (
+          <div className="p-6 bg-[#FAF6F0]/40">
+            <PosterVisualAuditPanel
+              activeBrand={activeBrand}
+              language={language}
+              onCreateVisualStudioPoster={(audit) => {
+                const draftItem = buildQueueItemFromPosterAudit(audit, 'visual-studio');
+                if (onOpenPosterInVisualStudio) {
+                  onOpenPosterInVisualStudio(draftItem);
+                } else {
+                  onAddQueueItems([draftItem]);
+                  onNotify(`Draft Poster 4:5 "${draftItem.title}" ditambahkan ke Content Queue.`);
+                }
+              }}
+              onSendCopyToQueue={(audit) => {
+                const copyItem = buildQueueItemFromPosterAudit(audit, 'copy-ads');
+                onAddQueueItems([copyItem]);
+                onNotify(
+                  `Draft Caption + Skrip WA + Ads Hook "${copyItem.title}" berhasil dikirim ke Content Queue.`
+                );
+              }}
+              onNotify={onNotify}
+            />
           </div>
         )}
 
@@ -1207,7 +1353,7 @@ export function AnalystView({
         />
       )}
 
-      {sectionTab === 'lab' && analysis && (
+      {sectionTab === 'lab' && analystMode !== 'poster' && analysis && (
         <div className="bg-white border border-[#E6DFD5] rounded-2xl p-6 space-y-6 shadow-[0_2px_12px_rgba(22,42,71,0.05)]">
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-[#E6DFD5]">
             <div>

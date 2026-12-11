@@ -21,6 +21,7 @@ import type {
   BrandDeepResearchIntentType,
   OutputLanguage,
 } from '../shared/marketingTypes';
+import { computeOverallVpVerdict } from './BrandVpArchitectSection';
 
 export type DeepResearchApplyMode = 'merge-all' | 'knowledge-only';
 
@@ -59,10 +60,14 @@ export function BrandDeepResearchPanel({
 }: BrandDeepResearchPanelProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [focusArea, setFocusArea] = useState('');
+  const [showNewClientBrief, setShowNewClientBrief] = useState(false);
+  const [rawPriceAndSize, setRawPriceAndSize] = useState('');
+  const [rawOriginCity, setRawOriginCity] = useState('');
+  const [rawStrengths, setRawStrengths] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<BrandDeepMarketResearchResult | null>(null);
-  const [includeEnhancedUsp, setIncludeEnhancedUsp] = useState(false);
+  const [includeEnhancedUsp, setIncludeEnhancedUsp] = useState(true);
   const [appliedMode, setAppliedMode] = useState<DeepResearchApplyMode | null>(null);
 
   useEffect(() => {
@@ -70,7 +75,10 @@ export function BrandDeepResearchPanel({
     setError(null);
     setAppliedMode(null);
     setFocusArea('');
-    setIncludeEnhancedUsp(false);
+    setRawPriceAndSize('');
+    setRawOriginCity('');
+    setRawStrengths('');
+    setIncludeEnhancedUsp(true);
   }, [draftBrand.id]);
 
   const canRun = Boolean(
@@ -87,9 +95,19 @@ export function BrandDeepResearchPanel({
     setError(null);
     setAppliedMode(null);
     try {
+      const hasRawBrief = Boolean(
+        rawPriceAndSize.trim() || rawOriginCity.trim() || rawStrengths.trim()
+      );
       const { data } = await requestDeepBrandMarketResearch({
         brand: draftBrand,
         focusArea: focusArea.trim() || undefined,
+        rawClientBrief: hasRawBrief
+          ? {
+              priceAndSize: rawPriceAndSize.trim() || undefined,
+              originCity: rawOriginCity.trim() || undefined,
+              rawStrengths: rawStrengths.trim() || undefined,
+            }
+          : undefined,
         language: defaultLanguage,
       });
       setResult(data);
@@ -174,6 +192,55 @@ export function BrandDeepResearchPanel({
             </button>
           </div>
 
+          {/* Alur 2: Input Klien Baru Belum Punya VP (Opsional) */}
+          <div className="rounded-xl border border-[#CBE0D6] bg-white p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-bold text-[#162A47]">
+                  Mode Klien Baru / Belum Punya Value Proposition (Opsional)
+                </div>
+                <p className="text-[11px] text-[#64748B]">
+                  Isi kisaran harga/isi, kota asal, dan keunggulan mentah agar AI menghitung Rational Value (biaya per pemakaian) &amp; menyusun VP 3 segmen + 4 Titik Temu Pembeli tanpa mengarang angka.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowNewClientBrief((prev) => !prev)}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#CBE0D6] bg-[#F6FAF8] px-2.5 py-1 text-[11px] font-semibold text-[#1A7A62] hover:bg-[#EAF4F0]"
+              >
+                {showNewClientBrief ? 'Tutup Input Klien Baru' : '+ Isi Data Klien Baru'}
+              </button>
+            </div>
+            {showNewClientBrief && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
+                <input
+                  type="text"
+                  value={rawPriceAndSize}
+                  onChange={(e) => setRawPriceAndSize(e.target.value)}
+                  maxLength={260}
+                  placeholder="Kisaran harga & ukuran/isi (mis. 250ml Rp45rb, 500ml Rp78rb / 30 sajian)"
+                  className="h-9 px-3 text-xs bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-lg text-[#162A47] placeholder:text-[#94A3B8] focus:bg-white focus:border-[#1A7A62] focus:outline-none"
+                />
+                <input
+                  type="text"
+                  value={rawOriginCity}
+                  onChange={(e) => setRawOriginCity(e.target.value)}
+                  maxLength={120}
+                  placeholder="Kota / daerah asal produksi (mis. Batu, Malang / Bandung / Garut)"
+                  className="h-9 px-3 text-xs bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-lg text-[#162A47] placeholder:text-[#94A3B8] focus:bg-white focus:border-[#1A7A62] focus:outline-none"
+                />
+                <textarea
+                  rows={2}
+                  value={rawStrengths}
+                  onChange={(e) => setRawStrengths(e.target.value)}
+                  maxLength={600}
+                  placeholder="Keunggulan mentah dari klien (mis. fermentasi alami apel Malang tanpa air tambahan, sudah ada BPOM/Halal, garansi pecah ganti baru — biarkan kosong jika belum pasti agar ditandai [Wajib Diverifikasi Klien])"
+                  className="md:col-span-2 px-3 py-2 text-xs bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-lg text-[#162A47] placeholder:text-[#94A3B8] focus:bg-white focus:border-[#1A7A62] focus:outline-none leading-relaxed"
+                />
+              </div>
+            )}
+          </div>
+
           {!draftBrand.brandName.trim() || !draftBrand.industryNiche.trim() ? (
             <p className="text-xs text-[#9A6324]">
               Lengkapi minimal <strong>Nama Brand</strong> dan <strong>Industri / Niche</strong> di
@@ -182,8 +249,7 @@ export function BrandDeepResearchPanel({
           ) : (
             <p className="text-[11px] text-[#64748B]">
               Berlaku untuk Brand Brain lama maupun baru · Menggunakan pencarian Google real-time
-              (3 kredit AI) · Otomatis menghormati batas kapasitas Knowledge Base ({currentDocsCount}
-              /10 dokumen).
+              (3 kredit AI) · Otomatis membangun <strong>Arsitektur VP (1 Segmen = 1 VP, Kalkulator Biaya, 3 Alat Uji VP &amp; 4 Titik Temu)</strong> dan menghormati batas Knowledge Base ({currentDocsCount}/10 dokumen).
             </p>
           )}
 
@@ -413,11 +479,56 @@ export function BrandDeepResearchPanel({
                 </div>
               )}
 
+              {/* Client Verification Checklist [Wajib Diverifikasi Klien] & VP Summary */}
+              {((result.clientVerificationChecklist && result.clientVerificationChecklist.length > 0) ||
+                result.valuePropositionArchitecture) && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-1">
+                  {result.valuePropositionArchitecture && (
+                    <div className="p-3.5 bg-indigo-50/50 border border-indigo-200 rounded-xl space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-indigo-900">
+                          Arsitektur Value Proposition Siap Diterapkan
+                        </span>
+                        <span className="rounded bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                          3 Uji VP:{' '}
+                          {computeOverallVpVerdict(
+                            result.valuePropositionArchitecture.threeTestsCheck
+                          )}
+                        </span>
+                      </div>
+                      {result.valuePropositionArchitecture.segmentPropositions[0] && (
+                        <p className="text-slate-700 leading-relaxed">
+                          <strong>Contoh VP Segmen Utama:</strong>{' '}
+                          {result.valuePropositionArchitecture.segmentPropositions[0].vpFormulaSentence}
+                        </p>
+                      )}
+                      <p className="text-[11px] text-indigo-800">
+                        Mencakup {result.valuePropositionArchitecture.segmentPropositions.length} segmen VP (1 Segmen = 1 VP), Kalkulator Biaya per Pemakaian, Batas Etika Klaim &amp; 4 Titik Temu Pembeli siap salin setelah Anda klik Terapkan.
+                      </p>
+                    </div>
+                  )}
+
+                  {result.clientVerificationChecklist &&
+                    result.clientVerificationChecklist.length > 0 && (
+                      <div className="p-3.5 bg-rose-50/60 border border-rose-200 rounded-xl space-y-1.5 text-xs">
+                        <div className="font-bold text-rose-800">
+                          Data [Wajib Diverifikasi Klien] (Anti-Klaim Palsu)
+                        </div>
+                        <ul className="space-y-1 text-[11px] text-rose-900 list-disc pl-4">
+                          {result.clientVerificationChecklist.map((item, idx) => (
+                            <li key={idx}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                </div>
+              )}
+
               {/* Apply Actions */}
               <div className="p-4 bg-[#F4F9F7] border border-[#CBE0D6] rounded-xl space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="text-xs font-bold text-[#162A47]">
-                    Simpan Hasil Riset ke Brand Brain &amp; Knowledge Base
+                    Simpan Hasil Riset + Arsitektur VP ke Brand Brain &amp; Knowledge Base
                   </div>
                   <label className="inline-flex items-center gap-2 text-xs text-[#334155] cursor-pointer">
                     <input

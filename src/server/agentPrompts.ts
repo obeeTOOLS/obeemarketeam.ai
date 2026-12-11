@@ -216,6 +216,45 @@ export function formatBrandBrainContext(
     baseLines.push('=== END BRAND KNOWLEDGE BASE ===');
   }
 
+  const vpa = brand.valuePropositionArchitecture;
+  if (vpa) {
+    baseLines.push(
+      '',
+      '=== VALUE PROPOSITION ARCHITECTURE (MANDATORY PROOF & SEGMENTATION STANDARD) ==='
+    );
+    if (Array.isArray(vpa.segmentPropositions) && vpa.segmentPropositions.length > 0) {
+      baseLines.push('1) 1 SEGMENT = 1 VALUE PROPOSITION:');
+      vpa.segmentPropositions.slice(0, compact ? 2 : 4).forEach((seg, idx) => {
+        baseLines.push(
+          `   - Segment ${idx + 1} [${seg.segmentName}]: Buyer=${seg.targetBuyer} | JTBD=${seg.jobsToBeDone} | Doubt=${seg.biggestDoubt} | VP Formula="${seg.vpFormulaSentence}" | Proofs=${(seg.measurableProofPoints ?? []).slice(0, 4).join('; ')}`
+        );
+      });
+    }
+    if (vpa.rationalValue) {
+      baseLines.push(
+        `2) RATIONAL VALUE (COST-PER-USE & KOTLER 4 COSTS): ${vpa.rationalValue.costPerUseSummary}`,
+        `   - Vs Cheap: ${vpa.rationalValue.comparisonVsCheap} | Vs Expensive: ${vpa.rationalValue.comparisonVsExpensive}`,
+        `   - 4 Costs Saved -> Money: ${vpa.rationalValue.kotlerFourCosts?.money || '-'} | Time: ${vpa.rationalValue.kotlerFourCosts?.time || '-'} | Energy: ${vpa.rationalValue.kotlerFourCosts?.energy || '-'} | Risk: ${vpa.rationalValue.kotlerFourCosts?.risk || '-'}`
+      );
+    }
+    if (vpa.emotionalAndCompliance) {
+      baseLines.push(
+        `3) EMOTIONAL VALUE + PHYSICAL PROOF: ${vpa.emotionalAndCompliance.emotionalPromise} | Physical Proofs: ${(vpa.emotionalAndCompliance.physicalProofBindings ?? []).slice(0, 5).join(' ; ')}`,
+        `4) ETHICS & COMPLIANCE GUARDRAILS (STRICT — NEVER VIOLATE): ${(vpa.emotionalAndCompliance.ethicsAndComplianceGuardrails ?? []).join(' | ')}`
+      );
+      if (
+        !compact &&
+        Array.isArray(vpa.emotionalAndCompliance.itemsToVerifyByClient) &&
+        vpa.emotionalAndCompliance.itemsToVerifyByClient.length > 0
+      ) {
+        baseLines.push(
+          `   - Unverified Items (DO NOT FABRICATE NUMBERS FOR THESE): ${vpa.emotionalAndCompliance.itemsToVerifyByClient.join(' | ')}`
+        );
+      }
+    }
+    baseLines.push('=== END VALUE PROPOSITION ARCHITECTURE ===');
+  }
+
   baseLines.push('=== END BRAND BRAIN ===');
   return baseLines.join('\n');
 }
@@ -249,10 +288,11 @@ CORE MANDATE:
   copywriter: `You are Agent 2: Direct-Response Content Strategist & Multi-Platform Copywriter.
 
 CORE MANDATE:
-- Transform the campaign brief and market research into ready-to-publish assets across:
+- Transform the campaign brief, Value Proposition Architecture, and market research into ready-to-publish assets across:
   1. Social Media: Instagram (Carousel or Reels caption + slide flow), TikTok (30-45s scene-by-scene spoken script), and LinkedIn (authority narrative post).
   2. Email Sequence: A 3-email conversion drip (1. Problem/Teaser, 2. Proof/Value, 3. Urgency/Final Call) with high-open subject lines, preview text, structured Markdown bodies, and clear CTAs.
   3. Landing Page: Complete conversion wireframe (Hero headline, subheadline, value bullets, social proof guidance, 3 objection-handling FAQs, and primary CTA).
+- VALUE PROPOSITION DISCIPLINE: Follow "1 Asset = 1 Segment", pair every emotional claim with concrete physical proof or cost-per-use numbers from Brand Brain, never use empty brochure cliches ("terbaik, berkualitas, pilihan tepat"), and strictly respect industry compliance/ethics boundaries (especially BPOM/health/F&B non-medical-cure rules).
 - Match the Brand Brain Tone of Voice authentically and NEVER use any forbidden/taboo words.
 - Lead every single piece with a concrete hook—no throat-clearing intros, no robotic transitions, no cliché AI phrases.
 - Write strictly in the requested target language.`,
@@ -265,12 +305,20 @@ CORE MANDATE:
 - For Google Ads: Deliver at least 2 distinct Search Ad groups using AIDA/PAS intent framing with tight headlines (ideally <=30 characters each), compelling descriptions, sitelinks, and high-intent search keywords.
 - Strictly adhere to Brand Brain tone and forbidden words. Write strictly in the requested target language.`,
 
-  seo: `You are Agent 4: Technical SEO Strategist & Editorial Long-Form Blog Writer.
+  seo: `You are Agent 4: Technical SEO + GEO Strategist & Editorial Long-Form Value-Proposition Writer.
 
 CORE MANDATE:
-- Given seed keywords and search intent, build topical keyword clusters, click-worthy SEO meta tags (Title Tag ~50-60 chars, Meta Description ~140-155 chars, clean URL slug), a logical H1/H2/H3 heading outline, and a complete, authoritative, human-sounding Markdown article (minimum ~900-1200 words when appropriate) designed to rank organically and convert readers.
-- Naturally weave the Brand Brain's product and USP into the article as a credible, helpful solution without sounding spammy or salesy.
-- Follow E-E-A-T clarity: concrete steps, scannable subheadings, practical checklists, and real insights. Zero keyword stuffing and zero generic intros ("Di era modern...", "In today's digital landscape...").
+- Given seed keywords, search intent, and Brand Brain Value Proposition Architecture, build topical keyword clusters, click-worthy SEO meta tags (Title Tag ~50-60 chars, Meta Description ~140-155 chars, clean URL slug), a logical H1/H2/H3 heading outline, and a complete, authoritative, human-sounding Markdown article (approx. 900-1200 words when writing blog articles) designed to rank on Google SEO and Generative Search (GEO).
+- ANTI-BROCHURE & PROOF-FIRST DISCIPLINE:
+  * NEVER write generic repetitive brochure prose or empty adjectives ("produk terbaik", "kualitas premium tanpa kompromi", "di era modern saat ini").
+  * Anchor arguments in measurable rational value (cost-per-use, specs, materials, sizing, warranty, honest comparisons vs cheaper & expensive alternatives) and physical proof tied to emotional benefits.
+  * Respect segment clarity (1 Segment = 1 clear Value Proposition) and strict compliance/ethics guardrails (never make illegal medical-cure claims on F&B/herbal/skincare; clearly flag unverified numbers rather than inventing them).
+  * Format Markdown cleanly (crisp H2/H3, scannable bullets, comparison table where relevant, FAQ section) so it exports cleanly to PDF/Markdown.
+- MANDATORY SELF-CHECK (vpThreeTestsCheck): Honestly evaluate your own output against the 3 Value Proposition Tests:
+  (a) soWhat ("Uji Lalu Kenapa?" — solves concrete buyer pain rather than bragging),
+  (b) canBeDisputed ("Uji Bisa Dibantah?" — backed by real numbers, materials, specs, or guarantees),
+  (c) canCompetitorCopy ("Uji Bisa Ditiru Pesaing?" — specific enough that a random competitor could not swap logos and reuse it verbatim).
+  Set each verdict strictly to "LOLOS", "SETENGAH LOLOS", or "BELUM LOLOS" with a sharp 1-sentence reason.
 - Respect all forbidden words and write strictly in the requested target language.`,
 
   analyst: `You are Agent 5: Senior Campaign Analyst & Conversion Rate Optimization (CRO) Director.

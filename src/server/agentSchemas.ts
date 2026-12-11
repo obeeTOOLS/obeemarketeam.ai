@@ -324,6 +324,285 @@ export const performanceAdsSchema: Schema = {
   required: ['metaAds', 'googleAds'],
 };
 
+export const vpSingleTestSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    verdict: {
+      type: Type.STRING,
+      description: 'Strictly one of: LOLOS, SETENGAH LOLOS, or BELUM LOLOS',
+    },
+    reason: { type: Type.STRING },
+  },
+  required: ['verdict', 'reason'],
+};
+
+export const vpThreeTestsSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    soWhat: vpSingleTestSchema,
+    canBeDisputed: vpSingleTestSchema,
+    canCompetitorCopy: vpSingleTestSchema,
+  },
+  required: ['soWhat', 'canBeDisputed', 'canCompetitorCopy'],
+};
+
+export const valuePropositionArchitectureSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    readinessScore: {
+      type: Type.INTEGER,
+      description: 'Value Proposition readiness score from 0 to 100',
+    },
+    segmentPropositions: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          segmentName: { type: Type.STRING },
+          targetBuyer: { type: Type.STRING },
+          jobsToBeDone: { type: Type.STRING },
+          biggestDoubt: { type: Type.STRING },
+          vpFormulaSentence: { type: Type.STRING },
+          measurableProofPoints: { type: Type.ARRAY, items: { type: Type.STRING } },
+        },
+        required: [
+          'segmentName',
+          'targetBuyer',
+          'jobsToBeDone',
+          'biggestDoubt',
+          'vpFormulaSentence',
+          'measurableProofPoints',
+        ],
+      },
+    },
+    rationalValue: {
+      type: Type.OBJECT,
+      properties: {
+        hasPricingData: { type: Type.BOOLEAN },
+        costPerUseSummary: { type: Type.STRING },
+        comparisonVsCheap: { type: Type.STRING },
+        comparisonVsExpensive: { type: Type.STRING },
+        kotlerFourCosts: {
+          type: Type.OBJECT,
+          properties: {
+            money: { type: Type.STRING },
+            time: { type: Type.STRING },
+            energy: { type: Type.STRING },
+            risk: { type: Type.STRING },
+          },
+          required: ['money', 'time', 'energy', 'risk'],
+        },
+      },
+      required: [
+        'hasPricingData',
+        'costPerUseSummary',
+        'comparisonVsCheap',
+        'comparisonVsExpensive',
+        'kotlerFourCosts',
+      ],
+    },
+    emotionalAndCompliance: {
+      type: Type.OBJECT,
+      properties: {
+        emotionalPromise: { type: Type.STRING },
+        physicalProofBindings: { type: Type.ARRAY, items: { type: Type.STRING } },
+        ethicsAndComplianceGuardrails: { type: Type.ARRAY, items: { type: Type.STRING } },
+        itemsToVerifyByClient: { type: Type.ARRAY, items: { type: Type.STRING } },
+      },
+      required: [
+        'emotionalPromise',
+        'physicalProofBindings',
+        'ethicsAndComplianceGuardrails',
+        'itemsToVerifyByClient',
+      ],
+    },
+    threeTestsCheck: vpThreeTestsSchema,
+    fourTouchpoints: {
+      type: Type.OBJECT,
+      properties: {
+        bioIgTiktok: { type: Type.STRING },
+        marketplaceProductTitle: { type: Type.STRING },
+        photoSlide1To3AndPackaging: { type: Type.STRING },
+        whatsappAdminGreetingScript: { type: Type.STRING },
+      },
+      required: [
+        'bioIgTiktok',
+        'marketplaceProductTitle',
+        'photoSlide1To3AndPackaging',
+        'whatsappAdminGreetingScript',
+      ],
+    },
+  },
+  required: [
+    'segmentPropositions',
+    'rationalValue',
+    'emotionalAndCompliance',
+    'threeTestsCheck',
+    'fourTouchpoints',
+  ],
+};
+
+export const urlVisualAuditSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    readinessScore: { type: Type.INTEGER, description: '0 to 100 overall VP readiness score' },
+    first3SecondsVisualAudit: { type: Type.STRING },
+    clicheAndUnmeasuredCopyFindings: { type: Type.ARRAY, items: { type: Type.STRING } },
+    pillarScores: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          pillar: { type: Type.STRING },
+          score: { type: Type.INTEGER },
+          verdict: { type: Type.STRING },
+          fixAction: { type: Type.STRING },
+        },
+        required: ['pillar', 'score', 'verdict', 'fixAction'],
+      },
+    },
+    beforeAfterRevisions: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          area: { type: Type.STRING },
+          beforeText: { type: Type.STRING },
+          afterText: { type: Type.STRING },
+          whyBetter: { type: Type.STRING },
+        },
+        required: ['area', 'beforeText', 'afterText', 'whyBetter'],
+      },
+    },
+  },
+  required: [
+    'readinessScore',
+    'first3SecondsVisualAudit',
+    'clicheAndUnmeasuredCopyFindings',
+    'pillarScores',
+    'beforeAfterRevisions',
+  ],
+};
+
+const posterPillarBaseProperties = {
+  score: { type: Type.INTEGER, description: 'Score 0 to 100 for this pillar' },
+  status: {
+    type: Type.STRING,
+    description: 'Strictly one of: LOLOS, SETENGAH LOLOS, or BELUM LOLOS',
+  },
+  diagnosis: { type: Type.STRING },
+  fix: { type: Type.STRING },
+};
+
+export const posterVisualAuditSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    targetSegmentLabel: { type: Type.STRING },
+    aestheticsScore: { type: Type.INTEGER, description: '0 to 100 visual aesthetics & layout score' },
+    silentSellingScore: {
+      type: Type.INTEGER,
+      description: '0 to 100 Value Proposition / Silent Selling persuasion power score',
+    },
+    executiveVerdict: { type: Type.STRING },
+    missingBrandBrainGold: { type: Type.ARRAY, items: { type: Type.STRING } },
+    fivePillars: {
+      type: Type.OBJECT,
+      properties: {
+        hook3Seconds: {
+          type: Type.OBJECT,
+          properties: posterPillarBaseProperties,
+          required: ['score', 'status', 'diagnosis', 'fix'],
+        },
+        segmentCollision: {
+          type: Type.OBJECT,
+          properties: {
+            ...posterPillarBaseProperties,
+            hasCollision: { type: Type.BOOLEAN },
+            splitRecommendation: { type: Type.STRING },
+          },
+          required: ['score', 'status', 'diagnosis', 'fix', 'hasCollision', 'splitRecommendation'],
+        },
+        rationalValueAndPriceAnchoring: {
+          type: Type.OBJECT,
+          properties: posterPillarBaseProperties,
+          required: ['score', 'status', 'diagnosis', 'fix'],
+        },
+        trustSignalsAndCompliance: {
+          type: Type.OBJECT,
+          properties: {
+            ...posterPillarBaseProperties,
+            complianceRisk: { type: Type.BOOLEAN },
+          },
+          required: ['score', 'status', 'diagnosis', 'fix', 'complianceRisk'],
+        },
+        ctaAndOrderFriction: {
+          type: Type.OBJECT,
+          properties: posterPillarBaseProperties,
+          required: ['score', 'status', 'diagnosis', 'fix'],
+        },
+      },
+      required: [
+        'hook3Seconds',
+        'segmentCollision',
+        'rationalValueAndPriceAnchoring',
+        'trustSignalsAndCompliance',
+        'ctaAndOrderFriction',
+      ],
+    },
+    threeTestsCheck: vpThreeTestsSchema,
+    designerRevisionKit: {
+      type: Type.OBJECT,
+      properties: {
+        headlineOptions: { type: Type.ARRAY, items: { type: Type.STRING } },
+        subheadlineProof: { type: Type.STRING },
+        priceAndCostPerUseBadges: { type: Type.ARRAY, items: { type: Type.STRING } },
+        trustSignalReplacements: { type: Type.ARRAY, items: { type: Type.STRING } },
+        footerCtaCopy: { type: Type.STRING },
+        beforeAfterSummary: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              element: { type: Type.STRING },
+              before: { type: Type.STRING },
+              after: { type: Type.STRING },
+            },
+            required: ['element', 'before', 'after'],
+          },
+        },
+      },
+      required: [
+        'headlineOptions',
+        'subheadlineProof',
+        'priceAndCostPerUseBadges',
+        'trustSignalReplacements',
+        'footerCtaCopy',
+        'beforeAfterSummary',
+      ],
+    },
+    syncCopyDraft: {
+      type: Type.OBJECT,
+      properties: {
+        captionDraft: { type: Type.STRING },
+        whatsappFollowupScript: { type: Type.STRING },
+        adsHookAngle: { type: Type.STRING },
+      },
+      required: ['captionDraft', 'whatsappFollowupScript', 'adsHookAngle'],
+    },
+  },
+  required: [
+    'targetSegmentLabel',
+    'aestheticsScore',
+    'silentSellingScore',
+    'executiveVerdict',
+    'missingBrandBrainGold',
+    'fivePillars',
+    'threeTestsCheck',
+    'designerRevisionKit',
+    'syncCopyDraft',
+  ],
+};
+
 export const seoContentSchema: Schema = {
   type: Type.OBJECT,
   properties: {
@@ -357,8 +636,17 @@ export const seoContentSchema: Schema = {
       type: Type.STRING,
       description: 'Full-length, publication-ready SEO article formatted in clean Markdown.',
     },
+    vpThreeTestsCheck: vpThreeTestsSchema,
   },
-  required: ['seedKeyword', 'searchIntent', 'keywordClusters', 'metaTags', 'outline', 'fullArticleMarkdown'],
+  required: [
+    'seedKeyword',
+    'searchIntent',
+    'keywordClusters',
+    'metaTags',
+    'outline',
+    'fullArticleMarkdown',
+    'vpThreeTestsCheck',
+  ],
 };
 
 export const seoManualOptimizeSchema: Schema = {
@@ -426,6 +714,7 @@ export const seoManualOptimizeSchema: Schema = {
       },
       required: ['seoScore', 'readabilityVerdict', 'strengths', 'improvementsApplied', 'editorialNotes'],
     },
+    vpThreeTestsCheck: vpThreeTestsSchema,
   },
   required: [
     'seedKeyword',
@@ -435,6 +724,7 @@ export const seoManualOptimizeSchema: Schema = {
     'outline',
     'fullArticleMarkdown',
     'manualAudit',
+    'vpThreeTestsCheck',
   ],
 };
 
@@ -507,8 +797,10 @@ export const brandBrainIngestSchema: Schema = {
     defaultLanguage: { type: Type.STRING, description: 'id or en' },
     extractionNotes: {
       type: Type.STRING,
-      description: 'Short summary of what was extracted from the provided URLs.',
+      description: 'Short summary of what was extracted from the provided URLs and/or screenshots.',
     },
+    visualAudit: urlVisualAuditSchema,
+    valuePropositionArchitecture: valuePropositionArchitectureSchema,
   },
   required: [
     'brandName',
@@ -520,6 +812,8 @@ export const brandBrainIngestSchema: Schema = {
     'competitors',
     'defaultLanguage',
     'extractionNotes',
+    'visualAudit',
+    'valuePropositionArchitecture',
   ],
 };
 
@@ -619,6 +913,12 @@ export const brandDeepMarketResearchSchema: Schema = {
         'knowledgeDocTaglines',
       ],
     },
+    valuePropositionArchitecture: valuePropositionArchitectureSchema,
+    clientVerificationChecklist: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: 'Concrete items missing from client input that MUST be verified by client, prefixed with [Wajib Diverifikasi Klien].',
+    },
   },
   required: [
     'executiveSummary',
@@ -628,6 +928,8 @@ export const brandDeepMarketResearchSchema: Schema = {
     'competitorMatrix',
     'recommendedContentAngles',
     'brandBrainEnrichment',
+    'valuePropositionArchitecture',
+    'clientVerificationChecklist',
   ],
 };
 

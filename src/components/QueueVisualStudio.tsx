@@ -23,6 +23,7 @@ import {
   Trash2,
   Undo2,
   Upload,
+  X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -52,6 +53,7 @@ import {
 import { MediaVaultModal } from './MediaVaultModal';
 import { PhotoPromptDirectorModal } from './PhotoPromptDirectorModal';
 import { PhotoToVideoPromptModal } from './PhotoToVideoPromptModal';
+import { PosterVisualAuditPanel } from './PosterVisualAuditPanel';
 import {
   getBrandVisualIdentity,
   getVisualFontOption,
@@ -370,6 +372,7 @@ export function QueueVisualStudio({
     null
   );
   const [photoToVideoTarget, setPhotoToVideoTarget] = useState<null | 'single' | 'carousel'>(null);
+  const [posterAuditModalImage, setPosterAuditModalImage] = useState<string | null>(null);
 
   const [manualUrl, setManualUrl] = useState(item.imageUrl || '');
   const [isHosting, setIsHosting] = useState(false);
@@ -2676,6 +2679,26 @@ export function QueueVisualStudio({
 
                   <button
                     type="button"
+                    onClick={() => {
+                      const canvas = canvasRef.current;
+                      if (!canvas) {
+                        onNotify('Kanvas poster belum siap diaudit.');
+                        return;
+                      }
+                      try {
+                        setPosterAuditModalImage(canvas.toDataURL('image/jpeg', 0.86));
+                      } catch {
+                        onNotify('Tidak dapat membaca kanvas poster saat ini.');
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Audit Poster (Silent Selling)</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => handleDownloadCanvas(outputFormat)}
                     className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg"
                   >
@@ -4399,6 +4422,64 @@ export function QueueVisualStudio({
           />
         );
       })()}
+
+      {posterAuditModalImage && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Audit Poster & Visual Value Proposition"
+        >
+          <div className="relative w-full max-w-5xl max-h-[90vh] overflow-y-auto rounded-2xl bg-[#FAF6F0] border border-[#DDD4C7] shadow-2xl">
+            <div className="sticky top-0 z-10 flex items-center justify-between gap-3 bg-[#162A47] px-5 py-3.5 text-white">
+              <div className="flex items-center gap-2 text-xs font-bold">
+                <Eye className="w-4 h-4 text-[#F59E3F]" />
+                <span>Audit Poster Visual Studio · Silent Selling Tester ({activeBrand.brandName})</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPosterAuditModalImage(null)}
+                className="inline-flex items-center gap-1 rounded-lg bg-white/10 hover:bg-white/20 px-2.5 py-1 text-xs font-semibold text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Tutup</span>
+              </button>
+            </div>
+            <div className="p-5">
+              <PosterVisualAuditPanel
+                activeBrand={activeBrand}
+                language={activeBrand.defaultLanguage}
+                initialPosterDataUrl={posterAuditModalImage}
+                initialPosterLabel={`${item.title.slice(0, 36)} (${aspectRatio})`}
+                onCreateVisualStudioPoster={(audit) => {
+                  const bestHeadline = audit.designerRevisionKit.headlineOptions[0] || headline;
+                  const priceLine = audit.designerRevisionKit.priceAndCostPerUseBadges[0];
+                  const trustLine = audit.designerRevisionKit.trustSignalReplacements[0];
+                  const nextSubcopy = [
+                    audit.designerRevisionKit.subheadlineProof,
+                    priceLine ? `• ${priceLine}` : '',
+                    trustLine ? `• ${trustLine}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ');
+                  setAspectRatio('4:5');
+                  setHeadline(bestHeadline);
+                  setSubcopy(nextSubcopy.slice(0, 220));
+                  setCtaText(audit.designerRevisionKit.footerCtaCopy.slice(0, 90));
+                  if (priceLine) {
+                    setBadgeText(priceLine.slice(0, 42));
+                  }
+                  setPosterAuditModalImage(null);
+                  onNotify(
+                    'Hasil revisi Headline, Sub-headline, Harga/Trust & Footer CTA langsung diterapkan ke kanvas Poster 4:5!'
+                  );
+                }}
+                onNotify={onNotify}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

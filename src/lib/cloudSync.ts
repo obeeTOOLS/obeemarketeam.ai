@@ -345,6 +345,101 @@ function buildBrandPayload(
       }))
     );
   }
+  if (brand.valuePropositionArchitecture) {
+    const vpa = brand.valuePropositionArchitecture;
+    payload.valuePropositionArchitecture = stripUndefinedDeep({
+      updatedAt: clampNonEmpty(vpa.updatedAt, 64, new Date().toISOString()),
+      sourceMode:
+        vpa.sourceMode === 'url-screenshot-audit' || vpa.sourceMode === 'new-brand-deep-research'
+          ? vpa.sourceMode
+          : 'manual',
+      readinessScore:
+        typeof vpa.readinessScore === 'number' && Number.isFinite(vpa.readinessScore)
+          ? Math.max(0, Math.min(100, Math.round(vpa.readinessScore)))
+          : undefined,
+      segmentPropositions: Array.isArray(vpa.segmentPropositions)
+        ? vpa.segmentPropositions.slice(0, 4).map((seg) => ({
+            segmentName: clampString(seg.segmentName, 120),
+            targetBuyer: clampString(seg.targetBuyer, 260),
+            jobsToBeDone: clampString(seg.jobsToBeDone, 320),
+            biggestDoubt: clampString(seg.biggestDoubt, 280),
+            vpFormulaSentence: clampString(seg.vpFormulaSentence, 480),
+            measurableProofPoints: Array.isArray(seg.measurableProofPoints)
+              ? seg.measurableProofPoints.map((p) => clampString(p, 220)).filter(Boolean).slice(0, 6)
+              : [],
+          }))
+        : [],
+      rationalValue: vpa.rationalValue
+        ? {
+            hasPricingData: Boolean(vpa.rationalValue.hasPricingData),
+            costPerUseSummary: clampString(vpa.rationalValue.costPerUseSummary, 420),
+            comparisonVsCheap: clampString(vpa.rationalValue.comparisonVsCheap, 320),
+            comparisonVsExpensive: clampString(vpa.rationalValue.comparisonVsExpensive, 320),
+            kotlerFourCosts: {
+              money: clampString(vpa.rationalValue.kotlerFourCosts?.money, 240),
+              time: clampString(vpa.rationalValue.kotlerFourCosts?.time, 240),
+              energy: clampString(vpa.rationalValue.kotlerFourCosts?.energy, 240),
+              risk: clampString(vpa.rationalValue.kotlerFourCosts?.risk, 240),
+            },
+          }
+        : undefined,
+      emotionalAndCompliance: vpa.emotionalAndCompliance
+        ? {
+            emotionalPromise: clampString(vpa.emotionalAndCompliance.emotionalPromise, 360),
+            physicalProofBindings: Array.isArray(vpa.emotionalAndCompliance.physicalProofBindings)
+              ? vpa.emotionalAndCompliance.physicalProofBindings
+                  .map((x) => clampString(x, 220))
+                  .filter(Boolean)
+                  .slice(0, 8)
+              : [],
+            ethicsAndComplianceGuardrails: Array.isArray(
+              vpa.emotionalAndCompliance.ethicsAndComplianceGuardrails
+            )
+              ? vpa.emotionalAndCompliance.ethicsAndComplianceGuardrails
+                  .map((x) => clampString(x, 240))
+                  .filter(Boolean)
+                  .slice(0, 8)
+              : [],
+            itemsToVerifyByClient: Array.isArray(vpa.emotionalAndCompliance.itemsToVerifyByClient)
+              ? vpa.emotionalAndCompliance.itemsToVerifyByClient
+                  .map((x) => clampString(x, 220))
+                  .filter(Boolean)
+                  .slice(0, 10)
+              : [],
+          }
+        : undefined,
+      threeTestsCheck: vpa.threeTestsCheck
+        ? {
+            soWhat: {
+              verdict: clampString(vpa.threeTestsCheck.soWhat?.verdict, 32),
+              reason: clampString(vpa.threeTestsCheck.soWhat?.reason, 320),
+            },
+            canBeDisputed: {
+              verdict: clampString(vpa.threeTestsCheck.canBeDisputed?.verdict, 32),
+              reason: clampString(vpa.threeTestsCheck.canBeDisputed?.reason, 320),
+            },
+            canCompetitorCopy: {
+              verdict: clampString(vpa.threeTestsCheck.canCompetitorCopy?.verdict, 32),
+              reason: clampString(vpa.threeTestsCheck.canCompetitorCopy?.reason, 320),
+            },
+          }
+        : undefined,
+      fourTouchpoints: vpa.fourTouchpoints
+        ? {
+            bioIgTiktok: clampString(vpa.fourTouchpoints.bioIgTiktok, 480),
+            marketplaceProductTitle: clampString(vpa.fourTouchpoints.marketplaceProductTitle, 320),
+            photoSlide1To3AndPackaging: clampString(
+              vpa.fourTouchpoints.photoSlide1To3AndPackaging,
+              900
+            ),
+            whatsappAdminGreetingScript: clampString(
+              vpa.fourTouchpoints.whatsappAdminGreetingScript,
+              900
+            ),
+          }
+        : undefined,
+    });
+  }
   if (brand.visualIdentity) {
     const cleanVisual = { ...brand.visualIdentity };
     if (cleanVisual.logoDataUrl && cleanVisual.logoDataUrl.length > 350_000) {
@@ -2188,6 +2283,10 @@ export function subscribeCloudWorkspace(
             showcaseProjects: Array.isArray(d.showcaseProjects) ? d.showcaseProjects : undefined,
             characterAssets: Array.isArray(d.characterAssets) ? d.characterAssets : undefined,
             knowledgeDocs: Array.isArray(d.knowledgeDocs) ? d.knowledgeDocs : undefined,
+            valuePropositionArchitecture:
+              d.valuePropositionArchitecture && typeof d.valuePropositionArchitecture === 'object'
+                ? d.valuePropositionArchitecture
+                : undefined,
             industryNiche: String(d.industryNiche || ''),
             productDetails: String(d.productDetails || ''),
             usp: String(d.usp || ''),

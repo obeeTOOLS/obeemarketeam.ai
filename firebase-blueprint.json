@@ -92,6 +92,10 @@
         "knowledgeDocs": {
           "type": "array"
         },
+        "valuePropositionArchitecture": {
+          "type": "object",
+          "description": "Structured Value Proposition Architect data (segment VPs, rational value calculator, emotional/compliance bindings, 3 VP tests, and 4 buyer touchpoint copies)."
+        },
         "industryNiche": {
           "type": "string",
           "maxLength": 300

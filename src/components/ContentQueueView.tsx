@@ -142,6 +142,8 @@ interface ContentQueueViewProps {
   cloudWorkspaceId?: string | null;
   onSyncVisualDraft?: (itemId: string, visualDraft: QueueVisualDraft) => void;
   onSyncDriveFolderId?: (folderId: string) => void;
+  initialSelectedItemId?: string | null;
+  onConsumeInitialSelectedItem?: () => void;
   onNotify: (message: string) => void;
 }
 
@@ -416,6 +418,8 @@ export function ContentQueueView({
   cloudWorkspaceId,
   onSyncVisualDraft,
   onSyncDriveFolderId,
+  initialSelectedItemId,
+  onConsumeInitialSelectedItem,
   onNotify,
 }: ContentQueueViewProps) {
   const isViewer = workspaceRole === 'viewer';
@@ -429,6 +433,20 @@ export function ContentQueueView({
   const [brandFilter, setBrandFilter] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!initialSelectedItemId) return;
+    const exists = items.some((it) => it.id === initialSelectedItemId);
+    if (!exists) return;
+    setSubTab('queue');
+    setStatusFilter('All');
+    setDateHorizon('all');
+    setChannelFilter('All');
+    setBrandFilter('All');
+    setSearchQuery('');
+    setSelectedId(initialSelectedItemId);
+    onConsumeInitialSelectedItem?.();
+  }, [initialSelectedItemId, items, onConsumeInitialSelectedItem]);
   const [selectedBulkIds, setSelectedBulkIds] = useState<string[]>([]);
   const [bulkStatusTarget, setBulkStatusTarget] = useState<QueueStatus>('Approved');
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);

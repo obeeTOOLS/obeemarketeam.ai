@@ -23,12 +23,17 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent } from 'react';
 import {
   requestBrandBrainUrlIngest,
   requestVisualIdentityExtract,
   requestVisualIdentityRecommendations,
 } from '../lib/apiClient';
+import {
+  compressImageFileForAudit,
+  extractImageFilesFromClipboard,
+  type UploadedAuditImage,
+} from '../lib/imageUploadCompress';
 import {
   parseWorkspaceBackupFile,
   type WorkspaceBackupSnapshot,
@@ -52,10 +57,12 @@ import {
   type BrandDocumentIngestResult,
   type BrandKnowledgeDocument,
   type BrandMode,
+  type BrandValuePropositionArchitecture,
   type BrandVisualIdentity,
   type OutputLanguage,
   type PersonalPronoun,
   type ShowcaseProject,
+  type UrlIngestResult,
   type VisualFontStyle,
   type VisualIdentityExtractResult,
   type VisualIdentityRecommendationOption,
@@ -72,6 +79,7 @@ import {
   BrandKnowledgeBaseSection,
   type DocumentIngestApplyMode,
 } from './BrandKnowledgePanels';
+import { BrandVpArchitectSection } from './BrandVpArchitectSection';
 
 interface BrandBrainViewProps {
   brands: BrandBrain[];
@@ -348,6 +356,9 @@ export function BrandBrainView({
   const [knowledgeDocs, setKnowledgeDocs] = useState<BrandKnowledgeDocument[]>(
     () => activeBrand.knowledgeDocs ?? []
   );
+  const [valuePropositionArchitecture, setValuePropositionArchitecture] = useState<
+    BrandValuePropositionArchitecture | undefined
+  >(() => activeBrand.valuePropositionArchitecture);
   const [newProjectName, setNewProjectName] = useState('');
   const [newProjectClient, setNewProjectClient] = useState('');
   const [newProjectAngle, setNewProjectAngle] = useState('');
@@ -375,10 +386,13 @@ export function BrandBrainView({
   const [competitorUrlList, setCompetitorUrlList] = useState<string[]>([]);
   const [competitorDraftUrl, setCompetitorDraftUrl] = useState('');
   const [ingestSocialSnippet, setIngestSocialSnippet] = useState('');
+  const [ingestScreenshots, setIngestScreenshots] = useState<UploadedAuditImage[]>([]);
+  const [isDraggingScreenshot, setIsDraggingScreenshot] = useState(false);
   const [showSocialSnippetBox, setShowSocialSnippetBox] = useState(false);
-  const [ingestTargetMode, setIngestTargetMode] = useState<'new' | 'overwrite'>('new');
+  const [ingestTargetMode, setIngestTargetMode] = useState<'new' | 'overwrite'>('overwrite');
   const [isIngesting, setIsIngesting] = useState(false);
   const [ingestError, setIngestError] = useState<string | null>(null);
+  const [pendingUrlAudit, setPendingUrlAudit] = useState<UrlIngestResult | null>(null);
   const [ingestResultBanner, setIngestResultBanner] = useState<{
     brandId: string;
     brandName: string;
@@ -387,13 +401,17 @@ export function BrandBrainView({
 
   const formSectionRef = useRef<HTMLFormElement | null>(null);
   const knowledgeBaseSectionRef = useRef<HTMLDivElement | null>(null);
+  const vpArchitectSectionRef = useRef<HTMLDivElement | null>(null);
   const socialSnippetRef = useRef<HTMLTextAreaElement | null>(null);
+  const screenshotInputRef = useRef<HTMLInputElement | null>(null);
 
   const detectedSocialPlatform = detectSocialPlatformName(ingestBrandUrl);
   const snippetBoxVisible = showSocialSnippetBox || Boolean(detectedSocialPlatform);
   const canRunIngest =
     !isIngesting &&
-    (ingestBrandUrl.trim().length > 0 || ingestSocialSnippet.trim().length >= 25);
+    (ingestBrandUrl.trim().length > 0 ||
+      ingestSocialSnippet.trim().length >= 25 ||
+      ingestScreenshots.length > 0);
 
   useEffect(() => {
     const personal = getPersonalBrandProfile(activeBrand);
@@ -419,6 +437,7 @@ export function BrandBrainView({
     setShowcaseProjects(activeBrand.showcaseProjects ?? []);
     setCharacterAssets(activeBrand.characterAssets ?? []);
     setKnowledgeDocs(activeBrand.knowledgeDocs ?? []);
+    setValuePropositionArchitecture(activeBrand.valuePropositionArchitecture);
     setNewProjectName('');
     setNewProjectClient('');
     setNewProjectAngle('');
@@ -516,6 +535,7 @@ export function BrandBrainView({
       showcaseProjects: showcaseProjects.length > 0 ? showcaseProjects : undefined,
       characterAssets: characterAssets.length > 0 ? characterAssets : undefined,
       knowledgeDocs: knowledgeDocs.length > 0 ? knowledgeDocs : undefined,
+      valuePropositionArchitecture: valuePropositionArchitecture || undefined,
       updatedAt: new Date().toISOString(),
     };
   }
@@ -950,6 +970,7 @@ export function BrandBrainView({
         ? enrich.suggestedEnhancedUsp.trim().slice(0, 1950)
         : currentDraft.usp;
 
+    const nextVpArch = result.valuePropositionArchitecture ?? currentDraft.valuePropositionArchitecture;
     const updatedBrand: BrandBrain = {
       ...currentDraft,
       usp: nextUsp,
@@ -963,6 +984,7 @@ export function BrandBrainView({
       },
       competitors: mergedCompetitors,
       knowledgeDocs: nextKnowledgeDocs,
+      valuePropositionArchitecture: nextVpArch,
       updatedAt: new Date().toISOString(),
     };
 
@@ -971,9 +993,10 @@ export function BrandBrainView({
     setDoUseText(updatedBrand.toneOfVoice.doUse.join('\n'));
     setCompetitorsText(updatedBrand.competitors.join(', '));
     setKnowledgeDocs(nextKnowledgeDocs);
+    setValuePropositionArchitecture(nextVpArch);
     onSaveBrand(updatedBrand);
     onNotify(
-      `Riset Google Mendalam berhasil diterapkan ke Brand Brain "${updatedBrand.brandName}" & disimpan otomatis ke Cloud.`
+      `Riset Google Mendalam + Arsitektur Value Proposition berhasil diterapkan ke Brand Brain "${updatedBrand.brandName}" & disimpan ke Cloud.`
     );
   }
 
@@ -1209,6 +1232,159 @@ export function BrandBrainView({
     setCompetitorUrlList((prev) => prev.filter((_, idx) => idx !== index));
   }
 
+  async function handleIngestScreenshotFiles(files: File[]) {
+    if (!files.length) return;
+    setIngestError(null);
+    const remaining = Math.max(0, 4 - ingestScreenshots.length);
+    if (remaining === 0) {
+      setIngestError('Maksimal 4 gambar screenshot website. Hapus salah satu untuk mengganti.');
+      return;
+    }
+    try {
+      const processed: UploadedAuditImage[] = [];
+      for (let i = 0; i < Math.min(files.length, remaining); i += 1) {
+        const compressed = await compressImageFileForAudit(files[i], {
+          maxDim: 1280,
+          quality: 0.82,
+          defaultLabel: `Screenshot Website ${ingestScreenshots.length + i + 1}`,
+        });
+        processed.push(compressed);
+      }
+      setIngestScreenshots((prev) => [...prev, ...processed].slice(0, 4));
+    } catch (err) {
+      setIngestError(err instanceof Error ? err.message : 'Gagal memproses gambar screenshot.');
+    }
+  }
+
+  function handleScreenshotPaste(e: ClipboardEvent<HTMLDivElement>) {
+    const pasted = extractImageFilesFromClipboard(e.clipboardData);
+    if (pasted.length > 0) {
+      e.preventDefault();
+      void handleIngestScreenshotFiles(pasted);
+    }
+  }
+
+  function handleScreenshotDrop(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    setIsDraggingScreenshot(false);
+    const dropped = Array.from(e.dataTransfer.files || []).filter((f) =>
+      f.type.startsWith('image/')
+    );
+    if (dropped.length > 0) {
+      void handleIngestScreenshotFiles(dropped);
+    }
+  }
+
+  function applyExtractedUrlAuditToBrandBrain(extracted: UrlIngestResult) {
+    const isBlankNewProfile =
+      activeBrand.brandName === 'Brand Baru' && !activeBrand.productDetails.trim();
+    const shouldOverwrite = ingestTargetMode === 'overwrite' || isBlankNewProfile;
+    const targetBrandId = shouldOverwrite ? activeBrand.id : `brand_${Date.now()}`;
+
+    const safePainPoints = Array.isArray(extracted.targetAudience?.corePainPoints)
+      ? extracted.targetAudience.corePainPoints.filter(Boolean)
+      : [];
+    const safeDoUse = Array.isArray(extracted.toneOfVoice?.doUse)
+      ? extracted.toneOfVoice.doUse.filter(Boolean)
+      : [];
+    const safeAvoidWords = Array.isArray(extracted.toneOfVoice?.avoidWords)
+      ? extracted.toneOfVoice.avoidWords.filter(Boolean)
+      : [];
+    const safeCompetitors = Array.isArray(extracted.competitors)
+      ? extracted.competitors.filter(Boolean)
+      : [];
+    const safeLang: OutputLanguage = extracted.defaultLanguage === 'en' ? 'en' : 'id';
+
+    const guessedHandle = extractHandleFromSocialUrl(ingestBrandUrl);
+    const nextVisualIdentity: BrandVisualIdentity = shouldOverwrite
+      ? {
+          ...getBrandVisualIdentity(activeBrand),
+          watermarkHandle:
+            getBrandVisualIdentity(activeBrand).watermarkHandle || guessedHandle,
+        }
+      : {
+          ...DEFAULT_BRAND_VISUAL_IDENTITY,
+          watermarkHandle: guessedHandle,
+        };
+
+    const nextPersonalProfile =
+      ingestBrandMode === 'personal'
+        ? {
+            ...DEFAULT_PERSONAL_BRAND_PROFILE,
+            roleTitle: (extracted.industryNiche || '').trim().slice(0, 120),
+            pronoun: (safeLang === 'en' ? 'I' : 'aku') as PersonalPronoun,
+          }
+        : undefined;
+
+    const appliedBrand: BrandBrain = {
+      id: targetBrandId,
+      brandName: (extracted.brandName || '').trim() || 'Brand Hasil Ekstraksi',
+      brandMode: ingestBrandMode,
+      personalProfile: nextPersonalProfile,
+      industryNiche: (extracted.industryNiche || '').trim(),
+      productDetails: (extracted.productDetails || '').trim(),
+      usp: (extracted.usp || '').trim(),
+      targetAudience: {
+        demographics: (extracted.targetAudience?.demographics || '').trim(),
+        psychographics: (extracted.targetAudience?.psychographics || '').trim(),
+        corePainPoints: safePainPoints,
+      },
+      toneOfVoice: {
+        style: (extracted.toneOfVoice?.style || '').trim(),
+        doUse: safeDoUse,
+        avoidWords: safeAvoidWords,
+      },
+      competitors: safeCompetitors,
+      defaultLanguage: safeLang,
+      visualIdentity: nextVisualIdentity,
+      showcaseProjects: shouldOverwrite ? activeBrand.showcaseProjects : undefined,
+      characterAssets: shouldOverwrite ? activeBrand.characterAssets : undefined,
+      knowledgeDocs: shouldOverwrite ? activeBrand.knowledgeDocs : undefined,
+      valuePropositionArchitecture: extracted.valuePropositionArchitecture,
+      updatedAt: new Date().toISOString(),
+    };
+
+    setBrandName(appliedBrand.brandName);
+    setBrandMode(ingestBrandMode);
+    if (nextPersonalProfile) {
+      setPersonalRoleTitle(nextPersonalProfile.roleTitle);
+      setPersonalPronoun(nextPersonalProfile.pronoun);
+      setPersonalStoryPillarsText(nextPersonalProfile.storyPillars.join('\n'));
+      setPersonalAffiliatedBusiness(nextPersonalProfile.affiliatedBusiness || '');
+      setPersonalSignatureSignOff(nextPersonalProfile.signatureSignOff || '');
+    }
+    setIndustryNiche(appliedBrand.industryNiche);
+    setProductDetails(appliedBrand.productDetails);
+    setUsp(appliedBrand.usp);
+    setDemographics(appliedBrand.targetAudience.demographics);
+    setPsychographics(appliedBrand.targetAudience.psychographics);
+    setPainPointsText(appliedBrand.targetAudience.corePainPoints.join('\n'));
+    setToneStyle(appliedBrand.toneOfVoice.style);
+    setDoUseText(appliedBrand.toneOfVoice.doUse.join('\n'));
+    setAvoidWordsText(appliedBrand.toneOfVoice.avoidWords.join(', '));
+    setCompetitorsText(appliedBrand.competitors.join(', '));
+    setDefaultLanguage(appliedBrand.defaultLanguage);
+    setVisualIdentity(nextVisualIdentity);
+    setValuePropositionArchitecture(appliedBrand.valuePropositionArchitecture);
+
+    if (shouldOverwrite) {
+      onSaveBrand(appliedBrand);
+    } else {
+      onCreateBrand(appliedBrand);
+    }
+
+    setIngestResultBanner({
+      brandId: appliedBrand.id,
+      brandName: appliedBrand.brandName,
+      notes:
+        extracted.extractionNotes ||
+        'Profil merek & Arsitektur Value Proposition berhasil diterapkan ke Brand Brain aktif.',
+    });
+    onNotify(
+      `Hasil Audit Visual & Arsitektur VP untuk "${appliedBrand.brandName}" berhasil diterapkan ke Brand Brain aktif.`
+    );
+  }
+
   async function handleUrlIngest() {
     if (!canRunIngest) return;
     setIsIngesting(true);
@@ -1216,7 +1392,6 @@ export function BrandBrainView({
     setIngestResultBanner(null);
 
     try {
-      // Include any pending typed URL in the competitor input even if the user didn't click "+ Tambah" first
       const pendingCompetitors = splitUrlCandidates(competitorDraftUrl);
       const mergedCompetitors = Array.from(
         new Set([...competitorUrlList, ...pendingCompetitors])
@@ -1230,120 +1405,26 @@ export function BrandBrainView({
         brandUrl: ingestBrandUrl.trim() || undefined,
         competitorUrls: mergedCompetitors,
         socialSnippet: ingestSocialSnippet.trim() || undefined,
+        screenshotImages:
+          ingestScreenshots.length > 0
+            ? ingestScreenshots.map((img) => ({ dataUrl: img.dataUrl, label: img.label }))
+            : undefined,
         brandMode: ingestBrandMode,
         language: defaultLanguage,
       });
       const extracted = res.data;
+      setPendingUrlAudit(extracted);
 
-      const isBlankNewProfile =
-        activeBrand.brandName === 'Brand Baru' && !activeBrand.productDetails.trim();
-      const shouldOverwrite = ingestTargetMode === 'overwrite' || isBlankNewProfile;
-      const targetBrandId = shouldOverwrite ? activeBrand.id : `brand_${Date.now()}`;
-
-      const safePainPoints = Array.isArray(extracted.targetAudience?.corePainPoints)
-        ? extracted.targetAudience.corePainPoints.filter(Boolean)
-        : [];
-      const safeDoUse = Array.isArray(extracted.toneOfVoice?.doUse)
-        ? extracted.toneOfVoice.doUse.filter(Boolean)
-        : [];
-      const safeAvoidWords = Array.isArray(extracted.toneOfVoice?.avoidWords)
-        ? extracted.toneOfVoice.avoidWords.filter(Boolean)
-        : [];
-      const safeCompetitors = Array.isArray(extracted.competitors)
-        ? extracted.competitors.filter(Boolean)
-        : [];
-      const safeLang: OutputLanguage = extracted.defaultLanguage === 'en' ? 'en' : 'id';
-
-      const guessedHandle = extractHandleFromSocialUrl(ingestBrandUrl);
-      const nextVisualIdentity: BrandVisualIdentity = shouldOverwrite
-        ? {
-            ...getBrandVisualIdentity(activeBrand),
-            watermarkHandle:
-              getBrandVisualIdentity(activeBrand).watermarkHandle || guessedHandle,
-          }
-        : {
-            ...DEFAULT_BRAND_VISUAL_IDENTITY,
-            watermarkHandle: guessedHandle,
-          };
-
-      const nextPersonalProfile =
-        ingestBrandMode === 'personal'
-          ? {
-              ...DEFAULT_PERSONAL_BRAND_PROFILE,
-              roleTitle: (extracted.industryNiche || '').trim().slice(0, 120),
-              pronoun: (safeLang === 'en' ? 'I' : 'aku') as PersonalPronoun,
-            }
-          : undefined;
-
-      const appliedBrand: BrandBrain = {
-        id: targetBrandId,
-        brandName: (extracted.brandName || '').trim() || 'Brand Hasil Ekstraksi',
-        brandMode: ingestBrandMode,
-        personalProfile: nextPersonalProfile,
-        industryNiche: (extracted.industryNiche || '').trim(),
-        productDetails: (extracted.productDetails || '').trim(),
-        usp: (extracted.usp || '').trim(),
-        targetAudience: {
-          demographics: (extracted.targetAudience?.demographics || '').trim(),
-          psychographics: (extracted.targetAudience?.psychographics || '').trim(),
-          corePainPoints: safePainPoints,
-        },
-        toneOfVoice: {
-          style: (extracted.toneOfVoice?.style || '').trim(),
-          doUse: safeDoUse,
-          avoidWords: safeAvoidWords,
-        },
-        competitors: safeCompetitors,
-        defaultLanguage: safeLang,
-        visualIdentity: nextVisualIdentity,
-        showcaseProjects: shouldOverwrite ? activeBrand.showcaseProjects : undefined,
-        characterAssets: shouldOverwrite ? activeBrand.characterAssets : undefined,
-        knowledgeDocs: shouldOverwrite ? activeBrand.knowledgeDocs : undefined,
-        updatedAt: new Date().toISOString(),
-      };
-
-      // Update local form immediately AND persist directly into Brand Brain list so sections 01-04 + top brand selector stay synced
-      setBrandName(appliedBrand.brandName);
-      setBrandMode(ingestBrandMode);
-      if (nextPersonalProfile) {
-        setPersonalRoleTitle(nextPersonalProfile.roleTitle);
-        setPersonalPronoun(nextPersonalProfile.pronoun);
-        setPersonalStoryPillarsText(nextPersonalProfile.storyPillars.join('\n'));
-        setPersonalAffiliatedBusiness(nextPersonalProfile.affiliatedBusiness || '');
-        setPersonalSignatureSignOff(nextPersonalProfile.signatureSignOff || '');
-      }
-      setIndustryNiche(appliedBrand.industryNiche);
-      setProductDetails(appliedBrand.productDetails);
-      setUsp(appliedBrand.usp);
-      setDemographics(appliedBrand.targetAudience.demographics);
-      setPsychographics(appliedBrand.targetAudience.psychographics);
-      setPainPointsText(appliedBrand.targetAudience.corePainPoints.join('\n'));
-      setToneStyle(appliedBrand.toneOfVoice.style);
-      setDoUseText(appliedBrand.toneOfVoice.doUse.join('\n'));
-      setAvoidWordsText(appliedBrand.toneOfVoice.avoidWords.join(', '));
-      setCompetitorsText(appliedBrand.competitors.join(', '));
-      setDefaultLanguage(appliedBrand.defaultLanguage);
-      setVisualIdentity(nextVisualIdentity);
-
-      if (shouldOverwrite) {
-        onSaveBrand(appliedBrand);
+      if (extracted.visualAudit) {
+        onNotify(
+          `Audit Visual & Value Proposition selesai (Skor ${extracted.visualAudit.readinessScore}/100). Tinjau hasil lalu klik "Terapkan ke Brand Brain Aktif".`
+        );
       } else {
-        onCreateBrand(appliedBrand);
+        applyExtractedUrlAuditToBrandBrain(extracted);
       }
-
-      setIngestResultBanner({
-        brandId: appliedBrand.id,
-        brandName: appliedBrand.brandName,
-        notes:
-          extracted.extractionNotes ||
-          'Profil merek berhasil diekstrak dan langsung diterapkan ke bagian 01–03 di bawah.',
-      });
-      onNotify(
-        `Profil "${appliedBrand.brandName}" otomatis diterapkan ke form 01–03 dan aktif untuk seluruh agen AI.`
-      );
     } catch (err) {
       setIngestError(
-        err instanceof Error ? err.message : 'Gagal mengekstrak informasi merek.'
+        err instanceof Error ? err.message : 'Gagal menjalankan audit URL & screenshot merek.'
       );
     } finally {
       setIsIngesting(false);
@@ -2083,6 +2164,90 @@ export function BrandBrainView({
             </div>
           )}
 
+          {/* Multimodal Website Screenshot Uploader (Alur 1: 1-4 Screenshot) */}
+          <div
+            onPaste={handleScreenshotPaste}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDraggingScreenshot(true);
+            }}
+            onDragLeave={() => setIsDraggingScreenshot(false)}
+            onDrop={handleScreenshotDrop}
+            className={`rounded-xl border p-3.5 space-y-2.5 transition-colors ${
+              isDraggingScreenshot
+                ? 'border-indigo-500 bg-indigo-50/70'
+                : 'border-[#DDD4C7] bg-[#FAF6F0]/55'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-bold text-[#162A47]">
+                  Screenshot Tampilan Website / Landing Page (Opsional, 1–4 gambar — Audit Visual 3 Detik Pertama)
+                </div>
+                <p className="text-[11px] text-[#64748B]">
+                  Unggah, tarik-lepas, atau tekan <strong>Ctrl+V / Cmd+V</strong> di area ini (Hero Desktop, Hero Mobile, Harga/Produk, atau Landing Page) agar AI membaca URL + visual halaman secara bersamaan.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  ref={screenshotInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files || []);
+                    e.target.value = '';
+                    void handleIngestScreenshotFiles(files);
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={isIngesting || ingestScreenshots.length >= 4}
+                  onClick={() => screenshotInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#EAF4F0] border border-[#DDD4C7] rounded-lg disabled:opacity-50"
+                >
+                  <Upload className="w-3.5 h-3.5 text-[#1A7A62]" />
+                  <span>Unggah Screenshot ({ingestScreenshots.length}/4)</span>
+                </button>
+              </div>
+            </div>
+
+            {ingestScreenshots.length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
+                {ingestScreenshots.map((img, idx) => (
+                  <div
+                    key={img.id}
+                    className="relative group rounded-lg border border-[#DDD4C7] bg-white overflow-hidden"
+                  >
+                    <img
+                      src={img.dataUrl}
+                      alt={img.label}
+                      className="h-24 w-full object-cover object-top"
+                    />
+                    <div className="px-2 py-1 flex items-center justify-between gap-1 text-[10px] text-[#475569] bg-white border-t border-[#EFE9DF]">
+                      <span className="truncate font-medium">
+                        {idx + 1}. {img.label}
+                      </span>
+                      <span className="shrink-0 font-mono text-[#94A3B8]">{img.sizeKb}KB</span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isIngesting}
+                      onClick={() =>
+                        setIngestScreenshots((prev) => prev.filter((item) => item.id !== img.id))
+                      }
+                      aria-label="Hapus screenshot"
+                      className="absolute top-1 right-1 p-1 rounded-full bg-slate-900/75 text-white hover:bg-rose-600 transition-colors"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs text-[#475569]">
             <div className="flex flex-wrap items-center gap-4">
               <span className="font-semibold text-[#162A47]">Target simpan hasil ekstraksi:</span>
@@ -2110,6 +2275,142 @@ export function BrandBrainView({
               </label>
             </div>
           </div>
+
+          {/* Visual Audit Report Preview + 1-Click Apply to Active Brand Brain */}
+          {pendingUrlAudit?.visualAudit && (
+            <div className="rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50/50 via-white to-emerald-50/30 p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-indigo-100 pb-3.5">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-md bg-indigo-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+                      Audit Visual &amp; Value Proposition · {pendingUrlAudit.brandName}
+                    </span>
+                    <span className="rounded-md bg-white border border-indigo-200 px-2 py-0.5 text-xs font-bold text-indigo-800">
+                      Skor Kesiapan VP: {pendingUrlAudit.visualAudit.readinessScore}/100
+                    </span>
+                    {pendingUrlAudit.visualAudit.analyzedScreenshotsCount > 0 && (
+                      <span className="text-[11px] font-medium text-emerald-700">
+                        ({pendingUrlAudit.visualAudit.analyzedScreenshotsCount} screenshot dianalisis)
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1.5 text-xs text-slate-700 leading-relaxed">
+                    <strong>Audit 3 Detik Pertama:</strong>{' '}
+                    {pendingUrlAudit.visualAudit.first3SecondsVisualAudit}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      applyExtractedUrlAuditToBrandBrain(pendingUrlAudit);
+                      setTimeout(
+                        () =>
+                          vpArchitectSectionRef.current?.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'start',
+                          }),
+                        120
+                      );
+                    }}
+                    className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-bold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg shadow-sm"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[#FEF08A]" />
+                    <span>Terapkan ke Brand Brain Aktif</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingUrlAudit(null)}
+                    className="h-9 px-2.5 text-xs font-medium text-slate-500 hover:text-slate-800"
+                  >
+                    Tutup
+                  </button>
+                </div>
+              </div>
+
+              {/* 5 Pillars Score Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-5 gap-2.5">
+                {pendingUrlAudit.visualAudit.pillarScores.map((pillar, idx) => (
+                  <div
+                    key={`${pillar.pillar}-${idx}`}
+                    className="rounded-xl border border-slate-200 bg-white p-3 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-bold uppercase text-slate-500">
+                        Pilar {idx + 1}
+                      </span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                          pillar.score >= 75
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : pillar.score >= 50
+                              ? 'bg-amber-50 text-amber-700'
+                              : 'bg-rose-50 text-rose-700'
+                        }`}
+                      >
+                        {pillar.score}/100
+                      </span>
+                    </div>
+                    <div className="text-xs font-bold text-[#162A47] leading-snug">
+                      {pillar.pillar}
+                    </div>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">{pillar.verdict}</p>
+                    <p className="text-[11px] font-medium text-indigo-700 leading-relaxed">
+                      Saran: {pillar.fixAction}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              {/* Cliché Copy Detector */}
+              {pendingUrlAudit.visualAudit.clicheAndUnmeasuredCopyFindings.length > 0 && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-xs">
+                  <p className="font-bold text-amber-900">
+                    Deteksi Kalimat Klise / Klaim Tidak Terukur
+                  </p>
+                  <ul className="mt-1 space-y-1 text-[11px] text-amber-950 list-disc pl-4">
+                    {pendingUrlAudit.visualAudit.clicheAndUnmeasuredCopyFindings.map((item, i) => (
+                      <li key={i}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Before -> After Revision Table */}
+              {pendingUrlAudit.visualAudit.beforeAfterRevisions.length > 0 && (
+                <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-[#162A47]">
+                        <th className="py-2 px-3 font-bold">Area</th>
+                        <th className="py-2 px-3 font-bold text-rose-700">Sebelum (Lemah/Klise)</th>
+                        <th className="py-2 px-3 font-bold text-emerald-700">Sesudah (VP Tajam)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {pendingUrlAudit.visualAudit.beforeAfterRevisions.map((rev, idx) => (
+                        <tr key={idx} className="align-top">
+                          <td className="py-2 px-3 font-semibold text-[#162A47] whitespace-nowrap">
+                            {rev.area}
+                          </td>
+                          <td className="py-2 px-3 text-rose-800/90">{rev.beforeText}</td>
+                          <td className="py-2 px-3 text-emerald-900 font-medium">
+                            {rev.afterText}
+                            {rev.whyBetter && (
+                              <div className="mt-0.5 text-[10px] font-normal text-slate-500">
+                                Alasan: {rev.whyBetter}
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
 
           {ingestResultBanner && ingestResultBanner.brandId === activeBrand.id && (() => {
             const isLimitedWarning =
@@ -2204,6 +2505,14 @@ export function BrandBrainView({
             }
           />
         )}
+
+        {/* Value Proposition Architect & 4 Titik Temu Pembeli (Visible to all roles) */}
+        <div ref={vpArchitectSectionRef} className="p-6 bg-white border-b border-[#E6DFD5]">
+          <BrandVpArchitectSection
+            architecture={valuePropositionArchitecture}
+            onNotify={onNotify}
+          />
+        </div>
 
         {showJsonPreview && (
           <div className="p-6 bg-[#F7F3EC] border-b border-[#E6DFD5]">

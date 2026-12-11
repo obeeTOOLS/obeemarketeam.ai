@@ -33,6 +33,7 @@ import {
   type BrandDocumentIngestResult,
   type BrandKnowledgeDocCategory,
   type BrandMode,
+  type BrandValuePropositionArchitecture,
   type CampaignAnalysisOutput,
   type CampaignChannelMix,
   type CampaignMetricsInput,
@@ -72,6 +73,8 @@ import {
   type PhotoToVideoConcept,
   type PhotoToVideoPromptOutput,
   type PhotoToVideoStyle,
+  type PosterVisualAuditResult,
+  type PosterVisualAuditSegment,
   type ReelsLeadCopyOutput,
   type RepurposeTargetChannel,
   type RepurposedAssetItem,
@@ -81,6 +84,7 @@ import {
   type SeoOutputFormat,
   type SeoSourceQueueDraft,
   type UrlIngestResult,
+  type UrlVisualAuditReport,
   type VisualFontStyle,
   type VisualIdentityExtractResult,
   type VisualIdentityRecommendationsResult,
@@ -90,6 +94,8 @@ import {
   type VoiceoverMode,
   type VoiceoverStylePreset,
   type VoiceoverVoiceName,
+  type VpTestVerdict,
+  type VpThreeTestsResult,
   type YoutubeToContentFormat,
   type YoutubeToContentOutput,
   type YoutubeToContentPerspective,
@@ -123,6 +129,7 @@ import {
   organicRehookSchema,
   photoPromptDirectorSchema,
   photoToVideoPromptSchema,
+  posterVisualAuditSchema,
   reelsLeadCopySchema,
   seoManualOptimizeSchema,
   visualIdentityExtractSchema,
@@ -1531,6 +1538,9 @@ export async function runSeoWriter(params: {
     ...result,
     outputFormat: format,
     evidencePack,
+    vpThreeTestsCheck: result.vpThreeTestsCheck
+      ? normalizeVpThreeTests(result.vpThreeTestsCheck)
+      : undefined,
   };
 }
 
@@ -1641,6 +1651,9 @@ export async function runManualArticleSeoOptimizer(params: {
     outline: Array.isArray(raw.outline) ? raw.outline : [],
     fullArticleMarkdown: (raw.fullArticleMarkdown || safeDraft).trim(),
     manualAudit,
+    vpThreeTestsCheck: raw.vpThreeTestsCheck
+      ? normalizeVpThreeTests(raw.vpThreeTestsCheck)
+      : undefined,
   };
 }
 
@@ -1866,15 +1879,179 @@ function looksLikeLoginWallOrThin(text: string): boolean {
   return wallSignals.some((sig) => lower.includes(sig)) && trimmed.length < 450;
 }
 
+function parseInlineImageDataUrl(
+  dataUrl: string
+): { mimeType: string; data: string } | null {
+  const match = /^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=\s]+)$/i.exec(
+    (dataUrl || '').trim()
+  );
+  if (!match) return null;
+  const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+  const data = match[2].replace(/\s+/g, '');
+  if (!data) return null;
+  return { mimeType, data };
+}
+
+function clampScore(raw: unknown, fallback = 60): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(0, Math.min(100, Math.round(num)));
+}
+
+function normalizeVpVerdict(raw?: string): VpTestVerdict {
+  const upper = (raw ?? '').trim().toUpperCase();
+  if (upper.includes('BELUM')) return 'BELUM LOLOS';
+  if (upper.includes('SETENGAH') || upper.includes('SEBAGIAN') || upper.includes('PARSIAL')) {
+    return 'SETENGAH LOLOS';
+  }
+  if (upper.includes('LOLOS')) return 'LOLOS';
+  return 'SETENGAH LOLOS';
+}
+
+function normalizeVpThreeTests(raw?: Partial<VpThreeTestsResult>): VpThreeTestsResult {
+  return {
+    soWhat: {
+      verdict: normalizeVpVerdict(raw?.soWhat?.verdict),
+      reason: (raw?.soWhat?.reason ?? '').trim().slice(0, 320),
+    },
+    canBeDisputed: {
+      verdict: normalizeVpVerdict(raw?.canBeDisputed?.verdict),
+      reason: (raw?.canBeDisputed?.reason ?? '').trim().slice(0, 320),
+    },
+    canCompetitorCopy: {
+      verdict: normalizeVpVerdict(raw?.canCompetitorCopy?.verdict),
+      reason: (raw?.canCompetitorCopy?.reason ?? '').trim().slice(0, 320),
+    },
+  };
+}
+
+function normalizeVpArchitecture(
+  raw: Partial<BrandValuePropositionArchitecture> | undefined,
+  sourceMode: BrandValuePropositionArchitecture['sourceMode']
+): BrandValuePropositionArchitecture | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const segments = Array.isArray(raw.segmentPropositions)
+    ? raw.segmentPropositions
+        .slice(0, 3)
+        .map((seg) => ({
+          segmentName: (seg?.segmentName ?? '').trim().slice(0, 120),
+          targetBuyer: (seg?.targetBuyer ?? '').trim().slice(0, 220),
+          jobsToBeDone: (seg?.jobsToBeDone ?? '').trim().slice(0, 260),
+          biggestDoubt: (seg?.biggestDoubt ?? '').trim().slice(0, 260),
+          vpFormulaSentence: (seg?.vpFormulaSentence ?? '').trim().slice(0, 360),
+          measurableProofPoints: cleanStringList(seg?.measurableProofPoints, 4, 200),
+        }))
+        .filter((s) => s.segmentName || s.vpFormulaSentence)
+    : [];
+
+  return {
+    updatedAt: new Date().toISOString(),
+    sourceMode,
+    readinessScore:
+      raw.readinessScore !== undefined ? clampScore(raw.readinessScore, 72) : undefined,
+    segmentPropositions: segments,
+    rationalValue: {
+      hasPricingData: Boolean(raw.rationalValue?.hasPricingData),
+      costPerUseSummary: (raw.rationalValue?.costPerUseSummary ?? '').trim().slice(0, 480),
+      comparisonVsCheap: (raw.rationalValue?.comparisonVsCheap ?? '').trim().slice(0, 320),
+      comparisonVsExpensive: (raw.rationalValue?.comparisonVsExpensive ?? '').trim().slice(0, 320),
+      kotlerFourCosts: {
+        money: (raw.rationalValue?.kotlerFourCosts?.money ?? '').trim().slice(0, 240),
+        time: (raw.rationalValue?.kotlerFourCosts?.time ?? '').trim().slice(0, 240),
+        energy: (raw.rationalValue?.kotlerFourCosts?.energy ?? '').trim().slice(0, 240),
+        risk: (raw.rationalValue?.kotlerFourCosts?.risk ?? '').trim().slice(0, 240),
+      },
+    },
+    emotionalAndCompliance: {
+      emotionalPromise: (raw.emotionalAndCompliance?.emotionalPromise ?? '').trim().slice(0, 320),
+      physicalProofBindings: cleanStringList(
+        raw.emotionalAndCompliance?.physicalProofBindings,
+        5,
+        220
+      ),
+      ethicsAndComplianceGuardrails: cleanStringList(
+        raw.emotionalAndCompliance?.ethicsAndComplianceGuardrails,
+        5,
+        220
+      ),
+      itemsToVerifyByClient: cleanStringList(
+        raw.emotionalAndCompliance?.itemsToVerifyByClient,
+        8,
+        220
+      ),
+    },
+    threeTestsCheck: normalizeVpThreeTests(raw.threeTestsCheck),
+    fourTouchpoints: {
+      bioIgTiktok: (raw.fourTouchpoints?.bioIgTiktok ?? '').trim().slice(0, 420),
+      marketplaceProductTitle: (raw.fourTouchpoints?.marketplaceProductTitle ?? '')
+        .trim()
+        .slice(0, 260),
+      photoSlide1To3AndPackaging: (raw.fourTouchpoints?.photoSlide1To3AndPackaging ?? '')
+        .trim()
+        .slice(0, 520),
+      whatsappAdminGreetingScript: (raw.fourTouchpoints?.whatsappAdminGreetingScript ?? '')
+        .trim()
+        .slice(0, 620),
+    },
+  };
+}
+
+function normalizeUrlVisualAudit(
+  raw: Partial<UrlVisualAuditReport> | undefined,
+  analyzedScreenshotsCount: number
+): UrlVisualAuditReport | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  return {
+    readinessScore: clampScore(raw.readinessScore, 60),
+    analyzedScreenshotsCount,
+    first3SecondsVisualAudit: (raw.first3SecondsVisualAudit ?? '').trim().slice(0, 420),
+    clicheAndUnmeasuredCopyFindings: cleanStringList(
+      raw.clicheAndUnmeasuredCopyFindings,
+      6,
+      220
+    ),
+    pillarScores: Array.isArray(raw.pillarScores)
+      ? raw.pillarScores.slice(0, 5).map((p) => ({
+          pillar: (p?.pillar ?? '').trim().slice(0, 120),
+          score: clampScore(p?.score, 60),
+          verdict: (p?.verdict ?? '').trim().slice(0, 320),
+          fixAction: (p?.fixAction ?? '').trim().slice(0, 320),
+        }))
+      : [],
+    beforeAfterRevisions: Array.isArray(raw.beforeAfterRevisions)
+      ? raw.beforeAfterRevisions.slice(0, 6).map((item) => ({
+          area: (item?.area ?? '').trim().slice(0, 110),
+          beforeText: (item?.beforeText ?? '').trim().slice(0, 260),
+          afterText: (item?.afterText ?? '').trim().slice(0, 300),
+          whyBetter: (item?.whyBetter ?? '').trim().slice(0, 240),
+        }))
+      : [],
+  };
+}
+
 export async function runBrandBrainUrlIngest(params: {
   brandUrl?: string;
   competitorUrls: string[];
   socialSnippet?: string;
+  screenshotImages?: Array<{ dataUrl: string; label?: string }>;
   brandMode?: BrandMode;
   language: OutputLanguage;
 }): Promise<UrlIngestResult> {
   const brandUrl = params.brandUrl?.trim() || '';
   const socialSnippet = params.socialSnippet?.trim() || '';
+  const screenshotParts = (params.screenshotImages ?? [])
+    .slice(0, 4)
+    .map((img, idx) => {
+      const parsed = parseInlineImageDataUrl(img.dataUrl);
+      if (!parsed) return null;
+      return {
+        label: img.label?.trim() || `Screenshot ${idx + 1}`,
+        inlineData: parsed,
+      };
+    })
+    .filter((item): item is { label: string; inlineData: { mimeType: string; data: string } } =>
+      Boolean(item)
+    );
   const isPersonalIngest = params.brandMode === 'personal';
   const isCommunityIngest = params.brandMode === 'community';
   const socialMatch = brandUrl ? detectSocialProfile(brandUrl) : null;
@@ -1889,6 +2066,9 @@ export async function runBrandBrainUrlIngest(params: {
   let webExtract = '';
   let socialSearchExtract = '';
   const extractionModes: string[] = [];
+  if (screenshotParts.length > 0) {
+    extractionModes.push(`multimodal_screenshots(${screenshotParts.length})`);
+  }
 
   const hasUserSocialGroundTruth = socialSnippet.length >= 20;
   const nonSocialUrlsToFetch = [
@@ -1943,7 +2123,7 @@ export async function runBrandBrainUrlIngest(params: {
     return searchLines.join('\n\n');
   };
 
-  // Run urlContext and initial googleSearch in parallel whenever both are needed
+  // Run urlContext and initial googleSearch sequentially with tight budgets
   const urlContextTask =
     nonSocialUrlsToFetch.length > 0
       ? (() => {
@@ -1987,6 +2167,7 @@ export async function runBrandBrainUrlIngest(params: {
     brandUrl &&
     !socialMatch &&
     !hasUserSocialGroundTruth &&
+    screenshotParts.length === 0 &&
     looksLikeLoginWallOrThin(webExtract) &&
     !shouldRunInitialSocialSearch
   ) {
@@ -2003,6 +2184,7 @@ export async function runBrandBrainUrlIngest(params: {
   const hasLimitedSocialData =
     Boolean(socialMatch) &&
     !hasUserSocialGroundTruth &&
+    screenshotParts.length === 0 &&
     (!combinedExtract ||
       combinedExtract.includes('DATA_PUBLIK_TERBATAS') ||
       looksLikeLoginWallOrThin(combinedExtract));
@@ -2011,32 +2193,50 @@ export async function runBrandBrainUrlIngest(params: {
     extractionModes.push('bio_caption_ground_truth');
   }
 
-  // Step 2: Synthesize into strict BrandBrain JSON with LOW thinking for crisp, fast response well inside serverless limits
+  // Step 2: Multimodal Synthesis + Value Proposition & Visual Audit Architect
   const systemInstruction = [
     isPersonalIngest
-      ? 'You are a Senior Personal Brand Strategist extracting a structured Personal Brand Brain (Founder / Creator Knowledge Base) from public profile intelligence and/or real Bio & Caption samples provided by the account owner.'
+      ? 'You are a Principal Personal Brand & Value Proposition Architect auditing public profiles, screenshots, and bio samples to craft a sharp Personal Brand Brain.'
       : isCommunityIngest
-        ? 'You are a Senior Community & Ecosystem Brand Strategist extracting a structured Community / Organization Brand Brain from public profile intelligence and/or real Bio & Caption samples provided by the organization.'
-        : 'You are a Senior Brand Strategist extracting a structured Brand Brain Knowledge Base from website intelligence, public social media research, multi-competitor benchmarks, and/or real Bio & Caption samples provided by the brand owner.',
-    `Write all natural-language values in ${languageLabel(params.language)}.`,
+        ? 'You are a Principal Community & Ecosystem Brand Strategist auditing website/social pages and screenshots to craft an authentic Community Brand Brain.'
+        : 'You are a Principal Brand Strategist, Conversion UX Auditor & Value Proposition Architect (Jalan Pintas Ke-4 + 4 Biaya Kotler + 3 Alat Uji VP).',
+    `Write all natural-language values strictly in ${languageLabel(params.language)}.`,
     isPersonalIngest
       ? 'PERSONAL BRAND MODE RULES: Frame "productDetails" as the person\'s core expertise, body of work, projects, and value they share; frame "usp" as their distinct founder/creator perspective & credibility; frame "toneOfVoice.style" in warm first-person storytelling ("aku/saya") avoiding corporate promo clichés; include pushy sales phrases in "toneOfVoice.avoidWords".'
       : isCommunityIngest
         ? 'COMMUNITY / ORGANIZATION MODE RULES: Frame "productDetails" as the community\'s core programs, events, initiatives, and collaborative activities; frame "usp" as the shared mission, ecosystem synergy, and collective impact; frame "toneOfVoice.style" as warm, inclusive, collaborative ("Kami/Kita/Sobat") without hard-selling; include pushy retail promo phrases in "toneOfVoice.avoidWords".'
         : '',
-    'When USER-PROVIDED BIO / SAMPLE CAPTIONS / PRODUCT INFO are present, treat them as 100% absolute ground truth for exact industryNiche, productDetails, USP, Tone of Voice, and customer pain points. Anchor ALL competitor differentiation strictly to that real product category.',
-    'STRICT ANTI-HALLUCINATION RULE: If the brand URL is an Instagram/TikTok/Facebook profile AND verified public product data was NOT found AND the user did not provide Bio/Product Info, DO NOT pretend you know their exact product with false confidence! Start "extractionNotes" with "[DATA MEDIA SOSIAL TERBATAS — LENGKAPI BIO/INFO PRODUK]" and explicitly inform the user that Instagram/social login walls blocked reading the bio, so they should paste 1-2 sentences of Bio/product info and re-extract.',
-    'When MULTIPLE COMPETITORS are provided: (1) include EVERY provided competitor (clean brand name or @handle) in the "competitors" array, (2) craft a sharp, genuinely differentiated "usp" and "toneOfVoice" that explicitly separates this brand from those competitors so it does not sound generic or identical to them, and (3) briefly summarize the key competitive differentiation angle in "extractionNotes".',
-    'Be concrete and specific—avoid generic filler. Set defaultLanguage strictly to "id" or "en".',
+    '=== VALUE PROPOSITION & VISUAL AUDIT MANDATE ===',
+    screenshotParts.length > 0
+      ? '1. MULTIMODAL 3-SECOND VISUAL AUDIT: Inspect EVERY attached website/landing-page screenshot closely! Evaluate above-the-fold visual hierarchy, hero headline hook, product photography, visible trust badges (BPOM/Halal/PIRT/warranty/ratings), pricing clarity, and CTA button visibility in the first 3 seconds (`visualAudit.first3SecondsVisualAudit`).'
+      : '1. COPY & OFFERING AUDIT: Audit the extracted website/profile copy, headline hook, product offering, trust badges, and CTA clarity. Note honestly in `visualAudit.first3SecondsVisualAudit` that no website screenshot was uploaded yet (so visual layout audit is based on page copy/structure).',
+    '2. CLICHÉ & UNMEASURED COPY DETECTOR: Explicitly call out abstract brochure clichés (e.g., "terbaik, berkualitas tinggi, pilihan tepat, solusi terpercaya") and unmeasured claims in `visualAudit.clicheAndUnmeasuredCopyFindings`.',
+    '3. SCORE 5 EXACT PILLARS (0–100 each) in `visualAudit.pillarScores` (`pillar`, `score`, `verdict`, `fixAction`):',
+    '   (1) Ketajaman Pembeda vs Kompetitor (Jalan Pintas Ke-4)',
+    '   (2) Fokus Segmen (1 Segmen = 1 VP)',
+    '   (3) Rational Value & Angka Terukur',
+    '   (4) Emotional Value + Bukti Fisik',
+    '   (5) Kejelasan Visual, Batas Etika Klaim & CTA',
+    '4. BEFORE -> AFTER REVISIONS: Provide 3–5 concrete Before -> After copy/visual headline upgrades in `visualAudit.beforeAfterRevisions` (`area`, `beforeText`, `afterText`, `whyBetter`).',
+    '5. FULL VALUE PROPOSITION ARCHITECTURE (`valuePropositionArchitecture`):',
+    '   - Separate 2–3 distinct buyer segments (`1 Segmen = 1 Kalimat VP`, e.g., Pemula/Ragu Risiko, Pembeli Rutin/Hemat, Pemberi Kado/B2B/Grosir) with `segmentName`, `targetBuyer`, `jobsToBeDone`, `biggestDoubt`, `vpFormulaSentence`, and 3–4 `measurableProofPoints`.',
+    '   - Rational Value Calculator (`rationalValue`): Set `hasPricingData`, compute explicit `costPerUseSummary` (per serving / per day / per use) + `comparisonVsCheap` + `comparisonVsExpensive` + `kotlerFourCosts` (`money`, `time`, `energy`, `risk`). If price/volume is missing, explain the formula structure and tag missing input with `[Wajib Diverifikasi Klien]` — NEVER invent fake prices or fake BPOM numbers!',
+    '   - Emotional Value + Physical Proof Bindings + Ethics/Compliance Guardrails (`emotionalAndCompliance`: `emotionalPromise`, `physicalProofBindings`, `ethicsAndComplianceGuardrails`, `itemsToVerifyByClient` prefixed with `[Wajib Diverifikasi Klien]`). For F&B/health/herbal/skincare: forbid medical-cure claims like "menyembuhkan penyakit", recommend safe functional wording.',
+    '   - Auto-check 3 Alat Uji VP (`threeTestsCheck`: `soWhat`, `canBeDisputed`, `canCompetitorCopy`) with strict `verdict` values: `"LOLOS" | "SETENGAH LOLOS" | "BELUM LOLOS"`.',
+    '   - 4 Titik Temu Pembeli ready-to-copy (`fourTouchpoints`): (1) `bioIgTiktok`, (2) `marketplaceProductTitle`, (3) `photoSlide1To3AndPackaging`, (4) `whatsappAdminGreetingScript`.',
+    'STRICT ANTI-HALLUCINATION RULE: Never invent fake BPOM/Halal numbers, fake ratings, or fake prices. Tag missing proof with `[Wajib Diverifikasi Klien]`. Set defaultLanguage strictly to "id" or "en".',
   ]
     .filter(Boolean)
     .join('\n');
 
-  const userPrompt = [
+  const textPrompt = [
     brandUrl ? `PRIMARY BRAND URL: ${brandUrl}` : '',
     socialMatch
       ? `DETECTED SOCIAL PLATFORM: ${socialMatch.platform} (Handle: ${socialMatch.handle || 'unknown'})`
       : '',
+    screenshotParts.length > 0
+      ? `ATTACHED WEBSITE / LANDING PAGE SCREENSHOTS (${screenshotParts.length}): ${screenshotParts.map((p) => p.label).join(', ')}`
+      : 'ATTACHED SCREENSHOTS: None (text/URL audit only)',
     competitorEntries.length > 0
       ? `COMPETITOR LINKS PROVIDED (${competitorEntries.length}):\n${competitorEntries
           .map((c, idx) =>
@@ -2052,32 +2252,51 @@ export async function runBrandBrainUrlIngest(params: {
       : '',
     combinedExtract
       ? `EXTRACTED PUBLIC WEB / SOCIAL & COMPETITOR INTELLIGENCE:\n${combinedExtract}`
-      : brandUrl && !hasUserSocialGroundTruth
-        ? 'Public page/profile data was limited; avoid fabricating unverified product details and instruct the user in extractionNotes to paste Bio/product info.'
+      : brandUrl && !hasUserSocialGroundTruth && screenshotParts.length === 0
+        ? 'Public page/profile data was limited; avoid fabricating unverified product details and instruct the user in extractionNotes to paste Bio/product info or upload website screenshots.'
         : '',
     socialSnippet
       ? `USER-PROVIDED BIO & SAMPLE CAPTIONS / PRODUCT INFO (100% GROUND TRUTH):\n${socialSnippet}`
       : '',
     '',
-    'Synthesize a complete, ready-to-use BrandBrain JSON object with clear competitive differentiation.',
+    'Synthesize the complete BrandBrain JSON INCLUDING `visualAudit` (0–100 score + 5 pillars + Before->After) AND `valuePropositionArchitecture` (2–3 segments, Rational Value calculator, Emotional+Proof+Compliance, 3 Alat Uji VP, and 4 Titik Temu Pembeli).',
   ]
     .filter(Boolean)
     .join('\n\n');
+
+  const contents: MultimodalContents =
+    screenshotParts.length > 0
+      ? {
+          parts: [
+            ...screenshotParts.flatMap((part) => [
+              { text: `[WEBSITE SCREENSHOT: ${part.label}]` },
+              { inlineData: part.inlineData },
+            ]),
+            { text: textPrompt },
+          ],
+        }
+      : textPrompt;
 
   const result = await generateStructuredJson<UrlIngestResult>({
     agent: 'researcher',
     model: AGENT_MODELS.researcher,
     thinkingLevelOverride: ThinkingLevel.LOW,
-    primaryTimeoutMs: 18_000,
-    fallbackTimeoutMs: 16_000,
+    primaryTimeoutMs: screenshotParts.length > 0 ? 28_000 : 22_000,
+    fallbackTimeoutMs: 20_000,
+    totalBudgetMs: 48_000,
     systemInstruction,
-    userPrompt,
+    contents,
     schema: brandBrainIngestSchema,
   });
 
   return {
     ...result,
     defaultLanguage: result.defaultLanguage === 'en' ? 'en' : params.language,
+    visualAudit: normalizeUrlVisualAudit(result.visualAudit, screenshotParts.length),
+    valuePropositionArchitecture: normalizeVpArchitecture(
+      result.valuePropositionArchitecture,
+      'url-screenshot-audit'
+    ),
   };
 }
 
@@ -2092,10 +2311,20 @@ function normalizeResearchIntent(raw?: string): BrandDeepResearchIntentType {
 export async function runDeepBrandMarketResearch(params: {
   brand: BrandBrain;
   focusArea?: string;
+  rawClientBrief?: {
+    priceAndSize?: string;
+    originCity?: string;
+    rawStrengths?: string;
+  };
   language: OutputLanguage;
 }): Promise<BrandDeepMarketResearchResult> {
   const brand = params.brand;
   const focusArea = params.focusArea?.trim().slice(0, 300) || '';
+  const rawPriceAndSize = params.rawClientBrief?.priceAndSize?.trim().slice(0, 260) || '';
+  const rawOriginCity = params.rawClientBrief?.originCity?.trim().slice(0, 120) || '';
+  const rawStrengths = params.rawClientBrief?.rawStrengths?.trim().slice(0, 600) || '';
+  const hasRawClientBrief = Boolean(rawPriceAndSize || rawOriginCity || rawStrengths);
+
   const lang = params.language;
   const marketHint = lang === 'id' ? 'Indonesia' : 'global / target market';
   const competitorSeed = (brand.competitors ?? []).filter(Boolean).slice(0, 6);
@@ -2105,6 +2334,16 @@ export async function runDeepBrandMarketResearch(params: {
       ? 'Community / Organization'
       : 'Business / Product Brand';
 
+  const rawBriefSummary = hasRawClientBrief
+    ? [
+        rawPriceAndSize ? `Kisaran Harga & Ukuran/Isi: ${rawPriceAndSize}` : '',
+        rawOriginCity ? `Kota / Daerah Asal: ${rawOriginCity}` : '',
+        rawStrengths ? `Keunggulan Mentah Klien: ${rawStrengths}` : '',
+      ]
+        .filter(Boolean)
+        .join(' | ')
+    : '';
+
   // Run 3 focused live Google Search queries in parallel to stay fast and inside serverless budgets
   const [keywordSearch, sentimentSearch, competitorSearch] = await Promise.all([
     invokeGroundedGeneration({
@@ -2113,11 +2352,12 @@ export async function runDeepBrandMarketResearch(params: {
       contents: [
         `Perform deep Google Search keyword & search-intent research for the brand "${brand.brandName}" (${brandModeLabel}) in the niche "${brand.industryNiche}" (${marketHint}).`,
         focusArea ? `SPECIAL FOCUS AREA: ${focusArea}` : '',
+        rawBriefSummary ? `RAW CLIENT BRIEF: ${rawBriefSummary}` : '',
         `BRAND OFFERING SUMMARY: ${brand.productDetails.slice(0, 450)}`,
         'Search Google for:',
-        '1) High-intent buyer queries (Transactional & Commercial comparison keywords) people actually search in this category.',
-        '2) Frequent "People Also Ask" / Informational FAQ questions buyers ask before purchasing.',
-        '3) Which brands/articles currently dominate page 1 for those commercial & gift/solution queries, and where this brand is missing or has an immediate SEO gap.',
+        '1) High-intent buyer queries (Transactional & Commercial comparison keywords) people actually search in this category in Indonesia.',
+        '2) Frequent "People Also Ask" / Informational FAQ questions and industry compliance/legality standards (e.g. BPOM/Halal/PIRT/SNI if applicable) buyers check before purchasing.',
+        '3) Which brands/articles currently dominate page 1 for those commercial & solution queries, and where this brand has an immediate SEO & positioning gap.',
         'Report ONLY observed search patterns and real ranking pages/brands. Do not invent monthly volume numbers unless explicitly cited.',
       ]
         .filter(Boolean)
@@ -2129,10 +2369,11 @@ export async function runDeepBrandMarketResearch(params: {
       contents: [
         `Perform real buyer review, marketplace & community sentiment research for "${brand.brandName}" and buyers in "${brand.industryNiche}" (${marketHint}).`,
         focusArea ? `SPECIAL FOCUS AREA: ${focusArea}` : '',
+        rawBriefSummary ? `RAW CLIENT BRIEF: ${rawBriefSummary}` : '',
         'Search Shopee, Tokopedia, Google Reviews, forums, Reddit, and blogs for:',
         '1) Real verified ratings/reviews of this brand (if publicly indexed) — what buyers praise most.',
-        '2) Real buyer objections, hesitations, complaints, and recurring pre-purchase questions in this exact category (e.g., durability, pricing vs cheaper alternatives, sizing, maintenance, trust).',
-        '3) Emotional purchase triggers (e.g., gifting, status, comfort, problem relief).',
+        '2) Real buyer objections, fears, complaints in 1-3 star marketplace reviews, and recurring pre-purchase doubts in this exact category (e.g., durability, taste/irritation, packaging leak, fake claims, pricing vs cheaper alternatives, trust).',
+        '3) Emotional purchase triggers (e.g., gifting, family safety, daily confidence, comfort, problem relief).',
         'ANTI-HALLUCINATION: If public reviews specifically for this brand are scarce or not indexed on Google, explicitly state "ULASAN_BRAND_TERBATAS" and report verified buyer sentiment from the broader category/competitors.',
       ]
         .filter(Boolean)
@@ -2145,8 +2386,9 @@ export async function runDeepBrandMarketResearch(params: {
         `Perform a factual competitor benchmark on Google for "${brand.brandName}" in "${brand.industryNiche}" (${marketHint}).`,
         competitorSeed.length > 0
           ? `KNOWN COMPETITORS TO CHECK: ${competitorSeed.join(', ')}`
-          : 'Identify the top 4-5 real competing brands currently ranking on Google in this exact niche.',
+          : 'Identify the top 4-5 real competing brands (including both budget local options AND expensive/imported benchmarks) currently ranking on Google/Shopee/Tokopedia in this exact niche.',
         focusArea ? `SPECIAL FOCUS AREA: ${focusArea}` : '',
+        rawBriefSummary ? `RAW CLIENT BRIEF: ${rawBriefSummary}` : '',
         'For each real competitor found (aim for 4–5 brands): summarize their verified price tier/range (if publicly listed, otherwise state "Tidak terpublikasi"), core positioning/style, main strengths, and clearest blind spot/gap that this brand can win.',
         'Report ONLY real brands observed in Google Search results.',
       ]
@@ -2170,23 +2412,31 @@ export async function runDeepBrandMarketResearch(params: {
   }
 
   const systemInstruction = [
-    'You are a Principal Market Intelligence, SEO Search-Intent & Brand Positioning Strategist.',
+    'You are a Principal Market Intelligence, SEO Search-Intent & Value Proposition Architect (Jalan Pintas Ke-4 + 4 Biaya Kotler + 3 Alat Uji VP).',
     `Write EVERY natural-language field strictly in ${languageLabel(lang)}.`,
-    'Synthesize the live Google Search intelligence provided into a sharp, honest, immediately actionable Brand Brain Research Dossier.',
-    'STRICT ANTI-HALLUCINATION RULES:',
-    '- Base keyword clusters, buyer reviews, competitor pricing, and positioning gaps ONLY on the provided Google Search extracts and Brand Brain context.',
-    '- NEVER invent fake star ratings, fake search volume numbers, or fake competitor names.',
-    '- If brand-specific reviews were limited (marked ULASAN_BRAND_TERBATAS), state that honestly in "dataCoverageNote" and "buyerSentiment.ratingOrTrustSignal" while still delivering rich verified category buyer insights.',
+    'Synthesize the live Google Search intelligence provided into a sharp, honest, immediately actionable Brand Brain Research Dossier + Full Value Proposition Architecture.',
+    'STRICT ANTI-HALLUCINATION & CLIENT VERIFICATION RULES:',
+    '- Base keyword clusters, buyer reviews, competitor pricing, and positioning gaps ONLY on the provided Google Search extracts, Raw Client Brief, and Brand Brain context.',
+    '- NEVER invent fake star ratings, fake BPOM/Halal/PIRT numbers, fake fermentation/production durations, fake warranties, or fake search volumes.',
+    '- Whenever a crucial proof point is NOT yet supplied by the client (e.g., official BPOM/Halal number, exact production duration, shipping guarantee policy, store rating, exact unit size/price), EXPLICITLY flag it with the exact tag `[Wajib Diverifikasi Klien]` in both `clientVerificationChecklist` and `valuePropositionArchitecture.emotionalAndCompliance.itemsToVerifyByClient`!',
+    '- NEVER write abstract poetic slogans ("pilihan terbaik, kualitas unggul") — write sharp, measurable, market-grounded Value Propositions.',
     'STRUCTURE GUIDELINES:',
     '- keywordClusters: 4–5 distinct clusters covering Transactional, Commercial, Informational, and Navigational intents, each with 4–6 concrete real search phrases.',
-    '- competitorMatrix: 3–5 real competitors with realistic priceTier, corePositioning, strengths, and blindSpotOrGap.',
+    '- competitorMatrix: 3–5 real competitors (covering budget local vs expensive/import tiers when applicable) with realistic priceTier, corePositioning, strengths, and blindSpotOrGap.',
     '- recommendedContentAngles: 4–5 high-leverage content ideas (Blog SEO, Carousel, Reels/TikTok, Ads/Landing Page) tied directly to discovered search intent & objections.',
+    '- valuePropositionArchitecture:',
+    '  1) 2–3 distinct `segmentPropositions` (1 Segmen = 1 Kalimat VP: `segmentName`, `targetBuyer`, `jobsToBeDone`, `biggestDoubt`, `vpFormulaSentence`, 3–4 `measurableProofPoints`).',
+    '  2) `rationalValue`: set `hasPricingData`, compute explicit `costPerUseSummary` (cost per serving / per day / per use whenever price & volume/lifespan are available, otherwise state formula and tag missing variable with `[Wajib Diverifikasi Klien]`), `comparisonVsCheap`, `comparisonVsExpensive`, and `kotlerFourCosts` (`money`, `time`, `energy`, `risk`).',
+    '  3) `emotionalAndCompliance`: bind `emotionalPromise` to concrete `physicalProofBindings` + `ethicsAndComplianceGuardrails` (e.g. ban medical-cure overclaims for F&B/health/herbal/skincare) + `itemsToVerifyByClient`.',
+    '  4) `threeTestsCheck`: honest auto-check (`LOLOS | SETENGAH LOLOS | BELUM LOLOS`) for `soWhat`, `canBeDisputed`, and `canCompetitorCopy`.',
+    '  5) `fourTouchpoints`: ready-to-copy `bioIgTiktok`, `marketplaceProductTitle`, `photoSlide1To3AndPackaging`, and `whatsappAdminGreetingScript`.',
     '- brandBrainEnrichment: concise, ready-to-save fields tailored to BrandBrain limits (suggestedPainPoints: 4–6 items <=220 chars each; suggestedCompetitors: 3–6 clean brand names; suggestedDoUse: 4–5 messaging rules <=180 chars each; suggestedEnhancedUsp: 1 crisp differentiated paragraph <=450 chars; knowledgeDocTitle <=120 chars; knowledgeDocStory <=1200 chars; knowledgeDocFacts: 5–8 items <=220 chars each; knowledgeDocValues: 3–5 items <=170 chars each; knowledgeDocTaglines: 3 items <=120 chars each).',
   ].join('\n');
 
   const userPrompt = [
     '=== CURRENT BRAND BRAIN ===',
     formatBrandBrainContext(brand),
+    rawBriefSummary ? `\n=== NEW CLIENT RAW BRIEF (USE FOR COST-PER-USE & DIFFERENTIATION) ===\n${rawBriefSummary}` : '',
     focusArea ? `\n=== USER RESEARCH FOCUS ===\n${focusArea}` : '',
     '\n=== LIVE GOOGLE SEARCH #1: KEYWORD CLUSTERS & SEARCH INTENT ===',
     keywordSearch.text || '(No search extract returned)',
@@ -2194,7 +2444,7 @@ export async function runDeepBrandMarketResearch(params: {
     sentimentSearch.text || '(No search extract returned)',
     '\n=== LIVE GOOGLE SEARCH #3: COMPETITOR BENCHMARK MATRIX ===',
     competitorSearch.text || '(No search extract returned)',
-    '\nSynthesize the complete BrandDeepMarketResearchResult JSON now.',
+    '\nSynthesize the complete BrandDeepMarketResearchResult JSON (including valuePropositionArchitecture & clientVerificationChecklist) now.',
   ]
     .filter(Boolean)
     .join('\n');
@@ -2204,12 +2454,25 @@ export async function runDeepBrandMarketResearch(params: {
     agent: 'researcher',
     model: AGENT_MODELS.researcher,
     thinkingLevelOverride: ThinkingLevel.LOW,
-    primaryTimeoutMs: 22_000,
-    fallbackTimeoutMs: 18_000,
+    primaryTimeoutMs: 28_000,
+    fallbackTimeoutMs: 20_000,
+    totalBudgetMs: 50_000,
     systemInstruction,
     userPrompt,
     schema: brandDeepMarketResearchSchema,
   });
+
+  const normalizedVpArch = normalizeVpArchitecture(
+    raw.valuePropositionArchitecture,
+    'new-brand-deep-research'
+  );
+  const rawChecklist = cleanStringList(raw.clientVerificationChecklist, 8, 220);
+  const mergedChecklist = Array.from(
+    new Set([
+      ...rawChecklist,
+      ...(normalizedVpArch?.emotionalAndCompliance.itemsToVerifyByClient ?? []),
+    ])
+  ).slice(0, 8);
 
   return {
     researchedAt: new Date().toISOString(),
@@ -2283,7 +2546,183 @@ export async function runDeepBrandMarketResearch(params: {
         .filter(Boolean)
         .slice(0, 6),
     },
+    valuePropositionArchitecture: normalizedVpArch,
+    clientVerificationChecklist: mergedChecklist,
     groundingSources,
+  };
+}
+
+const POSTER_SEGMENT_LABELS: Record<PosterVisualAuditSegment, string> = {
+  auto: 'Otomatis Deteksi dari Poster & Brand Brain',
+  retail: 'Retail / Pemakai Harian',
+  beginner: 'Pemula / Coba Produk Pertama Kali',
+  'gift-corporate': 'Kado / Corporate Gift / Hamper',
+  'b2b-wholesale': 'B2B / Grosir / Mitra Usaha / Reseller',
+};
+
+export async function runPosterVisualAudit(params: {
+  brand: BrandBrain;
+  posterImages: Array<{ dataUrl: string; label?: string }>;
+  targetSegment?: PosterVisualAuditSegment;
+  posterContextNote?: string;
+  language: OutputLanguage;
+}): Promise<PosterVisualAuditResult> {
+  const segment: PosterVisualAuditSegment =
+    params.targetSegment && params.targetSegment in POSTER_SEGMENT_LABELS
+      ? params.targetSegment
+      : 'auto';
+  const imageParts = (params.posterImages ?? [])
+    .slice(0, 4)
+    .map((img, idx) => {
+      const parsed = parseInlineImageDataUrl(img.dataUrl);
+      if (!parsed) return null;
+      return {
+        label: img.label?.trim() || `Poster / Slide ${idx + 1}`,
+        inlineData: parsed,
+      };
+    })
+    .filter((item): item is { label: string; inlineData: { mimeType: string; data: string } } =>
+      Boolean(item)
+    );
+
+  if (imageParts.length === 0) {
+    throw new GeminiApiError(
+      'Minimal 1 gambar poster/slide (PNG, JPG, atau WebP) wajib diunggah untuk diaudit.',
+      400,
+      false
+    );
+  }
+
+  const systemInstruction = [
+    'You are a Ruthless Conversion Creative Director, Value Proposition Strategist & BPOM/Guardrail Compliance Auditor specializing in Silent Selling Poster Audits.',
+    'NEVER give empty design compliments! A poster can score 88/100 on Visual Aesthetics yet only 42/100 on Silent Selling Value Proposition if it wastes the top headline on a brand name/cliché, hides prices, mixes retail + B2B objects, uses generic shield icons instead of official BPOM/Halal numbers, or omits a clear order CTA.',
+    formatBrandBrainContext(params.brand),
+    '',
+    '=== MANDATORY AUDIT FRAMEWORK ===',
+    '1. DUAL SEPARATE SCORES (0–100 each):',
+    '   - `aestheticsScore`: Lighting, composition, typography hierarchy, color contrast, visual polish.',
+    '   - `silentSellingScore`: How fast and persuasively the poster sells the core Value Proposition in the first 3 seconds WITHOUT needing an admin to explain.',
+    '2. MISSING BRAND BRAIN GOLD (`missingBrandBrainGold`):',
+    '   - Cross-check the poster against the ACTIVE BRAND BRAIN above AND visible product labels in the image! Flag concrete gold differentiators (e.g. USP, price/cost-per-use, BPOM/Halal/PIRT, "Raw & Unpasteurized", "0% air tambahan", "Ukir kilat 1 hari", warranty, WA/marketplace) that exist in Brand Brain or on the bottle/product label yet were FORGOTTEN in the poster headline/layout!',
+    '3. AUDIT 5 EXACT PILLARS in `fivePillars` (each with `score` 0–100, `status` strictly `"LOLOS" | "SETENGAH LOLOS" | "BELUM LOLOS"`, `diagnosis`, `fix`):',
+    '   (1) `hook3Seconds`: Hook 3 Detik Pertama (Headline & Subheadline) — flag if top real estate only repeats brand name or cliché slogan ("Kualitas Terbaik", "Kebaikan Setiap Tetes") instead of sharp buyer reason.',
+    '   (2) `segmentCollision`: Deteksi Tabrakan Segmen (1 Poster = 1 Segmen) — check if visual mixes clashing segments (e.g., household retail bottle + 30L industrial jerrycan in one frame without separation). Set `hasCollision: true` and provide `splitRecommendation` (Retail vs B2B posters) when detected.',
+    '   (3) `rationalValueAndPriceAnchoring`: Rational Value, Price Anchoring & Hitung per Pemakaian — check if prices are missing (causing "DM harga" friction), whether there is Price Anchoring, cost-per-use badge (e.g., "~Rp900/gelas", "Hemat 50%"), or Best Value highlight.',
+    '   (4) `trustSignalsAndCompliance`: Trust Signals & Kepatuhan Etika (Guardrail/BPOM) — flag abstract claims/icons ("Legalitas Lengkap" with generic shield) -> suggest official BPOM/Halal/PIRT badge + license number, shipping warranty, or visible product label proofs. Check strictly for illegal medical-cure overclaims (set `complianceRisk: true` if any risk exists).',
+    '   (5) `ctaAndOrderFriction`: Call-to-Action (CTA) & Kemudahan Order — check if footer/corner gives concrete buying route (Shopee/Tokopedia/written WhatsApp number + QR/website, not just a passive IG handle).',
+    '4. 3 ALAT UJI VALUE PROPOSITION (`threeTestsCheck`) with strict verdict `"LOLOS" | "SETENGAH LOLOS" | "BELUM LOLOS"`:',
+    '   - `soWhat`: Uji "Lalu Kenapa?" (3-second feed scroll clarity)',
+    '   - `canBeDisputed`: Uji "Bisa Dibantah?" (backed by numbers, price, size, official permit, physical proof?)',
+    '   - `canCompetitorCopy`: Uji "Bisa Ditiru Pesaing?" (if logo is covered, could a competitor reuse this exact poster?)',
+    '5. DESIGNER REVISION KIT WITHOUT RESHOOTING (`designerRevisionKit`):',
+    '   - Give 2–3 sharp `headlineOptions`, 1 measurable `subheadlineProof`, `priceAndCostPerUseBadges` per variant, `trustSignalReplacements`, `footerCtaCopy`, and `beforeAfterSummary` (3–5 concise Before -> After rows with `element`, `before`, `after`).',
+    '6. SYNCED COPY DRAFT (`syncCopyDraft`):',
+    '   - Ready-to-use `captionDraft` (matching revised poster), `whatsappFollowupScript`, and `adsHookAngle`.',
+    'ANTI-HALLUCINATION: If official BPOM/Halal numbers or exact prices are missing from both the poster AND Brand Brain, write `[Isi Nomor BPOM/Halal Resmi]` or `[Isi Harga Varian]` — NEVER fabricate fake permit numbers!',
+    `Write EVERY output field strictly in ${languageLabel(params.language)}.`,
+  ].join('\n');
+
+  const promptText = [
+    `REQUESTED TARGET SEGMENT: ${POSTER_SEGMENT_LABELS[segment]} (${segment})`,
+    params.posterContextNote?.trim()
+      ? `ADDITIONAL CONTEXT FROM MENTOR / TEAM: ${params.posterContextNote.trim().slice(0, 500)}`
+      : '',
+    `NUMBER OF POSTER/SLIDE IMAGES TO AUDIT: ${imageParts.length}`,
+    '',
+    'Inspect every uploaded poster image carefully pixel-by-pixel (headline, small text on product labels, icons, pricing, footer CTA, and visual objects). Return the complete PosterVisualAuditResult JSON now.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const contents: MultimodalContents = {
+    parts: [
+      ...imageParts.flatMap((part) => [
+        { text: `[UPLOADED POSTER IMAGE: ${part.label}]` },
+        { inlineData: part.inlineData },
+      ]),
+      { text: promptText },
+    ],
+  };
+
+  type RawPosterAudit = Omit<PosterVisualAuditResult, 'auditedAt' | 'analyzedImagesCount'>;
+  const raw = await generateStructuredJson<RawPosterAudit>({
+    agent: 'analyst',
+    model: AGENT_MODELS.analyst,
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    primaryTimeoutMs: 28_000,
+    fallbackTimeoutMs: 20_000,
+    totalBudgetMs: 48_000,
+    systemInstruction,
+    contents,
+    schema: posterVisualAuditSchema,
+  });
+
+  const normalizePillar = (p?: Partial<PosterVisualAuditResult['fivePillars']['hook3Seconds']>) => ({
+    score: clampScore(p?.score, 55),
+    status: normalizeVpVerdict(p?.status),
+    diagnosis: (p?.diagnosis ?? '').trim().slice(0, 360),
+    fix: (p?.fix ?? '').trim().slice(0, 360),
+  });
+
+  const aestheticsScore = clampScore(raw.aestheticsScore, 70);
+  const silentSellingScore = clampScore(raw.silentSellingScore, 50);
+
+  return {
+    auditedAt: new Date().toISOString(),
+    analyzedImagesCount: imageParts.length,
+    targetSegmentLabel: (raw.targetSegmentLabel || POSTER_SEGMENT_LABELS[segment]).trim().slice(0, 120),
+    aestheticsScore,
+    silentSellingScore,
+    executiveVerdict: (raw.executiveVerdict ?? '').trim().slice(0, 520),
+    missingBrandBrainGold: cleanStringList(raw.missingBrandBrainGold, 6, 240),
+    fivePillars: {
+      hook3Seconds: normalizePillar(raw.fivePillars?.hook3Seconds),
+      segmentCollision: {
+        ...normalizePillar(raw.fivePillars?.segmentCollision),
+        hasCollision: Boolean(raw.fivePillars?.segmentCollision?.hasCollision),
+        splitRecommendation: (raw.fivePillars?.segmentCollision?.splitRecommendation ?? '')
+          .trim()
+          .slice(0, 360),
+      },
+      rationalValueAndPriceAnchoring: normalizePillar(
+        raw.fivePillars?.rationalValueAndPriceAnchoring
+      ),
+      trustSignalsAndCompliance: {
+        ...normalizePillar(raw.fivePillars?.trustSignalsAndCompliance),
+        complianceRisk: Boolean(raw.fivePillars?.trustSignalsAndCompliance?.complianceRisk),
+      },
+      ctaAndOrderFriction: normalizePillar(raw.fivePillars?.ctaAndOrderFriction),
+    },
+    threeTestsCheck: normalizeVpThreeTests(raw.threeTestsCheck),
+    designerRevisionKit: {
+      headlineOptions: cleanStringList(raw.designerRevisionKit?.headlineOptions, 3, 160),
+      subheadlineProof: (raw.designerRevisionKit?.subheadlineProof ?? '').trim().slice(0, 260),
+      priceAndCostPerUseBadges: cleanStringList(
+        raw.designerRevisionKit?.priceAndCostPerUseBadges,
+        5,
+        160
+      ),
+      trustSignalReplacements: cleanStringList(
+        raw.designerRevisionKit?.trustSignalReplacements,
+        5,
+        180
+      ),
+      footerCtaCopy: (raw.designerRevisionKit?.footerCtaCopy ?? '').trim().slice(0, 240),
+      beforeAfterSummary: Array.isArray(raw.designerRevisionKit?.beforeAfterSummary)
+        ? raw.designerRevisionKit.beforeAfterSummary.slice(0, 5).map((row) => ({
+            element: (row?.element ?? '').trim().slice(0, 100),
+            before: (row?.before ?? '').trim().slice(0, 240),
+            after: (row?.after ?? '').trim().slice(0, 260),
+          }))
+        : [],
+    },
+    syncCopyDraft: {
+      captionDraft: (raw.syncCopyDraft?.captionDraft ?? '').trim().slice(0, 1400),
+      whatsappFollowupScript: (raw.syncCopyDraft?.whatsappFollowupScript ?? '')
+        .trim()
+        .slice(0, 700),
+      adsHookAngle: (raw.syncCopyDraft?.adsHookAngle ?? '').trim().slice(0, 420),
+    },
   };
 }
 

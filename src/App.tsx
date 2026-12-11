@@ -274,6 +274,7 @@ export default function App() {
   // Auth tokens per scope ('__shared__' or brandId) kept strictly in React session memory
   const [authTokensByScope, setAuthTokensByScope] = useState<Record<string, string>>({});
   const [pendingSeoQueueItemId, setPendingSeoQueueItemId] = useState<string | null>(null);
+  const [pendingQueueVisualItemId, setPendingQueueVisualItemId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [apiRetryNotice, setApiRetryNotice] = useState<ApiRetryStatus | null>(null);
 
@@ -2771,6 +2772,15 @@ export default function App() {
     notify(`Bahan "${item.title}" dimuat ke SEO & Script Studio.`);
   }
 
+  function handleOpenPosterInVisualStudio(item: ContentQueueItem) {
+    handleAddQueueItems([item]);
+    setPendingQueueVisualItemId(item.id);
+    setActiveTab('queue');
+    notify(
+      `Draft Poster 4:5 "${item.title}" siap di Content Queue & Visual Studio. Sesuaikan foto produk atau klik Unduh!`
+    );
+  }
+
   function handleExportWorkspaceBackup() {
     const snapshot = buildWorkspaceBackupSnapshot({
       brands,
@@ -3315,6 +3325,7 @@ export default function App() {
             onSavePerformanceReport={handleSavePerformanceReport}
             onDeletePerformanceReport={handleDeletePerformanceReport}
             onAddQueueItems={handleAddQueueItems}
+            onOpenPosterInVisualStudio={handleOpenPosterInVisualStudio}
             onNotify={notify}
           />
         )}
@@ -3354,6 +3365,8 @@ export default function App() {
             }
             onSyncVisualDraft={handleSyncQueueVisualDraft}
             onSyncDriveFolderId={handleSyncDriveFolderId}
+            initialSelectedItemId={pendingQueueVisualItemId}
+            onConsumeInitialSelectedItem={() => setPendingQueueVisualItemId(null)}
             onNotify={notify}
           />
         )}
