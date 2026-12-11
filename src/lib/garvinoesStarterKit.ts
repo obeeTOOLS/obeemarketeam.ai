@@ -1,6 +1,7 @@
 import { BRAND_BRAIN_PRESETS, type BrandBrain, type ContentQueueItem } from '../shared/marketingTypes';
 
 export const GARVINOES_BRAND_ID = 'brand_garvinoes';
+export const GARVINOES_RESEARCH_DOC_ID = 'doc_garvinoes_market_research_2026';
 
 export const GARVINOES_STARTER_QUEUE_IDS = [
   'queue_garvinoes_blog_01',
@@ -16,6 +17,27 @@ function getIsoDateOffset(daysFromToday: number): string {
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+}
+
+function mergeUniqueStrings(existing: string[], incoming: string[], maxItems: number): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of [...existing, ...incoming]) {
+    const clean = raw.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
+export function needsGarvinoesResearchUpgrade(brand?: BrandBrain): boolean {
+  if (!brand) return false;
+  const docs = brand.knowledgeDocs ?? [];
+  return !docs.some((d) => d.id === GARVINOES_RESEARCH_DOC_ID);
 }
 
 export function buildGarvinoesBrandBrain(): BrandBrain {
@@ -49,6 +71,46 @@ export function buildGarvinoesBrandBrain(): BrandBrain {
   };
 }
 
+export function applyGarvinoesResearchUpgrade(existing: BrandBrain): BrandBrain {
+  const fresh = buildGarvinoesBrandBrain();
+  const existingDocs = existing.knowledgeDocs ?? [];
+  const researchDoc = fresh.knowledgeDocs?.find((d) => d.id === GARVINOES_RESEARCH_DOC_ID);
+  const nextDocs = researchDoc
+    ? [
+        ...existingDocs.filter((d) => d.id !== GARVINOES_RESEARCH_DOC_ID),
+        researchDoc,
+      ].slice(0, 10)
+    : existingDocs;
+
+  return {
+    ...existing,
+    productDetails: existing.productDetails.includes('4.8–5.0★')
+      ? existing.productDetails
+      : fresh.productDetails,
+    usp: existing.usp.includes('hypoallergenic') ? existing.usp : fresh.usp,
+    targetAudience: {
+      ...existing.targetAudience,
+      corePainPoints: mergeUniqueStrings(
+        existing.targetAudience.corePainPoints,
+        fresh.targetAudience.corePainPoints,
+        15
+      ),
+    },
+    toneOfVoice: {
+      ...existing.toneOfVoice,
+      doUse: mergeUniqueStrings(existing.toneOfVoice.doUse, fresh.toneOfVoice.doUse, 20),
+      avoidWords: mergeUniqueStrings(
+        existing.toneOfVoice.avoidWords,
+        fresh.toneOfVoice.avoidWords,
+        25
+      ),
+    },
+    competitors: mergeUniqueStrings(existing.competitors, fresh.competitors, 20),
+    knowledgeDocs: nextDocs,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 export function buildGarvinoesStarterQueueItems(): ContentQueueItem[] {
   const nowIso = new Date().toISOString();
 
@@ -57,7 +119,7 @@ export function buildGarvinoesStarterQueueItems(): ContentQueueItem[] {
       id: GARVINOES_STARTER_QUEUE_IDS[0],
       brandName: 'GARVINOES',
       title:
-        'GARVINOES: Pelopor Jam Tangan Kayu & Baja Asal Yogyakarta — Bedah Filosofi, Value Proposition, Positioning & Koleksi Unggulan',
+        'GARVINOES: Bedah Lengkap Jam Tangan Kayu & Baja Yogyakarta — Filosofi, Positioning, Perbandingan 5 Brand Lokal & FAQ Pembeli',
       agentSource: 'seo',
       channel: 'Blog / Website',
       contentType: 'SEO Blog Article',
@@ -65,12 +127,12 @@ export function buildGarvinoesStarterQueueItems(): ContentQueueItem[] {
       scheduledFor: getIsoDateOffset(1),
       scheduledTime: '10:00',
       metadataSummary:
-        'Artikel Pilar Brand Brain GARVINOES (garvinoes.com · @garvinoes_id) — merangkum Brand Story, Value Proposition, Positioning, Target Audience, Koleksi, dan Strategi Konten dalam 1 artikel utuh.',
+        'Artikel Pilar SEO & Brand Brain GARVINOES berbasis riset Google Search Intent — merangkum Value Proposition, Positioning, Perbandingan 5 Kompetitor Lokal, FAQ Ulasan Pembeli & Koleksi.',
       body: [
-        '# GARVINOES: Pelopor Jam Tangan Kayu & Baja Asal Yogyakarta — Filosofi, Value Proposition, Positioning, dan Koleksi Unggulannya',
+        '# GARVINOES: Bedah Lengkap Jam Tangan Kayu & Stainless Steel Asal Yogyakarta — Filosofi, Value Proposition, Perbandingan 5 Brand Lokal & Panduan Pembeli',
         '',
-        '**Meta Description:** Kenali GARVINOES Watch Co. (garvinoes.com), pelopor jam tangan kayu dan stainless steel asal Yogyakarta. Simak filosofi Nusantara, value proposition, positioning brand, koleksi Grainmaster, hingga layanan custom engraving dalam satu panduan lengkap.',
-        '**Target Keyword:** jam tangan kayu stainless steel Indonesia, Garvinoes Yogyakarta, jam tangan kayu automatic, kado jam tangan ukir nama',
+        '**Meta Description:** Kenali GARVINOES Watch Co. (garvinoes.com), pelopor jam tangan kayu & stainless steel serta automatic wood watch asal Yogyakarta. Simak value proposition, perbandingan jujur vs 5 brand jam kayu lokal, kisaran harga, layanan ukir nama ±1 hari, hingga FAQ ketahanan air & perawatan kayu.',
+        '**Target Keyword (Search Intent Google):** jam tangan kayu stainless steel Indonesia, jam tangan kayu automatic, kado anniversary jam tangan ukir nama, perbandingan jam tangan kayu lokal, cara merawat jam tangan kayu, Garvinoes Yogyakarta',
         '',
         '---',
         '',
@@ -82,77 +144,87 @@ export function buildGarvinoesStarterQueueItems(): ContentQueueItem[] {
         '- **Garvi** berarti *kebanggaan*.',
         '- **Noes** adalah singkatan dari *Nusantara*.',
         '',
-        'Bagi GARVINOES (`www.garvinoes.com` · `@garvinoes_id`), jam tangan bukan sekadar penunjuk waktu. Ia adalah pernyataan karakter (*personal statement*)—memadukan kehangatan alam Nusantara dengan ketegasan gaya hidup modern yang dinamis.',
+        'Bagi GARVINOES (`www.garvinoes.com` · `@garvinoes_id`), jam tangan bukan sekadar penunjuk waktu. Ia adalah pernyataan karakter (*personal statement*)—memadukan kehangatan serat kayu Nusantara dengan ketangguhan gaya hidup modern yang dinamis.',
         '',
         '---',
         '',
-        '## 2. Value Proposition: Mengapa Kombinasi Kayu Alami & Stainless Steel Jadi Pembeda Utama?',
+        '## 2. Value Proposition: 5 Alasan Kombinasi Kayu Alami & Stainless Steel Jadi Pembeda Utama',
         '',
-        'Banyak pecinta produk unik sebenarnya tertarik pada jam tangan kayu, tetapi sering ragu karena tiga kekhawatiran klasik: *apakah mudah retak saat kena cuaca ekstrem, apakah ukurannya terlalu tebal/besar, dan apakah pantas dipakai ke acara formal?*',
+        'Dari penelusuran ulasan pembeli marketplace Indonesia (Shopee & Tokopedia, rating **4.8–5.0★**) dan pertanyaan terbanyak di Google, calon pembeli jam tangan kayu biasanya menyukai tampilannya yang unik—tetapi ragu karena tiga hal klasik: *takut mudah retak, khawatir kebesaran di tangan, dan bingung apakah masuk ke acara formal kantor.*',
         '',
         'GARVINOES menjawab seluruh keraguan tersebut lewat **5 pilar Value Proposition utama**:',
         '',
-        '1. **Pelopor Hibrida Kayu & Stainless Steel di Indonesia**',
-        '   Alih-alih membuat bodi seluruhnya dari kayu yang rentan benturan, GARVINOES memadukan material kayu eksotis pilihan dengan rangka *stainless steel*. Hasilnya adalah karakter etnik-modern yang jauh lebih kokoh dan awet dipakai harian.',
-        '2. **Keunikan Serat *One-of-a-Kind* (Tidak Ada Dua Unit yang Identik)**',
-        '   Karena menggunakan 100% kayu alami—seperti **Ebony Ceylon, Zebrawood, Walnut, dan Bambu**—pola serat pada setiap jam tangan berbeda satu sama lain. Setiap pemilik benar-benar mengenakan karya yang unik.',
-        '3. **Proporsi Ergonomis untuk Pergelangan Tangan Asia**',
-        '   GARVINOES merancang diameter dan ketebalan casing secara proporsional sehingga tampil rapi, nyaman, dan meningkatkan rasa percaya diri—baik untuk pergelangan tangan pria maupun wanita yang lebih ramping.',
-        '4. **Ramah Lingkungan & Bebas Bahan Kimia Beracun**',
-        '   Pengolahan dan perlindungan material kayu dilakukan secara bertanggung jawab tanpa bahan kimia beracun, menjaga sentuhan alami kayu tetap nyaman di kulit.',
-        '5. **Personalisasi *Watch Engraving* & Garansi Resmi 1 Tahun**',
-        '   Pembeli dapat menambahkan ukiran nama, inisial, tanggal spesial, atau pesan personal di bagian belakang jam (*caseback*) dengan estimasi pengerjaan sekitar **1 hari kerja**, lengkap dengan **Garansi Resmi 1 Tahun** untuk mesin dan cacat material.',
+        '1. **Pelopor Hibrida Kayu & Stainless Steel (3-Layer Integrated Steel Case)**',
+        '   Alih-alih membuat seluruh struktur dari kayu yang rentan benturan, GARVINOES memadukan kayu eksotis pilihan dengan rangka *stainless steel*. Karakter etnik-modern tetap terjaga, tetapi jauh lebih kokoh dan rapi dipakai kerja maupun acara formal.',
+        '2. **Serat Kayu *One-of-a-Kind*, Ultra-Ringan & *Hypoallergenic***',
+        '   Menggunakan 100% kayu alami—**Ebony Ceylon, Zebrawood, Walnut, dan Bambu**—tanpa bahan kimia beracun. Pola serat setiap unit unik tidak ada duanya, bobotnya jauh lebih ringan dari jam besi penuh, dan nyaman bagi pemilik kulit sensitif atau alergi logam nikel.',
+        '3. **Mesin Jepang & Inovasi *Automatic Wood Watch* Lokal**',
+        '   Melalui seri *flagship* **Grainmaster Automatic**, GARVINOES menghadirkan jam tangan kayu otomatis tanpa baterai dengan rangka baja 3 lapis—mengangkat nilai koleksi jauh di atas jam fashion *alloy* murah.',
+        '4. **Proporsi Ergonomis untuk Pergelangan Tangan Asia**',
+        '   Diameter dan ketebalan casing dirancang proporsional sehingga pas di pergelangan pria maupun wanita Asia—tidak terasa *bulky* saat dipadukan dengan kemeja atau blazer.',
+        '5. **Custom *Watch Engraving* (±1 Hari Kerja) & Garansi Resmi 1 Tahun**',
+        '   Pembeli dapat mengukir nama, inisial, tanggal spesial, atau pesan personal di *caseback* dengan pengerjaan cepat (±1 hari kerja), dikemas dalam kotak eksklusif siap kado, dan dilindungi **Garansi Resmi 1 Tahun** untuk mesin serta cacat material.',
         '',
         '---',
         '',
-        '## 3. Brand Positioning: *Quiet Craft Luxury* yang Anti-Mainstream',
+        '## 3. Peta Positioning & Perbandingan Jujur 5 Brand Jam Tangan Kayu Lokal Indonesia',
         '',
-        'Di peta persaingan industri jam tangan, **GARVINOES** menempati ruang strategis sebagai **Crafted Heritage Hybrid Watch**:',
+        'Saat mencari *rekomendasi jam tangan kayu lokal* di Google, ada beberapa nama kuat dengan karakter berbeda. Berikut pemetaan jujur posisi **GARVINOES** di antara para pemain utama:',
         '',
-        '- **Bukan sekadar "jam kayu etnik biasa"** yang hanya cocok dipakai saat liburan santai — struktur *stainless steel* membuat GARVINOES luwes menemani jas kerja, kemeja *meeting*, hingga busana kasual akhir pekan.',
-        '- **Bukan pula "jam fashion massal"** yang terasa dingin dan seragam di jutaan tangan — sentuhan serat kayu asli dan layanan *engraving* menghadirkan kehangatan cerita personal.',
-        '- **Nilai emosional tinggi untuk momen spesial:** Positioning ini menjadikan GARVINOES pilihan utama tidak hanya untuk pemakaian pribadi, tetapi juga sebagai kado *anniversary*, seserahan/pernikahan, wisuda, hingga hadiah eksekutif bernilai seni.',
+        '| Brand Lokal | Kota Asal | Kisaran Harga | Karakter Material & Gaya | Pembeda Utama |',
+        '| :--- | :--- | :--- | :--- | :--- |',
+        '| **GARVINOES** | Yogyakarta | **Rp600 Rb – Rp2,5 Jt** | **Hibrida Kayu Alami + Stainless Steel** (3-layer) | **Pelopor hybrid Wood+Steel, punya lini Automatic Wood Watch, formal-ready, ukir nama ±1 hari** |',
+        '| **Matoa Indonesia** | Bandung | Rp1,0 Jt – Rp3,6 Jt | Full-wood (Jati, Sonokeling, Maple), Miyota Quartz | Pionir full-wood mapan dengan pasar ekspor internasional |',
+        '| **PALA Nusantara** | Bandung | Rp400 Rb – Rp3,7 Jt | Kayu + strap kulit kerbau, desain artistik budaya | Kuat di storytelling mitologi Nusantara & estetika artsy |',
+        '| **Woodka** | Bandung | Rp300 Rb – Rp1,1 Jt | Kayu daur ulang + strap tenun/kulit *interchangeable* | Gaya kasual *playful* & ramah gaya anak muda |',
+        '| **EBONI Watch** | Klaten | Rp200 Rb – Rp700 Rb | Minimalis ekonomis, kado ukir nama | Populer di segmen entry-level & pencarian kado ekonomis |',
+        '| **Lima Watch** | Indonesia | Kelas Menengah | Minimalis geometris kayu + kulit | Estetika bersih, *timeless*, dan fokus koleksi *couple* |',
         '',
-        '---',
-        '',
-        '## 4. Profil Audiens Ideal (Target Market & Masalah yang Diselesaikan)',
-        '',
-        'Strategi komunikasi dan produk GARVINOES dirancang khusus untuk tiga segmen utama berusia **24–42 tahun**:',
-        '',
-        '1. **Profesional Urban & Pekerja Kreatif:** Mencari jam tangan berkarakter yang tetap sopan di ruang rapat, nyaman dipakai seharian, dan langsung memancing percakapan karena materialnya berbeda.',
-        '2. **Pencinta & Kolektor Karya Lokal (*Proud Localists*):** Menghargai *craftsmanship*, kejujuran material, dan keaslian cerita dari *workshop* Yogyakarta—bukan sekadar logo mahal.',
-        '3. **Pencari Kado Bermakna (*Thoughtful Gifters*):** Membutuhkan hadiah yang tahan lama, dikemas elegan, bisa diukir pesan personal dalam waktu singkat (±1 hari kerja), dan aman karena bergaransi resmi.',
+        '**Kesimpulan Positioning (*Quiet Craft Luxury*):** GARVINOES tidak bersaing di perang harga *entry-level*, dan tidak pula membatasi diri sebagai jam etnik santai. GARVINOES menempati ruang unik **Crafted Heritage Hybrid Watch**: satu jam tangan yang tetap berwibawa di ruang *meeting* eksekutif, nyaman dipakai seharian, dan penuh makna personal sebagai hadiah.',
         '',
         '---',
         '',
-        '## 5. Rangkuman Lini Koleksi Unggulan GARVINOES',
+        '## 4. Rangkuman Koleksi Unggulan & Kisaran Harga GARVINOES',
         '',
-        'Untuk menjawab selera dan kebutuhan tiap segmen, GARVINOES menghadirkan kurasi koleksi yang jelas:',
-        '',
-        '- **Grainmaster Automatic (Flagship):** Salah satu inovasi jam tangan kayu otomatis (*automatic wood watch*) di Indonesia dengan **3-layer integrated steel case** dan ketahanan air (*water-resistance*). Tersedia dalam varian ikonik *Ebonywood* dan *Zebrawood*.',
-        '- **Grainmaster Quartz / Chrono (43 mm):** Mengusung detail kronograf dengan dial dan casing hitam mulus yang menyatu bersama strap kayu-baja — serbaguna untuk aktivitas *indoor* maupun *outdoor*.',
-        '- **Koleksi Pria, Wanita & Couple:** Seri **Eboni Series, Gustav, Merian, Arfak, Cassia, dan Flora** yang dirancang dengan proporsi harmonis untuk penggunaan pribadi maupun pasangan.',
-        '- **Layanan Tambahan *Watch Engraving*:** Personalisasi grafir *caseback* agar setiap jam tangan menyimpan kenangan pemiliknya.',
+        '- **Grainmaster Automatic (Flagship — normal ~Rp2,5 Jt / promo ~Rp1,885 Jt):** Jam tangan kayu otomatis lokal dengan *3-layer integrated steel case* dan ketahanan percikan air harian. Tersedia dalam varian *Ebonywood* dan *Zebrawood*.',
+        '- **Grainmaster Quartz / Chrono 43 mm (normal ~Rp1,5 Jt / promo ~Rp845 Rb):** Dial & casing hitam elegan dipadukan strap kombinasi kayu-baja — paling fleksibel untuk gaya kantor hingga kasual akhir pekan.',
+        '- **Koleksi Pria, Wanita & Couple (kisaran Rp600 Rb – Rp1,6 Jt):** Seri **Eboni Series, Gustav, Merian, Arfak, Cassia, dan Flora** dengan pilihan diameter ergonomis untuk pemakaian individu maupun pasangan.',
+        '- **Layanan Tambahan *Watch Engraving*:** Personalisasi grafir *caseback* (±1 hari kerja) — favorit untuk kado *anniversary*, seserahan pernikahan, wisuda, dan *corporate gift*.',
         '',
         '---',
         '',
-        '## 6. Identitas Visual, Tone of Voice & Arah Pilar Konten',
+        '## 5. FAQ Jujur Pembeli (Berdasarkan Pencarian Google & Ulasan Marketplace)',
         '',
-        'Agar seluruh kanal pemasaran GARVINOES (`garvinoes.com`, `@garvinoes_id`, dan marketplace resmi) berbicara dalam satu suara yang konsisten, berikut panduan inti komunikasinya:',
+        'Agar calon pembeli merasa tenang sebelum memilih, berikut jawaban transparan atas 4 pertanyaan yang paling sering muncul di Google dan kolom ulasan:',
         '',
-        '- **Tone of Voice:** Hangat, elegan, percaya diri, dan jujur seperti bercerita langsung dari *workshop* pengrajin — menghindari bahasa diskon agresif atau sensasional.',
-        '- **Identitas Visual:** Palet warna natural hangat (*Warm Sand* `#FAF6F0`, *Soft Wood Beige* `#EDE4D7`, aksen *Teak Bronze* `#9A6324`, dan *Ebony Charcoal* `#1F1A17`) dengan fotografi makro bertekstur yang menonjolkan urat kayu asli dan detail baja.',
-        '- **4 Pilar Konten Utama:**',
-        '  1. *Craft & Material Storytelling* (edukasi kayu Eboni/Zebrawood, proses *hybrid steel*, fakta *one-of-a-kind*).',
-        '  2. *Durability & Styling Guide* (cara memadukan jam kayu-baja untuk *outfit* kantor hingga kasual).',
-        '  3. *Gifting & Personal Moment* (cerita *custom engraving*, kado *couple*, pernikahan, dan testimoni pelanggan).',
-        '  4. *Product Spotlight & After-Sales Trust* (bedah detail Grainmaster Automatic & transparansi Garansi Resmi 1 Tahun).',
+        '1. **Apakah jam tangan kayu GARVINOES tahan air (boleh kena wudhu atau hujan)?**',
+        '   Ya, jam tangan GARVINOES dirancang *splash/water-resistant* untuk aktivitas harian seperti mencuci tangan, terkena percikan air wudhu, atau gerimis ringan. Namun karena memakai material kayu alami, **tidak disarankan untuk berenang, mandi air panas, menyelam, atau direndam air.**',
+        '2. **Bagaimana jika kulit pergelangan saya sensitif atau alergi logam?**',
+        '   Berdasarkan banyak ulasan pembeli di Shopee dan Tokopedia, kombinasi kayu alami bebas kimia beracun dan bobotnya yang ringan menjadikan GARVINOES jauh lebih ramah (*hypoallergenic*) dan tidak cepat bikin pegal dibanding jam berbahan logam penuh.',
+        '3. **Bagaimana cara memotong/mengecilkan ukuran rantai (strap) kayu agar tidak retak?**',
+        '   Strap kayu membutuhkan ketelitian saat melepas pin penyambung. Jika belum terbiasa memakai *pin pusher*, sangat disarankan meminta bantuan tukang jam terdekat atau mengikuti panduan resmi CS GARVINOES agar link kayu tidak tertekan miring dan retak.',
+        '4. **Bagaimana cara merawat jam tangan kayu agar warnanya tetap hangat dan tidak kusam?**',
+        '   Cukup lap dengan kain mikrofiber lembut yang kering setelah dipakai, hindari semprotan langsung parfum/losion/*hand sanitizer* ke permukaan kayu, simpan di dalam kotak jam di tempat kering, dan oleskan *wood beeswax* tipis secara berkala agar kelembapan alami kayu terjaga.',
+        '',
+        '---',
+        '',
+        '## 6. Identitas Visual, Tone of Voice & Pilar Strategi Konten GARVINOES',
+        '',
+        'Untuk menjaga konsistensi komunikasi di `garvinoes.com`, Instagram `@garvinoes_id`, dan marketplace resmi:',
+        '',
+        '- **Tone of Voice:** Hangat, elegan, edukatif-jujur, dan percaya diri seperti bercerita langsung dari *workshop* pengrajin Yogyakarta—menghindari bahasa diskon agresif.',
+        '- **Identitas Visual:** Palet natural luxury (*Warm Sand* `#FAF6F0`, *Soft Wood Beige* `#EDE4D7`, aksen *Teak Bronze* `#9A6324`, dan *Ebony Charcoal* `#1F1A17`) dengan fotografi makro tekstur kayu & baja.',
+        '- **4 Pilar Konten Berbasis Search Intent:**',
+        '  1. *Craft & Hybrid Comparison* (kenapa Wood + 3-Layer Steel lebih kokoh, edukasi kayu Eboni/Zebrawood, komparasi jujur jam kayu lokal).',
+        '  2. *Gifting & Custom Engraving* (menangkap intent tinggi kado *anniversary*, pernikahan, & *couple* ukir nama ±1 hari kerja).',
+        '  3. *Buyer FAQ & Wood Care Education* (edukasi wudhu/*splash-resistant*, kulit sensitif/*hypoallergenic*, cara *resize* strap & perawatan *beeswax*).',
+        '  4. *Executive Styling & After-Sales Trust* (padupadan jam kayu-baja di ruang kantor + bukti garansi resmi 1 tahun & ulasan 4.8–5.0★).',
         '',
         '---',
         '',
         '## Penutup: Lebih dari Sekadar Penunjuk Waktu',
         '',
-        'GARVINOES membuktikan bahwa tradisi kriya alam Nusantara dan rekayasa desain modern bukan dua hal yang saling bertolak belakang—melainkan pasangan yang saling menguatkan. Ketika serat kayu alami bertemu ketangguhan *stainless steel*, lahirlah jam tangan yang tidak hanya mencatat waktu, tetapi juga membawa cerita dan kebanggaan pemakainya.',
+        'GARVINOES membuktikan bahwa tradisi kriya alam Nusantara dan rekayasa desain modern bukan dua hal yang saling bertolak belakang—melainkan pasangan yang saling menguatkan. Ketika serat kayu alami bertemu ketangguhan *stainless steel*, lahirlah jam tangan yang tidak hanya mencatat waktu, tetapi juga membawa cerita, kenyamanan, dan kebanggaan pemakainya.',
         '',
         'Jelajahi koleksi lengkap, panduan ukuran, hingga layanan *custom watch engraving* langsung di website resmi **[www.garvinoes.com](https://www.garvinoes.com/)** dan ikuti kisah terbarunya di Instagram **[@garvinoes_id](https://www.instagram.com/garvinoes_id/)**.',
       ].join('\n'),
@@ -174,21 +246,21 @@ export function buildGarvinoesStarterQueueItems(): ContentQueueItem[] {
       scheduledTime: '19:00',
       leadCtaKeyword: 'KATALOG',
       metadataSummary:
-        'Pilar Craft & Durability · Carousel 4:5 edukasi positioning hibrida kayu + stainless steel GARVINOES untuk magnet Save & awareness.',
+        'Pilar Craft & Durability · Carousel 4:5 edukasi positioning hibrida kayu + stainless steel, hypoallergenic & splash-resistant GARVINOES untuk magnet Save.',
       body: [
-        '[HOOK] Tertarik jam tangan kayu, tapi takut gampang retak atau kebesaran di tangan? Ini bedanya konsep hibrida GARVINOES.',
+        '[HOOK] Tertarik jam tangan kayu, tapi takut gampang retak, kebesaran, atau bingung kena air wudhu? Ini bedanya konsep hibrida GARVINOES.',
         '',
         'Slide 1 (Cover): Kenapa Jam Tangan Kayu Biasa Rentan? 4 Alasan Kayu Eboni + Stainless Steel Lebih Tangguh.',
         '',
-        'Slide 2 (Masalah Klasik): Jam tangan yang 100% terbuat dari kayu memang unik, tapi sering terlalu tebal di pergelangan tangan Asia dan lebih sensitif terhadap perubahan cuaca maupun benturan harian.',
+        'Slide 2 (Masalah Klasik Pembeli): Jam full-kayu konvensional memang unik, tapi sering terlalu tebal di pergelangan tangan Asia dan lebih sensitif terhadap benturan harian.',
         '',
-        'Slide 3 (Inovasi Hibrida): GARVINOES asal Yogyakarta memelopori perpaduan kayu alami pilihan (Ebony Ceylon, Zebrawood, Walnut) dengan rangka stainless steel—etnik namun tetap modern dan kokoh.',
+        'Slide 3 (Inovasi Hibrida 3-Layer Steel): GARVINOES asal Yogyakarta memelopori perpaduan 100% kayu alami (Ebony Ceylon, Zebrawood, Walnut) dengan rangka stainless steel + mesin Jepang—etnik namun tetap kokoh & formal-ready.',
         '',
-        'Slide 4 (Proporsi Ergonomis & Formal-Ready): Desain casing dibuat proporsional agar nyaman dipakai dari ruang meeting kantor sampai acara santai akhir pekan, tanpa terlihat kaku.',
+        'Slide 4 (Ringan, Hypoallergenic & Aman Percikan Harian): Bobotnya ringan, ramah kulit sensitif logam (rating pembeli 4.8–5.0★), dan splash-resistant untuk cuci tangan/wudhu/gerimis (tetap lepas saat berenang).',
         '',
-        'Slide 5 (One of a Kind + Bebas Kimia Beracun): Setiap serat kayu alami tidak pernah sama. Diproses tanpa bahan kimia beracun dan dilindungi Garansi Resmi 1 Tahun.',
+        'Slide 5 (One of a Kind + Garansi Resmi 1 Tahun): Tidak ada dua serat kayu yang sama. Bebas bahan kimia beracun, bisa ukir nama ±1 hari kerja, dan bergaransi resmi 1 tahun.',
         '',
-        'Slide 6 (CTA): Simpan postingan ini sebagai panduan memilih jam tangan kayu, atau komen "KATALOG" untuk melihat seri Grainmaster & Eboni di garvinoes.com.',
+        'Slide 6 (CTA): Simpan postingan ini sebagai panduan memilih jam tangan kayu, atau komen "KATALOG" untuk melihat seri Grainmaster Automatic & Eboni di garvinoes.com.',
         '',
         'VISUAL DIRECTION: Rasio 4:5 Minimal Editorial. Kanvas #FAF6F0, teks arang eboni #1F1A17, aksen cokelat jati #9A6324. Gunakan foto close-up pertemuan serat kayu Ebony dan rangka stainless steel pada Slide 1 & Slide 3.',
         'HASHTAGS: #GARVINOES #JamTanganKayu #BrandLokalIndonesia #CraftedInYogyakarta #Grainmaster #JamTanganLokal',
@@ -211,7 +283,7 @@ export function buildGarvinoesStarterQueueItems(): ContentQueueItem[] {
       scheduledTime: '19:30',
       leadCtaKeyword: 'UKIR',
       metadataSummary:
-        'Pilar Brand Story & Gifting · Script video 45 detik menonjolkan keunikan serat kayu one-of-a-kind + custom engraving untuk kado personal.',
+        'Pilar Brand Story & Gifting · Script video 45 detik menonjolkan serat kayu one-of-a-kind, bobot ringan hypoallergenic, & custom engraving ±1 hari.',
       body: [
         '[HOOK 0-3s]',
         'VISUAL: Extreme close-up dua jam tangan kayu GARVINOES berdampingan di meja kayu natural, cahaya matahari pagi menyorot urat kayu yang berbeda.',
@@ -219,11 +291,11 @@ export function buildGarvinoesStarterQueueItems(): ContentQueueItem[] {
         '',
         '[STORY 3-18s]',
         'VISUAL: Transisi makro ke Grainmaster Automatic Ebonywood yang diputar pelan memperlihatkan 3-layer integrated steel case & jarum bergerak halus.',
-        'VOICEOVER: "Karena GARVINOES memakai 100% kayu alami—mulai dari Ebony Ceylon sampai Zebrawood—yang dipadukan dengan rangka stainless steel. Nama GARVINOES sendiri berasal dari bahasa Sanskerta: Garvi berarti kebanggaan, dan Noes berarti Nusantara."',
+        'VOICEOVER: "Karena GARVINOES memakai 100% kayu alami—mulai dari Ebony Ceylon sampai Zebrawood—yang dipadukan dengan rangka stainless steel dan mesin Jepang. Nama GARVINOES sendiri berasal dari bahasa Sanskerta: Garvi berarti kebanggaan, dan Noes berarti Nusantara."',
         '',
         '[VALUE & DETAIL 18-33s]',
         'VISUAL: Shot pergelangan tangan memakai kemeja kerja, lalu cut ke detail caseback yang diukir inisial & tanggal spesial.',
-        'VOICEOVER: "Hasilnya? Ringan dan hangat seperti kayu, tapi tetap kokoh dan rapi dipakai meeting sampai acara formal. Bahkan bagian belakangnya bisa di-engraving nama atau pesan personal dalam 1 hari kerja—pas banget buat kado anniversary atau hadiah yang nggak pasaran."',
+        'VOICEOVER: "Hasilnya? Super ringan dan nyaman buat kulit sensitif, tapi tetap kokoh dan rapi dipakai meeting sampai acara formal. Bahkan bagian belakangnya bisa di-engraving nama atau pesan personal dalam 1 hari kerja—pas banget buat kado anniversary yang nggak pasaran."',
         '',
         '[CTA 33-45s]',
         'VISUAL: Jam dimasukkan ke kotak eksklusif GARVINOES, teks layar: "Garansi Resmi 1 Tahun · garvinoes.com".',
@@ -249,19 +321,19 @@ export function buildGarvinoesStarterQueueItems(): ContentQueueItem[] {
       scheduledTime: '11:00',
       leadCtaKeyword: 'KADO',
       metadataSummary:
-        'Pilar Conversion / Gifting · Copy iklan Meta Ads (PAS) fokus pada keunikan kayu-baja, Watch Engraving ±1 hari kerja, dan Garansi Resmi 1 Tahun.',
+        'Pilar Conversion / Gifting · Copy iklan Meta Ads (PAS) menangkap intent kado anniversary ukir nama dengan pembeda hybrid wood+steel, hypoallergenic & garansi 1 tahun.',
       body: [
-        'HEADLINE: Kado yang Dipakai Setiap Hari — Bisa Ukir Nama di Belakang Jam',
+        'HEADLINE: Kado yang Dipakai Setiap Hari — Bisa Ukir Nama di Belakang Jam (±1 Hari)',
         '',
         'PRIMARY TEXT (PAS FRAMEWORK):',
         '[PROBLEM] Bingung cari kado anniversary, ulang tahun, atau pernikahan yang benar-benar berkesan—bukan barang pasaran yang cuma disimpan di lemari?',
         '',
-        '[AGITATE] Jam tangan biasa sering terasa seragam dan kurang personal. Di sisi lain, jam tangan full-kayu konvensional kerap terlalu besar atau rawan saat dipakai beraktivitas harian.',
+        '[AGITATE] Jam tangan fashion biasa terasa seragam dan sering bikin pegal atau iritasi di kulit sensitif. Sementara jam full-kayu konvensional kerap terlalu tebal untuk dipakai ke acara formal kantor.',
         '',
-        '[SOLUTION] Kenalkan GARVINOES — pelopor jam tangan kombinasi kayu alami Nusantara & stainless steel asal Yogyakarta.',
-        '• Serat kayu alami One-of-a-Kind (Ebony, Zebrawood, Walnut) yang menyatu kokoh dengan rangka baja.',
-        '• Desain proporsional untuk pergelangan tangan pria, wanita, maupun seri couple.',
-        '• Layanan Custom Watch Engraving (ukir nama, inisial, atau tanggal spesial di caseback — estimasi ±1 hari kerja).',
+        '[SOLUTION] Kenalkan GARVINOES — pelopor jam tangan kombinasi kayu alami Nusantara & stainless steel asal Yogyakarta (rating pembeli 4.8–5.0★).',
+        '• Serat kayu alami One-of-a-Kind (Ebony, Zebrawood, Walnut) + 3-layer steel case & mesin Jepang.',
+        '• Sangat ringan, ramah kulit sensitif (hypoallergenic), dan proporsional untuk pria, wanita, maupun seri couple.',
+        '• Layanan Custom Watch Engraving (ukir nama, inisial, atau tanggal spesial di caseback — ±1 hari kerja) dalam kotak eksklusif siap kado.',
         '• Bebas bahan kimia beracun + Garansi Resmi 1 Tahun untuk mesin & material.',
         '',
         'CTA BUTTON: Shop Now / Pelajari Selengkapnya → https://www.garvinoes.com/',

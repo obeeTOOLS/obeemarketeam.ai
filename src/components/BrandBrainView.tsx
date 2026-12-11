@@ -48,6 +48,7 @@ import {
   VISUAL_FONT_OPTIONS,
   type BrandBrain,
   type BrandCharacterAsset,
+  type BrandDeepMarketResearchResult,
   type BrandDocumentIngestResult,
   type BrandKnowledgeDocument,
   type BrandMode,
@@ -62,6 +63,10 @@ import {
   type VisualLayoutStyle,
 } from '../shared/marketingTypes';
 import { BrandCharacterAssetsSection } from './BrandCharacterAssetsSection';
+import {
+  BrandDeepResearchPanel,
+  type DeepResearchApplyMode,
+} from './BrandDeepResearchPanel';
 import {
   BrandDocumentIngestPanel,
   BrandKnowledgeBaseSection,
@@ -79,6 +84,7 @@ interface BrandBrainViewProps {
   garvinoesStarterReady?: {
     hasBrand: boolean;
     missingItemCount: number;
+    needsResearchUpgrade?: boolean;
   };
   onInstallGarvinoesStarterKit?: (openQueueAfter?: boolean) => void;
   marketeamStarterReady?: {
@@ -846,6 +852,131 @@ export function BrandBrainView({
     );
   }
 
+  function handleApplyDeepResearch(
+    result: BrandDeepMarketResearchResult,
+    mode: DeepResearchApplyMode,
+    includeEnhancedUsp: boolean
+  ) {
+    const currentDraft = buildDraftBrand();
+    const enrich = result.brandBrainEnrichment;
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const researchDocId = `doc_deep_research_${currentDraft.id.slice(0, 24)}_${Date.now().toString(36)}`.slice(
+      0,
+      78
+    );
+
+    const keywordHighlights = result.keywordClusters
+      .slice(0, 5)
+      .map(
+        (c) =>
+          `[${c.intent}] ${c.clusterName}: ${c.keywords.slice(0, 4).join(', ')}`.slice(0, 215)
+      );
+
+    const competitorHighlights = result.competitorMatrix
+      .slice(0, 5)
+      .map(
+        (c) =>
+          `Kompetitor ${c.name} (${c.priceTier}): ${c.blindSpotOrGap}`.slice(0, 215)
+      );
+
+    const combinedProductsOrGaps = [...keywordHighlights, ...competitorHighlights].slice(0, 12);
+
+    const researchKnowledgeDoc: BrandKnowledgeDocument = {
+      id: researchDocId,
+      fileName: `Riset Google Mendalam — ${currentDraft.brandName} (${dateStamp}).md`.slice(0, 138),
+      docTitle: (
+        enrich.knowledgeDocTitle ||
+        `Riset Google Mendalam · ${currentDraft.brandName}`
+      ).slice(0, 138),
+      category: 'other',
+      uploadedAt: result.researchedAt || new Date().toISOString(),
+      brandStoryAndOverview: (
+        enrich.knowledgeDocStory ||
+        `${result.executiveSummary} ${result.positioningGapSummary}`
+      ).slice(0, 1580),
+      brandValues: enrich.knowledgeDocValues.slice(0, 10),
+      taglines: enrich.knowledgeDocTaglines.slice(0, 8),
+      keyProductsOrServices: combinedProductsOrGaps,
+      visualAndPhotoGuidelines: result.recommendedContentAngles
+        .slice(0, 4)
+        .map((a) => `[${a.channel}] ${a.title} — ${a.whyItWins}`)
+        .join(' | ')
+        .slice(0, 1180),
+      keyFactsAndProofPoints: mergeUniqueStrings(
+        enrich.knowledgeDocFacts,
+        [
+          result.buyerSentiment.ratingOrTrustSignal
+            ? `Sentimen Pembeli: ${result.buyerSentiment.ratingOrTrustSignal}`
+            : '',
+          ...result.buyerSentiment.realObjectionsAndFaqs.map((o) => `FAQ/Keberatan: ${o}`),
+        ],
+        12
+      ).map((item) => item.slice(0, 235)),
+    };
+
+    const nextKnowledgeDocs = [researchKnowledgeDoc, ...knowledgeDocs].slice(0, 10);
+
+    if (mode === 'knowledge-only') {
+      setKnowledgeDocs(nextKnowledgeDocs);
+      const updatedBrand: BrandBrain = {
+        ...currentDraft,
+        knowledgeDocs: nextKnowledgeDocs,
+        updatedAt: new Date().toISOString(),
+      };
+      onSaveBrand(updatedBrand);
+      onNotify(
+        `Laporan "${researchKnowledgeDoc.docTitle}" disimpan ke Brand Knowledge Base "${updatedBrand.brandName}".`
+      );
+      return;
+    }
+
+    const mergedPainPoints = mergeUniqueStrings(
+      currentDraft.targetAudience.corePainPoints,
+      enrich.suggestedPainPoints,
+      15
+    );
+    const mergedCompetitors = mergeUniqueStrings(
+      currentDraft.competitors,
+      enrich.suggestedCompetitors,
+      20
+    );
+    const mergedDoUse = mergeUniqueStrings(
+      currentDraft.toneOfVoice.doUse,
+      enrich.suggestedDoUse,
+      20
+    );
+    const nextUsp =
+      includeEnhancedUsp && enrich.suggestedEnhancedUsp.trim()
+        ? enrich.suggestedEnhancedUsp.trim().slice(0, 1950)
+        : currentDraft.usp;
+
+    const updatedBrand: BrandBrain = {
+      ...currentDraft,
+      usp: nextUsp,
+      targetAudience: {
+        ...currentDraft.targetAudience,
+        corePainPoints: mergedPainPoints,
+      },
+      toneOfVoice: {
+        ...currentDraft.toneOfVoice,
+        doUse: mergedDoUse,
+      },
+      competitors: mergedCompetitors,
+      knowledgeDocs: nextKnowledgeDocs,
+      updatedAt: new Date().toISOString(),
+    };
+
+    setUsp(updatedBrand.usp);
+    setPainPointsText(updatedBrand.targetAudience.corePainPoints.join('\n'));
+    setDoUseText(updatedBrand.toneOfVoice.doUse.join('\n'));
+    setCompetitorsText(updatedBrand.competitors.join(', '));
+    setKnowledgeDocs(nextKnowledgeDocs);
+    onSaveBrand(updatedBrand);
+    onNotify(
+      `Riset Google Mendalam berhasil diterapkan ke Brand Brain "${updatedBrand.brandName}" & disimpan otomatis ke Cloud.`
+    );
+  }
+
   function handleApplyVisualFromDocument(
     extractedVisual: NonNullable<BrandDocumentIngestResult['extractedVisualIdentity']>
   ) {
@@ -1291,7 +1422,9 @@ export function BrandBrainView({
             isOwner &&
               onInstallGarvinoesStarterKit &&
               garvinoesStarterReady &&
-              (!garvinoesStarterReady.hasBrand || garvinoesStarterReady.missingItemCount > 0)
+              (!garvinoesStarterReady.hasBrand ||
+                garvinoesStarterReady.missingItemCount > 0 ||
+                garvinoesStarterReady.needsResearchUpgrade)
           );
           const showFeedKreatifKit = Boolean(
             isOwner &&
@@ -1380,12 +1513,24 @@ export function BrandBrainView({
                     <div className="px-6 py-4 bg-[#FAF4EC] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                       <div className="space-y-1">
                         <div className="text-xs font-bold text-[#1F1A17]">
-                          Percontohan Klien Default · GARVINOES Watch Co. (garvinoes.com · @garvinoes_id)
+                          {garvinoesStarterReady.hasBrand &&
+                          garvinoesStarterReady.needsResearchUpgrade
+                            ? 'Upgrade Riset Google Mendalam · GARVINOES Watch Co. (garvinoes.com)'
+                            : 'Percontohan Klien Default (Berbasis Riset Google) · GARVINOES Watch Co.'}
                         </div>
                         <p className="text-xs text-[#475569] leading-relaxed">
-                          Pasang template lengkap <strong>Brand Brain GARVINOES</strong> (pelopor jam tangan kayu &amp; stainless steel Yogyakarta) beserta{' '}
-                          <strong>1 Artikel Blog Pilar Brand Brain</strong> (Value Proposition, Positioning, Filosofi &amp; Koleksi) +{' '}
-                          <strong>3 Konten Relevan</strong> (Carousel IG, Script Reels 45s &amp; Meta Ads PAS) ke Content Queue.
+                          {garvinoesStarterReady.hasBrand &&
+                          garvinoesStarterReady.needsResearchUpgrade ? (
+                            <>
+                              Perbarui Brand Brain &amp; Artikel Blog Pilar <strong>GARVINOES</strong> dengan data{' '}
+                              <strong>Riset Google Mendalam</strong>: klaster Search Intent, ulasan &amp; FAQ pembeli Shopee/Tokopedia (4.8–5.0★), serta tabel perbandingan 5 kompetitor jam kayu lokal.
+                            </>
+                          ) : (
+                            <>
+                              Pasang template lengkap <strong>Brand Brain GARVINOES</strong> berbasis riset Google (Keyword Search Intent, Ulasan Pembeli &amp; Peta 5 Kompetitor) beserta{' '}
+                              <strong>1 Artikel Blog Pilar SEO</strong> + <strong>3 Konten Relevan</strong> ke Content Queue.
+                            </>
+                          )}
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1395,14 +1540,24 @@ export function BrandBrainView({
                           className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-bold text-white bg-[#9A6324] hover:bg-[#7D4F1B] rounded-lg whitespace-nowrap transition-colors"
                         >
                           <Sparkles className="w-3.5 h-3.5 text-[#FEF3C7]" />
-                          <span>Pasang GARVINOES + Blog &amp; 3 Konten</span>
+                          <span>
+                            {garvinoesStarterReady.hasBrand &&
+                            garvinoesStarterReady.needsResearchUpgrade
+                              ? 'Upgrade GARVINOES dengan Data Riset'
+                              : 'Pasang GARVINOES + Blog & 3 Konten'}
+                          </span>
                         </button>
                         <button
                           type="button"
                           onClick={() => onInstallGarvinoesStarterKit(true)}
                           className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#1F1A17] bg-white hover:bg-[#EFE6D8] border border-[#9A6324]/35 rounded-lg whitespace-nowrap transition-colors"
                         >
-                          <span>Pasang &amp; Buka Content Queue →</span>
+                          <span>
+                            {garvinoesStarterReady.hasBrand &&
+                            garvinoesStarterReady.needsResearchUpgrade
+                              ? 'Upgrade & Buka Blog di Queue →'
+                              : 'Pasang & Buka Content Queue →'}
+                          </span>
                         </button>
                       </div>
                     </div>
@@ -2025,6 +2180,22 @@ export function BrandBrainView({
             currentDocsCount={knowledgeDocs.length}
             onApplyResult={handleApplyDocumentIngest}
             onApplyVisualIdentity={handleApplyVisualFromDocument}
+            onJumpToKnowledgeBase={() =>
+              knowledgeBaseSectionRef.current?.scrollIntoView({
+                behavior: 'smooth',
+                block: 'start',
+              })
+            }
+          />
+        )}
+
+        {/* Deep Google Search Intent & Market Research (Owner Only — Works on Existing & New Brand Brains) */}
+        {isOwner && (
+          <BrandDeepResearchPanel
+            draftBrand={draftPreview}
+            defaultLanguage={defaultLanguage}
+            currentDocsCount={knowledgeDocs.length}
+            onApplyResearch={handleApplyDeepResearch}
             onJumpToKnowledgeBase={() =>
               knowledgeBaseSectionRef.current?.scrollIntoView({
                 behavior: 'smooth',

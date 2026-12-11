@@ -28,6 +28,8 @@ import {
   type BRollVisualStyle,
   type BrandBrain,
   type BrandCharacterAsset,
+  type BrandDeepMarketResearchResult,
+  type BrandDeepResearchIntentType,
   type BrandDocumentIngestResult,
   type BrandKnowledgeDocCategory,
   type BrandMode,
@@ -106,6 +108,7 @@ import {
   articleToReelsSchema,
   bRollDirectorSchema,
   brandBrainIngestSchema,
+  brandDeepMarketResearchSchema,
   brandDocumentIngestSchema,
   carouselSlidesSchema,
   carouselSlideSubtitlesSchema,
@@ -2075,6 +2078,212 @@ export async function runBrandBrainUrlIngest(params: {
   return {
     ...result,
     defaultLanguage: result.defaultLanguage === 'en' ? 'en' : params.language,
+  };
+}
+
+function normalizeResearchIntent(raw?: string): BrandDeepResearchIntentType {
+  const lower = (raw ?? '').trim().toLowerCase();
+  if (lower.includes('transac')) return 'Transactional';
+  if (lower.includes('commerc')) return 'Commercial';
+  if (lower.includes('navig')) return 'Navigational';
+  return 'Informational';
+}
+
+export async function runDeepBrandMarketResearch(params: {
+  brand: BrandBrain;
+  focusArea?: string;
+  language: OutputLanguage;
+}): Promise<BrandDeepMarketResearchResult> {
+  const brand = params.brand;
+  const focusArea = params.focusArea?.trim().slice(0, 300) || '';
+  const lang = params.language;
+  const marketHint = lang === 'id' ? 'Indonesia' : 'global / target market';
+  const competitorSeed = (brand.competitors ?? []).filter(Boolean).slice(0, 6);
+  const brandModeLabel = isPersonalBrand(brand)
+    ? 'Personal Brand / Founder / Creator'
+    : isCommunityBrand(brand)
+      ? 'Community / Organization'
+      : 'Business / Product Brand';
+
+  // Run 3 focused live Google Search queries in parallel to stay fast and inside serverless budgets
+  const [keywordSearch, sentimentSearch, competitorSearch] = await Promise.all([
+    invokeGroundedGeneration({
+      tool: 'googleSearch',
+      totalBudgetMs: 10_500,
+      contents: [
+        `Perform deep Google Search keyword & search-intent research for the brand "${brand.brandName}" (${brandModeLabel}) in the niche "${brand.industryNiche}" (${marketHint}).`,
+        focusArea ? `SPECIAL FOCUS AREA: ${focusArea}` : '',
+        `BRAND OFFERING SUMMARY: ${brand.productDetails.slice(0, 450)}`,
+        'Search Google for:',
+        '1) High-intent buyer queries (Transactional & Commercial comparison keywords) people actually search in this category.',
+        '2) Frequent "People Also Ask" / Informational FAQ questions buyers ask before purchasing.',
+        '3) Which brands/articles currently dominate page 1 for those commercial & gift/solution queries, and where this brand is missing or has an immediate SEO gap.',
+        'Report ONLY observed search patterns and real ranking pages/brands. Do not invent monthly volume numbers unless explicitly cited.',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    }),
+    invokeGroundedGeneration({
+      tool: 'googleSearch',
+      totalBudgetMs: 10_500,
+      contents: [
+        `Perform real buyer review, marketplace & community sentiment research for "${brand.brandName}" and buyers in "${brand.industryNiche}" (${marketHint}).`,
+        focusArea ? `SPECIAL FOCUS AREA: ${focusArea}` : '',
+        'Search Shopee, Tokopedia, Google Reviews, forums, Reddit, and blogs for:',
+        '1) Real verified ratings/reviews of this brand (if publicly indexed) — what buyers praise most.',
+        '2) Real buyer objections, hesitations, complaints, and recurring pre-purchase questions in this exact category (e.g., durability, pricing vs cheaper alternatives, sizing, maintenance, trust).',
+        '3) Emotional purchase triggers (e.g., gifting, status, comfort, problem relief).',
+        'ANTI-HALLUCINATION: If public reviews specifically for this brand are scarce or not indexed on Google, explicitly state "ULASAN_BRAND_TERBATAS" and report verified buyer sentiment from the broader category/competitors.',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    }),
+    invokeGroundedGeneration({
+      tool: 'googleSearch',
+      totalBudgetMs: 10_500,
+      contents: [
+        `Perform a factual competitor benchmark on Google for "${brand.brandName}" in "${brand.industryNiche}" (${marketHint}).`,
+        competitorSeed.length > 0
+          ? `KNOWN COMPETITORS TO CHECK: ${competitorSeed.join(', ')}`
+          : 'Identify the top 4-5 real competing brands currently ranking on Google in this exact niche.',
+        focusArea ? `SPECIAL FOCUS AREA: ${focusArea}` : '',
+        'For each real competitor found (aim for 4–5 brands): summarize their verified price tier/range (if publicly listed, otherwise state "Tidak terpublikasi"), core positioning/style, main strengths, and clearest blind spot/gap that this brand can win.',
+        'Report ONLY real brands observed in Google Search results.',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    }),
+  ]);
+
+  const seenUrls = new Set<string>();
+  const groundingSources: GroundingSource[] = [];
+  for (const src of [
+    ...keywordSearch.sources,
+    ...sentimentSearch.sources,
+    ...competitorSearch.sources,
+  ]) {
+    if (src.uri && !seenUrls.has(src.uri)) {
+      seenUrls.add(src.uri);
+      groundingSources.push(src);
+      if (groundingSources.length >= 12) break;
+    }
+  }
+
+  const systemInstruction = [
+    'You are a Principal Market Intelligence, SEO Search-Intent & Brand Positioning Strategist.',
+    `Write EVERY natural-language field strictly in ${languageLabel(lang)}.`,
+    'Synthesize the live Google Search intelligence provided into a sharp, honest, immediately actionable Brand Brain Research Dossier.',
+    'STRICT ANTI-HALLUCINATION RULES:',
+    '- Base keyword clusters, buyer reviews, competitor pricing, and positioning gaps ONLY on the provided Google Search extracts and Brand Brain context.',
+    '- NEVER invent fake star ratings, fake search volume numbers, or fake competitor names.',
+    '- If brand-specific reviews were limited (marked ULASAN_BRAND_TERBATAS), state that honestly in "dataCoverageNote" and "buyerSentiment.ratingOrTrustSignal" while still delivering rich verified category buyer insights.',
+    'STRUCTURE GUIDELINES:',
+    '- keywordClusters: 4–5 distinct clusters covering Transactional, Commercial, Informational, and Navigational intents, each with 4–6 concrete real search phrases.',
+    '- competitorMatrix: 3–5 real competitors with realistic priceTier, corePositioning, strengths, and blindSpotOrGap.',
+    '- recommendedContentAngles: 4–5 high-leverage content ideas (Blog SEO, Carousel, Reels/TikTok, Ads/Landing Page) tied directly to discovered search intent & objections.',
+    '- brandBrainEnrichment: concise, ready-to-save fields tailored to BrandBrain limits (suggestedPainPoints: 4–6 items <=220 chars each; suggestedCompetitors: 3–6 clean brand names; suggestedDoUse: 4–5 messaging rules <=180 chars each; suggestedEnhancedUsp: 1 crisp differentiated paragraph <=450 chars; knowledgeDocTitle <=120 chars; knowledgeDocStory <=1200 chars; knowledgeDocFacts: 5–8 items <=220 chars each; knowledgeDocValues: 3–5 items <=170 chars each; knowledgeDocTaglines: 3 items <=120 chars each).',
+  ].join('\n');
+
+  const userPrompt = [
+    '=== CURRENT BRAND BRAIN ===',
+    formatBrandBrainContext(brand),
+    focusArea ? `\n=== USER RESEARCH FOCUS ===\n${focusArea}` : '',
+    '\n=== LIVE GOOGLE SEARCH #1: KEYWORD CLUSTERS & SEARCH INTENT ===',
+    keywordSearch.text || '(No search extract returned)',
+    '\n=== LIVE GOOGLE SEARCH #2: BUYER SENTIMENT, REVIEWS & OBJECTIONS ===',
+    sentimentSearch.text || '(No search extract returned)',
+    '\n=== LIVE GOOGLE SEARCH #3: COMPETITOR BENCHMARK MATRIX ===',
+    competitorSearch.text || '(No search extract returned)',
+    '\nSynthesize the complete BrandDeepMarketResearchResult JSON now.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  type RawResearchJson = Omit<BrandDeepMarketResearchResult, 'researchedAt' | 'groundingSources' | 'focusArea'>;
+  const raw = await generateStructuredJson<RawResearchJson>({
+    agent: 'researcher',
+    model: AGENT_MODELS.researcher,
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    primaryTimeoutMs: 22_000,
+    fallbackTimeoutMs: 18_000,
+    systemInstruction,
+    userPrompt,
+    schema: brandDeepMarketResearchSchema,
+  });
+
+  return {
+    researchedAt: new Date().toISOString(),
+    focusArea: focusArea || undefined,
+    executiveSummary: (raw.executiveSummary ?? '').trim(),
+    positioningGapSummary: (raw.positioningGapSummary ?? '').trim(),
+    dataCoverageNote: raw.dataCoverageNote?.trim() || undefined,
+    keywordClusters: (raw.keywordClusters ?? []).slice(0, 6).map((c) => ({
+      clusterName: (c.clusterName ?? '').trim(),
+      intent: normalizeResearchIntent(c.intent),
+      keywords: (c.keywords ?? []).map((k) => k.trim()).filter(Boolean).slice(0, 8),
+      searchDemandSignal: (c.searchDemandSignal ?? '').trim(),
+      contentOpportunity: (c.contentOpportunity ?? '').trim(),
+    })),
+    buyerSentiment: {
+      ratingOrTrustSignal: (raw.buyerSentiment?.ratingOrTrustSignal ?? '').trim(),
+      topPraises: (raw.buyerSentiment?.topPraises ?? []).map((s) => s.trim()).filter(Boolean).slice(0, 6),
+      realObjectionsAndFaqs: (raw.buyerSentiment?.realObjectionsAndFaqs ?? [])
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 6),
+      emotionalTriggers: (raw.buyerSentiment?.emotionalTriggers ?? [])
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 6),
+    },
+    competitorMatrix: (raw.competitorMatrix ?? []).slice(0, 6).map((row) => ({
+      name: (row.name ?? '').trim(),
+      priceTier: (row.priceTier ?? '').trim(),
+      corePositioning: (row.corePositioning ?? '').trim(),
+      strengths: (row.strengths ?? '').trim(),
+      blindSpotOrGap: (row.blindSpotOrGap ?? '').trim(),
+    })),
+    recommendedContentAngles: (raw.recommendedContentAngles ?? []).slice(0, 6).map((a) => ({
+      title: (a.title ?? '').trim(),
+      channel: (a.channel ?? '').trim(),
+      targetIntent: (a.targetIntent ?? '').trim(),
+      whyItWins: (a.whyItWins ?? '').trim(),
+    })),
+    brandBrainEnrichment: {
+      suggestedPainPoints: (raw.brandBrainEnrichment?.suggestedPainPoints ?? [])
+        .map((s) => s.trim().slice(0, 230))
+        .filter(Boolean)
+        .slice(0, 6),
+      suggestedCompetitors: (raw.brandBrainEnrichment?.suggestedCompetitors ?? [])
+        .map((s) => s.trim().slice(0, 110))
+        .filter(Boolean)
+        .slice(0, 8),
+      suggestedDoUse: (raw.brandBrainEnrichment?.suggestedDoUse ?? [])
+        .map((s) => s.trim().slice(0, 190))
+        .filter(Boolean)
+        .slice(0, 6),
+      suggestedEnhancedUsp: (raw.brandBrainEnrichment?.suggestedEnhancedUsp ?? '').trim().slice(0, 1600),
+      knowledgeDocTitle: (
+        raw.brandBrainEnrichment?.knowledgeDocTitle ||
+        `Riset Google Mendalam · ${brand.brandName}`
+      )
+        .trim()
+        .slice(0, 135),
+      knowledgeDocStory: (raw.brandBrainEnrichment?.knowledgeDocStory ?? '').trim().slice(0, 1550),
+      knowledgeDocFacts: (raw.brandBrainEnrichment?.knowledgeDocFacts ?? [])
+        .map((s) => s.trim().slice(0, 230))
+        .filter(Boolean)
+        .slice(0, 10),
+      knowledgeDocValues: (raw.brandBrainEnrichment?.knowledgeDocValues ?? [])
+        .map((s) => s.trim().slice(0, 175))
+        .filter(Boolean)
+        .slice(0, 8),
+      knowledgeDocTaglines: (raw.brandBrainEnrichment?.knowledgeDocTaglines ?? [])
+        .map((s) => s.trim().slice(0, 170))
+        .filter(Boolean)
+        .slice(0, 6),
+    },
+    groundingSources,
   };
 }
 

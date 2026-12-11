@@ -106,10 +106,12 @@ import {
   FEEDKREATIF_STARTER_QUEUE_IDS,
 } from './lib/feedKreatifStarterKit';
 import {
+  applyGarvinoesResearchUpgrade,
   buildGarvinoesBrandBrain,
   buildGarvinoesStarterQueueItems,
   GARVINOES_BRAND_ID,
   GARVINOES_STARTER_QUEUE_IDS,
+  needsGarvinoesResearchUpgrade,
 } from './lib/garvinoesStarterKit';
 import {
   applyMarketeamEcosystemUpgrade,
@@ -1632,31 +1634,54 @@ export default function App() {
       notify(msg);
       return;
     }
-    const starterBrand = existingBrand ?? buildGarvinoesBrandBrain();
+
+    const shouldUpgradeBrand = Boolean(existingBrand && needsGarvinoesResearchUpgrade(existingBrand));
+    const starterBrand = existingBrand
+      ? shouldUpgradeBrand
+        ? applyGarvinoesResearchUpgrade(existingBrand)
+        : existingBrand
+      : buildGarvinoesBrandBrain();
+
+    const freshStarterItems = buildGarvinoesStarterQueueItems();
     const existingIds = new Set(queueItems.map((q) => q.id));
-    const missingItems = buildGarvinoesStarterQueueItems().filter(
-      (item) => !existingIds.has(item.id)
+    const missingItems = freshStarterItems.filter((item) => !existingIds.has(item.id));
+    const freshBlogItem = freshStarterItems.find((item) => item.id === GARVINOES_STARTER_QUEUE_IDS[0]);
+    const shouldRefreshBlog = Boolean(
+      shouldUpgradeBrand && freshBlogItem && existingIds.has(GARVINOES_STARTER_QUEUE_IDS[0])
     );
 
     if (!existingBrand) {
       setBrands((prev) => [starterBrand, ...prev]);
+    } else if (shouldUpgradeBrand) {
+      setBrands((prev) => prev.map((b) => (b.id === starterBrand.id ? starterBrand : b)));
     }
     setActiveBrandId(starterBrand.id);
     pendingCloudActiveBrandRef.current = starterBrand.id;
 
-    if (missingItems.length > 0) {
-      setQueueItems((prev) => [...missingItems, ...prev]);
+    const itemsToSync: ContentQueueItem[] = [...missingItems];
+    if (shouldRefreshBlog && freshBlogItem) {
+      itemsToSync.push(freshBlogItem);
     }
 
-    const brandToken = !existingBrand ? registerPendingBrandUpsert(starterBrand) : null;
-    const queueTokens = missingItems.map((it) => ({
+    if (missingItems.length > 0 || shouldRefreshBlog) {
+      setQueueItems((prev) => {
+        const updatedExisting = shouldRefreshBlog && freshBlogItem
+          ? prev.map((it) => (it.id === freshBlogItem.id ? freshBlogItem : it))
+          : prev;
+        return missingItems.length > 0 ? [...missingItems, ...updatedExisting] : updatedExisting;
+      });
+    }
+
+    const shouldUpsertBrand = !existingBrand || shouldUpgradeBrand;
+    const brandToken = shouldUpsertBrand ? registerPendingBrandUpsert(starterBrand) : null;
+    const queueTokens = itemsToSync.map((it) => ({
       id: it.id,
       token: registerPendingQueueUpdate(it),
     }));
 
     runImmediateCloudWrite(async (uid) => {
       try {
-        if (!existingBrand) {
+        if (shouldUpsertBrand) {
           await upsertCloudBrand(uid, starterBrand);
         }
         if (brandToken !== null) clearPendingBrandUpsert(starterBrand.id, brandToken);
@@ -1667,8 +1692,8 @@ export default function App() {
           webhookLogs: latestBundleRef.current.webhookLogs,
           isSuperAdminWorkspace: isOwnWorkspace && isSuperAdmin,
         });
-        if (missingItems.length > 0) {
-          await upsertCloudQueueItems(uid, missingItems);
+        if (itemsToSync.length > 0) {
+          await upsertCloudQueueItems(uid, itemsToSync);
         }
         queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
         setCloudStatus('synced');
@@ -1686,11 +1711,13 @@ export default function App() {
     }
 
     notify(
-      !existingBrand && missingItems.length > 0
-        ? `Percontohan GARVINOES aktif! Brand Brain + Artikel Blog Pilar & ${missingItems.length - 1} konten relevan sudah masuk Content Queue.`
+      shouldUpgradeBrand
+        ? 'Brand Brain & Artikel Blog Pilar GARVINOES berhasil diperbarui dengan data Riset Google Mendalam (Keyword Intent, Ulasan Pembeli & Peta 5 Kompetitor).'
+        : !existingBrand && missingItems.length > 0
+        ? `Percontohan GARVINOES (berbasis Riset Google) aktif! Brand Brain + Artikel Blog Pilar & ${missingItems.length - 1} konten relevan sudah masuk Content Queue.`
         : missingItems.length > 0
-        ? `${missingItems.length} konten percontohan GARVINOES (Artikel Blog, Carousel, Reels & Meta Ads) ditambahkan ke Content Queue.`
-        : 'Brand Brain GARVINOES sudah aktif di workspace ini.'
+        ? `${missingItems.length} konten percontohan GARVINOES ditambahkan ke Content Queue.`
+        : 'Brand Brain GARVINOES sudah aktif & terbaru di workspace ini.'
     );
   }
 
@@ -3222,6 +3249,9 @@ export default function App() {
               missingItemCount: GARVINOES_STARTER_QUEUE_IDS.filter(
                 (id) => !visibleQueueItems.some((q) => q.id === id)
               ).length,
+              needsResearchUpgrade: needsGarvinoesResearchUpgrade(
+                visibleBrands.find((b) => b.id === GARVINOES_BRAND_ID)
+              ),
             }}
             onInstallGarvinoesStarterKit={handleInstallGarvinoesStarterKit}
             marketeamStarterReady={{

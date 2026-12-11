@@ -38,6 +38,7 @@ import {
   runContentCalendarGenerator,
   runContentCopywriter,
   runContentRepurposer,
+  runDeepBrandMarketResearch,
   runDrivePhotoRecommender,
   runGuardrailAudit,
   runInstagramCaptionPolisher,
@@ -1788,6 +1789,31 @@ export function createApiApp(): Express {
       res.json({ data, model: AGENT_MODELS.researcher });
     } catch (err) {
       sendAgentError(res, err, 'URL Auto-Ingest gagal diproses.');
+    }
+  });
+
+  app.post('/api/agents/deep-brand-research', async (req: Request, res: Response) => {
+    try {
+      const { brand, focusArea, language } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({
+          error: 'Brand Brain aktif (nama brand & niche industri) wajib diisi sebelum menjalankan Riset Google Mendalam.',
+        });
+        return;
+      }
+
+      const cleanedFocus =
+        typeof focusArea === 'string' ? focusArea.trim().slice(0, 300) : undefined;
+
+      const data = await runDeepBrandMarketResearch({
+        brand,
+        focusArea: cleanedFocus || undefined,
+        language: normalizeLanguage(language ?? brand.defaultLanguage),
+      });
+
+      res.json({ data, model: AGENT_MODELS.researcher });
+    } catch (err) {
+      sendAgentError(res, err, 'Riset Google Mendalam gagal diproses.');
     }
   });
 

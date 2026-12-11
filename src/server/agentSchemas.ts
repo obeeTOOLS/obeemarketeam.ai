@@ -523,6 +523,114 @@ export const brandBrainIngestSchema: Schema = {
   ],
 };
 
+export const brandDeepMarketResearchSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    executiveSummary: { type: Type.STRING },
+    positioningGapSummary: { type: Type.STRING },
+    dataCoverageNote: { type: Type.STRING },
+    keywordClusters: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          clusterName: { type: Type.STRING },
+          intent: {
+            type: Type.STRING,
+            description: 'Strictly one of: Transactional, Commercial, Informational, Navigational',
+          },
+          keywords: { type: Type.ARRAY, items: { type: Type.STRING } },
+          searchDemandSignal: { type: Type.STRING },
+          contentOpportunity: { type: Type.STRING },
+        },
+        required: [
+          'clusterName',
+          'intent',
+          'keywords',
+          'searchDemandSignal',
+          'contentOpportunity',
+        ],
+      },
+    },
+    buyerSentiment: {
+      type: Type.OBJECT,
+      properties: {
+        ratingOrTrustSignal: { type: Type.STRING },
+        topPraises: { type: Type.ARRAY, items: { type: Type.STRING } },
+        realObjectionsAndFaqs: { type: Type.ARRAY, items: { type: Type.STRING } },
+        emotionalTriggers: { type: Type.ARRAY, items: { type: Type.STRING } },
+      },
+      required: [
+        'ratingOrTrustSignal',
+        'topPraises',
+        'realObjectionsAndFaqs',
+        'emotionalTriggers',
+      ],
+    },
+    competitorMatrix: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          name: { type: Type.STRING },
+          priceTier: { type: Type.STRING },
+          corePositioning: { type: Type.STRING },
+          strengths: { type: Type.STRING },
+          blindSpotOrGap: { type: Type.STRING },
+        },
+        required: ['name', 'priceTier', 'corePositioning', 'strengths', 'blindSpotOrGap'],
+      },
+    },
+    recommendedContentAngles: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          title: { type: Type.STRING },
+          channel: { type: Type.STRING },
+          targetIntent: { type: Type.STRING },
+          whyItWins: { type: Type.STRING },
+        },
+        required: ['title', 'channel', 'targetIntent', 'whyItWins'],
+      },
+    },
+    brandBrainEnrichment: {
+      type: Type.OBJECT,
+      properties: {
+        suggestedPainPoints: { type: Type.ARRAY, items: { type: Type.STRING } },
+        suggestedCompetitors: { type: Type.ARRAY, items: { type: Type.STRING } },
+        suggestedDoUse: { type: Type.ARRAY, items: { type: Type.STRING } },
+        suggestedEnhancedUsp: { type: Type.STRING },
+        knowledgeDocTitle: { type: Type.STRING },
+        knowledgeDocStory: { type: Type.STRING },
+        knowledgeDocFacts: { type: Type.ARRAY, items: { type: Type.STRING } },
+        knowledgeDocValues: { type: Type.ARRAY, items: { type: Type.STRING } },
+        knowledgeDocTaglines: { type: Type.ARRAY, items: { type: Type.STRING } },
+      },
+      required: [
+        'suggestedPainPoints',
+        'suggestedCompetitors',
+        'suggestedDoUse',
+        'suggestedEnhancedUsp',
+        'knowledgeDocTitle',
+        'knowledgeDocStory',
+        'knowledgeDocFacts',
+        'knowledgeDocValues',
+        'knowledgeDocTaglines',
+      ],
+    },
+  },
+  required: [
+    'executiveSummary',
+    'positioningGapSummary',
+    'keywordClusters',
+    'buyerSentiment',
+    'competitorMatrix',
+    'recommendedContentAngles',
+    'brandBrainEnrichment',
+  ],
+};
+
 export const guardrailCheckSchema: Schema = {
   type: Type.OBJECT,
   properties: {

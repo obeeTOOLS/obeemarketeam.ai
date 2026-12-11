@@ -1457,46 +1457,108 @@ export interface WebhookPublishResult {
   sentAt: string;
 }
 
+export type BrandDeepResearchIntentType =
+  | 'Transactional'
+  | 'Commercial'
+  | 'Informational'
+  | 'Navigational';
+
+export interface BrandDeepResearchKeywordCluster {
+  clusterName: string;
+  intent: BrandDeepResearchIntentType;
+  keywords: string[];
+  searchDemandSignal: string;
+  contentOpportunity: string;
+}
+
+export interface BrandDeepResearchCompetitorRow {
+  name: string;
+  priceTier: string;
+  corePositioning: string;
+  strengths: string;
+  blindSpotOrGap: string;
+}
+
+export interface BrandDeepResearchContentAngle {
+  title: string;
+  channel: string;
+  targetIntent: string;
+  whyItWins: string;
+}
+
+export interface BrandDeepMarketResearchResult {
+  researchedAt: string;
+  focusArea?: string;
+  executiveSummary: string;
+  positioningGapSummary: string;
+  keywordClusters: BrandDeepResearchKeywordCluster[];
+  buyerSentiment: {
+    ratingOrTrustSignal: string;
+    topPraises: string[];
+    realObjectionsAndFaqs: string[];
+    emotionalTriggers: string[];
+  };
+  competitorMatrix: BrandDeepResearchCompetitorRow[];
+  recommendedContentAngles: BrandDeepResearchContentAngle[];
+  brandBrainEnrichment: {
+    suggestedPainPoints: string[];
+    suggestedCompetitors: string[];
+    suggestedDoUse: string[];
+    suggestedEnhancedUsp: string;
+    knowledgeDocTitle: string;
+    knowledgeDocStory: string;
+    knowledgeDocFacts: string[];
+    knowledgeDocValues: string[];
+    knowledgeDocTaglines: string[];
+  };
+  groundingSources: GroundingSource[];
+  dataCoverageNote?: string;
+}
+
 export const BRAND_BRAIN_PRESETS: BrandBrain[] = [
   {
     id: 'brand_garvinoes',
     brandName: 'GARVINOES',
     brandMode: 'business',
     industryNiche:
-      'Jam Tangan Kayu & Stainless Steel Lokal Premium (Handcrafted Heritage Watch · Yogyakarta)',
+      'Jam Tangan Kayu & Stainless Steel Lokal Premium (Handcrafted Heritage Hybrid Watch · Yogyakarta)',
     productDetails: [
-      'PROFIL RESMI: GARVINOES Watch Co. (PT Garvi Indonesia, Yogyakarta) — Website: https://www.garvinoes.com/ · Instagram: @garvinoes_id.',
+      'PROFIL RESMI: GARVINOES Watch Co. (PT Garvi Indonesia, Yogyakarta) — Website: https://www.garvinoes.com/ · Instagram: @garvinoes_id · Rating Marketplace (Shopee/Tokopedia): 4.8–5.0★.',
       'MAKNA NAMA: Diambil dari bahasa Sanskerta — "Garvi" (Kebanggaan) dan "Noes" (Nusantara), menghadirkan kebanggaan mengenakan karya lokal berkualitas setara merek internasional.',
       '',
-      'LINI PRODUK & KOLEKSI UNGGULAN:',
-      '1) Grainmaster Automatic (Flagship): Inovasi jam tangan kayu otomatis (automatic wood watch) dengan 3-layer integrated steel case dan fitur water-resistance. Tersedia varian Ebonywood dan Zebrawood.',
-      '2) Grainmaster Quartz / Chrono (43 mm): Perpaduan dial & casing hitam elegan dengan strap kombinasi kayu eksotis dan stainless steel — fleksibel untuk formal (meeting/kantor) maupun kasual.',
-      '3) Koleksi Pria, Wanita & Couple: Eboni Series, Gustav, Merian, Arfak, Cassia, dan Flora dengan proporsi diameter ergonomis agar pas di pergelangan tangan Asia.',
-      '4) Material Kayu Alami 100%: Kayu Eboni (Ebony Ceylon), Zebrawood, Walnut, dan Bambu tanpa bahan kimia beracun dalam perawatan kayunya.',
+      'LINI PRODUK, HARGA & SPESIFIKASI NYATA:',
+      '1) Grainmaster Automatic (Flagship — kisaran normal ~Rp2,5 Jt / promo ~Rp1,885 Jt): Inovasi jam tangan kayu otomatis (automatic wood watch) lokal dengan 3-layer integrated steel case, mesin Jepang, dan splash/water-resistance harian. Varian ikonik: Ebonywood & Zebrawood.',
+      '2) Grainmaster Quartz / Chrono 43 mm (kisaran normal ~Rp1,5 Jt / promo ~Rp845 Rb): Dial & casing hitam elegan dengan strap kombinasi kayu eksotis + stainless steel — luwes untuk kantor/formal maupun kasual.',
+      '3) Koleksi Pria, Wanita & Couple (kisaran Rp600 Rb–Rp1,6 Jt): Eboni Series, Gustav, Merian, Arfak, Cassia, dan Flora dengan diameter ergonomis untuk pergelangan tangan Asia.',
+      '4) Material Kayu Alami 100% & Hypoallergenic: Ebony Ceylon, Zebrawood, Walnut, dan Bambu bebas bahan kimia beracun — sangat ringan di tangan dan ramah bagi pengguna yang sensitif/alergi logam nikel.',
       '',
-      'LAYANAN PERSONALISASI & PURNA JUAL:',
-      '• Watch Engraving (Custom Grafir Caseback): Ukir nama, inisial, tanggal spesial, atau pesan personal di bagian belakang jam tangan (estimasi pengerjaan ±1 hari kerja) — favorit untuk kado pernikahan, anniversary, wisuda, & hadiah eksekutif.',
-      '• Garansi Resmi 1 Tahun: Mencakup perbaikan cacat material dan fungsi mesin untuk pembelian melalui website resmi, CS, maupun stockist resmi.',
+      'PERSONALISASI, KETAHANAN AIR & PERAWATAN:',
+      '• Watch Engraving (Custom Grafir Caseback): Ukir nama, inisial, tanggal spesial, atau pesan personal di caseback (estimasi ±1 hari kerja) + kotak eksklusif siap kado (anniversary, pernikahan, wisuda, corporate gift).',
+      '• Ketahanan Air & Perawatan Jujur: Tahan percikan air harian (cuci tangan, wudhu, hujan ringan), BUKAN untuk berenang/menyelam/direndam. Rawat dengan lap mikrofiber kering, hindari semprotan langsung parfum/hand sanitizer, dan oles beeswax kayu berkala. Pemotongan link kayu disarankan hati-hati atau dibantu tukang jam agar pin tidak retak.',
+      '• Garansi Resmi 1 Tahun: Mencakup perbaikan cacat material dan fungsi mesin untuk pembelian via website resmi, CS, maupun official store/stockist.',
     ].join('\n'),
-    usp: 'Pelopor jam tangan kombinasi kayu alami Nusantara & stainless steel pertama di Indonesia asal Yogyakarta — setiap unit memiliki corak serat kayu unik (one-of-a-kind), jauh lebih kokoh dan proporsional dibanding jam full-kayu konvensional, 100% bebas bahan kimia beracun, bisa custom ukir nama (engraving ±1 hari), serta bergaransi resmi 1 tahun.',
+    usp: 'Satu-satunya pelopor jam tangan hibrida kayu alami Nusantara & stainless steel (3-layer integrated steel case) dengan lini Automatic Wood Watch di Indonesia asal Yogyakarta — ultra-ringan, hypoallergenic (ramah kulit sensitif), corak serat kayu one-of-a-kind, mesin Jepang, custom ukir nama ±1 hari kerja, rating pembeli 4.8–5.0★, dan bergaransi resmi 1 tahun.',
     targetAudience: {
       demographics:
-        'Pria & wanita usia 24–42 tahun, profesional urban, pekerja kreatif, entrepreneur, kolektor produk lokal berkualitas, serta pembeli kado spesial (anniversary, pernikahan, wisuda, corporate gift) di kota besar Indonesia & diaspora.',
+        'Pria & wanita usia 24–42 tahun, profesional urban, pekerja kreatif, entrepreneur, kolektor produk lokal berkualitas, pengguna berkulit sensitif terhadap logam, serta pembeli kado spesial (anniversary, pernikahan, wisuda, corporate gift) di kota besar Indonesia & diaspora.',
       psychographics:
-        'Menghargai craftsmanship dan cerita di balik produk, ingin tampil berkarakter (anti-mainstream) tanpa terlihat berlebihan, peduli material alami ramah lingkungan, dan bangga memakai brand lokal yang setara standar global.',
+        'Menghargai craftsmanship dan cerita di balik produk, ingin tampil berkarakter (anti-mainstream) dari ruang meeting hingga akhir pekan, kritis membandingkan brand jam kayu lokal sebelum membeli, dan mencari kado personal bergaransi resmi.',
       corePainPoints: [
-        'Jam tangan full-kayu konvensional sering berdiameter terlalu besar/tebal, rawan retak terhadap perubahan cuaca, dan kurang cocok dipakai di acara formal',
-        'Jam tangan fashion mainstream terasa seragam, pasaran, dan tidak punya cerita personal saat dikenakan',
-        'Bingung mencari kado bermakna dan tahan lama yang terasa eksklusif, bisa dipersonalisasi (ukir nama), namun tetap terjangkau dengan garansi resmi jelas',
+        'Jam tangan full-kayu konvensional sering terlalu tebal/besar, rawan retak terhadap cuaca/benturan, dan kurang masuk ke acara formal kantor',
+        'Kulit pergelangan tangan sering gatal/iritasi akibat alergi logam nikel atau lelah memakai jam besi konvensional yang berat',
+        'Ragu membeli jam kayu karena bingung batas tahan air (wudhu/hujan ringan vs berenang), cara merawat kayu agar tidak kusam, dan cara aman memotong strap kayu',
+        'Bingung mencari kado anniversary/pernikahan yang anti-mainstream, bisa ukir nama cepat (±1 hari), punya kotak eksklusif siap hadiah, dan bergaransi resmi jelas',
+        'Kesulitan membedakan nilai jam kayu mesin Jepang & rangka baja dibanding jam fashion alloy murah Rp150–300 ribuan yang cepat rusak',
       ],
     },
     toneOfVoice: {
       style:
-        'Elegan, hangat, autentik, dan berwibawa (quiet craft luxury) — menonjolkan kebanggaan karya Nusantara, detail material kayu & baja, serta storytelling personal tanpa hard-selling agresif',
+        'Elegan, hangat, edukatif-jujur, dan berwibawa (quiet craft luxury) — menonjolkan kebanggaan karya Nusantara, detail teknis kayu & baja, serta menjawab kekhawatiran nyata pembeli tanpa hard-selling agresif',
       doUse: [
-        'Cerita asal-usul material kayu alami (Ebony, Zebrawood, Walnut, Bambu) dan keunikan serat one-of-a-kind',
-        'Kontras cerdas antara estetika organik kayu dengan ketangguhan presisi stainless steel',
-        'Konteks pemakaian nyata: ruang meeting, acara formal, gaya harian kasual, hingga momen kado engraving',
+        'Cerita asal-usul material kayu alami (Ebony Ceylon, Zebrawood, Walnut, Bambu) dan keunikan serat one-of-a-kind',
+        'Kontras cerdas antara estetika organik kayu dengan ketangguhan 3-layer stainless steel dan mesin Jepang',
+        'Edukasi jujur & solutif: kenyamanan ringan/hypoallergenic, batas splash-resistant (aman wudhu/hujan ringan, bukan berenang), dan tips perawatan kayu',
+        'Konteks pemakaian nyata: ruang meeting, acara formal, gaya harian kasual, hingga momen kado custom engraving ±1 hari kerja',
         'Kalimat tenang, terstruktur, percaya diri, dan mengajak eksplorasi katalog secara halus',
       ],
       avoidWords: [
@@ -1505,11 +1567,14 @@ export const BRAND_BRAIN_PRESETS: BrandBrain[] = [
         'Buruan beli sebelum kehabisan',
         'Jam kayu biasa',
         'Diskon gila-gilaan',
+        'Anti air untuk menyelam',
       ],
     },
     competitors: [
       'Matoa Indonesia',
+      'PALA Nusantara',
       'Woodka',
+      'EBONI Watch',
       'Lima Watch',
       'Jam Tangan Fashion Mainstream (Daniel Wellington / Fossil)',
     ],
@@ -1527,7 +1592,7 @@ export const BRAND_BRAIN_PRESETS: BrandBrain[] = [
       {
         id: 'proj_garvinoes_grainmaster',
         projectName: 'Grainmaster Automatic — Ebonywood & Zebrawood',
-        clientOrContext: 'Flagship Hybrid Watch · 3-Layer Integrated Steel Case · Water-Resistant',
+        clientOrContext: 'Flagship Hybrid Watch · 3-Layer Integrated Steel Case · Splash-Resistant',
         visualHook:
           'Close-up makro serat kayu Ebony Ceylon yang menyatu mulus dengan rangka baja hitam matte untuk menonjolkan kontras alam dan presisi teknik.',
       },
@@ -1541,7 +1606,7 @@ export const BRAND_BRAIN_PRESETS: BrandBrain[] = [
       {
         id: 'proj_garvinoes_heritage',
         projectName: 'Seri Proporsional Pria, Wanita & Couple (Flora, Cassia, Merian, Gustav)',
-        clientOrContext: 'Ergonomic Asian Wrist Fit · Formal to Casual Styling',
+        clientOrContext: 'Ergonomic Asian Wrist Fit · Hypoallergenic & Formal-to-Casual Styling',
         visualHook:
           'Foto lifestyle di pergelangan tangan dengan kemeja linen/blazer untuk membuktikan jam tangan kayu-baja tampil ramping dan berkelas di ruang profesional.',
       },
@@ -1567,8 +1632,8 @@ export const BRAND_BRAIN_PRESETS: BrandBrain[] = [
           'One of a Kind — Tidak Ada Dua Serat yang Sama.',
         ],
         keyProductsOrServices: [
-          'Grainmaster Automatic (Ebonywood & Zebrawood · 3-Layer Steel Case)',
-          'Grainmaster Quartz / Chrono (43 mm · Formal & Kasual)',
+          'Grainmaster Automatic (Ebonywood & Zebrawood · 3-Layer Steel Case · ~Rp1,885–2,5 Jt)',
+          'Grainmaster Quartz / Chrono (43 mm · Formal & Kasual · ~Rp845 Rb–1,5 Jt)',
           'Koleksi Men, Women & Couple (Eboni Series, Gustav, Merian, Arfak, Cassia, Flora)',
           'Layanan Watch Engraving (Custom Ukir Caseback ±1 Hari Kerja)',
           'Garansi Resmi 1 Tahun (Material & Mesin)',
@@ -1579,13 +1644,50 @@ export const BRAND_BRAIN_PRESETS: BrandBrain[] = [
           'Website resmi: https://www.garvinoes.com/ · Instagram: @garvinoes_id',
           'Berpusat di Yogyakarta di bawah naungan PT Garvi Indonesia',
           'Pelopor kombinasi material kayu alami & stainless steel di Indonesia',
-          'Menghadirkan seri Grainmaster Automatic dengan 3-layer integrated steel case & water-resistance',
+          'Menghadirkan seri Grainmaster Automatic dengan 3-layer integrated steel case & splash-resistance',
           '100% kayu alami (Ebony Ceylon, Zebrawood, Walnut, Bambu) bebas bahan kimia beracun',
           'Layanan Watch Engraving (ukir nama/pesan) estimasi ±1 hari kerja + Garansi Resmi 1 Tahun',
         ],
       },
+      {
+        id: 'doc_garvinoes_market_research_2026',
+        fileName: 'GARVINOES — Riset Google Search Intent, Ulasan Pembeli & Peta Kompetitor.md',
+        docTitle: 'Riset Google Mendalam · Search Intent, Ulasan & Peta 5 Kompetitor',
+        category: 'other',
+        uploadedAt: '2026-12-10T10:00:00.000Z',
+        brandStoryAndOverview:
+          'Hasil riset pasar nyata Google Search, marketplace (Shopee/Tokopedia), dan pemetaan 5 kompetitor jam tangan kayu Indonesia. Temuan utama: di query kado berintensitas tinggi ("rekomendasi jam tangan kayu tahan air kado anniversary ukir nama"), SERP masih didominasi EBONI Watch, Matoa, PALA Nusantara, dan KAMA Watch — padahal GARVINOES unggul unik di kombinasi Hibrida Kayu + Stainless Steel (3-layer), lini Automatic Wood Watch lokal, bobot ringan hypoallergenic, dan grafir ±1 hari kerja.',
+        brandValues: [
+          'Peluang SEO Transactional: Rebut keyword "kado jam tangan ukir nama", "jam tangan kayu tahan air", & "jam tangan kayu stainless steel".',
+          'Peluang SEO Commercial: Menangkan komparasi jujur "Garvinoes vs Matoa vs Pala Nusantara vs Woodka vs Eboni".',
+          'Peluang SEO Informational: Jawab FAQ "apakah jam tangan kayu boleh kena wudhu", "cara merawat jam kayu", & "cara potong strap kayu".',
+          'Keunggulan Posisi: Satu-satunya hybrid Wood+Steel & Automatic Wood Watch lokal di kelas Rp600 Rb–Rp2,5 Jt.',
+        ],
+        taglines: [
+          'Ringan di Kulit Sensitif, Kokoh di Ruang Meeting.',
+          'Kado Personal Anti-Mainstream — Ukir Nama ±1 Hari Kerja.',
+          'Bukan Sekadar Jam Kayu Biasa: 3-Layer Steel + Serat Alami.',
+        ],
+        keyProductsOrServices: [
+          'Kompetitor Matoa (Bandung · Rp1–3,6 Jt): Full-wood Jati/Sonokeling/Maple, Miyota Quartz — celah: belum fokus hybrid steel-case.',
+          'Kompetitor PALA Nusantara (Bandung · Rp400 Rb–3,7 Jt): Kayu + strap kulit artistik budaya — celah: gaya lebih artsy/etnik, bukan formal baja.',
+          'Kompetitor Woodka (Bandung · Rp300 Rb–1,1 Jt): Kayu daur ulang + strap tenun/kulit playful — celah: segmen kasual muda, bukan eksekutif.',
+          'Kompetitor EBONI Watch (Klaten · Rp200–700 Rb): Minimalis ekonomis, kuat di SEO kado ukir nama — celah: kelas entry-level & non-automatic.',
+          'Kompetitor Lima Watch: Minimalis geometris kayu + kulit — celah: belum mengusung konstruksi hybrid steel 3-layer.',
+        ],
+        visualAndPhotoGuidelines:
+          'Sertakan visual pembuktian nyata untuk menjawab keberatan pembeli: makro detail caseback engraving, foto perbandingan bobot/ketebalan di pergelangan tangan Asia, visual edukasi splash-resistant (aman cuci tangan/wudhu), serta tutorial perawatan lap mikrofiber & beeswax.',
+        keyFactsAndProofPoints: [
+          'Sentimen Shopee/Tokopedia (4.8–5.0★): pembeli paling memuji bobot ultra-ringan, nyaman/hypoallergenic, mewah, kotak siap kado, & ukiran rapi.',
+          'Keberatan #1 Pembeli (Air): wajib edukasi jujur — splash-resistant (cuci tangan/wudhu/hujan ringan), BUKAN untuk berenang/direndam.',
+          'Keberatan #2 Pembeli (Strap Kayu): edukasi cara aman potong/resize link kayu (jangan dipaksa sendiri) agar tidak retak.',
+          'Keberatan #3 Pembeli (Perawatan): hindari semprotan langsung parfum/losion/hand sanitizer; simpan kering & oles beeswax berkala.',
+          'Keberatan #4 Pembeli (Harga vs Alloy Rp200rb): tekankan mesin Jepang, 3-layer steel case, kayu alami bebas kimia, & garansi resmi 1 tahun.',
+          'Celah SEO Terbesar: GARVINOES belum banyak muncul di artikel listicle "rekomendasi jam kayu kado anniversary ukir nama" — wajib garap artikel pilar & komparasi.',
+        ],
+      },
     ],
-    updatedAt: '2026-12-10T09:00:00.000Z',
+    updatedAt: '2026-12-10T10:00:00.000Z',
   },
   {
     id: 'brand_nusaskin',

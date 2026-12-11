@@ -13,6 +13,7 @@ import type {
   BlueprintPayload,
   BrandBrain,
   BrandCharacterAsset,
+  BrandDeepMarketResearchResult,
   BrandDocumentIngestResult,
   BrandKnowledgeDocCategory,
   BrandMode,
@@ -590,6 +591,14 @@ export function requestBrandDocumentIngest(params: {
   language: OutputLanguage;
 }) {
   return postJson<BrandDocumentIngestResult>('/api/agents/ingest-document', params);
+}
+
+export function requestDeepBrandMarketResearch(params: {
+  brand: BrandBrain;
+  focusArea?: string;
+  language: OutputLanguage;
+}) {
+  return postJson<BrandDeepMarketResearchResult>('/api/agents/deep-brand-research', params);
 }
 
 export function requestAdsFromAnalysis(params: {
