@@ -4,6 +4,7 @@ import {
   Clapperboard,
   ClipboardPaste,
   Copy,
+  FileDown,
   FileText,
   Film,
   Inbox,
@@ -227,6 +228,7 @@ export function SeoStudioView({
   const [isRevising, setIsRevising] = useState(false);
   const [revisionError, setRevisionError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
   const [lastSavedQueueId, setLastSavedQueueId] = useState<string | null>(null);
   const [showReelsConverter, setShowReelsConverter] = useState(false);
   const [convertedReels, setConvertedReels] = useState<ArticleToReelsOutput | null>(null);
@@ -476,6 +478,24 @@ export function SeoStudioView({
       setRevisionError(err instanceof Error ? err.message : 'Gagal merevisi naskah.');
     } finally {
       setIsRevising(false);
+    }
+  }
+
+  async function handleExportPdf() {
+    if (!result || exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      const { exportSeoOutputToPdf } = await import('../lib/seoPdfExporter');
+      const fileName = await exportSeoOutputToPdf(result, activeBrand);
+      onNotify(`File PDF "${fileName}" berhasil diunduh.`);
+    } catch (err) {
+      onNotify(
+        err instanceof Error
+          ? `Gagal mengekspor PDF: ${err.message}`
+          : 'Gagal mengekspor artikel ke PDF.'
+      );
+    } finally {
+      setExportingPdf(false);
     }
   }
 
@@ -1113,6 +1133,19 @@ export function SeoStudioView({
               >
                 <MonitorPlay className="w-3.5 h-3.5 text-[#F59E3F]" />
                 <span>Buka Teleprompter</span>
+              </button>
+              <button
+                type="button"
+                disabled={exportingPdf}
+                onClick={handleExportPdf}
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#CBD5E1] hover:bg-[#EAF1F8] disabled:opacity-60 rounded-lg whitespace-nowrap transition-colors"
+              >
+                {exportingPdf ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1A7A62]" />
+                ) : (
+                  <FileDown className="w-3.5 h-3.5 text-[#1A7A62]" />
+                )}
+                <span>{exportingPdf ? 'Menyusun PDF...' : 'Export .PDF'}</span>
               </button>
               <button
                 type="button"

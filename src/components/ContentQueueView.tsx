@@ -12,6 +12,7 @@ import {
   CopyPlus,
   Download,
   ExternalLink,
+  FileDown,
   Image as ImageIcon,
   ImagePlus,
   LayoutGrid,
@@ -444,6 +445,28 @@ export function ContentQueueView({
   const [mobileExportOpen, setMobileExportOpen] = useState(false);
   const [mobileEditorActionsOpen, setMobileEditorActionsOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [exportingPdfId, setExportingPdfId] = useState<string | null>(null);
+
+  async function handleExportQueueItemPdf(item: ContentQueueItem) {
+    if (exportingPdfId) return;
+    setExportingPdfId(item.id);
+    try {
+      const matchedBrand =
+        brands.find((b) => b.brandName.toLowerCase() === item.brandName.toLowerCase()) ??
+        activeBrand;
+      const { exportQueueArticleToPdf } = await import('../lib/seoPdfExporter');
+      const fileName = await exportQueueArticleToPdf(item, matchedBrand);
+      onNotify(`File PDF "${fileName}" berhasil diunduh.`);
+    } catch (err) {
+      onNotify(
+        err instanceof Error
+          ? `Gagal mengekspor PDF: ${err.message}`
+          : 'Gagal mengekspor konten ke PDF.'
+      );
+    } finally {
+      setExportingPdfId(null);
+    }
+  }
 
   // Guardrail state per selected item
   const [checkingGuardrailId, setCheckingGuardrailId] = useState<string | null>(null);
@@ -2254,6 +2277,22 @@ export function ContentQueueView({
                         <span>Buat Script</span>
                       </button>
                     )}
+                    {(selectedItem.agentSource === 'seo' ||
+                      /blog|seo|artikel/i.test(`${selectedItem.channel} ${selectedItem.contentType}`)) && (
+                      <button
+                        type="button"
+                        disabled={exportingPdfId === selectedItem.id}
+                        onClick={() => handleExportQueueItemPdf(selectedItem)}
+                        className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#EAF1F8] border border-[#CBD5E1] rounded-lg disabled:opacity-60 whitespace-nowrap"
+                      >
+                        {exportingPdfId === selectedItem.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1A7A62] shrink-0" />
+                        ) : (
+                          <FileDown className="w-3.5 h-3.5 text-[#1A7A62] shrink-0" />
+                        )}
+                        <span>{exportingPdfId === selectedItem.id ? 'Menyusun...' : 'Export .PDF'}</span>
+                      </button>
+                    )}
                     {canEdit && (
                       <button
                         type="button"
@@ -2354,6 +2393,22 @@ export function ContentQueueView({
                   >
                     <Clapperboard className="w-3.5 h-3.5 text-[#F59E3F]" />
                     <span>Buat Script / Artikel</span>
+                  </button>
+                )}
+                {(selectedItem.agentSource === 'seo' ||
+                  /blog|seo|artikel/i.test(`${selectedItem.channel} ${selectedItem.contentType}`)) && (
+                  <button
+                    type="button"
+                    disabled={exportingPdfId === selectedItem.id}
+                    onClick={() => handleExportQueueItemPdf(selectedItem)}
+                    className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#EAF1F8] border border-[#CBD5E1] rounded-lg disabled:opacity-60 whitespace-nowrap transition-colors"
+                  >
+                    {exportingPdfId === selectedItem.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1A7A62]" />
+                    ) : (
+                      <FileDown className="w-3.5 h-3.5 text-[#1A7A62]" />
+                    )}
+                    <span>{exportingPdfId === selectedItem.id ? 'Menyusun PDF...' : 'Export .PDF'}</span>
                   </button>
                 )}
                 {canEdit && (
