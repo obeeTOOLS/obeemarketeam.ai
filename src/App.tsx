@@ -106,6 +106,12 @@ import {
   FEEDKREATIF_STARTER_QUEUE_IDS,
 } from './lib/feedKreatifStarterKit';
 import {
+  buildGarvinoesBrandBrain,
+  buildGarvinoesStarterQueueItems,
+  GARVINOES_BRAND_ID,
+  GARVINOES_STARTER_QUEUE_IDS,
+} from './lib/garvinoesStarterKit';
+import {
   applyMarketeamEcosystemUpgrade,
   buildMarketeamBrandBrain,
   buildMarketeamStarterCarousels,
@@ -1613,6 +1619,78 @@ export default function App() {
         : missingItems.length > 0
         ? `${missingItems.length} Carousel Pinned 4:5 FeedKreatif ditambahkan ke Content Queue.`
         : 'Brand Brain FeedKreatif sudah aktif di workspace ini.'
+    );
+  }
+
+  function handleInstallGarvinoesStarterKit(openQueueAfter = false) {
+    if (!guardCanEdit(true)) return;
+
+    const existingBrand = brands.find((b) => b.id === GARVINOES_BRAND_ID);
+    if (!existingBrand && cloudUser && !isSuperAdmin && brands.length >= subscriptionAccess.maxBrands) {
+      const msg = `Batas Brand Brain paket ${subscriptionAccess.planLabel} (${subscriptionAccess.maxBrands} Brand) telah tercapai. Upgrade paket untuk menambahkan Percontohan Brand Brain GARVINOES.`;
+      openUpgradeModal(msg);
+      notify(msg);
+      return;
+    }
+    const starterBrand = existingBrand ?? buildGarvinoesBrandBrain();
+    const existingIds = new Set(queueItems.map((q) => q.id));
+    const missingItems = buildGarvinoesStarterQueueItems().filter(
+      (item) => !existingIds.has(item.id)
+    );
+
+    if (!existingBrand) {
+      setBrands((prev) => [starterBrand, ...prev]);
+    }
+    setActiveBrandId(starterBrand.id);
+    pendingCloudActiveBrandRef.current = starterBrand.id;
+
+    if (missingItems.length > 0) {
+      setQueueItems((prev) => [...missingItems, ...prev]);
+    }
+
+    const brandToken = !existingBrand ? registerPendingBrandUpsert(starterBrand) : null;
+    const queueTokens = missingItems.map((it) => ({
+      id: it.id,
+      token: registerPendingQueueUpdate(it),
+    }));
+
+    runImmediateCloudWrite(async (uid) => {
+      try {
+        if (!existingBrand) {
+          await upsertCloudBrand(uid, starterBrand);
+        }
+        if (brandToken !== null) clearPendingBrandUpsert(starterBrand.id, brandToken);
+        await saveCloudWorkspaceMeta(uid, {
+          activeBrandId: starterBrand.id,
+          workspaceName: ownWorkspaceName,
+          webhookProfiles: latestBundleRef.current.webhookProfiles,
+          webhookLogs: latestBundleRef.current.webhookLogs,
+          isSuperAdminWorkspace: isOwnWorkspace && isSuperAdmin,
+        });
+        if (missingItems.length > 0) {
+          await upsertCloudQueueItems(uid, missingItems);
+        }
+        queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+        setCloudStatus('synced');
+        setCloudError(null);
+      } catch (err) {
+        if (brandToken !== null) clearPendingBrandUpsert(starterBrand.id, brandToken);
+        queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+        notify(`Gagal menyinkronkan Starter Kit GARVINOES ke Cloud: ${formatCloudErrorMessage(err)}`);
+        throw err;
+      }
+    });
+
+    if (openQueueAfter) {
+      setActiveTab('queue');
+    }
+
+    notify(
+      !existingBrand && missingItems.length > 0
+        ? `Percontohan GARVINOES aktif! Brand Brain + Artikel Blog Pilar & ${missingItems.length - 1} konten relevan sudah masuk Content Queue.`
+        : missingItems.length > 0
+        ? `${missingItems.length} konten percontohan GARVINOES (Artikel Blog, Carousel, Reels & Meta Ads) ditambahkan ke Content Queue.`
+        : 'Brand Brain GARVINOES sudah aktif di workspace ini.'
     );
   }
 
@@ -3139,6 +3217,13 @@ export default function App() {
               campaigns: visibleCampaigns.length,
               queue: visibleQueueItems.length,
             }}
+            garvinoesStarterReady={{
+              hasBrand: visibleBrands.some((b) => b.id === GARVINOES_BRAND_ID),
+              missingItemCount: GARVINOES_STARTER_QUEUE_IDS.filter(
+                (id) => !visibleQueueItems.some((q) => q.id === id)
+              ).length,
+            }}
+            onInstallGarvinoesStarterKit={handleInstallGarvinoesStarterKit}
             marketeamStarterReady={{
               hasBrand: visibleBrands.some((b) => b.id === MARKETEAM_BRAND_ID),
               missingCarouselCount: MARKETEAM_STARTER_QUEUE_IDS.filter(

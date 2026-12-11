@@ -1459,6 +1459,135 @@ export interface WebhookPublishResult {
 
 export const BRAND_BRAIN_PRESETS: BrandBrain[] = [
   {
+    id: 'brand_garvinoes',
+    brandName: 'GARVINOES',
+    brandMode: 'business',
+    industryNiche:
+      'Jam Tangan Kayu & Stainless Steel Lokal Premium (Handcrafted Heritage Watch · Yogyakarta)',
+    productDetails: [
+      'PROFIL RESMI: GARVINOES Watch Co. (PT Garvi Indonesia, Yogyakarta) — Website: https://www.garvinoes.com/ · Instagram: @garvinoes_id.',
+      'MAKNA NAMA: Diambil dari bahasa Sanskerta — "Garvi" (Kebanggaan) dan "Noes" (Nusantara), menghadirkan kebanggaan mengenakan karya lokal berkualitas setara merek internasional.',
+      '',
+      'LINI PRODUK & KOLEKSI UNGGULAN:',
+      '1) Grainmaster Automatic (Flagship): Inovasi jam tangan kayu otomatis (automatic wood watch) dengan 3-layer integrated steel case dan fitur water-resistance. Tersedia varian Ebonywood dan Zebrawood.',
+      '2) Grainmaster Quartz / Chrono (43 mm): Perpaduan dial & casing hitam elegan dengan strap kombinasi kayu eksotis dan stainless steel — fleksibel untuk formal (meeting/kantor) maupun kasual.',
+      '3) Koleksi Pria, Wanita & Couple: Eboni Series, Gustav, Merian, Arfak, Cassia, dan Flora dengan proporsi diameter ergonomis agar pas di pergelangan tangan Asia.',
+      '4) Material Kayu Alami 100%: Kayu Eboni (Ebony Ceylon), Zebrawood, Walnut, dan Bambu tanpa bahan kimia beracun dalam perawatan kayunya.',
+      '',
+      'LAYANAN PERSONALISASI & PURNA JUAL:',
+      '• Watch Engraving (Custom Grafir Caseback): Ukir nama, inisial, tanggal spesial, atau pesan personal di bagian belakang jam tangan (estimasi pengerjaan ±1 hari kerja) — favorit untuk kado pernikahan, anniversary, wisuda, & hadiah eksekutif.',
+      '• Garansi Resmi 1 Tahun: Mencakup perbaikan cacat material dan fungsi mesin untuk pembelian melalui website resmi, CS, maupun stockist resmi.',
+    ].join('\n'),
+    usp: 'Pelopor jam tangan kombinasi kayu alami Nusantara & stainless steel pertama di Indonesia asal Yogyakarta — setiap unit memiliki corak serat kayu unik (one-of-a-kind), jauh lebih kokoh dan proporsional dibanding jam full-kayu konvensional, 100% bebas bahan kimia beracun, bisa custom ukir nama (engraving ±1 hari), serta bergaransi resmi 1 tahun.',
+    targetAudience: {
+      demographics:
+        'Pria & wanita usia 24–42 tahun, profesional urban, pekerja kreatif, entrepreneur, kolektor produk lokal berkualitas, serta pembeli kado spesial (anniversary, pernikahan, wisuda, corporate gift) di kota besar Indonesia & diaspora.',
+      psychographics:
+        'Menghargai craftsmanship dan cerita di balik produk, ingin tampil berkarakter (anti-mainstream) tanpa terlihat berlebihan, peduli material alami ramah lingkungan, dan bangga memakai brand lokal yang setara standar global.',
+      corePainPoints: [
+        'Jam tangan full-kayu konvensional sering berdiameter terlalu besar/tebal, rawan retak terhadap perubahan cuaca, dan kurang cocok dipakai di acara formal',
+        'Jam tangan fashion mainstream terasa seragam, pasaran, dan tidak punya cerita personal saat dikenakan',
+        'Bingung mencari kado bermakna dan tahan lama yang terasa eksklusif, bisa dipersonalisasi (ukir nama), namun tetap terjangkau dengan garansi resmi jelas',
+      ],
+    },
+    toneOfVoice: {
+      style:
+        'Elegan, hangat, autentik, dan berwibawa (quiet craft luxury) — menonjolkan kebanggaan karya Nusantara, detail material kayu & baja, serta storytelling personal tanpa hard-selling agresif',
+      doUse: [
+        'Cerita asal-usul material kayu alami (Ebony, Zebrawood, Walnut, Bambu) dan keunikan serat one-of-a-kind',
+        'Kontras cerdas antara estetika organik kayu dengan ketangguhan presisi stainless steel',
+        'Konteks pemakaian nyata: ruang meeting, acara formal, gaya harian kasual, hingga momen kado engraving',
+        'Kalimat tenang, terstruktur, percaya diri, dan mengajak eksplorasi katalog secara halus',
+      ],
+      avoidWords: [
+        'Murah meriah',
+        'Promo cuci gudang',
+        'Buruan beli sebelum kehabisan',
+        'Jam kayu biasa',
+        'Diskon gila-gilaan',
+      ],
+    },
+    competitors: [
+      'Matoa Indonesia',
+      'Woodka',
+      'Lima Watch',
+      'Jam Tangan Fashion Mainstream (Daniel Wellington / Fossil)',
+    ],
+    defaultLanguage: 'id',
+    visualIdentity: {
+      primaryColor: '#FAF6F0',
+      secondaryColor: '#EDE4D7',
+      accentColor: '#9A6324',
+      textColor: '#1F1A17',
+      fontStyle: 'editorial-serif',
+      layoutStyle: 'minimal-frame',
+      watermarkHandle: '@garvinoes_id',
+    },
+    showcaseProjects: [
+      {
+        id: 'proj_garvinoes_grainmaster',
+        projectName: 'Grainmaster Automatic — Ebonywood & Zebrawood',
+        clientOrContext: 'Flagship Hybrid Watch · 3-Layer Integrated Steel Case · Water-Resistant',
+        visualHook:
+          'Close-up makro serat kayu Ebony Ceylon yang menyatu mulus dengan rangka baja hitam matte untuk menonjolkan kontras alam dan presisi teknik.',
+      },
+      {
+        id: 'proj_garvinoes_engraving',
+        projectName: 'Custom Caseback Engraving — Kado Personal Bermakna',
+        clientOrContext: 'Gift & Couple Edition · Pengerjaan Grafir ±1 Hari Kerja',
+        visualHook:
+          'Shot detail bagian belakang jam (caseback) dengan ukiran inisial & tanggal spesial dalam kotak kayu hangat untuk kampanye kado anniversary dan pernikahan.',
+      },
+      {
+        id: 'proj_garvinoes_heritage',
+        projectName: 'Seri Proporsional Pria, Wanita & Couple (Flora, Cassia, Merian, Gustav)',
+        clientOrContext: 'Ergonomic Asian Wrist Fit · Formal to Casual Styling',
+        visualHook:
+          'Foto lifestyle di pergelangan tangan dengan kemeja linen/blazer untuk membuktikan jam tangan kayu-baja tampil ramping dan berkelas di ruang profesional.',
+      },
+    ],
+    knowledgeDocs: [
+      {
+        id: 'doc_garvinoes_brandbook_2026',
+        fileName: 'GARVINOES — Brand Brain, Positioning & Value Proposition.md',
+        docTitle: 'Brand Brain & Positioning Lengkap GARVINOES Watch Co.',
+        category: 'brandbook',
+        uploadedAt: '2026-12-10T09:00:00.000Z',
+        brandStoryAndOverview:
+          'GARVINOES Watch Co. (PT Garvi Indonesia, Yogyakarta) lahir dari filosofi Sanskerta "Garvi" (Kebanggaan) dan "Noes" (Nusantara). Sebagai pelopor jam tangan hibrida yang memadukan kayu alami pilihan dengan stainless steel di Indonesia, GARVINOES membuktikan bahwa kerajinan lokal mampu tampil kokoh, ergonomis, modern, dan membanggakan di panggung global.',
+        brandValues: [
+          'Crafted Heritage: Kebanggaan kriya Nusantara yang diolah dengan standar presisi modern.',
+          'One-of-a-Kind Authenticity: Setiap serat kayu alami berbeda sehingga tiap jam bersifat personal.',
+          'Hybrid Durability: Rangka stainless steel menjaga ketahanan dan kenyamanan pakai jangka panjang.',
+          'Responsible Craft: 100% kayu alami pilihan bebas bahan kimia beracun dengan garansi resmi 1 tahun.',
+        ],
+        taglines: [
+          'Kebanggaan Nusantara di Setiap Detik.',
+          'Saat Serat Kayu Alami Bertemu Ketangguhan Baja.',
+          'One of a Kind — Tidak Ada Dua Serat yang Sama.',
+        ],
+        keyProductsOrServices: [
+          'Grainmaster Automatic (Ebonywood & Zebrawood · 3-Layer Steel Case)',
+          'Grainmaster Quartz / Chrono (43 mm · Formal & Kasual)',
+          'Koleksi Men, Women & Couple (Eboni Series, Gustav, Merian, Arfak, Cassia, Flora)',
+          'Layanan Watch Engraving (Custom Ukir Caseback ±1 Hari Kerja)',
+          'Garansi Resmi 1 Tahun (Material & Mesin)',
+        ],
+        visualAndPhotoGuidelines:
+          'Estetika editorial hangat & natural luxury: dominasi warna pasir/linen #FAF6F0, krem kayu #EDE4D7, aksen cokelat jati/perunggu #9A6324, dan teks arang eboni #1F1A17. Pencahayaan natural directional yang menonjolkan tekstur serat kayu asli dan kilau halus baja tanpa filter berlebihan.',
+        keyFactsAndProofPoints: [
+          'Website resmi: https://www.garvinoes.com/ · Instagram: @garvinoes_id',
+          'Berpusat di Yogyakarta di bawah naungan PT Garvi Indonesia',
+          'Pelopor kombinasi material kayu alami & stainless steel di Indonesia',
+          'Menghadirkan seri Grainmaster Automatic dengan 3-layer integrated steel case & water-resistance',
+          '100% kayu alami (Ebony Ceylon, Zebrawood, Walnut, Bambu) bebas bahan kimia beracun',
+          'Layanan Watch Engraving (ukir nama/pesan) estimasi ±1 hari kerja + Garansi Resmi 1 Tahun',
+        ],
+      },
+    ],
+    updatedAt: '2026-12-10T09:00:00.000Z',
+  },
+  {
     id: 'brand_nusaskin',
     brandName: 'NusaSkin Lab',
     industryNiche: 'Skincare Barrier Repair Lokal (DTC)',

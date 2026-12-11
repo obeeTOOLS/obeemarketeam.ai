@@ -76,6 +76,11 @@ interface BrandBrainViewProps {
     campaigns: number;
     queue: number;
   };
+  garvinoesStarterReady?: {
+    hasBrand: boolean;
+    missingItemCount: number;
+  };
+  onInstallGarvinoesStarterKit?: (openQueueAfter?: boolean) => void;
   marketeamStarterReady?: {
     hasBrand: boolean;
     missingCarouselCount: number;
@@ -272,6 +277,8 @@ export function BrandBrainView({
   activeBrand,
   workspaceRole = 'owner',
   workspaceCounts,
+  garvinoesStarterReady,
+  onInstallGarvinoesStarterKit,
   marketeamStarterReady,
   onInstallMarketeamStarterKit,
   feedKreatifStarterReady,
@@ -1280,6 +1287,12 @@ export function BrandBrainView({
                 obeeAcademyStarterReady.missingCarouselCount > 0 ||
                 obeeAcademyStarterReady.needsVisualUpgrade)
           );
+          const showGarvinoesKit = Boolean(
+            isOwner &&
+              onInstallGarvinoesStarterKit &&
+              garvinoesStarterReady &&
+              (!garvinoesStarterReady.hasBrand || garvinoesStarterReady.missingItemCount > 0)
+          );
           const showFeedKreatifKit = Boolean(
             isOwner &&
               onInstallFeedKreatifStarterKit &&
@@ -1288,7 +1301,10 @@ export function BrandBrainView({
                 feedKreatifStarterReady.missingCarouselCount > 0)
           );
           const availableKitCount =
-            (showMarketeamKit ? 1 : 0) + (showObeeKit ? 1 : 0) + (showFeedKreatifKit ? 1 : 0);
+            (showGarvinoesKit ? 1 : 0) +
+            (showMarketeamKit ? 1 : 0) +
+            (showObeeKit ? 1 : 0) +
+            (showFeedKreatifKit ? 1 : 0);
 
           return (
             <>
@@ -1360,6 +1376,38 @@ export function BrandBrainView({
               {/* On-Demand Collapsible Starter Kits Drawer */}
               {showStarterDrawer && availableKitCount > 0 && (
                 <div className="divide-y divide-[#E6DFD5] border-b border-[#E6DFD5]">
+                  {showGarvinoesKit && garvinoesStarterReady && onInstallGarvinoesStarterKit && (
+                    <div className="px-6 py-4 bg-[#FAF4EC] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="text-xs font-bold text-[#1F1A17]">
+                          Percontohan Klien Default · GARVINOES Watch Co. (garvinoes.com · @garvinoes_id)
+                        </div>
+                        <p className="text-xs text-[#475569] leading-relaxed">
+                          Pasang template lengkap <strong>Brand Brain GARVINOES</strong> (pelopor jam tangan kayu &amp; stainless steel Yogyakarta) beserta{' '}
+                          <strong>1 Artikel Blog Pilar Brand Brain</strong> (Value Proposition, Positioning, Filosofi &amp; Koleksi) +{' '}
+                          <strong>3 Konten Relevan</strong> (Carousel IG, Script Reels 45s &amp; Meta Ads PAS) ke Content Queue.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onInstallGarvinoesStarterKit(false)}
+                          className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-bold text-white bg-[#9A6324] hover:bg-[#7D4F1B] rounded-lg whitespace-nowrap transition-colors"
+                        >
+                          <Sparkles className="w-3.5 h-3.5 text-[#FEF3C7]" />
+                          <span>Pasang GARVINOES + Blog &amp; 3 Konten</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onInstallGarvinoesStarterKit(true)}
+                          className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#1F1A17] bg-white hover:bg-[#EFE6D8] border border-[#9A6324]/35 rounded-lg whitespace-nowrap transition-colors"
+                        >
+                          <span>Pasang &amp; Buka Content Queue →</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {showMarketeamKit && marketeamStarterReady && onInstallMarketeamStarterKit && (
                     <div className="px-6 py-4 bg-[#FAF6F0] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                       <div className="space-y-1">
