@@ -29,11 +29,9 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      let email = request.auth.token.get('email', '');
       return request.auth != null && (
         request.auth.token.get(['firebase', 'sign_in_provider'], '') == 'google.com'
-        || (request.auth.token.get('email_verified', false) == true
-            && email is string && email.size() >= 3)
+        || request.auth.token.get('email_verified', false) == true
       );
     }
 
@@ -49,7 +47,7 @@ service cloud.firestore {
     }
 
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.matches('^[a-zA-Z0-9_\\-]{1,128}$');
     }
 
     function isVerifiedOwner(userId) {
@@ -92,14 +90,17 @@ service cloud.firestore {
     }
 
     function isSuperAdmin() {
-      let email = request.auth.token.get('email', '');
-      let idEmails = request.auth.token.get(['firebase', 'identities', 'email'], []);
       return request.auth != null
-        && (request.auth.token.get('email_verified', false) == true
-            || request.auth.token.get(['firebase', 'sign_in_provider'], '') == 'google.com')
         && (
-          (email is string && email.lower() == 'obeetools@gmail.com')
-          || (idEmails is list && idEmails.size() > 0 && idEmails[0] is string && idEmails[0].lower() == 'obeetools@gmail.com')
+          request.auth.token.get('email_verified', false) == true
+          || request.auth.token.get(['firebase', 'sign_in_provider'], '') == 'google.com'
+        )
+        && (
+          (request.auth.token.get('email', '') is string && request.auth.token.get('email', '').lower() == 'obeetools@gmail.com')
+          || (
+            request.auth.token.get(['firebase', 'identities', 'email'], []).size() > 0
+            && request.auth.token.firebase.identities.email[0].lower() == 'obeetools@gmail.com'
+          )
         );
     }
 
@@ -369,7 +370,7 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidQueueItem(data, userId, itemId) {
+    function isValidQueueCore(data, userId, itemId) {
       return data.keys().hasAll([
           'id',
           'ownerId',
@@ -430,7 +431,6 @@ service cloud.firestore {
         ])
         && data.id == itemId
         && data.ownerId == userId
-        && isOptionalBoundedString(data, 'campaignId', 128)
         && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 120
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 300
         && data.agentSource in ['orchestrator', 'researcher', 'copywriter', 'ads', 'seo', 'analyst']
@@ -440,34 +440,115 @@ service cloud.firestore {
         && data.metadataSummary is string && data.metadataSummary.size() <= 400
         && data.status in ['Draft', 'In Production', 'Approved', 'Scheduled', 'Published']
         && data.scheduledFor is string && data.scheduledFor.size() <= 64
-        && isOptionalBoundedString(data, 'scheduledTime', 10)
-        && isOptionalBool(data, 'autoPublishEnabled')
-        && isOptionalBoundedString(data, 'autoPublishError', 300)
-        && isOptionalBoundedString(data, 'autoPublishLockId', 128)
-        && isOptionalNumRange(data, 'autoPublishLockedUntil', 9999999999999)
-        && isOptionalBoundedString(data, 'cloudScheduleMessageId', 128)
-        && isOptionalBoundedString(data, 'cloudScheduleAtIso', 64)
-        && isOptionalBoundedString(data, 'publishedAt', 64)
-        && isOptionalBoundedString(data, 'publishedUrl', 500)
-        && data.get('mediaType', 'image') in ['image', 'video', 'carousel']
-        && isOptionalBoundedString(data, 'videoUrl', 2000)
-        && isOptionalNumRange(data, 'videoDurationSec', 3600)
-        && isOptionalBoundedString(data, 'leadCtaKeyword', 80)
-        && isOptionalStringList(data, 'publishTargets', 4)
-        && isOptionalBoundedString(data, 'tiktokCaption', 4000)
-        && isOptionalBoundedString(data, 'imageUrl', 2000)
-        && isOptionalStringList(data, 'carouselImageUrls', 12)
-        && data.get('imageAspectRatio', '4:5') in ['1:1', '4:5', '9:16', '16:9']
-        && isOptionalMap(data, 'visualDraft')
-        && isOptionalMapList(data, 'instagramUserTags', 20)
-        && isOptionalStringList(data, 'instagramCollaborators', 3)
-        && data.get('approvalState', 'none') in ['none', 'pending_review', 'approved', 'changes_requested']
-        && isOptionalBoundedString(data, 'reviewNotes', 2000)
-        && isOptionalBoundedString(data, 'reviewedBy', 120)
-        && isOptionalBoundedString(data, 'reviewedAt', 64)
         && data.revisionCount is number && data.revisionCount >= 0 && data.revisionCount <= 10000
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidQueueScheduleFields(data) {
+      return (!('campaignId' in data) || (data.campaignId is string && data.campaignId.size() <= 128))
+        && (!('scheduledTime' in data) || (data.scheduledTime is string && data.scheduledTime.size() <= 10))
+        && (!('autoPublishEnabled' in data) || data.autoPublishEnabled is bool)
+        && (!('autoPublishError' in data) || (data.autoPublishError is string && data.autoPublishError.size() <= 300))
+        && (!('autoPublishLockId' in data) || (data.autoPublishLockId is string && data.autoPublishLockId.size() <= 128))
+        && (!('autoPublishLockedUntil' in data) || (data.autoPublishLockedUntil is number && data.autoPublishLockedUntil >= 0 && data.autoPublishLockedUntil <= 9999999999999))
+        && (!('cloudScheduleMessageId' in data) || (data.cloudScheduleMessageId is string && data.cloudScheduleMessageId.size() <= 128))
+        && (!('cloudScheduleAtIso' in data) || (data.cloudScheduleAtIso is string && data.cloudScheduleAtIso.size() <= 64))
+        && (!('publishedAt' in data) || (data.publishedAt is string && data.publishedAt.size() <= 64))
+        && (!('publishedUrl' in data) || (data.publishedUrl is string && data.publishedUrl.size() <= 500));
+    }
+
+    function isValidQueueVisualFields(data) {
+      return (!('mediaType' in data) || data.mediaType in ['image', 'video', 'carousel'])
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 2000))
+        && (!('carouselImageUrls' in data) || (data.carouselImageUrls is list && data.carouselImageUrls.size() <= 12 && (data.carouselImageUrls.size() == 0 || data.carouselImageUrls[0] is string)))
+        && (!('imageAspectRatio' in data) || data.imageAspectRatio in ['1:1', '4:5', '9:16', '16:9'])
+        && (!('visualDraft' in data) || data.visualDraft is map);
+    }
+
+    function isValidQueueSocialFields(data) {
+      return (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() <= 2000))
+        && (!('videoDurationSec' in data) || (data.videoDurationSec is number && data.videoDurationSec >= 0 && data.videoDurationSec <= 3600))
+        && (!('leadCtaKeyword' in data) || (data.leadCtaKeyword is string && data.leadCtaKeyword.size() <= 80))
+        && (!('publishTargets' in data) || (data.publishTargets is list && data.publishTargets.size() <= 4 && (data.publishTargets.size() == 0 || data.publishTargets[0] is string)))
+        && (!('tiktokCaption' in data) || (data.tiktokCaption is string && data.tiktokCaption.size() <= 4000))
+        && (!('instagramUserTags' in data) || (data.instagramUserTags is list && data.instagramUserTags.size() <= 20 && (data.instagramUserTags.size() == 0 || data.instagramUserTags[0] is map)))
+        && (!('instagramCollaborators' in data) || (data.instagramCollaborators is list && data.instagramCollaborators.size() <= 3 && (data.instagramCollaborators.size() == 0 || data.instagramCollaborators[0] is string)));
+    }
+
+    function isValidQueueReviewFields(data) {
+      return (!('approvalState' in data) || data.approvalState in ['none', 'pending_review', 'approved', 'changes_requested'])
+        && (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 2000))
+        && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 120))
+        && (!('reviewedAt' in data) || (data.reviewedAt is string && data.reviewedAt.size() <= 64));
+    }
+
+    function isValidQueueOptionalBuckets(data, keySet) {
+      return (!keySet.hasAny([
+            'campaignId',
+            'scheduledTime',
+            'autoPublishEnabled',
+            'autoPublishError',
+            'autoPublishLockId',
+            'autoPublishLockedUntil',
+            'cloudScheduleMessageId',
+            'cloudScheduleAtIso',
+            'publishedAt',
+            'publishedUrl'
+          ]) || isValidQueueScheduleFields(data))
+        && (!keySet.hasAny([
+            'mediaType',
+            'imageUrl',
+            'carouselImageUrls',
+            'imageAspectRatio',
+            'visualDraft'
+          ]) || isValidQueueVisualFields(data))
+        && (!keySet.hasAny([
+            'videoUrl',
+            'videoDurationSec',
+            'leadCtaKeyword',
+            'publishTargets',
+            'tiktokCaption',
+            'instagramUserTags',
+            'instagramCollaborators'
+          ]) || isValidQueueSocialFields(data))
+        && (!keySet.hasAny([
+            'approvalState',
+            'reviewNotes',
+            'reviewedBy',
+            'reviewedAt'
+          ]) || isValidQueueReviewFields(data));
+    }
+
+    function canUpdateQueueDoc(userId, itemId) {
+      let d = request.resource.data;
+      let r = resource.data;
+      let changed = d.diff(r).affectedKeys();
+      return isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(itemId)
+        && hasActiveWorkspaceEntitlement(userId)
+        && isValidQueueCore(d, userId, itemId)
+        && isValidQueueOptionalBuckets(d, changed)
+        && (!('ownerId' in r) || d.ownerId == r.ownerId)
+        && (!('id' in r) || d.id == r.id)
+        && (!('createdAt' in r) || !(r.createdAt is timestamp) || d.createdAt == r.createdAt)
+        && d.updatedAt == request.time
+        && workspaceExists(userId)
+        && (
+          ((request.auth.uid == userId || isEditorDoc(userId)) && (
+            !changed.hasAny(['id', 'ownerId', 'createdAt'])
+            || ((!('createdAt' in r) || !(r.createdAt is timestamp)) && d.createdAt == request.time)
+            || (isSuperAdmin() && request.auth.uid == userId)
+          ))
+          || (isMemberDoc(userId) && changed.hasOnly([
+            'approvalState',
+            'reviewNotes',
+            'reviewedBy',
+            'reviewedAt',
+            'updatedAt'
+          ]))
+        );
     }
 
     function isValidCampaignKit(data, userId, campaignId) {
@@ -1397,79 +1478,12 @@ service cloud.firestore {
         allow create: if canEditWorkspace(userId)
           && hasActiveWorkspaceEntitlement(userId)
           && isValidId(itemId)
-          && isValidQueueItem(request.resource.data, userId, itemId)
+          && isValidQueueCore(request.resource.data, userId, itemId)
+          && isValidQueueOptionalBuckets(request.resource.data, request.resource.data.keys())
           && request.resource.data.createdAt == request.time
           && request.resource.data.updatedAt == request.time
           && workspaceExistsOrCreated(userId);
-        allow update: if isVerifiedUser()
-          && isValidId(userId)
-          && isValidId(itemId)
-          && hasActiveWorkspaceEntitlement(userId)
-          && isValidQueueItem(request.resource.data, userId, itemId)
-          && (!('ownerId' in resource.data) || request.resource.data.ownerId == resource.data.ownerId)
-          && (!('id' in resource.data) || request.resource.data.id == resource.data.id)
-          && (!('createdAt' in resource.data) || !(resource.data.createdAt is timestamp) || request.resource.data.createdAt == resource.data.createdAt)
-          && request.resource.data.updatedAt == request.time
-          && workspaceExists(userId)
-          && (
-            ((request.auth.uid == userId || isEditorDoc(userId)) && (
-              // Tier 1: Owner/Editor mutable queue fields (status, schedule, visual cover/carousel, copy, review)
-              request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-                'campaignId',
-                'brandName',
-                'title',
-                'agentSource',
-                'channel',
-                'contentType',
-                'body',
-                'metadataSummary',
-                'status',
-                'scheduledFor',
-                'scheduledTime',
-                'autoPublishEnabled',
-                'autoPublishError',
-                'autoPublishLockId',
-                'autoPublishLockedUntil',
-                'cloudScheduleMessageId',
-                'cloudScheduleAtIso',
-                'publishedAt',
-                'publishedUrl',
-                'mediaType',
-                'videoUrl',
-                'videoDurationSec',
-                'leadCtaKeyword',
-                'publishTargets',
-                'tiktokCaption',
-                'imageUrl',
-                'carouselImageUrls',
-                'imageAspectRatio',
-                'visualDraft',
-                'instagramUserTags',
-                'instagramCollaborators',
-                'approvalState',
-                'reviewNotes',
-                'reviewedBy',
-                'reviewedAt',
-                'revisionCount',
-                'updatedAt'
-              ]) ||
-              // Tier 1b: Self-heal legacy queue doc missing valid Timestamp createdAt
-              (
-                (!('createdAt' in resource.data) || !(resource.data.createdAt is timestamp))
-                && request.resource.data.createdAt == request.time
-              ) ||
-              // Tier 1c: Super Admin normalized self-heal (cleans legacy extra keys while enforcing isValidQueueItem)
-              (isSuperAdmin() && request.auth.uid == userId)
-            )) ||
-            // Tier 2: Least-Privilege Client/Viewer Review & Approval Submission Only
-            (isMemberDoc(userId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'approvalState',
-              'reviewNotes',
-              'reviewedBy',
-              'reviewedAt',
-              'updatedAt'
-            ]))
-          );
+        allow update: if canUpdateQueueDoc(userId, itemId);
         allow delete: if canEditWorkspace(userId)
           && hasActiveWorkspaceEntitlement(userId)
           && isValidId(itemId)
