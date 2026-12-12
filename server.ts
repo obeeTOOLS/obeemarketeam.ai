@@ -77,6 +77,7 @@ async function startServer() {
       server: {
         middlewareMode: true,
         hmr: disableHmr ? false : { server: httpServer },
+        watch: disableHmr ? null : undefined,
       },
       appType: 'spa',
     });
@@ -93,6 +94,10 @@ async function startServer() {
     console.log(`Marketeam AI server running at http://0.0.0.0:${PORT}`);
   });
 }
+
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled rejection in dev server:', reason);
+});
 
 startServer().catch((err) => {
   console.error('Failed to start server:', err);

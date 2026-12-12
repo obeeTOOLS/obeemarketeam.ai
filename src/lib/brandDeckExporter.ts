@@ -236,7 +236,7 @@ function buildNormalizedDeckContent(brand: BrandBrain): NormalizedDeckContent {
         },
         {
           oldWay: 'Jasa desain murah satuan — terjebak perang harga tanpa sistem strategi & margin tipis.',
-          ourWay: 'Model Hybrid: Akademi di depan (B2C + B2B) & Studio High-Ticket untuk klien terima beres.',
+          ourWay: 'Model Hybrid: Kelas Praktik & Program In-House Instansi + Pendampingan Studio Kreatif Obeecreatives.',
         },
         {
           oldWay: 'Konten visual estetik saja tanpa arah closing WA, value proposition, atau hitungan HPP.',
@@ -280,9 +280,9 @@ function buildNormalizedDeckContent(brand: BrandBrain): NormalizedDeckContent {
             'Dinas Koperasi/UMKM, divisi CSR Bank/BUMN, komunitas kreatif (Gekrafs, TDA, HIPMI), kampus, & inkubator yang membutuhkan program pelatihan UMKM interaktif dengan output lembar kerja terukur.',
         },
         {
-          title: 'Segmen High-Ticket · Brand Mapan (Studio)',
+          title: 'Segmen Pendampingan · Brand Mapan (Studio)',
           detail:
-            'Alumni kelas & pemilik bisnis berkembang yang sudah memahami pentingnya visual/strategi namun membutuhkan eksekusi terima beres (Brand Blueprint, Photo Direction, & Creative Retainer).',
+            'Alumni kelas & pemilik bisnis berkembang yang sudah memahami pentingnya visual/strategi namun membutuhkan pendampingan implementasi terima beres (Brand Blueprint, Photo Direction, & Creative Retainer).',
         },
       ]
     : [
@@ -1269,7 +1269,7 @@ export async function exportBrandDeckPptx(brand: BrandBrain): Promise<string> {
   // --- SLIDE 06: TARGET AUDIENCE (B2C & B2B) ---
   {
     const s = pptx.addSlide();
-    addChrome(s, 6, '06 · Profil Target Pasar', 'Segmen Audiens & Mitra Ideal (B2C, B2B & High-Ticket)');
+    addChrome(s, 6, '06 · Profil Target Pasar', 'Segmen Audiens & Mitra Ideal (B2C, Instansi & Studio)');
 
     data.audienceSegments.slice(0, 3).forEach((seg, idx) => {
       const x = 0.65 + idx * 4.11;
@@ -2260,7 +2260,7 @@ export async function exportBrandDeckPdf(brand: BrandBrain): Promise<string> {
   );
 
   // --- SLIDE 06: TARGET AUDIENCE ---
-  drawChrome(6, '06 · Profil Target Pasar', 'Segmen Audiens & Mitra Ideal (B2C, B2B & High-Ticket)');
+  drawChrome(6, '06 · Profil Target Pasar', 'Segmen Audiens & Mitra Ideal (B2C, Instansi & Studio)');
   data.audienceSegments.slice(0, 3).forEach((seg, idx) => {
     const x = 0.65 + idx * 4.11;
     const isHighlight = idx === 1;

@@ -1714,19 +1714,18 @@ export function BrandBrainView({
                         <div className="text-xs font-bold text-[#1F3A5F]">
                           {obeeAcademyStarterReady.hasBrand &&
                           obeeAcademyStarterReady.needsVisualUpgrade
-                            ? 'Upgrade Identitas Visual · obeeAcademy (by Obeecreatives)'
-                            : 'Starter Kit Hybrid · obeeAcademy (by Obeecreatives)'}
+                            ? 'Sinkronisasi Posisi & Visual B2C · obeeAcademy'
+                            : 'Starter Kit Resmi · obeeAcademy (@obeeacademy)'}
                         </div>
                         <p className="text-xs text-[#475569] leading-relaxed">
                           {obeeAcademyStarterReady.hasBrand &&
                           obeeAcademyStarterReady.needsVisualUpgrade ? (
                             <>
-                              Pasang <strong>Logo Monogram Resmi obeeAcademy</strong>, aturan porsi warna B2C/B2B, dan standar fotografi autentik tanpa menimpa editan Anda.
+                              Perbarui <strong>Bio IG terbaru</strong>, <strong>5 studi kasus Showcase Vault</strong>, aturan bahasa mentor, palet B2C kontras tinggi (<code>#FFF7EC</code> / <code>#1F3A5F</code>), dan bersihkan item rebrand lama di Content Queue.
                             </>
                           ) : (
                             <>
-                              Pasang profil <strong>Brand Brain obeeAcademy</strong> beserta{' '}
-                              <strong>3 Naskah Pin Carousel Aktivasi Awal (4:5)</strong> ke Content Queue.
+                              Pasang profil <strong>Brand Brain obeeAcademy</strong> (tampil langsung sebagai @obeeacademy) beserta <strong>Naskah Pin &amp; Aktivasi (4:5)</strong> ke Content Queue.
                             </>
                           )}
                         </p>
@@ -1741,8 +1740,8 @@ export function BrandBrainView({
                           <span>
                             {obeeAcademyStarterReady.hasBrand &&
                             obeeAcademyStarterReady.needsVisualUpgrade
-                              ? 'Terapkan Upgrade Visual & Logo'
-                              : 'Pasang obeeAcademy + 3 Pin'}
+                              ? 'Terapkan Sinkronisasi obeeAcademy'
+                              : 'Pasang obeeAcademy + Naskah'}
                           </span>
                         </button>
                         {(!obeeAcademyStarterReady.hasBrand ||
