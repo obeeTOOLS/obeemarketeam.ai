@@ -124,13 +124,11 @@ import {
 import {
   applyObeeAcademyVisualUpgrade,
   buildObeeAcademyBrandBrain,
-  buildObeeAcademyRebrandLaunchQueue,
-  buildObeeAcademyStarterCarousels,
+  buildObeeAcademyGrid9Queue,
   isDeprecatedObeeRebrandQueueItem,
   needsObeeAcademyVisualUpgrade,
   OBEE_ACADEMY_BRAND_ID,
-  OBEE_ACADEMY_REBRAND_QUEUE_IDS,
-  OBEE_ACADEMY_STARTER_QUEUE_IDS,
+  OBEE_ACADEMY_GRID9_QUEUE_IDS,
   sanitizeObeeAcademyQueueItem,
 } from './lib/obeeAcademyStarterKit';
 import { auth } from './lib/firebase';
@@ -1820,7 +1818,7 @@ export default function App() {
     if (!guardCanEdit(true)) return;
 
     const existingBrand = brands.find(
-      (b) => b.id === OBEE_ACADEMY_BRAND_ID || b.brandName.trim().toLowerCase() === 'obeeacademy'
+      (b) => b.id === OBEE_ACADEMY_BRAND_ID || b.brandName.trim().toLowerCase().includes('obeeacademy')
     );
     if (!existingBrand && cloudUser && !isSuperAdmin && brands.length >= subscriptionAccess.maxBrands) {
       const msg = `Batas Brand Brain paket ${subscriptionAccess.planLabel} (${subscriptionAccess.maxBrands} Brand) telah tercapai. Upgrade paket untuk menambahkan Starter Kit obeeAcademy.`;
@@ -1838,10 +1836,11 @@ export default function App() {
         : existingBrand
       : buildObeeAcademyBrandBrain();
 
-    // Clean any deprecated FeedKreatif rebrand posts & polish mentor copy on existing obeeAcademy queue items
+    // Clean deprecated rebrand/gaptek/superseded items & polish mentor copy on remaining obeeAcademy queue items
     const deprecatedItems = queueItems.filter(isDeprecatedObeeRebrandQueueItem);
     const deprecatedIds = new Set(deprecatedItems.map((it) => it.id));
     deprecatedItems.forEach((item) => {
+      pendingQueueUpdatesRef.current.delete(item.id);
       if (item.cloudScheduleMessageId) {
         void requestCancelCloudWebhookSchedule(item.cloudScheduleMessageId).catch(() => undefined);
       }
@@ -1857,10 +1856,7 @@ export default function App() {
     }
 
     const existingIds = new Set(cleanedExistingQueue.map((q) => q.id));
-    const missingItems = [
-      ...buildObeeAcademyRebrandLaunchQueue(),
-      ...buildObeeAcademyStarterCarousels(),
-    ].filter((item) => !existingIds.has(item.id));
+    const missingItems = buildObeeAcademyGrid9Queue().filter((item) => !existingIds.has(item.id));
 
     if (!existingBrand) {
       setBrands((prev) => [starterBrand, ...prev]);
@@ -1873,7 +1869,18 @@ export default function App() {
     pendingCloudActiveBrandRef.current = starterBrand.id;
 
     if (deprecatedItems.length > 0 || updatedExistingItems.length > 0 || missingItems.length > 0) {
-      setQueueItems([...missingItems, ...cleanedExistingQueue]);
+      const nextQueue = [...missingItems, ...cleanedExistingQueue];
+      queueItemsRef.current = nextQueue;
+      setQueueItems(nextQueue);
+    }
+
+    try {
+      window.localStorage.setItem(
+        `marketeam_obee_grid9_seeded_v1:${effectiveWorkspaceId || 'local'}`,
+        '1'
+      );
+    } catch {
+      // ignore storage errors
     }
 
     const itemsToUpsert = [...missingItems, ...updatedExistingItems];
@@ -1923,7 +1930,7 @@ export default function App() {
 
     const cleanupNotes: string[] = [];
     if (deprecatedItems.length > 0) {
-      cleanupNotes.push(`${deprecatedItems.length} item rebrand lama dihapus`);
+      cleanupNotes.push(`${deprecatedItems.length} item lama dibersihkan`);
     }
     if (updatedExistingItems.length > 0) {
       cleanupNotes.push(`${updatedExistingItems.length} draf diperhalus`);
@@ -1932,28 +1939,31 @@ export default function App() {
 
     notify(
       !existingBrand && missingItems.length > 0
-        ? `Starter Kit obeeAcademy aktif! Brand Brain + Palet B2C Kontras Tinggi + ${missingItems.length} Naskah siap di Content Queue.`
-        : shouldUpgradeBrand
-          ? `Brand Brain & Visual Identity obeeAcademy berhasil disinkronkan${cleanupSuffix}!`
-          : missingItems.length > 0
-            ? `${missingItems.length} Naskah obeeAcademy ditambahkan ke Content Queue${cleanupSuffix}.`
+        ? `Starter Kit obeeAcademy aktif! Brand Brain + Palet B2C + ${missingItems.length} Konten Grid 3x3 siap di Content Queue.`
+        : missingItems.length > 0
+          ? `${missingItems.length} Konten Grid 3x3 obeeAcademy ditambahkan ke Content Queue${cleanupSuffix}.`
+          : shouldUpgradeBrand
+            ? `Brand Brain & Visual Identity obeeAcademy berhasil disinkronkan${cleanupSuffix}!`
             : cleanupNotes.length > 0
               ? `Content Queue obeeAcademy berhasil dibersihkan${cleanupSuffix}.`
-              : 'Brand Brain & Content Queue obeeAcademy sudah sinkron dengan standar terbaru.'
+              : 'Brand Brain & 9 Konten Grid 3x3 obeeAcademy sudah lengkap di Content Queue.'
     );
   }
 
-  // Automatic direct-positioning & queue hygiene sync for existing obeeAcademy workspaces:
-  // upgrades Brand Brain (IG Bio, client-safe services, 5 Showcase cases, Tone of Voice, B2C contrast palette),
-  // cancels & removes deprecated FeedKreatif rebrand posts (including Scheduled), and polishes mentor wording.
+  // Automatic direct-positioning, Grid 3x3 seeding & queue hygiene sync for existing obeeAcademy workspaces:
+  // upgrades Brand Brain, removes deprecated rebrand/gaptek/superseded items (including Scheduled),
+  // and seeds the 9-post Grid 3x3 launch kit once per workspace in "In Production" status.
   const obeeSyncInFlightRef = useRef(false);
   useEffect(() => {
     if (activeWorkspaceRole !== 'owner') return;
     if (cloudStatus !== 'synced' && cloudStatus !== 'signed-out') return;
+    if (cloudStatus === 'synced' && (!cloudUser || !cloudIdentity.isVerified || !effectiveWorkspaceId)) {
+      return;
+    }
     if (obeeSyncInFlightRef.current) return;
 
     const obeeBrand = brands.find(
-      (b) => b.id === OBEE_ACADEMY_BRAND_ID || b.brandName.trim().toLowerCase() === 'obeeacademy'
+      (b) => b.id === OBEE_ACADEMY_BRAND_ID || b.brandName.trim().toLowerCase().includes('obeeacademy')
     );
     if (!obeeBrand) return;
 
@@ -1962,15 +1972,40 @@ export default function App() {
     const deprecatedIds = new Set(deprecatedItems.map((it) => it.id));
 
     const updatedQueueItems: ContentQueueItem[] = [];
-    const nextQueue: ContentQueueItem[] = [];
+    const cleanedQueue: ContentQueueItem[] = [];
     for (const item of queueItems) {
       if (deprecatedIds.has(item.id)) continue;
       const { updated, changed } = sanitizeObeeAcademyQueueItem(item);
-      nextQueue.push(updated);
+      cleanedQueue.push(updated);
       if (changed) updatedQueueItems.push(updated);
     }
 
-    if (!shouldUpgradeBrand && deprecatedItems.length === 0 && updatedQueueItems.length === 0) {
+    const seedKey = `marketeam_obee_grid9_seeded_v1:${effectiveWorkspaceId || 'local'}`;
+    let grid9AlreadySeeded = false;
+    try {
+      grid9AlreadySeeded = window.localStorage.getItem(seedKey) === '1';
+    } catch {
+      grid9AlreadySeeded = false;
+    }
+
+    const existingIds = new Set(cleanedQueue.map((q) => q.id));
+    const missingGrid9Items = grid9AlreadySeeded
+      ? []
+      : buildObeeAcademyGrid9Queue().filter((it) => !existingIds.has(it.id));
+
+    if (
+      !shouldUpgradeBrand &&
+      deprecatedItems.length === 0 &&
+      updatedQueueItems.length === 0 &&
+      missingGrid9Items.length === 0
+    ) {
+      if (!grid9AlreadySeeded) {
+        try {
+          window.localStorage.setItem(seedKey, '1');
+        } catch {
+          // ignore storage errors
+        }
+      }
       return;
     }
 
@@ -1981,58 +2016,83 @@ export default function App() {
       setBrands((prev) => prev.map((b) => (b.id === upgradedBrand.id ? upgradedBrand : b)));
     }
 
-    if (deprecatedItems.length > 0 || updatedQueueItems.length > 0) {
+    const nextQueue = [...missingGrid9Items, ...cleanedQueue];
+    if (
+      deprecatedItems.length > 0 ||
+      updatedQueueItems.length > 0 ||
+      missingGrid9Items.length > 0
+    ) {
       deprecatedItems.forEach((item) => {
+        pendingQueueUpdatesRef.current.delete(item.id);
         if (item.cloudScheduleMessageId) {
           void requestCancelCloudWebhookSchedule(item.cloudScheduleMessageId).catch(() => undefined);
         }
       });
+      queueItemsRef.current = nextQueue;
       setQueueItems(nextQueue);
     }
 
+    try {
+      window.localStorage.setItem(seedKey, '1');
+    } catch {
+      // ignore storage errors
+    }
+
+    const itemsToUpsert = [...missingGrid9Items, ...updatedQueueItems];
     const brandToken = upgradedBrand ? registerPendingBrandUpsert(upgradedBrand) : null;
-    const queueTokens = updatedQueueItems.map((it) => ({
+    const queueTokens = itemsToUpsert.map((it) => ({
       id: it.id,
       token: registerPendingQueueUpdate(it),
     }));
 
-    runImmediateCloudWrite(async (uid) => {
-      try {
-        if (upgradedBrand) {
-          await upsertCloudBrand(uid, upgradedBrand);
+    if (cloudStatus === 'synced' && cloudUser && cloudIdentity.isVerified && effectiveWorkspaceId) {
+      runImmediateCloudWrite(async (uid) => {
+        try {
+          if (upgradedBrand) {
+            await upsertCloudBrand(uid, upgradedBrand);
+          }
+          if (brandToken !== null && upgradedBrand) {
+            clearPendingBrandUpsert(upgradedBrand.id, brandToken);
+          }
+          if (deprecatedItems.length > 0) {
+            await deleteCloudQueueItems(
+              uid,
+              deprecatedItems.map((it) => it.id)
+            );
+          }
+          if (itemsToUpsert.length > 0) {
+            await upsertCloudQueueItems(uid, itemsToUpsert);
+          }
+          queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+        } finally {
+          obeeSyncInFlightRef.current = false;
         }
-        if (brandToken !== null && upgradedBrand) {
-          clearPendingBrandUpsert(upgradedBrand.id, brandToken);
-        }
-        if (deprecatedItems.length > 0) {
-          await deleteCloudQueueItems(
-            uid,
-            deprecatedItems.map((it) => it.id)
-          );
-        }
-        if (updatedQueueItems.length > 0) {
-          await upsertCloudQueueItems(uid, updatedQueueItems);
-        }
-        queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
-      } finally {
-        obeeSyncInFlightRef.current = false;
-      }
-    });
-
-    if (cloudStatus === 'signed-out') {
+      });
+    } else {
       obeeSyncInFlightRef.current = false;
     }
 
     const summaryParts: string[] = [];
-    if (upgradedBrand) summaryParts.push('Brand Brain & Palet B2C kontras tinggi');
+    if (upgradedBrand) summaryParts.push('Brand Brain & Palet B2C');
+    if (missingGrid9Items.length > 0) {
+      summaryParts.push(`${missingGrid9Items.length} Konten Grid 3x3 dimasukkan`);
+    }
     if (deprecatedItems.length > 0) {
-      summaryParts.push(`${deprecatedItems.length} item rebrand lama dihapus`);
+      summaryParts.push(`${deprecatedItems.length} draf lama dihapus`);
     }
     if (updatedQueueItems.length > 0) {
       summaryParts.push(`${updatedQueueItems.length} draf diperhalus`);
     }
     notify(`Sinkronisasi obeeAcademy selesai: ${summaryParts.join(', ')}.`);
-  }, [activeWorkspaceRole, brands, cloudStatus, queueItems]);
+  }, [
+    activeWorkspaceRole,
+    brands,
+    cloudIdentity.isVerified,
+    cloudStatus,
+    cloudUser,
+    effectiveWorkspaceId,
+    queueItems,
+  ]);
 
   function handleDeleteBrand(id: string) {
     if (!guardCanEdit(true)) return;
@@ -3378,13 +3438,20 @@ export default function App() {
             }}
             onInstallFeedKreatifStarterKit={handleInstallFeedKreatifStarterKit}
             obeeAcademyStarterReady={{
-              hasBrand: visibleBrands.some((b) => b.id === OBEE_ACADEMY_BRAND_ID),
-              missingCarouselCount: [
-                ...OBEE_ACADEMY_STARTER_QUEUE_IDS,
-                ...OBEE_ACADEMY_REBRAND_QUEUE_IDS,
-              ].filter((id) => !visibleQueueItems.some((q) => q.id === id)).length,
+              hasBrand: visibleBrands.some(
+                (b) =>
+                  b.id === OBEE_ACADEMY_BRAND_ID ||
+                  b.brandName.trim().toLowerCase().includes('obeeacademy')
+              ),
+              missingCarouselCount: OBEE_ACADEMY_GRID9_QUEUE_IDS.filter(
+                (id) => !visibleQueueItems.some((q) => q.id === id)
+              ).length,
               needsVisualUpgrade: needsObeeAcademyVisualUpgrade(
-                visibleBrands.find((b) => b.id === OBEE_ACADEMY_BRAND_ID)
+                visibleBrands.find(
+                  (b) =>
+                    b.id === OBEE_ACADEMY_BRAND_ID ||
+                    b.brandName.trim().toLowerCase().includes('obeeacademy')
+                )
               ),
             }}
             onInstallObeeAcademyStarterKit={handleInstallObeeAcademyStarterKit}

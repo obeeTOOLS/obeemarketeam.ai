@@ -1,24 +1,37 @@
 import type { BrandBrain, ContentQueueItem, ShowcaseProject } from '../shared/marketingTypes';
 
 export const OBEE_ACADEMY_BRAND_ID = 'brand_obeeacademy';
-export const OBEE_ACADEMY_STARTER_QUEUE_IDS = [
-  'queue_obee_pin_01',
-  'queue_obee_pin_02',
-  'queue_obee_pin_03',
+export const OBEE_ACADEMY_GRID9_QUEUE_IDS = [
+  'queue_obee_grid_01',
+  'queue_obee_grid_02',
+  'queue_obee_grid_03',
+  'queue_obee_grid_04',
+  'queue_obee_grid_05',
+  'queue_obee_grid_06',
+  'queue_obee_grid_07',
+  'queue_obee_grid_08',
+  'queue_obee_grid_09',
 ] as const;
+
+export const OBEE_ACADEMY_STARTER_QUEUE_IDS = OBEE_ACADEMY_GRID9_QUEUE_IDS;
 
 export const OBEE_ACADEMY_DEPRECATED_REBRAND_QUEUE_IDS = [
   'queue_obee_rebrand_01',
   'queue_obee_rebrand_02',
 ] as const;
 
-export const OBEE_ACADEMY_REBRAND_QUEUE_IDS = [
+export const OBEE_ACADEMY_LEGACY_SUPERSEDED_QUEUE_IDS = [
+  'queue_obee_pin_01',
+  'queue_obee_pin_02',
+  'queue_obee_pin_03',
   'queue_obee_rebrand_03',
   'queue_obee_rebrand_04',
   'queue_obee_rebrand_05',
   'queue_obee_rebrand_06',
   'queue_obee_rebrand_07',
 ] as const;
+
+export const OBEE_ACADEMY_REBRAND_QUEUE_IDS = [] as const;
 
 export const OBEE_ACADEMY_VISUAL_SYSTEM_VERSION_TAG =
   'ATURAN PORSI WARNA (OPSI A · B2C VS B2B · KONTRAS TINGGI)';
@@ -361,8 +374,23 @@ function isObeeAcademyBrand(brand: BrandBrain | undefined): boolean {
   if (!brand) return false;
   return (
     brand.id === OBEE_ACADEMY_BRAND_ID ||
-    brand.brandName.trim().toLowerCase() === 'obeeacademy'
+    brand.brandName.trim().toLowerCase().includes('obeeacademy')
   );
+}
+
+function isObeeAcademyBrandName(name: string | undefined): boolean {
+  return (name || '').trim().toLowerCase().includes('obeeacademy');
+}
+
+function sanitizeObeePublicCopy(text: string): string {
+  return text
+    .replace(/@feedkreatif/gi, '@obeeacademy')
+    .replace(/#feedkreatif/gi, '#obeeAcademy')
+    .replace(/mesin\s+profit\s+utama/gi, 'Program In-House & Pembinaan Instansi')
+    .replace(
+      /high-ticket\s+done-for-you(\s*[·\-–—]\s*tanpa\s+perang\s+harga)?/gi,
+      'Pendampingan Implementasi & Studio Kreatif Obeecreatives'
+    );
 }
 
 /**
@@ -385,7 +413,13 @@ export function needsObeeAcademyVisualUpgrade(brand: BrandBrain | undefined): bo
 
   const hasNewBio = brand.productDetails.includes('🎓 Akademi Praktik Visual, Branding & Jualan UMKM');
   const hasSensitiveInternalPhrases =
-    /mesin profit utama|high-ticket done-for-you/i.test(brand.productDetails);
+    /mesin profit utama|high-ticket done-for-you|@feedkreatif/i.test(brand.productDetails) ||
+    /feedkreatif/i.test(brand.usp || '') ||
+    (brand.knowledgeDocs ?? []).some((d) =>
+      /mesin profit utama|high-ticket done-for-you|@feedkreatif|rebrand.*feedkreatif|evolusi.*feedkreatif/i.test(
+        `${d.brandStoryAndOverview || ''} ${(d.keyProductsOrServices || []).join(' ')} ${(d.keyFactsAndProofPoints || []).join(' ')}`
+      )
+    );
 
   const hasExactToneStyle = brand.toneOfVoice.style.trim() === OBEE_ACADEMY_TONE_STYLE;
   const hasAntiRebrandRule = brand.toneOfVoice.doUse.some((rule) =>
@@ -466,26 +500,44 @@ export function applyObeeAcademyVisualUpgrade(existing: BrandBrain): BrandBrain 
     new Set([...(existing.toneOfVoice?.avoidWords ?? []), ...OBEE_ACADEMY_AVOID_WORDS])
   ).slice(0, 24);
 
-  // Update primary knowledge doc while preserving additional user-uploaded knowledge docs
+  // Update primary knowledge doc & sanitize any sensitive/rebrand phrasing across extra docs
   const existingDocs = existing.knowledgeDocs ?? [];
   const nextDocs =
     existingDocs.length > 0
-      ? existingDocs.map((doc, idx) =>
-          idx === 0 && doc.id === 'doc_obee_hybrid_blueprint_2026'
-            ? fresh.knowledgeDocs![0]
-            : idx === 0
-              ? {
-                  ...doc,
-                  visualAndPhotoGuidelines: OBEE_ACADEMY_VISUAL_GUIDELINES,
-                }
-              : doc
-        )
+      ? existingDocs.map((doc, idx) => {
+          if (idx === 0 && doc.id === 'doc_obee_hybrid_blueprint_2026') {
+            return fresh.knowledgeDocs![0];
+          }
+          return {
+            ...doc,
+            brandStoryAndOverview: sanitizeObeePublicCopy(doc.brandStoryAndOverview || ''),
+            keyProductsOrServices: (doc.keyProductsOrServices ?? []).map(sanitizeObeePublicCopy),
+            keyFactsAndProofPoints: (doc.keyFactsAndProofPoints ?? []).map(sanitizeObeePublicCopy),
+            visualAndPhotoGuidelines:
+              idx === 0
+                ? OBEE_ACADEMY_VISUAL_GUIDELINES
+                : sanitizeObeePublicCopy(doc.visualAndPhotoGuidelines || ''),
+          };
+        })
       : fresh.knowledgeDocs;
+
+  const nextVpa = existing.valuePropositionArchitecture
+    ? {
+        ...existing.valuePropositionArchitecture,
+        fourTouchpoints: existing.valuePropositionArchitecture.fourTouchpoints
+          ? {
+              ...existing.valuePropositionArchitecture.fourTouchpoints,
+              bioIgTiktok: OBEE_ACADEMY_OFFICIAL_BIO,
+            }
+          : existing.valuePropositionArchitecture.fourTouchpoints,
+      }
+    : undefined;
 
   return {
     ...existing,
     industryNiche: fresh.industryNiche,
     productDetails: OBEE_ACADEMY_PRODUCT_DETAILS,
+    usp: /feedkreatif/i.test(existing.usp || '') ? fresh.usp : existing.usp,
     toneOfVoice: {
       style: OBEE_ACADEMY_TONE_STYLE,
       doUse: mergedDoUse,
@@ -503,6 +555,7 @@ export function applyObeeAcademyVisualUpgrade(existing: BrandBrain): BrandBrain 
     },
     showcaseProjects: mergedShowcases,
     knowledgeDocs: nextDocs,
+    ...(nextVpa ? { valuePropositionArchitecture: nextVpa } : {}),
     updatedAt: nowIso,
   };
 }
@@ -513,7 +566,7 @@ export function applyObeeAcademyVisualUpgrade(existing: BrandBrain): BrandBrain 
  * removed/unscheduled.
  */
 export function isDeprecatedObeeRebrandQueueItem(item: ContentQueueItem): boolean {
-  if (item.brandName.trim().toLowerCase() !== 'obeeacademy') return false;
+  if (!isObeeAcademyBrandName(item.brandName)) return false;
   if (
     item.id === OBEE_ACADEMY_DEPRECATED_REBRAND_QUEUE_IDS[0] ||
     item.id === OBEE_ACADEMY_DEPRECATED_REBRAND_QUEUE_IDS[1]
@@ -521,13 +574,29 @@ export function isDeprecatedObeeRebrandQueueItem(item: ContentQueueItem): boolea
     return true;
   }
   const combined = `${item.title} ${item.metadataSummary || ''} ${item.body || ''}`;
-  return (
+  if (
     /kenapa\s+feedkreatif\s+berubah\s+menjadi\s+obeeacademy/i.test(combined) ||
     /wajah\s+di\s+balik\s+obeeacademy/i.test(combined) ||
     /evolusi\s+feedkreatif/i.test(combined) ||
     /sebelumnya\s+sebagai\s+feedkreatif/i.test(combined) ||
     /rebrand\s*#\s*[12]\b/i.test(item.title)
-  );
+  ) {
+    return true;
+  }
+  if (item.status !== 'Published') {
+    if (
+      /admin\s+(saya\s+)?gaptek|hp\s+kentang/i.test(item.title) ||
+      /admin\s+saya\s+gaptek\s+dan\s+cuma\s+punya\s+hp\s+kentang/i.test(combined)
+    ) {
+      return true;
+    }
+    if (
+      (OBEE_ACADEMY_LEGACY_SUPERSEDED_QUEUE_IDS as readonly string[]).includes(item.id)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 const RESPECTFUL_PHOTO_SETUP_TITLE =
@@ -546,7 +615,7 @@ function sanitizeMentorCopyText(text: string): string {
     .replace(/#feedkreatif/gi, '#obeeAcademy')
     .replace(/mesin\s+profit\s+utama/gi, 'Program In-House & Pembinaan Instansi')
     .replace(
-      /high-ticket\s+done-for-you(\s*·\s*tanpa\s+perang\s+harga)?/gi,
+      /high-ticket\s+done-for-you(\s*[·\-–—]\s*tanpa\s+perang\s+harga)?/gi,
       'Pendampingan Implementasi & Studio Kreatif Obeecreatives'
     );
 }
@@ -559,7 +628,7 @@ function sanitizeMentorCopyText(text: string): string {
 export function sanitizeObeeAcademyQueueItem(
   item: ContentQueueItem
 ): { updated: ContentQueueItem; changed: boolean } {
-  if (item.brandName.trim().toLowerCase() !== 'obeeacademy') {
+  if (!isObeeAcademyBrandName(item.brandName)) {
     return { updated: item, changed: false };
   }
 
@@ -687,171 +756,1022 @@ export function sanitizeObeeAcademyQueueItem(
   };
 }
 
-export function buildObeeAcademyRebrandLaunchQueue(): ContentQueueItem[] {
+const OBEE_B2C_VISUAL_DIRECTION_NOTE =
+  'ARAHAN VISUAL B2C: Latar #FFF7EC (60%, sekunder #F5EBDC), Teks #1F3A5F (25%), Aksen CTA #F28C28 (15%), Aksen studi kasus #1A7A62, Tipografi Plus Jakarta Sans, Layout Bold Split, Watermark @obeeacademy.';
+
+export function buildObeeAcademyGrid9Queue(): ContentQueueItem[] {
   const nowIso = new Date().toISOString();
 
   return [
+    // =========================================================================
+    // BARIS 1 — PIN UTAMA (MINI LANDING PAGE PROFIL) · Hari 1–3 pukul 19:30
+    // =========================================================================
     {
-      id: OBEE_ACADEMY_REBRAND_QUEUE_IDS[0],
+      id: OBEE_ACADEMY_GRID9_QUEUE_IDS[0],
       brandName: 'obeeAcademy',
-      title: 'BEDAH KARYA #1 · Cuma Pakai HP Biasa Tanpa Tim Desain? Ini Setup Foto Produk yang Layak Jual',
+      title: '#1 [PIN KIRI] · Kenapa Ikut Banyak Webinar Tapi Omzet Bisnis Masih Jalan di Tempat?',
       agentSource: 'copywriter',
       channel: 'Instagram',
-      contentType: 'Instagram Carousel (4:5 · Before–After)',
+      contentType: 'Instagram Carousel (6 Slide · 4:5 · Pin Kiri)',
       mediaType: 'carousel',
       imageAspectRatio: '4:5',
-      status: 'Draft',
-      scheduledFor: getIsoDateOffset(2),
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(1),
       scheduledTime: '19:30',
-      leadCtaKeyword: 'FOTO',
+      leadCtaKeyword: 'KELAS',
       metadataSummary:
-        'Pilar Bedah Kasus Before–After (35%) · Setup foto produk praktis memakai HP biasa & cahaya jendela ala mentor obeeAcademy',
+        'Grid #1 [PIN KIRI] · Pilar Positioning · 6 Slide 4:5 · Jadwal Hari 1 pukul 19:30 · Lead CTA: "KELAS" (Bursa Kelas obeeacademy.vercel.app)',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'bold-split',
+        fontStyle: 'modern-sans',
+        carousel: {
+          aspectRatio: '4:5',
+          slides: [
+            {
+              id: 'obee_g1_s1',
+              role: 'cover',
+              kicker: 'PIN #1 · POSITIONING OBEEACADEMY',
+              headline: 'Kenapa Ikut Banyak Webinar Tapi Omzet Bisnis Masih Jalan di Tempat?',
+              body: 'Pulang bawa puluhan foto layar proyektor, tapi besoknya tetap bingung harus mulai praktik dari mana.',
+              slideBgTone: 'brand-primary',
+            },
+            {
+              id: 'obee_g1_s2',
+              role: 'content',
+              kicker: 'SLIDE 2 · AKAR MASALAH',
+              headline: '3 Penyebab Peserta Gagal Praktik Setelah Seminar',
+              body: '1) Materi terlalu teoritis tanpa lembar kerja. 2) Contoh tidak relevan dengan produk UMKM harian. 3) Tidak ada bedah karya nyata saat kelas berlangsung.',
+              slideBgTone: 'brand-soft',
+            },
+            {
+              id: 'obee_g1_s3',
+              role: 'content',
+              kicker: 'SLIDE 3 · KENALKAN OBEEACADEMY',
+              headline: 'Akademi Praktik Berbasis Pengalaman 120+ Brand',
+              body: 'Dibangun dari praktik lapangan studio Obeecreatives sejak 2021 — bukan teori motivator, melainkan sistem visual, branding & jualan yang teruji di ratusan UMKM.',
+              slideBgTone: 'brand-primary',
+            },
+            {
+              id: 'obee_g1_s4',
+              role: 'content',
+              kicker: 'SLIDE 4 · 2 JALUR BELAJAR',
+              headline: 'Pilih Jalur Visual atau Jalur Omzet (PartnerUp)',
+              body: 'Jalur Visual: Foto Produk HP, Strobist, Kemasan & Sistem Konten 30 Hari. Jalur Omzet: Value Proposition, Caption, Closing Chat WA & Keuangan 1 Halaman.',
+              slideBgTone: 'brand-soft',
+            },
+            {
+              id: 'obee_g1_s5',
+              role: 'content',
+              kicker: 'SLIDE 5 · JANJI KELAS KAMI',
+              headline: 'Datang Bawa HP, Pulang Bawa Karya Nyata',
+              body: 'Setiap sesi terstruktur memakai lembar kerja di HP dan bedah karya langsung — pulang bawa foto layak jual, bio baru, skrip WA, atau hitungan HPP usahamu.',
+              slideBgTone: 'brand-primary',
+            },
+            {
+              id: 'obee_g1_s6',
+              role: 'cta',
+              kicker: 'SLIDE 6 · MULAI DARI SINI',
+              headline: 'Cek Bursa Kelas Praktik di obeeacademy.vercel.app',
+              body: 'Komen "KELAS" di bawah agar kami kirimkan daftar topik kelas terdekat dan panduan memilih jalur yang paling pas untuk usahamu.',
+              slideBgTone: 'brand-accent',
+            },
+          ],
+        },
+        savedAt: nowIso,
+      },
       body: [
-        '[HOOK] Produk yang sama, harga bisa terasa 2x lebih mahal cuma karena ubah 3 hal sederhana dengan HP biasa ini.',
+        'POSISI URUTAN: #1 (Baris 1 · PIN KIRI · Mini Landing Page Profil)',
+        'KANAL & FORMAT: Instagram Carousel (6 Slide · Rasio 4:5 · Bold Split)',
+        'JADWAL TAYANG: Hari 1 · Pukul 19:30 WIB | STATUS: In Production',
+        'PILAR KONTEN: Positioning | LEAD CTA KEYWORD: "KELAS"',
         '',
-        'SLIDE 1 (COVER BEFORE vs AFTER): Cuma pakai HP biasa tanpa tim desain khusus? Bandingkan foto produk dengan lampu atas kuning vs hasil pencahayaan jendela samping yang bersih.',
+        '=== NASKAH SLIDE-BY-SLIDE (HEADLINE SINGKAT UNTUK POSTER BOLD SPLIT) ===',
         '',
-        'SLIDE 2 (PERUBAHAN #1 — ARAH CAHAYA): Matikan lampu ruangan yang bikin bayangan keras di bawah produk. Geser meja ke samping jendela (side lighting) + pakai kertas HVS/styrofoam putih di sisi berlawanan sebagai reflektor sederhana.',
+        'SLIDE 1 (COVER):',
+        'Kicker: PIN #1 · POSITIONING OBEEACADEMY',
+        'Headline: Kenapa Ikut Banyak Webinar Tapi Omzet Bisnis Masih Jalan di Tempat?',
+        'Subcopy: Galeri HP penuh foto slide proyektor, tapi besoknya tetap bingung mulai perbaikan dari mana.',
         '',
-        'SLIDE 3 (PERUBAHAN #2 — SUDUT & SKALA): Hindari sudut nanggung dari atas. Gunakan angle 45° atau sejajar mata (eye-level) agar bentuk kemasan & tekstur produk terlihat tegas dan proporsional.',
+        'SLIDE 2 (MASALAH):',
+        'Kicker: AKAR MASALAH DI LAPANGAN',
+        'Headline: 3 Penyebab Peserta Gagal Praktik Setelah Seminar',
+        'Body: 1) Cuma duduk mendengar teori satu arah tanpa lembar kerja. 2) Contoh kasus terlalu jauh dari realita UMKM harian. 3) Tidak ada mentor yang membedah hasil praktik langsung di tempat.',
         '',
-        'SLIDE 4 (PERUBAHAN #3 — BERSIHKAN DISTRAKSI): Singkirkan properti berlebihan yang tidak nyambung dengan produk. Sisakan ruang napas (negative space) supaya mata calon pembeli langsung fokus ke produk dalam 2 detik.',
+        'SLIDE 3 (SOLUSI — OBEEACADEMY):',
+        'Kicker: KENALKAN OBEEACADEMY',
+        'Headline: Akademi Praktik Berbasis Studio 120+ Brand',
+        'Body: obeeAcademy hadir dari pengalaman lapangan studio Obeecreatives mendampingi 120+ brand sejak 2021. Semua materi disusun dari kasus nyata & hitungan konkret — tanpa gaya motivator klise.',
         '',
-        'SLIDE 5 (CTA): Tidak perlu kamera mahal dulu untuk mulai naik kelas—yang penting paham arah cahaya & komposisinya. Komen "FOTO" kalau mau dapat checklist setup foto produk HP dari modul obeeAcademy!',
+        'SLIDE 4 (2 JALUR BELAJAR):',
+        'Kicker: 2 JALUR KURIKULUM TERSTRUKTUR',
+        'Headline: Jalur Visual/Foto HP & Jalur Omzet (Seri PartnerUp)',
+        'Body: • Jalur Visual: Foto Produk HP, Strobist, Kemasan & Sistem Konten 30 Hari. • Jalur Omzet (PartnerUp): Value Proposition, Caption & Foto Jualan, Closing Chat WA, hingga Laporan Keuangan 1 Halaman.',
         '',
-        'VISUAL DIRECTION: Rasio 4:5 Palet B2C Kontras Tinggi (60% Warm Cream #FFF7EC + sekunder #F5EBDC + teks Deep Navy #1F3A5F + aksen Oranye #F28C28). Gunakan gaya Bold Split dengan label "BEFORE" abu-abu gelap dan "AFTER" Oranye #F28C28. Watermark: @obeeacademy.',
-        'HASHTAGS: #obeeAcademy #FotoProdukHP #BedahFotoProduk #TipsFotoProduk #UMKMNaikKelas #Obeecreatives',
+        'SLIDE 5 (OUTCOME NYATA):',
+        'Kicker: STANDAR OUTPUT KELAS',
+        'Headline: Belajar Interaktif via HP, Pulang Bawa Karya Nyata',
+        'Body: Bukan sekadar catatan di buku. Di akhir sesi, peserta sudah memegang foto produk yang diperbaiki, bio IG baru, skrip balas WA, atau hitung HPP & BEP harian usahanya sendiri.',
+        '',
+        'SLIDE 6 (CTA):',
+        'Kicker: BURSA KELAS OBEEACADEMY',
+        'Headline: Cek Jadwal & Topik di obeeacademy.vercel.app',
+        'Body: Komen "KELAS" di bawah sekarang — kami kirim link Bursa Kelas & rekomendasi jalur belajar paling cocok untuk kondisi usahamu.',
+        '',
+        '=== CAPTION IG SIAP TEMPEL ===',
+        'Pernah ikut pelatihan atau webinar berjam-jam, semangat membara pas acara, tapi begitu Senin pagi bingung harus memperbaiki bagian mana dulu? Kamu tidak sendirian — masalahnya sering bukan di niat belajarmu, melainkan format kelas yang berhenti di teori satu arah.',
+        '',
+        'Di obeeAcademy, setiap kelas dirancang bersama praktisi studio Obeecreatives (120+ brand sejak 2021) dengan dua jalur jelas: Jalur Visual/Foto Produk HP dan Jalur Omzet (Seri PartnerUp). Fokusnya satu: belajar interaktif langsung lewat HP dan pulang membawa karya nyata yang siap dipakai jualan.',
+        '',
+        'Dari dua jalur di atas, mana yang paling mendesak buat usahamu bulan ini: beresin visual produk atau rapikan jualan & hitungan margin? Tulis komentarmu atau langsung ketik "KELAS" di kolom komentar agar kami kirimkan link Bursa Kelas obeeacademy.vercel.app ke DM kamu.',
+        '',
+        'HASHTAGS: #obeeAcademy #KelasUMKM #UMKMNaikKelas #BelajarBisnisUMKM #WorkshopUMKM #BrandingUMKM #Obeecreatives',
+        '',
+        OBEE_B2C_VISUAL_DIRECTION_NOTE,
       ].join('\n'),
       revisionCount: 0,
       updatedAt: nowIso,
     },
     {
-      id: OBEE_ACADEMY_REBRAND_QUEUE_IDS[1],
+      id: OBEE_ACADEMY_GRID9_QUEUE_IDS[1],
       brandName: 'obeeAcademy',
-      title: 'DEMO KELAS #2 · Bukan Seminar Ngantuk: Demo Live Scan QR di obeeAcademy',
+      title: '#2 [PIN TENGAH] · Sama-Sama Foto Pakai HP, Kenapa Produk Ini Terlihat Layak Harga Mahal?',
       agentSource: 'copywriter',
       channel: 'Instagram',
-      contentType: 'Instagram Reels (30 Detik · Demo Aplikasi)',
+      contentType: 'Instagram Carousel (6 Slide · 4:5 · Pin Tengah)',
+      mediaType: 'carousel',
+      imageAspectRatio: '4:5',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(2),
+      scheduledTime: '19:30',
+      leadCtaKeyword: 'MODUL',
+      metadataSummary:
+        'Grid #2 [PIN TENGAH] · Pilar Bedah Kasus (35%) · 6 Slide 4:5 · Jadwal Hari 2 pukul 19:30 · Lead CTA: "MODUL"',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'bold-split',
+        fontStyle: 'modern-sans',
+        carousel: {
+          aspectRatio: '4:5',
+          slides: [
+            {
+              id: 'obee_g2_s1',
+              role: 'cover',
+              kicker: 'PIN #2 · BEDAH KASUS BEFORE–AFTER',
+              headline: 'Sama-Sama Foto Pakai HP, Kenapa Produk Ini Terlihat Layak Harga Mahal?',
+              body: 'Bedah kontras foto mentah vs foto terarah memakai HP biasa — tanpa kamera mahal, cukup paham cahaya & komposisi.',
+              slideBgTone: 'brand-primary',
+            },
+            {
+              id: 'obee_g2_s2',
+              role: 'content',
+              kicker: 'SLIDE 2 · BEDAH FOTO AWAL (BEFORE)',
+              headline: '3 Kesalahan Foto yang Diam-Diam Menurunkan Harga',
+              body: '1) Lampu ruangan kuning dari atas menciptakan bayangan kusam. 2) Sudut jepret asal dari atas bikin produk terlihat datar. 3) Background ramai mengalihkan fokus mata.',
+              slideBgTone: 'brand-soft',
+            },
+            {
+              id: 'obee_g2_s3',
+              role: 'content',
+              kicker: 'SLIDE 3 · LANGKAH PERBAIKAN (AFTER)',
+              headline: '3 Langkah Cepat Memperbaiki Foto Pakai HP Biasa',
+              body: '1) Matikan lampu atas, geser produk ke samping jendela. 2) Pakai kertas putih di sisi berlawanan sebagai pemantul cahaya. 3) Gunakan sudut 45° atau sejajar mata (eye-level).',
+              slideBgTone: 'brand-primary',
+            },
+            {
+              id: 'obee_g2_s4',
+              role: 'content',
+              kicker: 'SLIDE 4 · HUBUNGAN KE VALUE PROPOSITION',
+              headline: 'Visual Rapi Menghentikan Perang Harga Murah',
+              body: 'Calon pembeli tidak bisa memegang produkmu secara langsung. Foto yang bersih, tajam, dan proporsional membuktikan kualitas bahan & kemasan sejak 3 detik pertama.',
+              slideBgTone: 'brand-soft',
+            },
+            {
+              id: 'obee_g2_s5',
+              role: 'content',
+              kicker: 'SLIDE 5 · CHECKLIST 4 POIN',
+              headline: '4 Cek Wajib Sebelum Foto Masuk Katalog',
+              body: '☑ Cahaya samping lembut tanpa bayangan keras · ☑ Label & tekstur tajam terbaca · ☑ Ruang napas bersih · ☑ Warna produk akurat sesuai aslinya.',
+              slideBgTone: 'brand-primary',
+            },
+            {
+              id: 'obee_g2_s6',
+              role: 'cta',
+              kicker: 'SLIDE 6 · PRAKTIK LANGSUNG',
+              headline: 'Komen "MODUL" untuk Daftar Materi Foto Produk HP',
+              body: 'Simpan checklist ini untuk sesi pemotretan berikutnya, lalu komen "MODUL" agar kami kirimkan silabus kelas Foto Produk Smartphone obeeAcademy.',
+              slideBgTone: 'brand-accent',
+            },
+          ],
+        },
+        savedAt: nowIso,
+      },
+      body: [
+        'POSISI URUTAN: #2 (Baris 1 · PIN TENGAH · Mini Landing Page Profil)',
+        'KANAL & FORMAT: Instagram Carousel (6 Slide · Rasio 4:5 · Bold Split)',
+        'JADWAL TAYANG: Hari 2 · Pukul 19:30 WIB | STATUS: In Production',
+        'PILAR KONTEN: Bedah Kasus (35%) | LEAD CTA KEYWORD: "MODUL"',
+        '',
+        '=== NASKAH SLIDE-BY-SLIDE (HEADLINE SINGKAT UNTUK POSTER BOLD SPLIT) ===',
+        '',
+        'SLIDE 1 (COVER — BEFORE vs AFTER):',
+        'Kicker: PIN #2 · BEDAH KASUS BEFORE–AFTER',
+        'Headline: Sama-Sama Foto Pakai HP, Kenapa Produk Ini Terlihat Layak Harga Mahal?',
+        'Subcopy: Kontras foto mentah di bawah lampu kamar vs hasil atur arah cahaya & komposisi pakai HP biasa.',
+        '',
+        'SLIDE 2 (BEDAH 3 KESALAHAN AWAL):',
+        'Kicker: BEFORE · 3 KESALAHAN FOTO AWAL',
+        'Headline: 3 Kesalahan Foto yang Bikin Pembeli Ragu',
+        'Body: 1) Mengandalkan lampu ruangan dari atas yang membuat warna produk kusam. 2) Sudut foto terlalu tinggi sehingga dimensi kemasan hilang. 3) Meja terlalu ramai properti yang tidak relevan.',
+        '',
+        'SLIDE 3 (3 LANGKAH PERBAIKAN CEPAT):',
+        'Kicker: AFTER · 3 LANGKAH PERBAIKAN CEPAT',
+        'Headline: Ubah Kelas Foto Produk dalam 5 Menit',
+        'Body: 1) Matikan lampu ruangan, manfaatkan cahaya jendela dari samping (side lighting). 2) Letakkan kertas HVS/karton putih di sisi lawan untuk melembutkan bayangan. 3) Jepret di sudut eye-level atau 45° dengan grid aktif.',
+        '',
+        'SLIDE 4 (KAITAN VALUE PROPOSITION):',
+        'Kicker: BUKAN SEKADAR ESTETIK',
+        'Headline: Foto Meyakinkan = Keluar dari Perang Harga',
+        'Body: Di media sosial, foto adalah kemasan pertama yang dilihat pembeli. Saat foto terlihat rapi dan jujur, Value Proposition produkmu langsung dipercaya tanpa harus banting harga.',
+        '',
+        'SLIDE 5 (CHECKLIST 4 POIN):',
+        'Kicker: CHECKLIST 4 POIN OBEEACADEMY',
+        'Headline: 4 Poin Cek Sebelum Upload Katalog',
+        'Body: 1) Arah cahaya satu sumber & bersih. 2) Detail tekstur dan nama produk terbaca jelas. 3) Ada ruang kosong (negative space) di sekeliling produk. 4) Warna asli produk tidak berubah karena filter berlebihan.',
+        '',
+        'SLIDE 6 (CTA):',
+        'Kicker: MODUL FOTO PRODUK SMARTPHONE',
+        'Headline: Komen "MODUL" untuk Silabus Lengkapnya',
+        'Body: Simpan postingan ini buat panduan besok, dan ketik "MODUL" di kolom komentar kalau mau kami kirim rincian kelas praktik Foto Produk HP di obeeAcademy.',
+        '',
+        '=== CAPTION IG SIAP TEMPEL ===',
+        'Banyak pemilik usaha mengira foto produk yang rapi dan meyakinkan wajib pakai kamera mahal dan studio besar. Padahal di kelas praktik obeeAcademy, perubahan terbesar justru datang dari 3 hal mendasar: arah cahaya, sudut jepret, dan kebersihan bidang foto memakai HP biasa.',
+        '',
+        'Saat foto produkmu jelas dan proporsional, calon pembeli tidak lagi membandingkan produkmu hanya lewat angka harga paling murah. Mereka bisa melihat keseriusan kualitasmu bahkan sebelum membaca caption.',
+        '',
+        'Dari 3 kesalahan di Slide 2, mana yang paling sering kejadian waktu kamu memotret produk sendiri? Simpan checklist Slide 5, lalu komen "MODUL" di bawah untuk info modul praktik Foto Produk HP obeeAcademy.',
+        '',
+        'HASHTAGS: #obeeAcademy #FotoProdukHP #BedahFotoProduk #TipsFotoProduk #UMKMNaikKelas #VisualBrandingUMKM #BelajarFotoProduk',
+        '',
+        OBEE_B2C_VISUAL_DIRECTION_NOTE + ' Gunakan label "BEFORE" (abu gelap) dan "AFTER" (Oranye #F28C28 / Teal #1A7A62) di Slide 1–3.',
+      ].join('\n'),
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+    {
+      id: OBEE_ACADEMY_GRID9_QUEUE_IDS[2],
+      brandName: 'obeeAcademy',
+      title: '#3 [PIN KANAN] · Di Kelas Ini, Peserta Nggak Cuma Duduk Dengar Slide',
+      agentSource: 'copywriter',
+      channel: 'Instagram',
+      contentType: 'Instagram Reels (35–45 Detik + Cover 4:5 · Pin Kanan)',
       mediaType: 'video',
       imageAspectRatio: '9:16',
-      status: 'Draft',
-      scheduledFor: getIsoDateOffset(5),
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(3),
       scheduledTime: '19:30',
       leadCtaKeyword: 'WORKSHOP',
       metadataSummary:
-        'Pilar Platform Interaktif (25%) · Pembeda utama obeeacademy.vercel.app untuk peserta B2C & panitia Program In-House Instansi',
+        'Grid #3 [PIN KANAN] · Pilar Cuplikan Live (25%) · Reels 35–45d + Cover 4:5 · Jadwal Hari 3 pukul 19:30 · Lead CTA: "WORKSHOP"',
+      visualDraft: {
+        mode: 'studio',
+        theme: 'brand-guideline',
+        layoutStyle: 'bold-split',
+        fontStyle: 'modern-sans',
+        single: {
+          aspectRatio: '4:5',
+          badgeText: 'PIN #3 · LIVE INTERACTIVE CLASS',
+          headline: 'Di Kelas Ini, Peserta Nggak Cuma Duduk Dengar Slide',
+          subcopy: 'Scan QR → Slide sinkron di HP → Isi lembar kerja → Polling & bedah karya langsung di layar.',
+          ctaText: 'Komen "WORKSHOP" · obeeacademy.vercel.app',
+          reelsSafeZone: true,
+          bgOverlayTone: 'brand-accent',
+          bgOverlayOpacity: 0,
+          bgTextTone: 'auto',
+        },
+        savedAt: nowIso,
+      },
       body: [
-        '[HOOK 0–3 DETIK] "Pernah ikut pelatihan UMKM tapi pulang cuma bawa 20 foto layar proyektor dan lupa dipraktikkan?"',
+        'POSISI URUTAN: #3 (Baris 1 · PIN KANAN · Mini Landing Page Profil)',
+        'KANAL & FORMAT: Instagram Reels (35–45 Detik · 9:16 + Cover Grid 4:5 Bold Split)',
+        'JADWAL TAYANG: Hari 3 · Pukul 19:30 WIB | STATUS: In Production',
+        'PILAR KONTEN: Cuplikan Live Workshop & Platform (25%) | LEAD CTA KEYWORD: "WORKSHOP"',
         '',
-        '[BODY 4–24 DETIK — SCREEN RECORDING + SHOT HP NYATA]:',
-        '1) (Shot scan QR): Di kelas obeeAcademy, peserta cukup scan QR ini sekali di awal sesi.',
-        '2) (Shot HP sinkron real-time): Slide materi langsung muncul rapi di HP masing-masing—saat mentor geser slide, layar peserta ikut berpindah otomatis.',
-        '3) (Shot lembar kerja & polling): Peserta tidak cuma duduk dengar teori, tapi langsung mengisi lembar kerja audit bio, caption, skrip WA, hingga hitung HPP dan ikut polling live.',
-        '4) (Shot bedah karya): Hasil karya peserta langsung ditampilkan dan dibedah di layar utama—sehingga panitia instansi maupun peserta pulang membawa output nyata.',
+        '=== COVER REELS 4:5 (BOLD SPLIT) ===',
+        'Badge: PIN #3 · LIVE INTERACTIVE CLASS',
+        'Headline: Di Kelas Ini, Peserta Nggak Cuma Duduk Dengar Slide',
+        'Subcopy: Scan QR → Praktik lembar kerja di HP → Bedah karya langsung di layar utama.',
         '',
-        '[CTA 25–30 DETIK]:',
-        'Mau rasakan kelas publiknya atau butuh format Program In-House & Pembinaan Instansi seperti ini untuk komunitas, kampus, dinas, atau CSR? Komen "WORKSHOP" atau cek obeeacademy.vercel.app.',
+        '=== SCRIPT REELS DETIK-KE-DETIK (TOTAL 42 DETIK) ===',
         '',
-        'VISUAL DIRECTION: Rasio 9:16 dengan palet resmi obeeAcademy (#FFF7EC, #1F3A5F, #F28C28). Tunjukkan UI asli obeeacademy.vercel.app dengan jelas agar terasa kredibel untuk panitia instansi/B2B. Watermark: @obeeacademy.',
-        'HASHTAGS: #obeeAcademy #WorkshopInteraktif #PelatihanUMKM #InHouseTraining #CSRUMKM #Obeecreatives',
+        '[00:00 – 00:04 · HOOK VISUAL + AUDIO]',
+        'Visual: Close-up tangan peserta memindai QR Code di layar proyektor dengan HP, langsung terbuka halaman kelas obeeacademy.vercel.app.',
+        'On-Screen Text (Bold Split): "Di kelas ini, peserta nggak cuma duduk dengar slide."',
+        'Voiceover: "Di kelas obeeAcademy, peserta nggak cuma duduk dengar slide lalu pulang lupa."',
+        '',
+        '[00:05 – 00:14 · DEMO SLIDE SINKRON REAL-TIME]',
+        'Visual: Split-screen layar mentor menggeser slide dan layar HP peserta ikut berpindah otomatis secara real-time.',
+        'On-Screen Text: "1. Scan QR → Slide otomatis sinkron di HP peserta"',
+        'Voiceover: "Begitu scan QR di awal sesi, materi langsung sinkron di HP masing-masing. Jadi tidak perlu sibuk memotret layar proyektor dari kursi belakang."',
+        '',
+        '[00:15 – 00:26 · LEMBAR KERJA, POLLING & SPOTLIGHT BEDAH KARYA]',
+        'Visual: Cuplikan peserta mengetik audit bio/foto di lembar kerja HP, grafik polling live bergerak, lalu karya satu peserta muncul di fitur Spotlight layar utama untuk dibedah mentor.',
+        'On-Screen Text: "2. Isi lembar kerja + Polling + Bedah karya langsung"',
+        'Voiceover: "Setiap segmen langsung lanjut praktik di lembar kerja HP, ikut polling cepat, dan karya peserta langsung kita bedah bersama di layar utama."',
+        '',
+        '[00:27 – 00:36 · OUTPUT NYATA UNTUK B2C & PANITIA B2B]',
+        'Visual: Tampilan rangkuman output lembar kerja peserta & suasana ruangan workshop yang aktif.',
+        'On-Screen Text: "Pulang bawa karya nyata + Laporan terukur untuk panitia"',
+        'Voiceover: "Hasilnya? Pemilik UMKM pulang membawa karya nyata, dan panitia Dinas, CSR, Kampus, atau Komunitas mendapat laporan output praktik yang terukur."',
+        '',
+        '[00:37 – 00:42 · CTA]',
+        'Visual: Layar penutup Warm Cream #FFF7EC dengan logo obeeAcademy, tombol aksen #F28C28 bertuliskan Komen "WORKSHOP", dan URL obeeacademy.vercel.app.',
+        'On-Screen Text: "Komen WORKSHOP · obeeacademy.vercel.app"',
+        'Voiceover: "Mau ikut kelas publiknya atau bawa format ini ke instansimu? Komen WORKSHOP sekarang."',
+        '',
+        '=== CAPTION IG SIAP TEMPEL ===',
+        'Pelatihan UMKM tidak seharusnya bikin peserta mengantuk sambil memotret slide dari jauh. Lewat platform interaktif obeeAcademy, peserta cukup scan QR untuk mengikuti slide real-time di HP, mengisi lembar kerja praktik, ikut polling, hingga karyanya dibedah langsung di layar.',
+        '',
+        'Format ini memastikan pemilik UMKM pulang membawa output konkret—dan membantu penyelenggara In-House Workshop (Dinas UMKM, CSR Bank/BUMN, Kampus, maupun Komunitas) mendapatkan hasil pembinaan yang rapi dan terukur.',
+        '',
+        'Kalau instansi, kampus, atau komunitasmu mengadakan pelatihan UMKM bulan depan, topik praktik apa yang paling dibutuhkan pesertanya? Komen "WORKSHOP" di bawah untuk cek demo & info program di obeeacademy.vercel.app.',
+        '',
+        'HASHTAGS: #obeeAcademy #WorkshopUMKM #PelatihanUMKM #InHouseWorkshop #PembinaanUMKM #CSRUMKM #UMKMNaikKelas',
+        '',
+        OBEE_B2C_VISUAL_DIRECTION_NOTE + ' Pastikan teks cover 4:5 berada di zona aman tengah agar rapi di Grid 3x3.',
+      ].join('\n'),
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+
+    // =========================================================================
+    // BARIS 2 — MASALAH HARIAN UMKM (SAVE & LEAD MAGNET DM) · Hari 5, 7, 9
+    // =========================================================================
+    {
+      id: OBEE_ACADEMY_GRID9_QUEUE_IDS[3],
+      brandName: 'obeeAcademy',
+      title: '#4 · Rajin Posting Tiap Hari Tapi Chat WA Sepi? Cek 4 Baris Bio IG Kamu Sekarang',
+      agentSource: 'copywriter',
+      channel: 'Instagram',
+      contentType: 'Instagram Carousel (6 Slide · 4:5 · Framework 1 Halaman)',
+      mediaType: 'carousel',
+      imageAspectRatio: '4:5',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(5),
+      scheduledTime: '19:30',
+      leadCtaKeyword: 'BIO',
+      metadataSummary:
+        'Grid #4 · Pilar Framework 1 Halaman (20%) · 6 Slide 4:5 · Jadwal Hari 5 pukul 19:30 · Lead CTA: "BIO"',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'bold-split',
+        fontStyle: 'modern-sans',
+        carousel: {
+          aspectRatio: '4:5',
+          slides: [
+            {
+              id: 'obee_g4_s1',
+              role: 'cover',
+              kicker: 'FRAMEWORK 1 HALAMAN · AUDIT BIO IG',
+              headline: 'Rajin Posting Tiap Hari Tapi Chat WA Sepi? Cek 4 Baris Bio IG Kamu Sekarang',
+              body: 'Konten bagus mendatangkan kunjungan, tapi bio profil menentukan apakah orang jadi klik link order atau langsung keluar.',
+              slideBgTone: 'brand-primary',
+            },
+            {
+              id: 'obee_g4_s2',
+              role: 'content',
+              kicker: 'SLIDE 2 · KENAPA PROFIL SEPI CHAT',
+              headline: 'Pembeli Hanya Beri Waktu 3 Detik di Profilmu',
+              body: 'Saat kontenmu lewat di beranda dan orang membuka profil, mereka langsung mencari 3 jawaban: ini jual apa, bedanya apa, dan cara belinya di mana?',
+              slideBgTone: 'brand-soft',
+            },
+            {
+              id: 'obee_g4_s3',
+              role: 'content',
+              kicker: 'SLIDE 3 · 3 JEBAKAN BIO SEPI',
+              headline: '3 Kesalahan Bio yang Sering Bikin Pembeli Pergi',
+              body: '1) Nomor WA ditulis teks biasa (tidak bisa diklik). 2) Penuh jargon klise ("terbaik, berkualitas, amanah"). 3) Tidak menjelaskan produk utama & siapa pembelinya.',
+              slideBgTone: 'brand-primary',
+            },
+            {
+              id: 'obee_g4_s4',
+              role: 'content',
+              kicker: 'SLIDE 4 · FORMULA BIO 4 BARIS',
+              headline: 'Formula Bio 4 Baris obeeAcademy (≤150 Karakter)',
+              body: 'Baris 1: Siapa & Untuk Siapa · Baris 2: Manfaat Nyata · Baris 3: Bukti Rasional (izin/angka/lokasi) · Baris 4: CTA Jelas menunjuk link di bawah.',
+              slideBgTone: 'brand-soft',
+            },
+            {
+              id: 'obee_g4_s5',
+              role: 'content',
+              kicker: 'SLIDE 5 · CONTOH BEFORE–AFTER',
+              headline: 'Before: "Menyediakan aneka snack enak. WA: 0812xxx"',
+              body: 'After: "Keripik Tempe Tipis Renyah Malang · Tanpa MSG, Tahan 3 Bulan · PIRT & Halal, 4.200+ Paket Terkirim · 👇 Order & Reseller via WA"',
+              slideBgTone: 'brand-primary',
+            },
+            {
+              id: 'obee_g4_s6',
+              role: 'cta',
+              kicker: 'SLIDE 6 · PRAKTIK MALAM INI',
+              headline: 'Komen "BIO" untuk Template Checklist Audit Profil',
+              body: 'Simpan slide ini untuk merapikan bio akunmu malam ini, lalu komen "BIO" kalau mau template lembar kerja Bio 4 Baris obeeAcademy.',
+              slideBgTone: 'brand-accent',
+            },
+          ],
+        },
+        savedAt: nowIso,
+      },
+      body: [
+        'POSISI URUTAN: #4 (Baris 2 · Masalah Harian UMKM — Save & Lead Magnet DM)',
+        'KANAL & FORMAT: Instagram Carousel (6 Slide · Rasio 4:5 · Bold Split)',
+        'JADWAL TAYANG: Hari 5 · Pukul 19:30 WIB | STATUS: In Production',
+        'PILAR KONTEN: Framework 1 Halaman (20%) | LEAD CTA KEYWORD: "BIO"',
+        '',
+        '=== NASKAH SLIDE-BY-SLIDE (HEADLINE SINGKAT UNTUK POSTER BOLD SPLIT) ===',
+        '',
+        'SLIDE 1 (COVER):',
+        'Kicker: FRAMEWORK 1 HALAMAN · AUDIT BIO IG',
+        'Headline: Rajin Posting Tiap Hari Tapi Chat WA Sepi? Cek 4 Baris Bio IG Kamu Sekarang',
+        'Subcopy: Konten mengundang orang datang, bio profil menentukan mereka lanjut chat WA atau keluar.',
+        '',
+        'SLIDE 2 (MASALAH):',
+        'Kicker: ATURAN 3 DETIK PERTAMA',
+        'Headline: Profil adalah Toko Depan Usahamu',
+        'Body: Percuma posting tiap hari kalau saat calon pembeli membuka profil, mereka bingung kamu jual apa, apa bedanya dengan toko lain, dan harus klik tombol yang mana.',
+        '',
+        'SLIDE 3 (3 JEBAKAN BIO SEPI):',
+        'Kicker: 3 JEBAKAN BIO SEPI',
+        'Headline: Cek Apakah Bio Kamu Masih Punya 3 Hal Ini',
+        'Body: 1) Nomor WA diketik manual di teks bio (ribet disalin, tidak bisa diklik). 2) Kata-kata klise tanpa bukti ("terbaik, murah, berkualitas"). 3) Tidak menyebut manfaat utama & target pembelinya.',
+        '',
+        'SLIDE 4 (FORMULA BIO 4 BARIS OBEEACADEMY):',
+        'Kicker: FORMULA BIO 4 BARIS (≤150 KARAKTER)',
+        'Headline: 4 Baris Wajib Supaya Bio Langsung Menjual',
+        'Body: Baris 1: Siapa & Untuk Siapa (jenis produk + segmen). Baris 2: Manfaat Nyata (keunggulan utama). Baris 3: Bukti Rasional (angka, izin, lokasi, jam kirim). Baris 4: CTA Jelas ke tautan WA/katalog.',
+        '',
+        'SLIDE 5 (CONTOH BEFORE–AFTER NYATA):',
+        'Kicker: TRANSFORMASI BEFORE–AFTER',
+        'Headline: Bedanya Bio Asal Tulis vs Bio 4 Baris',
+        'Body: BEFORE: "Jual cemilan enak & berkualitas. Minat WA 0812-xxxx-xxxx." | AFTER: "Keripik Tempe Tipis Renyah Malang · Tanpa MSG, Tahan 3 Bulan · PIRT & Halal, 4.200+ Paket Terkirim · 👇 Order & Reseller (klik link)".',
+        '',
+        'SLIDE 6 (CTA):',
+        'Kicker: AUDIT BIO 5 MENIT',
+        'Headline: Komen "BIO" untuk Lembar Kerja Bio 4 Baris',
+        'Body: Simpan postingan ini buat bahan benahi profil malam ini. Mau template lembar kerjanya? Komen "BIO" di kolom komentar!',
+        '',
+        '=== CAPTION IG SIAP TEMPEL ===',
+        'Banyak pemilik usaha fokus mengejar jumlah postingan harian, tapi lupa merapikan 4 baris paling atas di profil Instagram mereka. Padahal setiap orang yang tertarik pada kontenmu pasti singgah ke bio dulu sebelum memutuskan chat WhatsApp.',
+        '',
+        'Coba terapkan Formula Bio 4 Baris di Slide 4 malam ini: perjelas produk & targetnya, tuliskan manfaat nyata, cantumkan satu bukti rasional, lalu tutup dengan ajakan klik link yang tegas.',
+        '',
+        'Coba cek bio akun usahamu sekarang—dari 3 jebakan di Slide 3, ada yang masih terpasang? Tulis di komentar atau ketik "BIO" untuk dapat lembar kerja audit bio dari obeeAcademy.',
+        '',
+        'HASHTAGS: #obeeAcademy #TipsBioIG #OptimasiInstagram #StrategiKontenUMKM #UMKMNaikKelas #BrandingUMKM #BelajarJualanOnline',
+        '',
+        OBEE_B2C_VISUAL_DIRECTION_NOTE + ' Sorot blok BEFORE–AFTER Slide 5 dengan aksen Teal #1A7A62.',
       ].join('\n'),
       revisionCount: 0,
       updatedAt: nowIso,
     },
     {
-      id: OBEE_ACADEMY_REBRAND_QUEUE_IDS[2],
+      id: OBEE_ACADEMY_GRID9_QUEUE_IDS[4],
       brandName: 'obeeAcademy',
-      title: 'FRAMEWORK #3 · Rumus Cek Cepat 1 Halaman: Produkmu Benar Untung atau Cuma Ramai?',
+      title: '#5 · Pembeli Bilang "Di Sebelah Lebih Murah Kak"? Jangan Langsung Kasih Diskon',
       agentSource: 'copywriter',
       channel: 'Instagram',
-      contentType: 'Instagram Carousel (4:5 · Framework Saveable)',
+      contentType: 'Instagram Carousel (6 Slide · 4:5 · Bedah Kasus Selling)',
       mediaType: 'carousel',
       imageAspectRatio: '4:5',
-      status: 'Draft',
+      status: 'In Production',
       scheduledFor: getIsoDateOffset(7),
+      scheduledTime: '19:30',
+      leadCtaKeyword: 'SKRIP',
+      metadataSummary:
+        'Grid #5 · Pilar Bedah Kasus / Selling (35%) · Studi Kasus Garvinoes Watch Co. · 6 Slide 4:5 · Jadwal Hari 7 pukul 19:30 · Lead CTA: "SKRIP"',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'bold-split',
+        fontStyle: 'modern-sans',
+        carousel: {
+          aspectRatio: '4:5',
+          slides: [
+            {
+              id: 'obee_g5_s1',
+              role: 'cover',
+              kicker: 'BEDAH KASUS SELLING WA · ANTI PERANG HARGA',
+              headline: 'Pembeli Bilang "Di Sebelah Lebih Murah Kak"? Jangan Langsung Kasih Diskon',
+              body: '3 skrip balasan konkret untuk menggeser obrolan dari harga termurah ke nilai nyata produkmu.',
+              slideBgTone: 'brand-primary',
+            },
+            {
+              id: 'obee_g5_s2',
+              role: 'content',
+              kicker: 'SLIDE 2 · KENAPA OBRAL DISKON BAHAYA',
+              headline: 'Diskon 15% Bisa Memakan 50% Laba Bersihmu',
+              body: 'Saat pembeli menawar, mereka sering bukan mencari yang termurah — mereka cuma belum melihat alasan kenapa produkmu layak dibayar lebih.',
+              slideBgTone: 'brand-soft',
+            },
+            {
+              id: 'obee_g5_s3',
+              role: 'content',
+              kicker: 'SLIDE 3 · STUDI KASUS GARVINOES WATCH CO.',
+              headline: 'Belajar Positioning dari Garvinoes Watch Co.',
+              body: 'Jam tangan kayu & stainless steel asal Yogyakarta ini tidak ikut perang harga jam murah — fokusnya pada keunikan serat kayu alami, kualitas rakitan, & layanan purna jual.',
+              slideBgTone: 'brand-primary',
+            },
+            {
+              id: 'obee_g5_s4',
+              role: 'content',
+              kicker: 'SLIDE 4 · SKRIP #1 (NILAI RASIONAL)',
+              headline: 'Skrip #1: Jelaskan Beda Material & Daya Tahan',
+              body: '"Betul Kak, memang ada pilihan lebih murah. Di kami pakai [material/bahan spesifik] dengan [standar proses], jadi lebih awet dipakai harian dan tidak cepat rusak."',
+              slideBgTone: 'brand-soft',
+            },
+            {
+              id: 'obee_g5_s5',
+              role: 'content',
+              kicker: 'SLIDE 5 · SKRIP #2 & #3 (EMOSIONAL & RASA AMAN)',
+              headline: 'Skrip #2 (Kesan Pakai) & Skrip #3 (Garansi Aman)',
+              body: '#2: "Cocok buat hadiah/dipakai penting karena detail & boksnya rapi." · #3: "Tenang Kak, ada garansi tukar/servis kalau barang diterima bermasalah."',
+              slideBgTone: 'brand-primary',
+            },
+            {
+              id: 'obee_g5_s6',
+              role: 'cta',
+              kicker: 'SLIDE 6 · SIMPAN & PRAKTIKKAN',
+              headline: 'Komen "SKRIP" untuk 5 Pola Balas Chat Keberatan Harga',
+              body: 'Simpan slide ini untuk tim admin WA kamu, lalu komen "SKRIP" untuk info modul Branding–Marketing–Selling Seri PartnerUp obeeAcademy.',
+              slideBgTone: 'brand-accent',
+            },
+          ],
+        },
+        savedAt: nowIso,
+      },
+      body: [
+        'POSISI URUTAN: #5 (Baris 2 · Masalah Harian UMKM — Save & Lead Magnet DM)',
+        'KANAL & FORMAT: Instagram Carousel (6 Slide · Rasio 4:5 · Bold Split)',
+        'JADWAL TAYANG: Hari 7 · Pukul 19:30 WIB | STATUS: In Production',
+        'PILAR KONTEN: Bedah Kasus / Selling (35%) | LEAD CTA KEYWORD: "SKRIP"',
+        '',
+        '=== NASKAH SLIDE-BY-SLIDE (HEADLINE SINGKAT UNTUK POSTER BOLD SPLIT) ===',
+        '',
+        'SLIDE 1 (COVER — ILUSTRASI CHAT WA):',
+        'Kicker: BEDAH KASUS SELLING WA',
+        'Headline: Pembeli Bilang "Di Sebelah Lebih Murah Kak"? Jangan Langsung Kasih Diskon',
+        'Subcopy: Ini 3 cara membalas chat keberatan harga tanpa merusak margin usahamu.',
+        '',
+        'SLIDE 2 (KENAPA DISKON MERUSAK MARGIN):',
+        'Kicker: HITUNGAN MARGIN NYATA',
+        'Headline: Obral Diskon Pelan-Pelan Menggerus Laba',
+        'Body: Jika margin bersihmu 30%, memberi diskon 15% artinya memangkas separuh keuntungan per transaksi. Sebelum menurunkan harga, bantu pembeli melihat nilai (value) produkmu dulu.',
+        '',
+        'SLIDE 3 (STUDI KASUS NYATA — GARVINOES WATCH CO.):',
+        'Kicker: STUDI KASUS · GARVINOES WATCH CO.',
+        'Headline: Produk Lokal Menang Lewat Nilai, Bukan Harga Murah',
+        'Body: Seperti studi kasus Garvinoes Watch Co. (jam tangan kayu & stainless steel Yogyakarta): pembelinya memilih karena karakter serat kayu alami yang unik, ketahanan bodi baja, dan positioning kerajinan yang jelas—bukan karena paling murah.',
+        '',
+        'SLIDE 4 (SKRIP #1 — NILAI RASIONAL):',
+        'Kicker: SKRIP #1 · GESER KE NILAI RASIONAL',
+        'Headline: Akui dengan Ramah, Lalu Tunjukkan Beda Spesifikasi',
+        'Body: "Betul Kak, di luar memang ada yang lebih ekonomis. Bedanya, produk kami pakai [bahan/material spesifik] dan lolos cek satu per satu, jadi pemakaiannya jauh lebih awet untuk jangka panjang."',
+        '',
+        'SLIDE 5 (SKRIP #2 & #3 — NILAI EMOSIONAL & RASA AMAN):',
+        'Kicker: SKRIP #2 & #3 · EMOSIONAL & RASA AMAN',
+        'Headline: Bantu Pembeli Merasa Yakin & Aman Membeli',
+        'Body: • Skrip #2 (Emosional): "Banyak pembeli memilih seri ini buat kado/dipakai acara penting karena tampilan dan kemasannya rapi." • Skrip #3 (Rasa Aman): "Kami juga beri garansi ganti/perbaikan kalau paket diterima tidak sesuai, jadi Kakak lebih tenang."',
+        '',
+        'SLIDE 6 (CTA):',
+        'Kicker: MODUL CLOSING WA · SERI PARTNERUP',
+        'Headline: Komen "SKRIP" untuk Panduan Balas Chat WA',
+        'Body: Simpan postingan ini buat pegangan balas chat harian, dan komen "SKRIP" untuk info modul Selling WA & Value Proposition obeeAcademy.',
+        '',
+        '=== CAPTION IG SIAP TEMPEL ===',
+        'Kalimat "Di sebelah lebih murah Kak" sering bikin pemilik usaha panik lalu refleks banting harga. Padahal dalam banyak kasus, pembeli cuma sedang mencari pembenaran logis agar yakin mengeluarkan uang untuk produkmu.',
+        '',
+        'Lewat studi kasus produk nyata seperti Garvinoes Watch Co. di kurikulum PartnerUp obeeAcademy, kita melihat bagaimana Value Proposition yang jelas—mulai dari nilai rasional, nilai emosional, hingga rasa aman garansi—membuat pembeli bersedia membayar harga pantas.',
+        '',
+        'Keberatan pembeli apa yang paling sering muncul di chat WA tokomu akhir-akhir ini? Tulis di komentar atau ketik "SKRIP" supaya kami kirimkan panduan skrip balas chat dari obeeAcademy.',
+        '',
+        'HASHTAGS: #obeeAcademy #TipsClosingWA #AntiPerangHarga #ValueProposition #PartnerUpUMKM #UMKMNaikKelas #StrategiJualan',
+        '',
+        OBEE_B2C_VISUAL_DIRECTION_NOTE + ' Gunakan aksen Fresh Teal #1A7A62 pada blok Studi Kasus Garvinoes Watch Co. (Slide 3).',
+      ].join('\n'),
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+    {
+      id: OBEE_ACADEMY_GRID9_QUEUE_IDS[5],
+      brandName: 'obeeAcademy',
+      title: '#6 · Orderan Ramai Tiap Minggu Tapi Uang Usaha Selalu Habis? Cek 3 Titik Bocornya',
+      agentSource: 'copywriter',
+      channel: 'Instagram',
+      contentType: 'Instagram Carousel (5 Slide · 4:5 · Framework Keuangan 1 Halaman)',
+      mediaType: 'carousel',
+      imageAspectRatio: '4:5',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(9),
       scheduledTime: '19:30',
       leadCtaKeyword: 'HPP',
       metadataSummary:
-        'Pilar Framework 1 Halaman (20%) · Modul Omzet & Laporan Keuangan Praktis 1 Halaman Seri PartnerUp obeeAcademy',
+        'Grid #6 · Pilar Framework 1 Halaman (20%) · Laporan Keuangan Praktis 1 Halaman · 5 Slide 4:5 · Jadwal Hari 9 pukul 19:30 · Lead CTA: "HPP"',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'bold-split',
+        fontStyle: 'modern-sans',
+        carousel: {
+          aspectRatio: '4:5',
+          slides: [
+            {
+              id: 'obee_g6_s1',
+              role: 'cover',
+              kicker: 'FRAMEWORK 1 HALAMAN · KEUANGAN UMKM',
+              headline: 'Orderan Ramai Tiap Minggu Tapi Uang Usaha Selalu Habis? Cek 3 Titik Bocornya',
+              body: 'Omzet ramai belum tentu untung bersih kalau 3 hitungan dasar ini masih terlewat.',
+              slideBgTone: 'brand-primary',
+            },
+            {
+              id: 'obee_g6_s2',
+              role: 'content',
+              kicker: 'SLIDE 2 · 3 TITIK BOCOR PALING SERING',
+              headline: '3 Salah Hitung yang Diam-Diam Menguras Kas',
+              body: '1) Kemasan, stiker, gas, & biaya admin/ongkir lupa masuk HPP. 2) Gaji owner masih bercampur dengan kas usaha. 3) Jualan tanpa tahu target impas (BEP) harian.',
+              slideBgTone: 'brand-soft',
+            },
+            {
+              id: 'obee_g6_s3',
+              role: 'content',
+              kicker: 'SLIDE 3 · LAPORAN KEUANGAN 1 HALAMAN',
+              headline: 'Cukup 3 Kotak Kontrol di 1 Lembar Kerja',
+              body: 'Kotak 1: Pisah Rekening Kas Usaha & Gaji Owner · Kotak 2: HPP Jujur per Produk · Kotak 3: Target BEP Harian agar tahu kapan masuk untung bersih.',
+              slideBgTone: 'brand-primary',
+            },
+            {
+              id: 'obee_g6_s4',
+              role: 'content',
+              kicker: 'SLIDE 4 · SIMULASI ANGKA SEDERHANA',
+              headline: 'Contoh Hitung Target BEP Harian (10 Detik)',
+              body: 'Biaya Tetap Rp3.000.000/bln ÷ Laba Kotor Rp15.000/pcs = 200 pcs/bln. Dibagi 25 hari kerja = minimal 8 pcs/hari untuk impas. Pcs ke-9 baru untung bersih!',
+              slideBgTone: 'brand-soft',
+            },
+            {
+              id: 'obee_g6_s5',
+              role: 'cta',
+              kicker: 'SLIDE 5 · RAPIKAN HITUNGAN USAHAMU',
+              headline: 'Komen "HPP" untuk Info Modul Keuangan 1 Halaman',
+              body: 'Simpan rumus Slide 4 untuk audit akhir pekan ini, lalu komen "HPP" agar kami kirimkan detail kelas Laporan Keuangan Praktis UMKM obeeAcademy.',
+              slideBgTone: 'brand-accent',
+            },
+          ],
+        },
+        savedAt: nowIso,
+      },
       body: [
-        '[HOOK] Banyak UMKM merasa orderan ramai setiap hari, tapi akhir bulan uangnya entah ke mana. Cek pakai 3 kotak ini.',
+        'POSISI URUTAN: #6 (Baris 2 · Masalah Harian UMKM — Save & Lead Magnet DM)',
+        'KANAL & FORMAT: Instagram Carousel (5 Slide · Rasio 4:5 · Bold Split)',
+        'JADWAL TAYANG: Hari 9 · Pukul 19:30 WIB | STATUS: In Production',
+        'PILAR KONTEN: Framework 1 Halaman (20%) | LEAD CTA KEYWORD: "HPP"',
         '',
-        'SLIDE 1 (COVER): Ramai orderan belum tentu untung. Ini 3 kotak cek cepat dari modul Laporan Keuangan Praktis 1 Halaman obeeAcademy.',
+        '=== NASKAH SLIDE-BY-SLIDE (HEADLINE SINGKAT UNTUK POSTER BOLD SPLIT) ===',
         '',
-        'SLIDE 2 (KOTAK 1 — PISAH KAS WAJIB): Jangan pernah campur rekening belanja dapur/pribadi dengan kas jualan. Gaji dirimu sendiri dengan nominal tetap agar uang usaha tidak bocor halus setiap hari.',
+        'SLIDE 1 (COVER):',
+        'Kicker: FRAMEWORK 1 HALAMAN · KEUANGAN UMKM',
+        'Headline: Orderan Ramai Tiap Minggu Tapi Uang Usaha Selalu Habis? Cek 3 Titik Bocornya',
+        'Subcopy: Visual rapi mendatangkan pembeli, hitungan jujur menjaga usahamu tetap sehat.',
         '',
-        'SLIDE 3 (KOTAK 2 — HITUNG HPP JUJUR): Masukkan SEMUA biaya per produk: bahan baku, kemasan, stiker, gas/listrik, hingga biaya admin marketplace/ongkir subsidi. Jangan cuma hitung bahan mentahnya saja.',
+        'SLIDE 2 (3 TITIK BOCOR):',
+        'Kicker: 3 SALAH HITUNG PALING SERING',
+        'Headline: Kenapa Saldo Kosong Padahal Orderan Jalan?',
+        'Body: 1) Biaya kemasan, label, bubble wrap, & admin marketplace lupa masuk ke HPP. 2) Kas usaha tercampur belanja pribadi tanpa gaji owner tetap. 3) Belum tahu berapa pcs wajib terjual tiap hari agar impas (BEP).',
         '',
-        'SLIDE 4 (KOTAK 3 — TARGET BEP HARIAN): Rumus cepat: Biaya Tetap Bulanan ÷ Laba Kotor per Produk ÷ 25 Hari Kerja = Minimal pcs yang wajib laku tiap hari supaya impas sebelum masuk fase untung bersih.',
+        'SLIDE 3 (PREVIEW LAPORAN KEUANGAN 1 HALAMAN):',
+        'Kicker: MODUL KEUANGAN PRAKTIS 1 HALAMAN',
+        'Headline: 3 Kotak Wajib Biar Keuangan Mudah Dipantau',
+        'Body: Tidak perlu tabel akuntansi rumit dulu. Mulai dari 1 lembar kerja berisi: (1) Pisah Kas Usaha + Gaji Owner, (2) Rincian HPP Jujur per unit, dan (3) Target BEP Harian.',
         '',
-        'SLIDE 5 (CTA): Visual rapi mendatangkan pembeli, tapi hitungan margin yang jujur menjaga usahamu tetap hidup. Simpan postingan ini buat cek ulang akhir pekan, atau komen "HPP" untuk info kelas seri PartnerUp!',
+        'SLIDE 4 (SIMULASI ANGKA SEDERHANA):',
+        'Kicker: SIMULASI HITUNG BEP HARIAN',
+        'Headline: Contoh Nyata: Kapan Usahamu Mulai Untung?',
+        'Body: Misal Biaya Tetap Bulanan Rp3.000.000 (sewa, kuota, listrik, gaji tetap) dan Laba Kotor per produk Rp15.000. Maka BEP Bulanan = Rp3.000.000 ÷ Rp15.000 = 200 pcs. Dibagi 25 hari kerja = 8 pcs/hari. Penjualan pcs ke-9 setiap hari baru masuk untung bersih!',
         '',
-        'VISUAL DIRECTION: Rasio 4:5 Palet B2C Kontras Tinggi (#FFF7EC latar utama, #F5EBDC blok sekunder, #1F3A5F teks utama, #F28C28 & #1A7A62 sorotan angka). Gaya layout Bold Split yang rapi dan mudah di-Save. Watermark: @obeeacademy.',
-        'HASHTAGS: #obeeAcademy #KeuanganUMKM #HitungHPP #PartnerUpUMKM #BisnisUMKM #UMKMNaikKelas',
+        'SLIDE 5 (CTA):',
+        'Kicker: CEK ULANG HPP AKHIR PEKAN INI',
+        'Headline: Komen "HPP" untuk Info Kelas Keuangan 1 Halaman',
+        'Body: Simpan simulasi ini buat cek ulang usahamu akhir pekan nanti. Mau lembar kerja praktik HPP & BEP dari obeeAcademy? Komen "HPP" di bawah!',
+        '',
+        '=== CAPTION IG SIAP TEMPEL ===',
+        'Salah satu curhatan paling sering dari pemilik UMKM di kelas PartnerUp obeeAcademy: "Jualannya kelihatan ramai tiap minggu, tapi akhir bulan uangnya habis entah ke mana." Hampir selalu akar masalahnya ada di 3 titik bocor: HPP belum lengkap, kas pribadi bercampur, dan target BEP harian belum dihitung.',
+        '',
+        'Dengan format Laporan Keuangan Praktis 1 Halaman, kamu bisa tahu angka impas harian secara konkret—seperti simulasi di Slide 4—sehingga tidak lagi menebak-nebak saat menentukan harga jual atau promo.',
+        '',
+        'Dari 3 titik bocor di Slide 2, mana yang paling terasa di usahamu sekarang? Simpan postingan ini dan komen "HPP" di bawah untuk info modul Laporan Keuangan Praktis 1 Halaman obeeAcademy.',
+        '',
+        'HASHTAGS: #obeeAcademy #KeuanganUMKM #HitungHPP #BEPHarian #PartnerUpUMKM #UMKMNaikKelas #ManajemenUsaha',
+        '',
+        OBEE_B2C_VISUAL_DIRECTION_NOTE + ' Gunakan aksen Fresh Teal #1A7A62 untuk menyorot angka simulasi BEP di Slide 4.',
+      ].join('\n'),
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+
+    // =========================================================================
+    // BARIS 3 — BUKTI PRAKTISI & KONVERSI BATCH PERDANA · Hari 11, 13, 15
+    // =========================================================================
+    {
+      id: OBEE_ACADEMY_GRID9_QUEUE_IDS[6],
+      brandName: 'obeeAcademy',
+      title: '#7 · Cukup 1 Sumber Cahaya & Kertas Putih: Setup Foto Produk 3 Menit',
+      agentSource: 'copywriter',
+      channel: 'Instagram',
+      contentType: 'Instagram Reels (25–35 Detik + Cover 4:5 · Praktisi POV)',
+      mediaType: 'video',
+      imageAspectRatio: '9:16',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(11),
+      scheduledTime: '19:30',
+      leadCtaKeyword: 'FOTO',
+      metadataSummary:
+        'Grid #7 · Pilar Cerita Praktisi / POV (10%) · Reels 25–35d + Cover 4:5 · Jadwal Hari 11 pukul 19:30 · Lead CTA: "FOTO"',
+      visualDraft: {
+        mode: 'studio',
+        theme: 'brand-guideline',
+        layoutStyle: 'bold-split',
+        fontStyle: 'modern-sans',
+        single: {
+          aspectRatio: '4:5',
+          badgeText: 'BEHIND THE LENS · PRAKTISI POV',
+          headline: 'Cukup 1 Sumber Cahaya & Kertas Putih: Setup Foto Produk 3 Menit',
+          subcopy: 'Setup praktis pakai HP biasa + jendela samping + reflektor karton putih agar produk terlihat tepercaya.',
+          ctaText: 'Komen "FOTO" · @obeeacademy',
+          reelsSafeZone: true,
+          bgOverlayTone: 'brand-accent',
+          bgOverlayOpacity: 0,
+          bgTextTone: 'auto',
+        },
+        savedAt: nowIso,
+      },
+      body: [
+        'POSISI URUTAN: #7 (Baris 3 · Bukti Praktisi & Konversi Batch Perdana)',
+        'KANAL & FORMAT: Instagram Reels (25–35 Detik · 9:16 + Cover Grid 4:5 Bold Split)',
+        'JADWAL TAYANG: Hari 11 · Pukul 19:30 WIB | STATUS: In Production',
+        'PILAR KONTEN: Cerita Praktisi / Mentor POV (10%) | LEAD CTA KEYWORD: "FOTO"',
+        '',
+        '=== COVER REELS 4:5 (BOLD SPLIT) ===',
+        'Badge: BEHIND THE LENS · PRAKTISI POV',
+        'Headline: Cukup 1 Sumber Cahaya & Kertas Putih: Setup Foto Produk 3 Menit',
+        'Subcopy: Demo cepat menata produk pakai HP biasa di samping jendela.',
+        '',
+        '=== SCRIPT REELS DETIK-KE-DETIK (TOTAL 32 DETIK) ===',
+        '',
+        '[00:00 – 00:04 · HOOK BEHIND-THE-LENS]',
+        'Visual: POV tangan praktisi menaruh 1 produk UMKM di meja kecil dekat jendela, di sampingnya cuma ada HP biasa dan selembar kertas/karton putih.',
+        'On-Screen Text: "Cukup 1 jendela + kertas putih = Setup foto 3 menit."',
+        'Voiceover: "Nggak perlu tunggu beli lampu studio mahal dulu. Cukup 1 jendela dan kertas putih, foto produkmu bisa langsung naik kelas."',
+        '',
+        '[00:05 – 00:14 · DEMO PENATAAN 3 LANGKAH]',
+        'Visual: Tangan praktisi mematikan saklar lampu atas, memutar label produk menghadap 45° ke arah cahaya jendela, lalu menyandarkan karton putih di sisi bayangan.',
+        'On-Screen Text: "1. Matikan lampu atas · 2. Cahaya jendela samping · 3. Pantulkan dengan kertas putih"',
+        'Voiceover: "Pertama, matikan lampu atas supaya warnanya nggak kuning. Kedua, hadapkan produk ke cahaya jendela samping. Ketiga, taruh kertas putih di sisi satunya agar bayangan jadi lembut."',
+        '',
+        '[00:15 – 00:24 · PERBANDINGAN BEFORE vs AFTER + INSIGHT PRAKTISI]',
+        'Visual: Freeze-frame perbandingan langsung hasil jepretan mentah (Before) vs hasil akhir setelah reflektor & sudut eye-level (After).',
+        'On-Screen Text: "BEFORE (lampu atas) vs AFTER (jendela + reflektor)"',
+        'Voiceover: "Lihat bedanya. Dari 120+ brand yang kami tangani di Obeecreatives, foto yang bersih seperti ini langsung menaikkan rasa percaya pembeli sejak pandangan pertama."',
+        '',
+        '[00:25 – 00:32 · CTA]',
+        'Visual: Close-up hasil foto akhir yang tajam + kartu penutup #FFF7EC & tombol aksen #F28C28.',
+        'On-Screen Text: "Komen FOTO untuk checklist setup HP · @obeeacademy"',
+        'Voiceover: "Mau checklist lengkap setup foto produk HP dari obeeAcademy? Komen FOTO di bawah ya."',
+        '',
+        '=== CAPTION IG SIAP TEMPEL ===',
+        'Banyak pemilik usaha menunda memperbaiki katalog karena mengira harus punya alat studio lengkap dulu. Padahal dengan HP biasa, cahaya jendela dari samping, dan satu lembar kertas putih sebagai reflektor, kamu sudah bisa menghasilkan foto yang bersih dan meyakinkan dalam 3 menit.',
+        '',
+        'Dari pengalaman memotret ratusan produk UMKM di Obeecreatives, detail arah cahaya dan sudut sejajar mata sering kali lebih menentukan rasa percaya pembeli dibanding mahalnya kamera yang dipakai.',
+        '',
+        'Produk apa yang rencananya mau kamu foto ulang minggu ini? Tulis jenis produkmu dan komen "FOTO" di bawah untuk panduan setup lengkap dari obeeAcademy.',
+        '',
+        'HASHTAGS: #obeeAcademy #FotoProdukHP #BehindTheLens #TipsFotografiProduk #UMKMNaikKelas #BelajarFotoProduk #Obeecreatives',
+        '',
+        OBEE_B2C_VISUAL_DIRECTION_NOTE + ' Tampilkan perbandingan BEFORE–AFTER tajam pada detik ke-15 dengan tag #1A7A62 & #F28C28.',
       ].join('\n'),
       revisionCount: 0,
       updatedAt: nowIso,
     },
     {
-      id: OBEE_ACADEMY_REBRAND_QUEUE_IDS[3],
+      id: OBEE_ACADEMY_GRID9_QUEUE_IDS[7],
       brandName: 'obeeAcademy',
-      title: 'OPEN CALL #4 · Buka Slot Bedah Gratis 3 Akun & Produk UMKM!',
+      title: '#8 · Kemasan Sudah Rapi, Tapi Pembeli Bingung Ini Produk Apa dan Untuk Siapa?',
       agentSource: 'copywriter',
       channel: 'Instagram',
-      contentType: 'Instagram Carousel (4:5 · 3 Slide Interaktif)',
+      contentType: 'Instagram Carousel (5 Slide · 4:5 · Bedah Kemasan)',
       mediaType: 'carousel',
       imageAspectRatio: '4:5',
-      status: 'Draft',
-      scheduledFor: getIsoDateOffset(9),
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(13),
       scheduledTime: '19:30',
-      leadCtaKeyword: 'AUDIT',
+      leadCtaKeyword: 'KEMASAN',
       metadataSummary:
-        'Pilar Bedah Kasus & Aktivasi Komunitas · Mengumpulkan kasus nyata UMKM untuk sesi bedah karya obeeAcademy',
+        'Grid #8 · Pilar Bedah Kasus (35%) · Studi Kasus Cuka Apel Albariqi · 5 Slide 4:5 · Jadwal Hari 13 pukul 19:30 · Lead CTA: "KEMASAN"',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'bold-split',
+        fontStyle: 'modern-sans',
+        carousel: {
+          aspectRatio: '4:5',
+          slides: [
+            {
+              id: 'obee_g8_s1',
+              role: 'cover',
+              kicker: 'BEDAH KASUS KEMASAN · CUKA APEL ALBARIQI',
+              headline: 'Kemasan Sudah Rapi, Tapi Pembeli Bingung Ini Produk Apa dan Untuk Siapa?',
+              body: 'Audit nyata sisi depan kemasan produk UMKM: kenapa desain "cantik" belum tentu langsung terbaca dalam 2 detik.',
+              slideBgTone: 'brand-primary',
+            },
+            {
+              id: 'obee_g8_s2',
+              role: 'content',
+              kicker: 'SLIDE 2 · 3 KESALAHAN SISI DEPAN KEMASAN',
+              headline: '3 Masalah Tata Letak yang Sering Terjadi di Label',
+              body: '1) Logo terlalu mendominasi ruang depan sementara nama produk kecil. 2) Manfaat & keunggulan tidak terbaca dalam 2 detik. 3) Kontras warna teks vs latar lemah di thumbnail HP.',
+              slideBgTone: 'brand-soft',
+            },
+            {
+              id: 'obee_g8_s3',
+              role: 'content',
+              kicker: 'SLIDE 3 · STUDI KASUS CUKA APEL ALBARIQI',
+              headline: 'Menajamkan Pesan & Etika Klaim Produk UMKM',
+              body: 'Pada audit Cuka Apel Albariqi, fokus perbaikannya ada di tiga titik: perjelas jenis produk ("Cuka Apel Alami"), rapikan manfaat yang patuh etika pangan, dan kuatkan bukti bahan/legalitas.',
+              slideBgTone: 'brand-primary',
+            },
+            {
+              id: 'obee_g8_s4',
+              role: 'content',
+              kicker: 'SLIDE 4 · HIERARKI PESAN BEFORE–AFTER',
+              headline: 'Urutan Baca Sisi Depan Kemasan yang Menjual',
+              body: '1) Nama Produk Jelas (terbesar) → 2) Pembeda / Manfaat Utama (patuh etika, tanpa klaim berlebih) → 3) Identitas Brand → 4) Netto, PIRT/BPOM & Halal di zona bawah yang kontras.',
+              slideBgTone: 'brand-soft',
+            },
+            {
+              id: 'obee_g8_s5',
+              role: 'cta',
+              kicker: 'SLIDE 5 · AUDIT KEMASANMU SEKARANG',
+              headline: 'Komen "KEMASAN" untuk Checklist Audit Label Depan',
+              body: 'Coba lihat foto kemasanmu dalam ukuran kecil di layar HP — apakah langsung terbaca dalam 2 detik? Komen "KEMASAN" untuk panduan lengkap dari obeeAcademy.',
+              slideBgTone: 'brand-accent',
+            },
+          ],
+        },
+        savedAt: nowIso,
+      },
       body: [
-        '[HOOK] Mau foto produk, bio Instagram, atau cara balas chat WA jualanmu kami bedah GRATIS minggu depan?',
+        'POSISI URUTAN: #8 (Baris 3 · Bukti Praktisi & Konversi Batch Perdana)',
+        'KANAL & FORMAT: Instagram Carousel (5 Slide · Rasio 4:5 · Bold Split)',
+        'JADWAL TAYANG: Hari 13 · Pukul 19:30 WIB | STATUS: In Production',
+        'PILAR KONTEN: Bedah Kasus (35%) | LEAD CTA KEYWORD: "KEMASAN"',
         '',
-        'SLIDE 1 (COVER): OPEN CALL BEDAH UMKM GRATIS (Slot Terbatas 3 Usaha) — Dipilih langsung oleh tim mentor praktisi obeeAcademy.',
+        '=== NASKAH SLIDE-BY-SLIDE (HEADLINE SINGKAT UNTUK POSTER BOLD SPLIT) ===',
         '',
-        'SLIDE 2 (APA YANG AKAN KAMI BEDAH?): (1) Tampilan 3 detik pertama profil & bio IG, (2) Evaluasi pencahayaan & komposisi foto produk, (3) Saran Value Proposition & perbaikan skrip balas chat WA biar tidak ditawar murah.',
+        'SLIDE 1 (COVER):',
+        'Kicker: BEDAH KASUS KEMASAN · CUKA APEL ALBARIQI',
+        'Headline: Kemasan Sudah Rapi, Tapi Pembeli Bingung Ini Produk Apa dan Untuk Siapa?',
+        'Subcopy: Kemasan bukan sekadar pembungkus rapi — tapi tenaga penjual diam yang bekerja di etalase & thumbnail HP.',
         '',
-        'SLIDE 3 (CARA DAFTAR — 10 DETIK): Tulis di kolom komentar dengan format: Nama Usaha + Produk Utama + Tantangan Terbesar saat ini + ketik kata "AUDIT". 3 usaha terpilih akan kami bedah lengkap dengan contoh perbaikannya!',
+        'SLIDE 2 (3 KESALAHAN TATA LETAK DEPAN):',
+        'Kicker: 3 KESALAHAN SISI DEPAN KEMASAN',
+        'Headline: Kenapa Kemasan Rapi Tetap Sulit Menjual?',
+        'Body: 1) Logo brand mengambil porsi paling besar padahal brand belum dikenal luas. 2) Manfaat atau pembeda utama tenggelam dalam teks kecil. 3) Warna huruf dan latar kurang kontras saat dilihat sebagai thumbnail kecil di marketplace/IG.',
         '',
-        'VISUAL DIRECTION: Rasio 4:5 Palet B2C Kontras Tinggi (60% Warm Cream #FFF7EC + tipografi tegas Deep Navy #1F3A5F + tombol badge "SLOT 3 UMKM · GRATIS" warna Oranye #F28C28). Watermark: @obeeacademy.',
-        'HASHTAGS: #obeeAcademy #AuditUMKM #BedahAkunUMKM #UMKMNaikKelas #BrandingUMKM #Obeecreatives',
+        'SLIDE 3 (STUDI KASUS CUKA APEL ALBARIQI):',
+        'Kicker: STUDI KASUS · CUKA APEL ALBARIQI',
+        'Headline: Audit Value Proposition, Label & Etika Klaim',
+        'Body: Dalam materi audit Cuka Apel Albariqi di obeeAcademy, label depan diperbaiki agar jenis produk ("Cuka Apel") langsung tertangkap dalam 2 detik, pembeda bahan alami tegas, dan klaim manfaat disusun jujur sesuai etika produk pangan/herbal.',
+        '',
+        'SLIDE 4 (PERBAIKAN HIERARKI BEFORE–AFTER):',
+        'Kicker: HIERARKI PESAN BEFORE–AFTER',
+        'Headline: 4 Lapisan Pesan Sisi Depan Kemasan',
+        'Body: BEFORE: Logo raksasa + ornamen ramai + info produk kecil di bawah. | AFTER: 1) Nama Produk & Varian paling menonjol → 2) 1 Kalimat Manfaat/Pembeda Utama → 3) Identitas Brand rapi di atas → 4) Netto & izin (PIRT/BPOM/Halal) kontras tinggi.',
+        '',
+        'SLIDE 5 (CTA):',
+        'Kicker: TES THUMBNAIL 2 DETIK',
+        'Headline: Komen "KEMASAN" untuk Checklist Audit Kemasan',
+        'Body: Simpan slide ini buat bahan evaluasi cetak label berikutnya. Mau checklist lengkap audit kemasan UMKM dari obeeAcademy? Komen "KEMASAN" di bawah!',
+        '',
+        '=== CAPTION IG SIAP TEMPEL ===',
+        'Banyak kemasan UMKM sebenarnya sudah dicetak bagus dan rapi, tapi saat fotonya diperkecil jadi thumbnail di Instagram atau marketplace, calon pembeli tetap bingung: ini produk apa, rasa atau bahannya apa, dan cocok buat siapa?',
+        '',
+        'Lewat studi kasus nyata seperti Cuka Apel Albariqi di kurikulum obeeAcademy, kita membedah bagaimana hierarki pesan di sisi depan kemasan—serta kepatuhan etika klaim manfaat—jauh lebih berdampak pada keputusan beli dibanding sekadar menambah ornamen hiasan.',
+        '',
+        'Coba tes foto produkmu dari jarak 1 lengan sekarang: apakah nama produk dan keunggulannya langsung terbaca dalam 2 detik? Tulis hasilnya di komentar atau ketik "KEMASAN" untuk checklist audit label obeeAcademy.',
+        '',
+        'HASHTAGS: #obeeAcademy #DesainKemasanUMKM #BedahKemasan #BrandingUMKM #PackagingUMKM #UMKMNaikKelas #ValueProposition',
+        '',
+        OBEE_B2C_VISUAL_DIRECTION_NOTE + ' Gunakan aksen Fresh Teal #1A7A62 pada blok Studi Kasus Cuka Apel Albariqi (Slide 3).',
       ].join('\n'),
       revisionCount: 0,
       updatedAt: nowIso,
     },
     {
-      id: OBEE_ACADEMY_REBRAND_QUEUE_IDS[4],
+      id: OBEE_ACADEMY_GRID9_QUEUE_IDS[8],
       brandName: 'obeeAcademy',
-      title: 'PROGRAM #5 · 3 Cara Belajar & Berkolaborasi Bersama obeeAcademy Tahun Ini',
+      title: '#9 · Batch Kelas Pertama obeeAcademy Segera Dibuka — Kamu Mau Belajar Topik Apa Dulu?',
       agentSource: 'copywriter',
       channel: 'Instagram',
-      contentType: 'Instagram Carousel (4:5 · 5 Slide Program)',
+      contentType: 'Instagram Carousel (4 Slide · 4:5 · Aksen Oranye Dominan)',
       mediaType: 'carousel',
       imageAspectRatio: '4:5',
-      status: 'Draft',
-      scheduledFor: getIsoDateOffset(12),
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(15),
       scheduledTime: '19:30',
-      leadCtaKeyword: 'MITRA',
+      leadCtaKeyword: 'KELAS',
       metadataSummary:
-        'Pilar Program & Kolaborasi (10%) · 3 Jalur Program obeeAcademy: Kelas Publik, Program In-House Instansi, & Pendampingan Studio Kreatif Obeecreatives',
+        'Grid #9 · Pilar Jadwal & Offer (10%) · Aksen Oranye #F28C28 Dominan · Bursa Kelas (obeeacademy.vercel.app/?view=unlock) · 4 Slide 4:5 · Jadwal Hari 15 pukul 19:30 · Lead CTA: "KELAS"',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'bold-split',
+        fontStyle: 'modern-sans',
+        carousel: {
+          aspectRatio: '4:5',
+          slides: [
+            {
+              id: 'obee_g9_s1',
+              role: 'cover',
+              kicker: 'BATCH PERDANA · BURSA KELAS OBEEACADEMY',
+              headline: 'Batch Kelas Pertama obeeAcademy Segera Dibuka — Kamu Mau Belajar Topik Apa Dulu?',
+              body: 'Saatnya belajar praktik langsung bareng praktisi — bantu kami tentukan topik prioritas untuk batch pembuka!',
+              slideBgTone: 'brand-accent',
+            },
+            {
+              id: 'obee_g9_s2',
+              role: 'content',
+              kicker: 'SLIDE 2 · VOTE 3 PILIHAN JALUR TOPIK',
+              headline: 'Pilih 1 Topik yang Paling Dibutuhkan Usahamu',
+              body: '1) Foto Produk HP & Audit Kemasan · 2) Value Proposition, Bio IG & Closing Chat WA · 3) Laporan Keuangan Praktis 1 Halaman (HPP & BEP Harian).',
+              slideBgTone: 'brand-primary',
+            },
+            {
+              id: 'obee_g9_s3',
+              role: 'content',
+              kicker: 'SLIDE 3 · ALUR BELAJAR INTERAKTIF VIA QR',
+              headline: 'Scan QR → Praktik Lembar Kerja → Bedah Karya',
+              body: 'Setiap kelas berjalan 2 arah lewat platform interaktif obeeacademy.vercel.app — terstruktur, berbasis studi kasus nyata, dan pulang membawa karya siap pakai.',
+              slideBgTone: 'brand-soft',
+            },
+            {
+              id: 'obee_g9_s4',
+              role: 'cta',
+              kicker: 'SLIDE 4 · PESERTA UMUM & IN-HOUSE INSTANSI',
+              headline: 'Komen "KELAS" + Angka Topik (1, 2, atau 3)',
+              body: 'Cek Bursa Kelas di obeeacademy.vercel.app/?view=unlock · Terbuka juga untuk penyelenggara In-House Workshop (Kampus, Komunitas, Dinas & CSR).',
+              slideBgTone: 'brand-accent',
+            },
+          ],
+        },
+        savedAt: nowIso,
+      },
       body: [
-        '[HOOK] Butuh belajar mandiri bareng mentor, cari program pembinaan interaktif untuk instansi, atau butuh pendampingan studio untuk implementasi terima beres? Ini 3 jalurnya.',
+        'POSISI URUTAN: #9 (Baris 3 · Penutup Grid 3x3 & Konversi Batch Perdana)',
+        'KANAL & FORMAT: Instagram Carousel (4 Slide · Rasio 4:5 · Bold Split · Aksen Oranye #F28C28 Dominan)',
+        'JADWAL TAYANG: Hari 15 · Pukul 19:30 WIB | STATUS: In Production',
+        'PILAR KONTEN: Jadwal & Offer (10%) | LEAD CTA KEYWORD: "KELAS"',
         '',
-        'SLIDE 1 (COVER): 3 Cara Belajar & Berkolaborasi Bersama obeeAcademy — Dari Kelas Praktik UMKM sampai Pendampingan Studio Kreatif.',
+        '=== NASKAH SLIDE-BY-SLIDE (HEADLINE SINGKAT UNTUK POSTER BOLD SPLIT) ===',
         '',
-        'SLIDE 2 (JALUR 1 · KELAS PUBLIK & COHORT UMKM · B2C): Belajar langsung praktik Foto Produk HP, Strobist, Kemasan, Sistem Konten 30 Hari, Closing WA, hingga Laporan Keuangan 1 Halaman (Start Rp149K–Rp499K).',
+        'SLIDE 1 (COVER — AKSEN ORANYE #F28C28 DOMINAN):',
+        'Kicker: BATCH PERDANA · BURSA KELAS OBEEACADEMY',
+        'Headline: Batch Kelas Pertama obeeAcademy Segera Dibuka — Kamu Mau Belajar Topik Apa Dulu?',
+        'Subcopy: Bursa Kelas praktik UMKM kini dibuka di obeeacademy.vercel.app/?view=unlock.',
         '',
-        'SLIDE 3 (JALUR 2 · PROGRAM IN-HOUSE & PEMBINAAN INSTANSI): Program Half-Day, Full-Day Bootcamp, hingga Inkubasi 6 Sesi Seri PartnerUp untuk Dinas UMKM, CSR Bank/BUMN, Komunitas (Gekrafs/TDA/HIPMI), dan Kampus — lengkap dengan platform interaktif QR & laporan output lembar kerja.',
+        'SLIDE 2 (VOTING 3 PILIHAN JALUR TOPIK):',
+        'Kicker: VOTE TOPIK PRIORITAS BATCH #1',
+        'Headline: Pilih 1 Topik yang Paling Urgent Buat Usahamu',
+        'Body: [1] Foto Produk Pakai HP & Desain Kemasan Layak Jual · [2] Value Proposition, Bio IG & Skrip Closing Chat WA · [3] Laporan Keuangan Praktis 1 Halaman (Pisah Kas, HPP & BEP Harian).',
         '',
-        'SLIDE 4 (JALUR 3 · PENDAMPINGAN IMPLEMENTASI & STUDIO KREATIF OBEECREATIVES): Untuk brand yang ingin dibantu eksekusi langsung oleh tim praktisi: Brand & Content System Blueprint, Commercial Photo Direction, & Creative Retainer (kuota pendampingan intensif maks. 3–4 klien aktif).',
+        'SLIDE 3 (ALUR PRAKTIK INTERAKTIF VIA QR):',
+        'Kicker: FORMAT KELAS INTERAKTIF',
+        'Headline: Scan QR → Lembar Kerja Praktik → Bedah Karya',
+        'Body: Semua sesi berjalan langsung lewat HP dengan slide sinkron, lembar kerja terpandu, polling live, dan bedah karya nyata dari mentor praktisi Obeecreatives.',
         '',
-        'SLIDE 5 (CTA): Mau lihat jadwal kelas terdekat komen "KELAS" · Untuk permintaan proposal / company profile Program In-House Instansi komen "MITRA" atau klik obeeacademy.vercel.app di bio.',
+        'SLIDE 4 (CTA — PESERTA UMUM & IN-HOUSE INSTANSI):',
+        'Kicker: UMUM & IN-HOUSE WORKSHOP INSTANSI',
+        'Headline: Komen "KELAS" + Angka Pilihanmu (1, 2, atau 3)',
+        'Body: Akses Bursa Kelas lengkap di obeeacademy.vercel.app/?view=unlock. Untuk penyelenggara In-House Workshop (Kampus, Komunitas, Dinas UMKM, & CSR), silakan DM atau klik menu In-House di tautan bio.',
         '',
-        'VISUAL DIRECTION: Rasio 4:5 Palet B2C Kontras Tinggi (#FFF7EC latar utama, #F5EBDC kartu jalur, #1F3A5F teks tegas, #F28C28 badge CTA). Tampilkan logo monogram obeeAcademy dan watermark @obeeacademy di sudut setiap slide.',
-        'HASHTAGS: #obeeAcademy #Obeecreatives #WorkshopUMKM #KelasUMKM #ProgramInHouse #PembinaanUMKM',
+        '=== CAPTION IG SIAP TEMPEL ===',
+        'Kabar baik buat kamu yang sudah siap naik kelas lewat praktik langsung: Batch Kelas Pertama obeeAcademy segera dibuka, dan daftar lengkap modulnya sudah bisa kamu intip di Bursa Kelas (obeeacademy.vercel.app/?view=unlock).',
+        '',
+        'Sebelum kami kunci jadwal resminya, kami ingin mendengar kebutuhan paling mendesak dari usahamu. Semua kelas berjalan interaktif via QR dengan lembar kerja praktik dan bedah karya—baik untuk peserta umum maupun kolaborasi In-House Workshop bersama Kampus, Komunitas, Dinas UMKM, dan program CSR.',
+        '',
+        'Dari 3 jalur topik di Slide 2, nomor berapa yang paling ingin kamu ikuti lebih dulu? Tulis "KELAS" diikuti angka pilihanmu (misal: KELAS 1) di kolom komentar agar kami kirimkan tautan Bursa Kelas & prioritas kuota batch perdana ke DM kamu!',
+        '',
+        'HASHTAGS: #obeeAcademy #KelasUMKM #WorkshopUMKM #UMKMNaikKelas #InHouseWorkshop #PelatihanUMKM #BursaKelas',
+        '',
+        'ARAHAN VISUAL B2C KHUSUS #9: Aksen Oranye #F28C28 dominan pada Slide 1 (Cover) & Slide 4 (CTA) dengan teks kontras tinggi (#1F3A5F / #FFF7EC), dipadukan latar Warm Cream #FFF7EC & #F5EBDC di Slide 2–3. Tipografi Plus Jakarta Sans, Layout Bold Split, Watermark @obeeacademy.',
       ].join('\n'),
       revisionCount: 0,
       updatedAt: nowIso,
@@ -859,117 +1779,10 @@ export function buildObeeAcademyRebrandLaunchQueue(): ContentQueueItem[] {
   ];
 }
 
-export function buildObeeAcademyStarterCarousels(): ContentQueueItem[] {
-  const nowIso = new Date().toISOString();
+export function buildObeeAcademyRebrandLaunchQueue(): ContentQueueItem[] {
+  return [];
+}
 
-  return [
-    {
-      id: OBEE_ACADEMY_STARTER_QUEUE_IDS[0],
-      brandName: 'obeeAcademy',
-      title: 'PIN #1 · Kenapa UMKM Capek Ngonten Tiap Hari, Tapi Chat WA Tetap Sepi?',
-      agentSource: 'copywriter',
-      channel: 'Instagram',
-      contentType: 'Instagram Carousel (4:5)',
-      mediaType: 'carousel',
-      imageAspectRatio: '4:5',
-      status: 'Draft',
-      scheduledFor: getIsoDateOffset(3),
-      scheduledTime: '19:30',
-      leadCtaKeyword: 'KELAS',
-      metadataSummary:
-        'Pilar Manifesto & Edukasi · Pin Profil #1 · Positioning @obeeacademy (Visual + Value Proposition + Closing & HPP)',
-      body: [
-        '[HOOK] Kenapa banyak UMKM capek ngonten tiap hari, tapi chat WA tetap sepi pembeli?',
-        '',
-        'Sering kali masalahnya bukan produkmu kurang enak atau kurang bagus—melainkan 3 titik kebocoran ini yang diam-diam bikin calon pembeli cuma scroll lewat.',
-        '',
-        '1. Visual 3 Detik Pertama Bikin Ragu: Foto produk gelap, kemasan tidak terbaca, dan bio profil membingungkan membuat pembeli langsung membandingkan harga termurah sebelum sempat percaya.',
-        '',
-        '2. Jualan Seperti Katalog Harga Polos: Cuma memajang foto + harga tanpa menjelaskan alasan kenapa pembeli harus memilih produkmu dibanding toko sebelah (Value Proposition).',
-        '',
-        '3. Tidak Punya Sistem Closing & Hitungan Margin: Saat pembeli tanya "Kok lebih mahal dari sebelah?", balasan chat langsung mentok—dan pemilik usaha belum tahu batas aman diskon/bundling karena HPP belum rapi.',
-        '',
-        'Kenalkan obeeAcademy: Akademi praktik & studio visual tempat UMKM belajar Foto Produk, Branding & Kemasan, Sistem Konten, Closing WA, sampai Laporan Keuangan 1 Halaman—langsung praktik, bukan sekadar teori seminar.',
-        '',
-        '[CTA] Simpan checklist ini buat audit usahamu malam ini, atau komen "KELAS" untuk lihat jadwal workshop praktik terdekat di obeeacademy.vercel.app.',
-        '',
-        'VISUAL DIRECTION: Rasio 4:5 Palet B2C Kontras Tinggi (#FFF7EC Warm Cream, #F5EBDC sekunder, #1F3A5F Deep Navy untuk teks tegas, #F28C28 Warm Orange untuk aksen CTA). Gaya Bold Split dengan watermark @obeeacademy.',
-        'HASHTAGS: #obeeAcademy #Obeecreatives #UMKMNaikKelas #BelajarBisnisUMKM #FotoProdukUMKM #StrategiKontenUMKM',
-      ].join('\n'),
-      revisionCount: 0,
-      updatedAt: nowIso,
-    },
-    {
-      id: OBEE_ACADEMY_STARTER_QUEUE_IDS[1],
-      brandName: 'obeeAcademy',
-      title: 'PIN #2 · Bedah Nyata UMKM: 3 Perbaikan Kecil yang Bikin Pembeli Berhenti Nawar Murah',
-      agentSource: 'copywriter',
-      channel: 'Instagram',
-      contentType: 'Instagram Carousel (4:5)',
-      mediaType: 'carousel',
-      imageAspectRatio: '4:5',
-      status: 'Draft',
-      scheduledFor: getIsoDateOffset(4),
-      scheduledTime: '19:30',
-      leadCtaKeyword: 'AUDIT',
-      metadataSummary:
-        'Pilar Bedah Kasus Before–After (35%) · Pin Profil #2 · Bukti pendekatan praktisi obeeAcademy untuk magnet Save & DM Audit',
-      body: [
-        '[HOOK] Pembeli selalu bilang "Di sebelah lebih murah Kak"? Coba cek 3 perbaikan kecil ini dulu sebelum ikut banting harga.',
-        '',
-        'Harga murah itu paling gampang ditiru kompetitor dan pelan-pelan menghabiskan margin. Dari bedah kasus UMKM di kelas obeeAcademy (seperti studi kasus Garvinoes Watch Co. & Cuka Apel Albariqi), 3 titik ini yang paling cepat menaikkan rasa percaya pembeli.',
-        '',
-        'Perbaikan 1 — Foto Produk HP yang Terang & Jelas Skala: Ganti foto remang dengan pencahayaan jendela samping + 1 foto close-up tekstur produk. Pembeli tidak lagi menebak-nebak kualitas barangmu.',
-        '',
-        'Perbaikan 2 — Rombak Bio & Kemasan Jadi Bukti Kepercayaan: Tampilkan info penting dalam 3 detik pertama (unggulan rasa/bahan, izin PIRT/Halal bila ada, cara order, dan garansi kemasan aman).',
-        '',
-        'Perbaikan 3 — Ganti Balasan Harga Polos Jadi Rekomendasi Paket: Jangan cuma balas "Rp25.000 ready Kak". Sambut kebutuhannya, jelaskan keunggulan bahan/segelnya, lalu arahkan ke paket trial atau paket bundling hemat ongkir.',
-        '',
-        'Hasilnya? Kamu tidak perlu perang harga—karena pembeli melihat nilai (value) yang jelas, bukan cuma angka rupiah di katalog.',
-        '',
-        '[CTA] Punya foto produk, bio IG, atau balasan chat WA yang mau ikut kami bedah di konten berikutnya? Komen "AUDIT" di bawah!',
-        '',
-        'VISUAL DIRECTION: Rasio 4:5 Palet B2C Kontras Tinggi (#FFF7EC latar utama, #F5EBDC blok sekunder, #1F3A5F teks utama, #F28C28 aksen solusi). Layout Bold Split dengan watermark @obeeacademy.',
-        'HASHTAGS: #obeeAcademy #BedahUMKM #TipsClosingWA #FotoProdukHP #BrandingUMKM #AntiPerangHarga',
-      ].join('\n'),
-      revisionCount: 0,
-      updatedAt: nowIso,
-    },
-    {
-      id: OBEE_ACADEMY_STARTER_QUEUE_IDS[2],
-      brandName: 'obeeAcademy',
-      title: 'PIN #3 · Bukan Seminar Ngantuk: Intip Cara Kerja Workshop Interaktif obeeAcademy',
-      agentSource: 'copywriter',
-      channel: 'Instagram',
-      contentType: 'Instagram Carousel (4:5)',
-      mediaType: 'carousel',
-      imageAspectRatio: '4:5',
-      status: 'Draft',
-      scheduledFor: getIsoDateOffset(6),
-      scheduledTime: '19:30',
-      leadCtaKeyword: 'WORKSHOP',
-      metadataSummary:
-        'Pilar Cuplikan Platform & Program In-House (25%) · Pin Profil #3 · Keunggulan obeeacademy.vercel.app untuk peserta publik & panitia instansi',
-      body: [
-        '[HOOK] Pernah ikut pelatihan UMKM tapi pulang cuma bawa foto layar proyektor dan lupa dipraktikkan?',
-        '',
-        'Itu alasan kami membangun obeeAcademy (obeeacademy.vercel.app)—platform kelas & workshop interaktif dari praktisi studio Obeecreatives agar setiap peserta pulang membawa hasil nyata.',
-        '',
-        '1. Slide Real-Time Langsung di HP Peserta: Cukup scan QR di awal kelas. Materi otomatis sinkron di layar HP tanpa perlu buru-buru memotret proyektor dari kursi belakang.',
-        '',
-        '2. Lembar Kerja Praktik & Polling Live: Peserta langsung merombak bio toko, menyusun caption, menghitung HPP/BEP harian, dan menjawab studi kasus bersama di dalam kelas.',
-        '',
-        '3. Bedah Karya Langsung di Layar Utama: Foto produk, kemasan, dan penawaran peserta dibedah langsung oleh mentor praktisi—bukan teori umum yang jauh dari realita lapangan.',
-        '',
-        'Tersedia 3 Jalur Program: (1) Kelas Publik & Cohort UMKM, (2) Program In-House & Pembinaan Instansi (Dinas UMKM, CSR Bank/BUMN, Kampus, Komunitas), serta (3) Pendampingan Implementasi & Studio Kreatif Obeecreatives bagi brand yang butuh eksekusi langsung.',
-        '',
-        '[CTA] Mau ikut kelas publik atau mengundang tim obeeAcademy untuk Program In-House instansi/komunitasmu? Komen "WORKSHOP" atau klik link di bio (obeeacademy.vercel.app).',
-        '',
-        'VISUAL DIRECTION: Rasio 4:5 Palet B2C Kontras Tinggi (#FFF7EC latar utama, #F5EBDC kartu fitur, #1F3A5F teks tegas, #F28C28 aksen CTA) dengan foto suasana workshop/mengajar asli atau screenshot antarmuka obeeacademy.vercel.app. Watermark: @obeeacademy.',
-        'HASHTAGS: #obeeAcademy #WorkshopUMKM #PelatihanUMKM #InHouseTraining #Obeecreatives #DigitalMarketingUMKM',
-      ].join('\n'),
-      revisionCount: 0,
-      updatedAt: nowIso,
-    },
-  ];
+export function buildObeeAcademyStarterCarousels(): ContentQueueItem[] {
+  return buildObeeAcademyGrid9Queue();
 }

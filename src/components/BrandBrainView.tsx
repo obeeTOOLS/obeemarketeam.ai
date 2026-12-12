@@ -1721,11 +1721,11 @@ export function BrandBrainView({
                           {obeeAcademyStarterReady.hasBrand &&
                           obeeAcademyStarterReady.needsVisualUpgrade ? (
                             <>
-                              Perbarui <strong>Bio IG terbaru</strong>, <strong>5 studi kasus Showcase Vault</strong>, aturan bahasa mentor, palet B2C kontras tinggi (<code>#FFF7EC</code> / <code>#1F3A5F</code>), dan bersihkan item rebrand lama di Content Queue.
+                              Perbarui <strong>Bio IG terbaru</strong>, <strong>5 studi kasus Showcase Vault</strong>, aturan bahasa mentor, palet B2C kontras tinggi (<code>#FFF7EC</code> / <code>#1F3A5F</code>), dan masukkan <strong>9 Konten Awal Grid 3x3</strong> ke Content Queue.
                             </>
                           ) : (
                             <>
-                              Pasang profil <strong>Brand Brain obeeAcademy</strong> (tampil langsung sebagai @obeeacademy) beserta <strong>Naskah Pin &amp; Aktivasi (4:5)</strong> ke Content Queue.
+                              Pasang profil <strong>Brand Brain obeeAcademy</strong> beserta <strong>9 Konten Awal Instagram Grid 3x3</strong> (3 Pin Utama + 6 Konten Pembuka) berstatus <em>In Production</em> ke Content Queue.
                             </>
                           )}
                         </p>
@@ -1741,7 +1741,10 @@ export function BrandBrainView({
                             {obeeAcademyStarterReady.hasBrand &&
                             obeeAcademyStarterReady.needsVisualUpgrade
                               ? 'Terapkan Sinkronisasi obeeAcademy'
-                              : 'Pasang obeeAcademy + Naskah'}
+                              : obeeAcademyStarterReady.hasBrand &&
+                                  obeeAcademyStarterReady.missingCarouselCount > 0
+                                ? `Lengkapi ${obeeAcademyStarterReady.missingCarouselCount} Konten Grid 3x3`
+                                : 'Pasang obeeAcademy + 9 Grid 3x3'}
                           </span>
                         </button>
                         {(!obeeAcademyStarterReady.hasBrand ||
@@ -3090,13 +3093,13 @@ export function BrandBrainView({
                 <label htmlFor="bb-tone" className="block text-sm font-medium text-[#162A47] mb-1.5">
                   Karakter Suara Merek (Tone of Voice)
                 </label>
-                <input
+                <textarea
                   id="bb-tone"
-                  type="text"
+                  rows={2}
                   value={toneStyle}
                   onChange={(e) => setToneStyle(e.target.value)}
                   placeholder="Contoh: Cerdas, hangat, berbasis data, langsung ke solusi"
-                  className="w-full h-10 px-3.5 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                  className="w-full px-3.5 py-2 text-sm text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none resize-y leading-relaxed"
                 />
               </div>
 
