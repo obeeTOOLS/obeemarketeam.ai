@@ -16,6 +16,7 @@ import {
   Presentation,
   RotateCcw,
   Save,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
@@ -118,6 +119,7 @@ interface BrandBrainViewProps {
   onDeleteBrand: (id: string) => void;
   onExportWorkspaceBackup?: () => void;
   onRestoreWorkspaceBackup?: (snapshot: WorkspaceBackupSnapshot) => void;
+  onOpenPeriodicBrandAudit?: () => void;
   onNotify: (message: string) => void;
 }
 
@@ -305,6 +307,7 @@ export function BrandBrainView({
   onDeleteBrand,
   onExportWorkspaceBackup,
   onRestoreWorkspaceBackup,
+  onOpenPeriodicBrandAudit,
   onNotify,
 }: BrandBrainViewProps) {
   const isOwner = workspaceRole === 'owner';
@@ -1448,6 +1451,16 @@ export function BrandBrainView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onOpenPeriodicBrandAudit && (
+              <button
+                type="button"
+                onClick={onOpenPeriodicBrandAudit}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#233D63] hover:bg-[#2C4B78] border border-[#355582] rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[#E87D1E]" />
+                <span>Evaluasi Bulanan</span>
+              </button>
+            )}
             {onExportWorkspaceBackup && onRestoreWorkspaceBackup && (
               <button
                 type="button"

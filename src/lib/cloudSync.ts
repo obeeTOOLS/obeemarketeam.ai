@@ -707,7 +707,12 @@ function buildPerformanceReportPayload(
     ownerId: uid,
     brandId: clampNonEmpty(report.brandId, 128, 'brand'),
     brandName: clampNonEmpty(report.brandName, 120, 'Brand'),
-    mode: report.mode === 'organic' ? 'organic' : 'paid',
+    mode:
+      report.mode === 'organic'
+        ? 'organic'
+        : report.mode === 'brand-consistency'
+          ? 'brand-consistency'
+          : 'paid',
     title: clampNonEmpty(report.title, 300, 'Laporan Audit Performa'),
     channel: clampNonEmpty(report.channel, 120, 'Instagram'),
     periodLabel: clampString(report.periodLabel, 80),
@@ -722,6 +727,9 @@ function buildPerformanceReportPayload(
   }
   if (report.organicMetrics) {
     payload.organicMetrics = stripUndefinedDeep(report.organicMetrics);
+  }
+  if (report.brandConsistencyAudit) {
+    payload.brandConsistencyAudit = stripUndefinedDeep(report.brandConsistencyAudit);
   }
 
   return payload;
@@ -2519,13 +2527,19 @@ export function subscribeCloudWorkspace(
               id: String(d.id || docSnap.id),
               brandId: String(d.brandId || ''),
               brandName: String(d.brandName || 'Brand'),
-              mode: d.mode === 'organic' ? 'organic' : 'paid',
+              mode:
+                d.mode === 'organic'
+                  ? 'organic'
+                  : d.mode === 'brand-consistency'
+                    ? 'brand-consistency'
+                    : 'paid',
               title: String(d.title || 'Laporan Audit Performa'),
               channel: String(d.channel || 'Instagram'),
               periodLabel: String(d.periodLabel || ''),
               metricsSummary: String(d.metricsSummary || ''),
               paidMetrics: d.paidMetrics,
               organicMetrics: d.organicMetrics,
+              brandConsistencyAudit: d.brandConsistencyAudit,
               analysis: d.analysis,
               createdAt: timestampToIso(d.createdAt),
               updatedAt: timestampToIso(d.updatedAt),

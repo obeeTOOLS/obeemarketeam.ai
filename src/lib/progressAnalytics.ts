@@ -350,9 +350,16 @@ export function buildAutoExecutiveNote(params: {
     parts.push(`Fokus distribusi utama periode ini berada di kanal ${topChannel}.`);
   }
   if (latestAudit) {
-    parts.push(
-      `Berdasarkan audit performa terbaru (${latestAudit.channel} · ${latestAudit.analysis.overallHealth}), fokus optimasi sprint berikutnya adalah: ${latestAudit.analysis.priorityActionPlan[0] || latestAudit.analysis.executiveSummary}`
-    );
+    if (latestAudit.mode === 'brand-consistency' && latestAudit.brandConsistencyAudit) {
+      const bc = latestAudit.brandConsistencyAudit;
+      parts.push(
+        `Evaluasi konsistensi Brand Brain terbaru (${bc.periodLabel}) mencatat skor ${bc.overallConsistencyScore}/100 (${bc.healthStatus}) dengan fokus koreksi utama: ${bc.nextPeriodActionPlan[0]?.action || bc.executiveSummary}`
+      );
+    } else {
+      parts.push(
+        `Berdasarkan audit performa terbaru (${latestAudit.channel} · ${latestAudit.analysis.overallHealth}), fokus optimasi sprint berikutnya adalah: ${latestAudit.analysis.priorityActionPlan[0] || latestAudit.analysis.executiveSummary}`
+      );
+    }
   }
   return parts.join(' ');
 }
@@ -399,14 +406,38 @@ export function formatClientReportForWhatsApp(params: {
     });
   }
 
-  if (audits.length > 0) {
-    const topAudit = audits[0];
+  const brandAudit = audits.find(
+    (rep) => rep.mode === 'brand-consistency' && rep.brandConsistencyAudit
+  );
+  if (brandAudit?.brandConsistencyAudit) {
+    const bc = brandAudit.brandConsistencyAudit;
     lines.push(
       '',
-      `*Highlight Audit Performa (${topAudit.channel})*`,
-      `• Status: ${topAudit.analysis.overallHealth}`,
-      `• Metrik: ${topAudit.metricsSummary}`,
-      `• Rekomendasi Prioritas: ${topAudit.analysis.priorityActionPlan.slice(0, 2).join('; ')}`
+      `*Evaluasi Konsistensi Brand (${bc.periodLabel})*`,
+      `• Skor Konsistensi: *${bc.overallConsistencyScore}/100* (${bc.healthStatus})`,
+      `• 4 Pilar: Campaign ${bc.fourPillars.campaignVsExecution.score} · VP & Etika ${bc.fourPillars.valuePropositionAndEthics.score} · Poster ${bc.fourPillars.posterAndSilentSelling.score} · Visual & Feed ${bc.fourPillars.visualIdentityAndGridFeed.score}`,
+      ...(bc.driftFindings.length > 0
+        ? [`• Temuan Drift Utama: ${bc.driftFindings[0].area} — ${bc.driftFindings[0].correctiveAction}`]
+        : []),
+      ...(bc.nextPeriodActionPlan.length > 0
+        ? [
+            `• Fokus Koreksi Bulan Depan: ${bc.nextPeriodActionPlan
+              .slice(0, 2)
+              .map((s) => `[${s.role}] ${s.action}`)
+              .join('; ')}`,
+          ]
+        : [])
+    );
+  }
+
+  const perfAudit = audits.find((rep) => rep.mode !== 'brand-consistency');
+  if (perfAudit) {
+    lines.push(
+      '',
+      `*Highlight Audit Performa (${perfAudit.channel})*`,
+      `• Status: ${perfAudit.analysis.overallHealth}`,
+      `• Metrik: ${perfAudit.metricsSummary}`,
+      `• Rekomendasi Prioritas: ${perfAudit.analysis.priorityActionPlan.slice(0, 2).join('; ')}`
     );
   }
 

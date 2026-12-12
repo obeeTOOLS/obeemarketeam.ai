@@ -30,6 +30,7 @@ import {
   runArticleToReelsConverter,
   runBRollDirector,
   runBrandBrainUrlIngest,
+  runBrandConsistencyAudit,
   runBrandDocumentIngest,
   runCampaignAnalyst,
   runCarouselCopyOptimizer,
@@ -74,6 +75,7 @@ import {
   type BRollVisualStyle,
   type BrandBrain,
   type BrandCharacterAsset,
+  type BrandConsistencyContentSample,
   type BrandKnowledgeDocCategory,
   type CampaignAnalysisOutput,
   type CampaignMetricsInput,
@@ -1808,6 +1810,127 @@ export function createApiApp(): Express {
       res.json({ data, model: AGENT_MODELS.analyst });
     } catch (err) {
       sendAgentError(res, err, 'Audit Poster & Visual Value Proposition gagal diproses.');
+    }
+  });
+
+  app.post('/api/agents/audit-brand-consistency', async (req: Request, res: Response) => {
+    try {
+      const {
+        brand,
+        periodLabel,
+        startDate,
+        endDate,
+        campaignBrief,
+        contentSamples,
+        visualImages,
+        fieldNotes,
+        language,
+      } = req.body ?? {};
+
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Brand Brain aktif wajib tersedia sebelum evaluasi berkala.' });
+        return;
+      }
+
+      const safePeriodLabel =
+        typeof periodLabel === 'string' && periodLabel.trim().length > 0
+          ? periodLabel.trim().slice(0, 80)
+          : 'Evaluasi Bulanan';
+      const safeStartDate =
+        typeof startDate === 'string' && startDate.trim().length > 0
+          ? startDate.trim().slice(0, 20)
+          : new Date().toISOString().slice(0, 10);
+      const safeEndDate =
+        typeof endDate === 'string' && endDate.trim().length > 0
+          ? endDate.trim().slice(0, 20)
+          : safeStartDate;
+
+      const rawSamples = Array.isArray(contentSamples) ? contentSamples : [];
+      const sanitizedSamples: BrandConsistencyContentSample[] = [];
+      for (const item of rawSamples) {
+        if (sanitizedSamples.length >= 25) break;
+        if (!item || typeof item !== 'object') continue;
+        const row = item as Record<string, unknown>;
+        const title = typeof row.title === 'string' ? row.title.trim().slice(0, 180) : '';
+        const bodyExcerpt = typeof row.bodyExcerpt === 'string' ? row.bodyExcerpt.trim().slice(0, 420) : '';
+        if (!title && !bodyExcerpt) continue;
+        sanitizedSamples.push({
+          title: title || 'Konten Tanpa Judul',
+          channel: typeof row.channel === 'string' ? row.channel.trim().slice(0, 80) : 'Multi-Kanal',
+          contentType: typeof row.contentType === 'string' ? row.contentType.trim().slice(0, 100) : 'Konten',
+          status: typeof row.status === 'string' ? row.status.trim().slice(0, 40) : 'Draft',
+          date: typeof row.date === 'string' ? row.date.trim().slice(0, 30) : '',
+          bodyExcerpt,
+          hasVisualAsset: Boolean(row.hasVisualAsset),
+        });
+      }
+
+      const validVisualImages = sanitizeUploadedImageList(visualImages, 6);
+      const safeFieldNotes =
+        typeof fieldNotes === 'string' ? fieldNotes.trim().slice(0, 1200) : '';
+
+      if (
+        sanitizedSamples.length === 0 &&
+        validVisualImages.length === 0 &&
+        safeFieldNotes.length < 15
+      ) {
+        res.status(400).json({
+          error:
+            'Minimal pilih 1 konten pada periode ini, unggah 1 screenshot Grid Feed/Poster, atau tulis catatan evaluasi lapangan minimal 15 karakter.',
+        });
+        return;
+      }
+
+      const safeCampaignBrief =
+        campaignBrief && typeof campaignBrief === 'object' && typeof campaignBrief.campaignName === 'string'
+          ? {
+              campaignName: String(campaignBrief.campaignName).trim().slice(0, 140),
+              objective:
+                typeof campaignBrief.objective === 'string'
+                  ? campaignBrief.objective.trim().slice(0, 220)
+                  : undefined,
+              corePositioning:
+                typeof campaignBrief.corePositioning === 'string'
+                  ? campaignBrief.corePositioning.trim().slice(0, 360)
+                  : undefined,
+              primaryAngle:
+                typeof campaignBrief.primaryAngle === 'string'
+                  ? campaignBrief.primaryAngle.trim().slice(0, 260)
+                  : undefined,
+              offerSummary:
+                typeof campaignBrief.offerSummary === 'string'
+                  ? campaignBrief.offerSummary.trim().slice(0, 260)
+                  : undefined,
+              doEmphasize: Array.isArray(campaignBrief.doEmphasize)
+                ? campaignBrief.doEmphasize
+                    .filter((s: unknown): s is string => typeof s === 'string' && s.trim().length > 0)
+                    .map((s: string) => s.trim().slice(0, 160))
+                    .slice(0, 6)
+                : undefined,
+              avoidAngles: Array.isArray(campaignBrief.avoidAngles)
+                ? campaignBrief.avoidAngles
+                    .filter((s: unknown): s is string => typeof s === 'string' && s.trim().length > 0)
+                    .map((s: string) => s.trim().slice(0, 160))
+                    .slice(0, 6)
+                : undefined,
+            }
+          : undefined;
+
+      const data = await runBrandConsistencyAudit({
+        brand,
+        periodLabel: safePeriodLabel,
+        startDate: safeStartDate,
+        endDate: safeEndDate,
+        campaignBrief: safeCampaignBrief,
+        contentSamples: sanitizedSamples,
+        visualImages: validVisualImages,
+        fieldNotes: safeFieldNotes || undefined,
+        language: normalizeLanguage(language ?? brand.defaultLanguage),
+      });
+
+      res.json({ data, model: AGENT_MODELS.analyst });
+    } catch (err) {
+      sendAgentError(res, err, 'Evaluasi berkala Brand Brain & keselarasan campaign gagal diproses.');
     }
   });
 

@@ -13,6 +13,8 @@ import type {
   BlueprintPayload,
   BrandBrain,
   BrandCharacterAsset,
+  BrandConsistencyAuditResult,
+  BrandConsistencyContentSample,
   BrandDeepMarketResearchResult,
   BrandDocumentIngestResult,
   BrandKnowledgeDocCategory,
@@ -955,6 +957,28 @@ export function requestYoutubeToContent(params: {
   language: OutputLanguage;
 }) {
   return postJson<YoutubeToContentOutput>('/api/agents/youtube-to-content', params);
+}
+
+export function requestBrandConsistencyAudit(params: {
+  brand: BrandBrain;
+  periodLabel: string;
+  startDate: string;
+  endDate: string;
+  campaignBrief?: {
+    campaignName: string;
+    objective?: string;
+    corePositioning?: string;
+    primaryAngle?: string;
+    offerSummary?: string;
+    doEmphasize?: string[];
+    avoidAngles?: string[];
+  };
+  contentSamples: BrandConsistencyContentSample[];
+  visualImages: Array<{ dataUrl: string; label?: string }>;
+  fieldNotes?: string;
+  language: OutputLanguage;
+}) {
+  return postJson<BrandConsistencyAuditResult>('/api/agents/audit-brand-consistency', params);
 }
 
 

@@ -2202,6 +2202,240 @@ export const youtubeToContentSchema: Schema = {
   ],
 };
 
+export const brandConsistencyAuditSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    overallConsistencyScore: {
+      type: Type.INTEGER,
+      description: 'Overall periodic Brand Consistency & Campaign Alignment score from 0 to 100.',
+    },
+    healthStatus: {
+      type: Type.STRING,
+      description: 'Must be strictly one of: "SELARAS", "MULAI BERGESER", or "MELENCENG KRITIS".',
+    },
+    executiveSummary: {
+      type: Type.STRING,
+      description:
+        '3-4 sharp executive sentences summarizing whether content execution, Value Proposition, posters, and Grid Feed visual identity stayed true to the active Brand Brain and Campaign brief during this period.',
+    },
+    fourPillars: {
+      type: Type.OBJECT,
+      properties: {
+        campaignVsExecution: {
+          type: Type.OBJECT,
+          properties: {
+            score: { type: Type.INTEGER, description: '0-100 score.' },
+            status: {
+              type: Type.STRING,
+              description: 'Strictly "SELARAS", "MULAI BERGESER", or "MELENCENG KRITIS".',
+            },
+            diagnosis: {
+              type: Type.STRING,
+              description:
+                'Concrete evaluation of whether multi-channel content stayed aligned with campaign positioning, core angle, funnel mix, and target audience.',
+            },
+            correctiveAction: {
+              type: Type.STRING,
+              description: 'Specific corrective instruction for the next period.',
+            },
+          },
+          required: ['score', 'status', 'diagnosis', 'correctiveAction'],
+        },
+        valuePropositionAndEthics: {
+          type: Type.OBJECT,
+          properties: {
+            score: { type: Type.INTEGER, description: '0-100 score.' },
+            status: {
+              type: Type.STRING,
+              description: 'Strictly "SELARAS", "MULAI BERGESER", or "MELENCENG KRITIS".',
+            },
+            diagnosis: {
+              type: Type.STRING,
+              description:
+                'Evaluation of USP retention, Value Proposition per segment sharpness, tone of voice adherence, forbidden/taboo words compliance, and ethics/BPOM guardrails.',
+            },
+            correctiveAction: {
+              type: Type.STRING,
+              description: 'Specific corrective instruction for copywriters/content leads.',
+            },
+          },
+          required: ['score', 'status', 'diagnosis', 'correctiveAction'],
+        },
+        posterAndSilentSelling: {
+          type: Type.OBJECT,
+          properties: {
+            score: { type: Type.INTEGER, description: '0-100 score.' },
+            status: {
+              type: Type.STRING,
+              description: 'Strictly "SELARAS", "MULAI BERGESER", or "MELENCENG KRITIS".',
+            },
+            diagnosis: {
+              type: Type.STRING,
+              description:
+                'Evaluation of poster/carousel hooks, Silent Selling clarity, offer/pricing proof, trust badges, and CTA consistency across executions.',
+            },
+            correctiveAction: {
+              type: Type.STRING,
+              description: 'Specific corrective instruction for poster/carousel designers.',
+            },
+          },
+          required: ['score', 'status', 'diagnosis', 'correctiveAction'],
+        },
+        visualIdentityAndGridFeed: {
+          type: Type.OBJECT,
+          properties: {
+            score: { type: Type.INTEGER, description: '0-100 score.' },
+            status: {
+              type: Type.STRING,
+              description: 'Strictly "SELARAS", "MULAI BERGESER", or "MELENCENG KRITIS".',
+            },
+            diagnosis: {
+              type: Type.STRING,
+              description:
+                'Evaluation of HEX color palette discipline, typography/layout hierarchy, logo/watermark consistency, and Instagram/TikTok Grid Feed visual harmony. If 0 screenshots were uploaded, honestly state that visual grid audit requires uploading Grid Feed screenshots.',
+            },
+            correctiveAction: {
+              type: Type.STRING,
+              description: 'Specific visual identity & grid feed guardrail for next period.',
+            },
+          },
+          required: ['score', 'status', 'diagnosis', 'correctiveAction'],
+        },
+      },
+      required: [
+        'campaignVsExecution',
+        'valuePropositionAndEthics',
+        'posterAndSilentSelling',
+        'visualIdentityAndGridFeed',
+      ],
+    },
+    visualIdentityCheck: {
+      type: Type.OBJECT,
+      properties: {
+        hasVisualSamples: {
+          type: Type.BOOLEAN,
+          description: 'True if at least 1 visual screenshot/poster was inspected, false if none.',
+        },
+        colorPaletteAlignment: {
+          type: Type.STRING,
+          description:
+            'Assessment of how closely uploaded Grid Feed / posters match Brand Brain HEX palette (primary, secondary, accent), or honest note if no screenshots were uploaded.',
+        },
+        typographyAndLayoutAlignment: {
+          type: Type.STRING,
+          description:
+            'Assessment of typography style, readability, and layout rhythm consistency across slides/feed.',
+        },
+        logoAndWatermarkConsistency: {
+          type: Type.STRING,
+          description:
+            'Assessment of logo placement, watermark handle visibility, and brand recognition cues.',
+        },
+        gridFeedHarmonyVerdict: {
+          type: Type.STRING,
+          description:
+            'Overall verdict on whether the feed looks cohesive and unmistakable as the client brand or fragmented/off-brand.',
+        },
+      },
+      required: [
+        'hasVisualSamples',
+        'colorPaletteAlignment',
+        'typographyAndLayoutAlignment',
+        'logoAndWatermarkConsistency',
+        'gridFeedHarmonyVerdict',
+      ],
+    },
+    channelAlignmentBreakdown: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          channel: { type: Type.STRING, description: 'Channel name (e.g. Instagram, TikTok, SEO Blog, LinkedIn, Email).' },
+          itemCount: { type: Type.INTEGER, description: 'Number of audited content items in this channel.' },
+          status: {
+            type: Type.STRING,
+            description: 'Strictly "SELARAS", "MULAI BERGESER", or "MELENCENG KRITIS".',
+          },
+          note: {
+            type: Type.STRING,
+            description: 'Sharp 1-2 sentence alignment verdict for this channel.',
+          },
+        },
+        required: ['channel', 'itemCount', 'status', 'note'],
+      },
+      description: 'Per-channel consistency breakdown for every channel present in the audited samples.',
+    },
+    driftFindings: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          area: {
+            type: Type.STRING,
+            description: 'Specific drift area (e.g. "Headline Poster", "Palet Warna Grid Feed", "Tone Copywriting", "Arah Funnel Campaign").',
+          },
+          severity: {
+            type: Type.STRING,
+            description: 'Strictly "Tinggi", "Sedang", or "Rendah".',
+          },
+          expectedStandard: {
+            type: Type.STRING,
+            description: 'What Brand Brain or Campaign Strategy specifies as the standard.',
+          },
+          observedExecution: {
+            type: Type.STRING,
+            description: 'Concrete deviation observed in the period content samples or uploaded screenshots.',
+          },
+          correctiveAction: {
+            type: Type.STRING,
+            description: 'Immediate actionable fix so the next period snaps back on-brand.',
+          },
+        },
+        required: [
+          'area',
+          'severity',
+          'expectedStandard',
+          'observedExecution',
+          'correctiveAction',
+        ],
+      },
+      description: '3 to 6 concrete Brand Drift findings ranked from highest to lowest risk.',
+    },
+    nextPeriodActionPlan: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          role: {
+            type: Type.STRING,
+            description: 'Responsible role: "Strategist", "Copywriter", "Desainer", or "Tim Konten".',
+          },
+          action: {
+            type: Type.STRING,
+            description: 'Concrete, ready-to-assign next-month action item.',
+          },
+          impact: {
+            type: Type.STRING,
+            description: 'Expected impact on brand consistency, silent selling, or conversion.',
+          },
+        },
+        required: ['role', 'action', 'impact'],
+      },
+      description: '4 to 6 prioritized corrective actions for the next period grouped by team role.',
+    },
+  },
+  required: [
+    'overallConsistencyScore',
+    'healthStatus',
+    'executiveSummary',
+    'fourPillars',
+    'visualIdentityCheck',
+    'channelAlignmentBreakdown',
+    'driftFindings',
+    'nextPeriodActionPlan',
+  ],
+};
+
 export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   orchestrator: orchestratorBriefSchema,
   researcher: marketResearchSchema,

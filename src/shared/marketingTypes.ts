@@ -846,7 +846,81 @@ export interface CampaignAnalysisOutput {
   priorityActionPlan: string[];
 }
 
-export type PerformanceAuditMode = 'paid' | 'organic';
+export type PerformanceAuditMode = 'paid' | 'organic' | 'brand-consistency';
+
+export type BrandConsistencyHealthStatus =
+  | 'SELARAS'
+  | 'MULAI BERGESER'
+  | 'MELENCENG KRITIS';
+
+export interface BrandConsistencyPillarScore {
+  score: number;
+  status: BrandConsistencyHealthStatus;
+  diagnosis: string;
+  correctiveAction: string;
+}
+
+export interface BrandConsistencyChannelAlignment {
+  channel: string;
+  itemCount: number;
+  status: BrandConsistencyHealthStatus;
+  note: string;
+}
+
+export interface BrandDriftFinding {
+  area: string;
+  severity: 'Tinggi' | 'Sedang' | 'Rendah';
+  expectedStandard: string;
+  observedExecution: string;
+  correctiveAction: string;
+}
+
+export interface BrandConsistencyVisualCheck {
+  hasVisualSamples: boolean;
+  colorPaletteAlignment: string;
+  typographyAndLayoutAlignment: string;
+  logoAndWatermarkConsistency: string;
+  gridFeedHarmonyVerdict: string;
+}
+
+export interface BrandConsistencyNextAction {
+  role: string;
+  action: string;
+  impact: string;
+}
+
+export interface BrandConsistencyContentSample {
+  title: string;
+  channel: string;
+  contentType: string;
+  status: string;
+  date: string;
+  bodyExcerpt: string;
+  hasVisualAsset: boolean;
+}
+
+export interface BrandConsistencyAuditResult {
+  auditedAt: string;
+  periodLabel: string;
+  startDate: string;
+  endDate: string;
+  campaignName?: string;
+  analyzedContentCount: number;
+  analyzedVisualSamplesCount: number;
+  overallConsistencyScore: number;
+  healthStatus: BrandConsistencyHealthStatus;
+  executiveSummary: string;
+  fourPillars: {
+    campaignVsExecution: BrandConsistencyPillarScore;
+    valuePropositionAndEthics: BrandConsistencyPillarScore;
+    posterAndSilentSelling: BrandConsistencyPillarScore;
+    visualIdentityAndGridFeed: BrandConsistencyPillarScore;
+  };
+  visualIdentityCheck: BrandConsistencyVisualCheck;
+  channelAlignmentBreakdown: BrandConsistencyChannelAlignment[];
+  driftFindings: BrandDriftFinding[];
+  nextPeriodActionPlan: BrandConsistencyNextAction[];
+}
 
 export interface PerformanceReportRecord {
   id: string;
@@ -859,6 +933,7 @@ export interface PerformanceReportRecord {
   metricsSummary: string;
   paidMetrics?: CampaignMetricsInput;
   organicMetrics?: OrganicMetricsInput;
+  brandConsistencyAudit?: BrandConsistencyAuditResult;
   analysis: CampaignAnalysisOutput;
   createdAt: string;
   updatedAt: string;

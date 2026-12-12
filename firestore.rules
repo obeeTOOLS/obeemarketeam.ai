@@ -662,6 +662,7 @@ service cloud.firestore {
           'metricsSummary',
           'paidMetrics',
           'organicMetrics',
+          'brandConsistencyAudit',
           'analysis',
           'createdAt',
           'updatedAt'
@@ -672,13 +673,14 @@ service cloud.firestore {
         && data.ownerId == userId
         && data.brandId is string && data.brandId.size() >= 1 && data.brandId.size() <= 128
         && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 120
-        && data.mode in ['paid', 'organic']
+        && data.mode in ['paid', 'organic', 'brand-consistency']
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 300
         && data.channel is string && data.channel.size() >= 1 && data.channel.size() <= 120
         && data.periodLabel is string && data.periodLabel.size() <= 80
         && data.metricsSummary is string && data.metricsSummary.size() <= 500
         && isOptionalMap(data, 'paidMetrics')
         && isOptionalMap(data, 'organicMetrics')
+        && isOptionalMap(data, 'brandConsistencyAudit')
         && data.analysis is map
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -1650,6 +1652,7 @@ service cloud.firestore {
             'metricsSummary',
             'paidMetrics',
             'organicMetrics',
+            'brandConsistencyAudit',
             'analysis',
             'updatedAt'
           ]);

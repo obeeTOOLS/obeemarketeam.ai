@@ -220,7 +220,7 @@ export const AI_CREDIT_WEIGHT_GUIDE: AiCreditTierItem[] = [
   {
     label: 'Tugas Berat / Multi-Agen',
     cost: 3,
-    examples: 'Full Campaign Brief, Kalender 30 Hari AI, Artikel SEO Panjang, Riset Google Mendalam Brand, Voiceover Audio',
+    examples: 'Full Campaign Brief, Kalender 30 Hari AI, Artikel SEO Panjang, Riset Google Mendalam Brand, Evaluasi Bulanan Brand, Voiceover Audio',
   },
 ];
 
@@ -231,6 +231,7 @@ export const AI_ENDPOINT_CREDIT_COSTS: Record<string, number> = {
   '/api/agents/seo': 3,
   '/api/agents/text-to-audio': 3,
   '/api/agents/deep-brand-research': 3,
+  '/api/agents/audit-brand-consistency': 3,
 
   // Medium (2 credits)
   '/api/agents/researcher': 2,

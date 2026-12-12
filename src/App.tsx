@@ -275,6 +275,9 @@ export default function App() {
   const [authTokensByScope, setAuthTokensByScope] = useState<Record<string, string>>({});
   const [pendingSeoQueueItemId, setPendingSeoQueueItemId] = useState<string | null>(null);
   const [pendingQueueVisualItemId, setPendingQueueVisualItemId] = useState<string | null>(null);
+  const [pendingAnalystLabMode, setPendingAnalystLabMode] = useState<
+    'paid' | 'organic' | 'poster' | 'brand-consistency' | null
+  >(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [apiRetryNotice, setApiRetryNotice] = useState<ApiRetryStatus | null>(null);
 
@@ -3298,6 +3301,10 @@ export default function App() {
             onDeleteBrand={handleDeleteBrand}
             onExportWorkspaceBackup={handleExportWorkspaceBackup}
             onRestoreWorkspaceBackup={handleRestoreWorkspaceBackup}
+            onOpenPeriodicBrandAudit={() => {
+              setPendingAnalystLabMode('brand-consistency');
+              setActiveTab('analyst');
+            }}
             onNotify={notify}
           />
         )}
@@ -3318,10 +3325,13 @@ export default function App() {
           <AnalystView
             brands={visibleBrands}
             activeBrand={activeBrand}
+            campaigns={visibleCampaigns}
             queueItems={visibleQueueItems}
             performanceReports={visiblePerformanceReports}
             workspaceName={activeSharedMembership?.workspaceName || ownWorkspaceName}
             canEdit={effectiveWorkspaceRole !== 'viewer'}
+            initialLabMode={pendingAnalystLabMode}
+            onConsumeInitialLabMode={() => setPendingAnalystLabMode(null)}
             onSavePerformanceReport={handleSavePerformanceReport}
             onDeletePerformanceReport={handleDeletePerformanceReport}
             onAddQueueItems={handleAddQueueItems}

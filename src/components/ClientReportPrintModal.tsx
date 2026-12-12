@@ -455,64 +455,145 @@ export function ClientReportPrintModal({
             </section>
           )}
 
-          {/* Post-Publish Lab & Paid Ads Performance Audit Highlights */}
+          {/* Post-Publish Lab, Paid Ads & Brand Consistency Audit Highlights */}
           {includeAudits && reportAudits.length > 0 && (
             <section className="space-y-3">
               <div className="flex items-baseline justify-between pb-1.5 border-b border-[#E6DFD5]">
                 <h2 className="text-sm font-bold text-[#162A47]">
-                  Insight Audit Performa &amp; Rekomendasi Sprint Berikutnya ({reportAudits.length})
+                  Audit Konsistensi Brand, Performa &amp; Rekomendasi Periode Berikutnya (
+                  {reportAudits.length})
                 </h2>
               </div>
 
               <div className="space-y-4">
-                {reportAudits.slice(0, 4).map((rep) => (
-                  <article
-                    key={rep.id}
-                    className="p-4 border border-[#E6DFD5] rounded-xl space-y-2.5 break-inside-avoid"
-                  >
-                    <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2 border-b border-[#F1EAE0]">
-                      <div>
-                        <div className="text-[11px] text-[#64748B]">
-                          <strong className="text-[#162A47]">{rep.brandName}</strong> ·{' '}
-                          {rep.mode === 'organic' ? 'Audit Organik Post-Publish' : 'Audit Paid Ads'}{' '}
-                          · {rep.channel}
+                {reportAudits.slice(0, 4).map((rep) => {
+                  const bc =
+                    rep.mode === 'brand-consistency' ? rep.brandConsistencyAudit : undefined;
+                  return (
+                    <article
+                      key={rep.id}
+                      className="p-4 border border-[#E6DFD5] rounded-xl space-y-2.5 break-inside-avoid"
+                    >
+                      <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2 border-b border-[#F1EAE0]">
+                        <div>
+                          <div className="text-[11px] text-[#64748B]">
+                            <strong className="text-[#162A47]">{rep.brandName}</strong> ·{' '}
+                            {rep.mode === 'brand-consistency'
+                              ? 'Evaluasi Konsistensi Brand'
+                              : rep.mode === 'organic'
+                                ? 'Audit Organik Post-Publish'
+                                : 'Audit Paid Ads'}{' '}
+                            · {rep.channel}
+                          </div>
+                          <h3 className="text-sm font-bold text-[#162A47] mt-0.5">{rep.title}</h3>
                         </div>
-                        <h3 className="text-sm font-bold text-[#162A47] mt-0.5">{rep.title}</h3>
+                        <span className="font-mono text-xs font-bold text-[#1A7A62] tabular-nums">
+                          {bc
+                            ? `Skor ${bc.overallConsistencyScore}/100 · ${bc.healthStatus}`
+                            : rep.analysis.overallHealth}
+                        </span>
                       </div>
-                      <span className="font-mono text-xs font-bold text-[#1A7A62]">
-                        {rep.analysis.overallHealth}
-                      </span>
-                    </div>
 
-                    {rep.metricsSummary && (
-                      <div className="font-mono text-[11px] text-[#475569] bg-[#FAF6F0] px-3 py-1.5 rounded-lg tabular-nums">
-                        {rep.metricsSummary}
-                      </div>
-                    )}
-
-                    <p className="text-xs text-[#334155] leading-relaxed">
-                      {rep.analysis.executiveSummary}
-                    </p>
-
-                    {rep.analysis.priorityActionPlan.length > 0 && (
-                      <div className="pt-1.5">
-                        <div className="text-[11px] font-bold text-[#162A47] mb-1">
-                          Rencana Optimasi Prioritas:
+                      {rep.metricsSummary && (
+                        <div className="font-mono text-[11px] text-[#475569] bg-[#FAF6F0] px-3 py-1.5 rounded-lg tabular-nums">
+                          {rep.metricsSummary}
                         </div>
-                        <ol className="space-y-1 text-xs text-[#334155]">
-                          {rep.analysis.priorityActionPlan.slice(0, 3).map((step, i) => (
-                            <li key={i} className="flex items-start gap-2">
-                              <span className="font-mono text-[11px] font-semibold text-[#D26D14] tabular-nums">
-                                0{i + 1}
-                              </span>
-                              <span>{step}</span>
-                            </li>
-                          ))}
-                        </ol>
-                      </div>
-                    )}
-                  </article>
-                ))}
+                      )}
+
+                      <p className="text-xs text-[#334155] leading-relaxed">
+                        {rep.analysis.executiveSummary}
+                      </p>
+
+                      {bc && (
+                        <div className="space-y-2.5 pt-1">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            {[
+                              {
+                                label: 'Campaign vs Eksekusi',
+                                score: bc.fourPillars.campaignVsExecution.score,
+                                status: bc.fourPillars.campaignVsExecution.status,
+                              },
+                              {
+                                label: 'VP, Tone & Etika',
+                                score: bc.fourPillars.valuePropositionAndEthics.score,
+                                status: bc.fourPillars.valuePropositionAndEthics.status,
+                              },
+                              {
+                                label: 'Poster & Silent Selling',
+                                score: bc.fourPillars.posterAndSilentSelling.score,
+                                status: bc.fourPillars.posterAndSilentSelling.status,
+                              },
+                              {
+                                label: 'Visual & Grid Feed',
+                                score: bc.fourPillars.visualIdentityAndGridFeed.score,
+                                status: bc.fourPillars.visualIdentityAndGridFeed.status,
+                              },
+                            ].map((p) => (
+                              <div
+                                key={p.label}
+                                className="rounded-lg border border-[#EAE2D6] bg-[#FAF6F0]/70 px-2.5 py-2"
+                              >
+                                <div className="text-[10px] font-semibold text-[#64748B]">
+                                  {p.label}
+                                </div>
+                                <div className="mt-0.5 font-mono text-sm font-bold text-[#162A47] tabular-nums">
+                                  {p.score}/100
+                                </div>
+                                <div className="text-[10px] font-semibold text-[#1A7A62]">
+                                  {p.status}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="rounded-lg border border-[#EAE2D6] px-3 py-2 text-[11px] text-[#334155]">
+                            <strong className="text-[#162A47]">Verifikasi Visual &amp; Feed:</strong>{' '}
+                            {bc.visualIdentityCheck.gridFeedHarmonyVerdict}
+                          </div>
+
+                          {bc.driftFindings.length > 0 && (
+                            <div className="space-y-1">
+                              <div className="text-[11px] font-bold text-[#162A47]">
+                                Temuan Brand Drift Utama:
+                              </div>
+                              <ul className="space-y-1 text-[11px] text-[#334155]">
+                                {bc.driftFindings.slice(0, 3).map((finding, idx) => (
+                                  <li key={idx} className="leading-snug">
+                                    <strong className="text-[#162A47]">
+                                      [{finding.severity}] {finding.area}:
+                                    </strong>{' '}
+                                    {finding.observedExecution}{' '}
+                                    <span className="text-[#145C49] font-medium">
+                                      → {finding.correctiveAction}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {rep.analysis.priorityActionPlan.length > 0 && (
+                        <div className="pt-1.5">
+                          <div className="text-[11px] font-bold text-[#162A47] mb-1">
+                            Rencana Optimasi &amp; Koreksi Prioritas:
+                          </div>
+                          <ol className="space-y-1 text-xs text-[#334155]">
+                            {rep.analysis.priorityActionPlan.slice(0, 3).map((step, i) => (
+                              <li key={i} className="flex items-start gap-2">
+                                <span className="font-mono text-[11px] font-semibold text-[#D26D14] tabular-nums">
+                                  0{i + 1}
+                                </span>
+                                <span>{step}</span>
+                              </li>
+                            ))}
+                          </ol>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
               </div>
             </section>
           )}

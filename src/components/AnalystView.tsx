@@ -15,10 +15,11 @@ import {
   PlusCircle,
   Printer,
   RotateCcw,
+  ShieldCheck,
   Sparkles,
   Upload,
 } from 'lucide-react';
-import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   requestAdsFromAnalysis,
   requestAgentRevision,
@@ -41,6 +42,7 @@ import {
   type AbTestRecommendation,
   type BrandBrain,
   type CampaignAnalysisOutput,
+  type CampaignKit,
   type CampaignMetricsInput,
   type ContentQueueItem,
   type OrganicMetricsInput,
@@ -51,6 +53,7 @@ import {
   type PerformanceReportRecord,
   type PosterVisualAuditResult,
 } from '../shared/marketingTypes';
+import { BrandConsistencyAuditPanel } from './BrandConsistencyAuditPanel';
 import { ClientReportPrintModal } from './ClientReportPrintModal';
 import { PosterVisualAuditPanel } from './PosterVisualAuditPanel';
 import { ProgressDashboardPanel } from './ProgressDashboardPanel';
@@ -60,10 +63,13 @@ import { TeleprompterModal } from './TeleprompterModal';
 interface AnalystViewProps {
   brands?: BrandBrain[];
   activeBrand: BrandBrain;
+  campaigns?: CampaignKit[];
   queueItems?: ContentQueueItem[];
   performanceReports?: PerformanceReportRecord[];
   workspaceName?: string;
   canEdit?: boolean;
+  initialLabMode?: 'paid' | 'organic' | 'poster' | 'brand-consistency' | null;
+  onConsumeInitialLabMode?: () => void;
   onSavePerformanceReport?: (report: PerformanceReportRecord) => void;
   onDeletePerformanceReport?: (reportId: string) => void;
   onAddQueueItems: (items: ContentQueueItem[]) => void;
@@ -83,23 +89,40 @@ const ORGANIC_PLATFORMS = [
 export function AnalystView({
   brands = [],
   activeBrand,
+  campaigns = [],
   queueItems = [],
   performanceReports = [],
   workspaceName = 'Marketeam Studio',
   canEdit = true,
+  initialLabMode = null,
+  onConsumeInitialLabMode,
   onSavePerformanceReport,
   onDeletePerformanceReport,
   onAddQueueItems,
   onOpenPosterInVisualStudio,
   onNotify,
 }: AnalystViewProps) {
-  const [sectionTab, setSectionTab] = useState<'dashboard' | 'lab'>('dashboard');
+  const [sectionTab, setSectionTab] = useState<'dashboard' | 'lab'>(
+    initialLabMode ? 'lab' : 'dashboard'
+  );
   const [dashboardBrandFilter, setDashboardBrandFilter] = useState<string>('ALL');
   const [reportTimeframe, setReportTimeframe] = useState<ReportTimeframe>('30d');
   const [printModalBrandFilter, setPrintModalBrandFilter] = useState<string | null>(null);
   const [activeReportId, setActiveReportId] = useState<string | null>(null);
+  const [inspectedBrandReport, setInspectedBrandReport] = useState<PerformanceReportRecord | null>(
+    null
+  );
 
-  const [analystMode, setAnalystMode] = useState<'paid' | 'organic' | 'poster'>('paid');
+  const [analystMode, setAnalystMode] = useState<
+    'paid' | 'organic' | 'poster' | 'brand-consistency'
+  >(initialLabMode ?? 'paid');
+
+  useEffect(() => {
+    if (!initialLabMode) return;
+    setSectionTab('lab');
+    setAnalystMode(initialLabMode);
+    onConsumeInitialLabMode?.();
+  }, [initialLabMode, onConsumeInitialLabMode]);
   const [metrics, setMetrics] = useState<CampaignMetricsInput>(SAMPLE_METRICS_PRESETS[0]);
   const [organicMetrics, setOrganicMetrics] = useState<OrganicMetricsInput>(
     SAMPLE_ORGANIC_METRICS_PRESET
@@ -182,8 +205,16 @@ export function AnalystView({
 
   function handleInspectSavedReport(report: PerformanceReportRecord) {
     setSectionTab('lab');
-    setAnalystMode(report.mode);
     setActiveReportId(report.id);
+    if (report.mode === 'brand-consistency') {
+      setAnalystMode('brand-consistency');
+      setInspectedBrandReport(report);
+      setError(null);
+      onNotify(`Evaluasi Brand "${report.title}" dimuat dari riwayat Cloud.`);
+      return;
+    }
+    setInspectedBrandReport(null);
+    setAnalystMode(report.mode);
     if (report.mode === 'organic' && report.organicMetrics) {
       setOrganicMetrics(report.organicMetrics);
     } else if (report.mode === 'paid' && report.paidMetrics) {
@@ -710,14 +741,50 @@ export function AnalystView({
                 <Eye className="w-3.5 h-3.5" />
                 <span>Audit Poster &amp; Visual VP</span>
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAnalystMode('brand-consistency');
+                  setError(null);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  analystMode === 'brand-consistency'
+                    ? 'bg-[#E87D1E] text-white'
+                    : 'text-[#475569] hover:text-[#162A47]'
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Evaluasi Bulanan Brand</span>
+              </button>
             </div>
             <span className="text-xs text-[#64748B]">
               {analystMode === 'paid'
                 ? 'Audit CTR, CPC, ROAS, CSV Meta/Google Ads & buat iklan Challenger'
                 : analystMode === 'organic'
                   ? 'Audit 3s Hold Rate, Avg Watch %, Non-Follower Reach, DM Shares & Saves'
-                  : 'Silent Selling Tester: Uji Estetika vs Kekuatan VP, Tabrakan Segmen, BPOM Guardrail & 3 Alat Uji VP'}
+                  : analystMode === 'poster'
+                    ? 'Silent Selling Tester: Uji Estetika vs Kekuatan VP, Tabrakan Segmen, BPOM Guardrail & 3 Alat Uji VP'
+                    : 'Audit Berkala (Bulanan/Kustom): Keselarasan Campaign, Value Proposition, Poster & Visual Identity Grid Feed'}
             </span>
+          </div>
+        )}
+
+        {sectionTab === 'lab' && analystMode === 'brand-consistency' && (
+          <div className="p-6 bg-[#FAF6F0]/40">
+            <BrandConsistencyAuditPanel
+              activeBrand={activeBrand}
+              campaigns={campaigns}
+              queueItems={queueItems}
+              language={language}
+              inspectedReport={inspectedBrandReport}
+              onClearInspectedReport={() => setInspectedBrandReport(null)}
+              onSavePerformanceReport={canEdit ? onSavePerformanceReport : undefined}
+              onOpenPrintModal={() => setPrintModalBrandFilter(activeBrand.brandName)}
+              onAddQueueItems={(items) => {
+                onAddQueueItems(items);
+                onNotify('Brief Koreksi Brand berhasil ditambahkan ke Content Queue.');
+              }}
+            />
           </div>
         )}
 
@@ -1350,10 +1417,18 @@ export function AnalystView({
             onNotify('Riwayat audit performa dihapus dari Cloud.');
           }}
           onGoToAuditLab={() => setSectionTab('lab')}
+          onGoToPeriodicBrandAudit={() => {
+            setInspectedBrandReport(null);
+            setSectionTab('lab');
+            setAnalystMode('brand-consistency');
+          }}
         />
       )}
 
-      {sectionTab === 'lab' && analystMode !== 'poster' && analysis && (
+      {sectionTab === 'lab' &&
+        analystMode !== 'poster' &&
+        analystMode !== 'brand-consistency' &&
+        analysis && (
         <div className="bg-white border border-[#E6DFD5] rounded-2xl p-6 space-y-6 shadow-[0_2px_12px_rgba(22,42,71,0.05)]">
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-[#E6DFD5]">
             <div>

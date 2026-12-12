@@ -681,7 +681,7 @@
         },
         "mode": {
           "type": "string",
-          "enum": ["paid", "organic"]
+          "enum": ["paid", "organic", "brand-consistency"]
         },
         "title": {
           "type": "string",
@@ -705,6 +705,9 @@
           "type": "object"
         },
         "organicMetrics": {
+          "type": "object"
+        },
+        "brandConsistencyAudit": {
           "type": "object"
         },
         "analysis": {

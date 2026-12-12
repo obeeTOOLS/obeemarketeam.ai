@@ -28,6 +28,9 @@ import {
   type BRollVisualStyle,
   type BrandBrain,
   type BrandCharacterAsset,
+  type BrandConsistencyAuditResult,
+  type BrandConsistencyContentSample,
+  type BrandConsistencyHealthStatus,
   type BrandDeepMarketResearchResult,
   type BrandDeepResearchIntentType,
   type BrandDocumentIngestResult,
@@ -114,6 +117,7 @@ import {
   articleToReelsSchema,
   bRollDirectorSchema,
   brandBrainIngestSchema,
+  brandConsistencyAuditSchema,
   brandDeepMarketResearchSchema,
   brandDocumentIngestSchema,
   carouselSlidesSchema,
@@ -5932,6 +5936,302 @@ ${combinedSourceBlock}`;
         : [],
     },
     generatedContents: normalizedItems,
+  };
+}
+
+function normalizeConsistencyStatus(raw?: string, fallbackScore = 70): BrandConsistencyHealthStatus {
+  const upper = (raw ?? '').trim().toUpperCase();
+  if (upper.includes('KRITIS') || upper.includes('MELENCENG')) return 'MELENCENG KRITIS';
+  if (upper.includes('BERGESER') || upper.includes('DRIFT') || upper.includes('PERLU')) {
+    return 'MULAI BERGESER';
+  }
+  if (upper.includes('SELARAS') || upper.includes('KUAT') || upper.includes('SEHAT')) {
+    return 'SELARAS';
+  }
+  if (fallbackScore >= 78) return 'SELARAS';
+  if (fallbackScore >= 55) return 'MULAI BERGESER';
+  return 'MELENCENG KRITIS';
+}
+
+function normalizeDriftSeverity(raw?: string): 'Tinggi' | 'Sedang' | 'Rendah' {
+  const lower = (raw ?? '').trim().toLowerCase();
+  if (lower.includes('tinggi') || lower.includes('high') || lower.includes('kritis')) return 'Tinggi';
+  if (lower.includes('rendah') || lower.includes('low')) return 'Rendah';
+  return 'Sedang';
+}
+
+export async function runBrandConsistencyAudit(params: {
+  brand: BrandBrain;
+  periodLabel: string;
+  startDate: string;
+  endDate: string;
+  campaignBrief?: {
+    campaignName: string;
+    objective?: string;
+    corePositioning?: string;
+    primaryAngle?: string;
+    offerSummary?: string;
+    doEmphasize?: string[];
+    avoidAngles?: string[];
+  };
+  contentSamples: BrandConsistencyContentSample[];
+  visualImages: Array<{ dataUrl: string; label?: string }>;
+  fieldNotes?: string;
+  language: OutputLanguage;
+}): Promise<BrandConsistencyAuditResult> {
+  const safeSamples = (params.contentSamples ?? []).slice(0, 25);
+  const imageParts = (params.visualImages ?? [])
+    .slice(0, 6)
+    .map((img, idx) => {
+      const parsed = parseInlineImageDataUrl(img.dataUrl);
+      if (!parsed) return null;
+      return {
+        label: img.label?.trim() || `Visual Feed / Poster ${idx + 1}`,
+        inlineData: parsed,
+      };
+    })
+    .filter((item): item is { label: string; inlineData: { mimeType: string; data: string } } =>
+      Boolean(item)
+    );
+
+  if (safeSamples.length === 0 && imageParts.length === 0 && !(params.fieldNotes?.trim().length)) {
+    throw new GeminiApiError(
+      'Minimal tersedia 1 konten pada periode ini, 1 screenshot Grid Feed/Poster, atau catatan evaluasi lapangan.',
+      400,
+      false
+    );
+  }
+
+  const visual = getBrandVisualIdentity(params.brand);
+  const visualBenchmarkBlock = [
+    '=== BENCHMARK VISUAL IDENTITY BRAND BRAIN ===',
+    `- Primary Color HEX: ${visual.primaryColor}`,
+    `- Secondary Color HEX: ${visual.secondaryColor}`,
+    `- Accent / CTA Color HEX: ${visual.accentColor}`,
+    `- Text Contrast Color HEX: ${visual.textColor}`,
+    `- Font Style Standard: ${visual.fontStyle}`,
+    `- Layout Style Standard: ${visual.layoutStyle}`,
+    `- Official Watermark / Handle: ${visual.watermarkHandle || '(belum diatur)'}`,
+    `- Brand Logo Available: ${visual.logoDataUrl ? 'Ya (Logo tersimpan di Brand Brain)' : 'Belum diunggah'}`,
+  ].join('\n');
+
+  const campaignBlock = params.campaignBrief?.campaignName
+    ? [
+        '=== ACUAN CAMPAIGN STRATEGY YANG DIAUDIT ===',
+        `- Nama Campaign: ${params.campaignBrief.campaignName}`,
+        params.campaignBrief.objective ? `- Objective: ${params.campaignBrief.objective}` : '',
+        params.campaignBrief.corePositioning
+          ? `- Core Positioning: ${params.campaignBrief.corePositioning}`
+          : '',
+        params.campaignBrief.primaryAngle
+          ? `- Primary Angle: ${params.campaignBrief.primaryAngle}`
+          : '',
+        params.campaignBrief.offerSummary
+          ? `- Offer Summary: ${params.campaignBrief.offerSummary}`
+          : '',
+        params.campaignBrief.doEmphasize?.length
+          ? `- Wajib Ditekankan: ${params.campaignBrief.doEmphasize.join(' | ')}`
+          : '',
+        params.campaignBrief.avoidAngles?.length
+          ? `- Angle yang Harus Dihindari: ${params.campaignBrief.avoidAngles.join(' | ')}`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
+    : '=== ACUAN CAMPAIGN STRATEGY ===\nAudit menyeluruh terhadap seluruh eksekusi multi-kanal aktif berdasarkan Brand Brain induk (tanpa filter 1 campaign spesifik).';
+
+  const contentSampleBlock =
+    safeSamples.length > 0
+      ? [
+          `=== SAMPEL EKSEKUSI KONTEN PERIODE ${params.periodLabel} (${safeSamples.length} item) ===`,
+          ...safeSamples.map(
+            (item, idx) =>
+              `${idx + 1}. [${item.channel} | ${item.contentType} | Status: ${item.status} | Tgl: ${item.date} | Aset Visual: ${item.hasVisualAsset ? 'Ada' : 'Belum'}] Judul: ${item.title}\n   Cuplikan Isi: ${item.bodyExcerpt}`
+          ),
+        ].join('\n')
+      : '=== SAMPEL EKSEKUSI KONTEN ===\nTidak ada item Content Queue di rentang tanggal ini (audit difokuskan pada screenshot visual & catatan lapangan yang diberikan).';
+
+  const systemInstruction = [
+    'You are a Ruthless Chief Brand Officer, Marketing Governance Director, and Visual Identity Auditor inside MARKETEAM.',
+    'Your mission is to perform a periodic (monthly/custom-range) **Brand Drift & Campaign Alignment Audit** comparing real multi-channel execution (captions, scripts, posters, and Grid Feed screenshots) strictly against the client’s **Brand Brain**, **Value Proposition Architecture**, **Campaign Brief**, and **Visual Identity HEX Standards**.',
+    'NEVER give vague, flattering feedback. Pinpoint exact brand drift—where copy turned generic/cliché, where USP/Value Proposition was diluted, where taboo words slipped in, where posters lost Silent Selling clarity, or where Grid Feed colors/typography drifted off-brand.',
+    '',
+    formatBrandBrainContext(params.brand),
+    '',
+    visualBenchmarkBlock,
+    '',
+    '=== MANDATORY 4-PILLAR AUDIT FRAMEWORK ===',
+    '1. `campaignVsExecution` (Keselarasan Campaign vs Eksekusi Multi-Kanal): Check whether executed titles, angles, and funnel mix match the campaign positioning & target audience.',
+    '2. `valuePropositionAndEthics` (Konsistensi Value Proposition, Tone & Etika): Check whether USP, segment Value Propositions, measurable proof, tone of voice, forbidden/taboo words, and industry ethics/BPOM guardrails were upheld.',
+    '3. `posterAndSilentSelling` (Konsistensi Poster & Silent Selling): Inspect uploaded posters/slides + visual content drafts for strong 3-second hooks, proof/pricing clarity, trust signals, and clear CTA.',
+    '4. `visualIdentityAndGridFeed` (Visual Identity & Kerapian Grid Feed): Inspect uploaded Grid Feed / poster screenshots directly against the exact Brand Brain HEX palette, font style, layout consistency, and logo/watermark usage.',
+    '',
+    '=== STRICT HONESTY RULE FOR VISUAL SAMPLES ===',
+    imageParts.length === 0
+      ? 'CRITICAL: 0 visual screenshots were uploaded in this audit! Set `visualIdentityCheck.hasVisualSamples = false`, explicitly state in `visualIdentityAndGridFeed.diagnosis` and `visualIdentityCheck` that Grid Feed & poster visual alignment could NOT be visually verified yet because no screenshots were attached, and recommend uploading 1–6 Grid Feed/poster screenshots next time. Do NOT fabricate visual observations!'
+      : `CRITICAL: ${imageParts.length} visual Grid Feed / poster screenshot(s) are attached! Set \`visualIdentityCheck.hasVisualSamples = true\` and inspect every image pixel-by-pixel against HEX ${visual.primaryColor} / ${visual.secondaryColor} / ${visual.accentColor}, font style "${visual.fontStyle}", layout "${visual.layoutStyle}", and handle "${visual.watermarkHandle || 'brand logo'}".`,
+    '',
+    'SCORING SCALE:',
+    '- 78–100 => "SELARAS"',
+    '- 55–77  => "MULAI BERGESER"',
+    '- 0–54   => "MELENCENG KRITIS"',
+    `Write EVERY natural-language field strictly in ${languageLabel(params.language)}.`,
+  ].join('\n');
+
+  const promptText = [
+    `PERIODE EVALUASI: ${params.periodLabel} (${params.startDate} s/d ${params.endDate})`,
+    campaignBlock,
+    contentSampleBlock,
+    params.fieldNotes?.trim()
+      ? `=== CATATAN KONTEKS LAPANGAN DARI TIM / AGENSI ===\n${params.fieldNotes.trim().slice(0, 1200)}`
+      : '',
+    `JUMLAH SCREENSHOT VISUAL / GRID FEED YANG DILAMPIRKAN: ${imageParts.length}`,
+    'Lakukan audit menyeluruh, jujur, tajam, dan terstruktur. Kembalikan JSON BrandConsistencyAuditResult lengkap sesuai skema.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const contents: MultimodalContents | undefined =
+    imageParts.length > 0
+      ? {
+          parts: [
+            ...imageParts.flatMap((part) => [
+              { text: `[VISUAL EVIDENCE: ${part.label}]` },
+              { inlineData: part.inlineData },
+            ]),
+            { text: promptText },
+          ],
+        }
+      : undefined;
+
+  type RawConsistencyAudit = Omit<
+    BrandConsistencyAuditResult,
+    | 'auditedAt'
+    | 'periodLabel'
+    | 'startDate'
+    | 'endDate'
+    | 'campaignName'
+    | 'analyzedContentCount'
+    | 'analyzedVisualSamplesCount'
+  >;
+
+  const raw = await generateStructuredJson<RawConsistencyAudit>({
+    agent: 'analyst',
+    model: AGENT_MODELS.analyst,
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    primaryTimeoutMs: 30_000,
+    fallbackTimeoutMs: 22_000,
+    totalBudgetMs: 52_000,
+    systemInstruction,
+    userPrompt: contents ? undefined : promptText,
+    contents,
+    schema: brandConsistencyAuditSchema,
+  });
+
+  const normalizePillar = (
+    p?: Partial<BrandConsistencyAuditResult['fourPillars']['campaignVsExecution']>,
+    fallback = 65
+  ) => {
+    const score = clampScore(p?.score, fallback);
+    return {
+      score,
+      status: normalizeConsistencyStatus(p?.status, score),
+      diagnosis: String(p?.diagnosis ?? '').trim().slice(0, 460),
+      correctiveAction: String(p?.correctiveAction ?? '').trim().slice(0, 380),
+    };
+  };
+
+  const overallConsistencyScore = clampScore(raw.overallConsistencyScore, 68);
+  const hasVisualSamples = imageParts.length > 0;
+
+  return {
+    auditedAt: new Date().toISOString(),
+    periodLabel: params.periodLabel.trim().slice(0, 80),
+    startDate: params.startDate.trim().slice(0, 20),
+    endDate: params.endDate.trim().slice(0, 20),
+    campaignName: params.campaignBrief?.campaignName?.trim().slice(0, 140) || undefined,
+    analyzedContentCount: safeSamples.length,
+    analyzedVisualSamplesCount: imageParts.length,
+    overallConsistencyScore,
+    healthStatus: normalizeConsistencyStatus(raw.healthStatus, overallConsistencyScore),
+    executiveSummary: String(raw.executiveSummary ?? '').trim().slice(0, 750),
+    fourPillars: {
+      campaignVsExecution: normalizePillar(raw.fourPillars?.campaignVsExecution, 68),
+      valuePropositionAndEthics: normalizePillar(raw.fourPillars?.valuePropositionAndEthics, 68),
+      posterAndSilentSelling: normalizePillar(
+        raw.fourPillars?.posterAndSilentSelling,
+        hasVisualSamples ? 65 : 58
+      ),
+      visualIdentityAndGridFeed: normalizePillar(
+        raw.fourPillars?.visualIdentityAndGridFeed,
+        hasVisualSamples ? 65 : 50
+      ),
+    },
+    visualIdentityCheck: {
+      hasVisualSamples,
+      colorPaletteAlignment: String(
+        raw.visualIdentityCheck?.colorPaletteAlignment ||
+          (hasVisualSamples
+            ? 'Evaluasi keselarasan palet warna selesai dilakukan.'
+            : 'Belum ada screenshot Grid Feed/Poster yang diunggah — unggah 1–6 sampel visual untuk verifikasi warna HEX.')
+      )
+        .trim()
+        .slice(0, 360),
+      typographyAndLayoutAlignment: String(
+        raw.visualIdentityCheck?.typographyAndLayoutAlignment ||
+          (hasVisualSamples
+            ? 'Evaluasi tipografi dan layout selesai dilakukan.'
+            : 'Belum dapat diverifikasi secara visual karena belum ada screenshot yang dilampirkan.')
+      )
+        .trim()
+        .slice(0, 360),
+      logoAndWatermarkConsistency: String(
+        raw.visualIdentityCheck?.logoAndWatermarkConsistency ||
+          (hasVisualSamples
+            ? 'Evaluasi logo dan watermark selesai dilakukan.'
+            : 'Belum dapat diverifikasi secara visual karena belum ada screenshot yang dilampirkan.')
+      )
+        .trim()
+        .slice(0, 360),
+      gridFeedHarmonyVerdict: String(
+        raw.visualIdentityCheck?.gridFeedHarmonyVerdict ||
+          (hasVisualSamples
+            ? 'Evaluasi keselarasan Grid Feed selesai dilakukan.'
+            : 'Unggah screenshot profil Grid Feed Instagram/TikTok untuk audit harmoni visual penuh.')
+      )
+        .trim()
+        .slice(0, 420),
+    },
+    channelAlignmentBreakdown: (Array.isArray(raw.channelAlignmentBreakdown)
+      ? raw.channelAlignmentBreakdown
+      : []
+    )
+      .slice(0, 8)
+      .map((row) => ({
+        channel: String(row.channel || 'Multi-Kanal').trim().slice(0, 80),
+        itemCount: Math.max(0, Math.round(Number(row.itemCount) || 0)),
+        status: normalizeConsistencyStatus(row.status, overallConsistencyScore),
+        note: String(row.note || '').trim().slice(0, 320),
+      }))
+      .filter((row) => row.note.length > 0),
+    driftFindings: (Array.isArray(raw.driftFindings) ? raw.driftFindings : [])
+      .slice(0, 6)
+      .map((item) => ({
+        area: String(item.area || 'Eksekusi Brand').trim().slice(0, 120),
+        severity: normalizeDriftSeverity(item.severity),
+        expectedStandard: String(item.expectedStandard || '').trim().slice(0, 320),
+        observedExecution: String(item.observedExecution || '').trim().slice(0, 320),
+        correctiveAction: String(item.correctiveAction || '').trim().slice(0, 340),
+      }))
+      .filter((item) => item.observedExecution.length > 0 || item.correctiveAction.length > 0),
+    nextPeriodActionPlan: (Array.isArray(raw.nextPeriodActionPlan) ? raw.nextPeriodActionPlan : [])
+      .slice(0, 6)
+      .map((item) => ({
+        role: String(item.role || 'Tim Konten').trim().slice(0, 60),
+        action: String(item.action || '').trim().slice(0, 320),
+        impact: String(item.impact || '').trim().slice(0, 260),
+      }))
+      .filter((item) => item.action.length > 0),
   };
 }
 

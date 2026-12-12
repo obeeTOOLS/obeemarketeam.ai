@@ -3,6 +3,7 @@ import {
   BarChart3,
   FileText,
   Printer,
+  ShieldCheck,
   Trash2,
 } from 'lucide-react';
 import { useMemo } from 'react';
@@ -35,6 +36,7 @@ interface ProgressDashboardPanelProps {
   onInspectAuditReport: (report: PerformanceReportRecord) => void;
   onDeleteAuditReport: (reportId: string) => void;
   onGoToAuditLab: () => void;
+  onGoToPeriodicBrandAudit?: () => void;
 }
 
 export function ProgressDashboardPanel({
@@ -50,6 +52,7 @@ export function ProgressDashboardPanel({
   onInspectAuditReport,
   onDeleteAuditReport,
   onGoToAuditLab,
+  onGoToPeriodicBrandAudit,
 }: ProgressDashboardPanelProps) {
   const filteredQueue = useMemo(
     () => filterQueueForReport(queueItems, selectedBrandFilter, timeframe),
@@ -144,6 +147,16 @@ export function ProgressDashboardPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onGoToPeriodicBrandAudit && (
+            <button
+              type="button"
+              onClick={onGoToPeriodicBrandAudit}
+              className="inline-flex items-center gap-2 h-10 px-4 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#FAF6F0] border border-[#162A47] rounded-lg whitespace-nowrap transition-colors"
+            >
+              <ShieldCheck className="w-4 h-4 text-[#1A7A62]" />
+              <span>Evaluasi Bulanan Brand</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onOpenPrintReport(selectedBrandFilter)}
@@ -596,16 +609,26 @@ export function ProgressDashboardPanel({
                       <span aria-hidden="true">·</span>
                       <span
                         className={`font-semibold ${
-                          rep.mode === 'organic' ? 'text-[#1A7A62]' : 'text-[#D26D14]'
+                          rep.mode === 'brand-consistency'
+                            ? 'text-[#162A47]'
+                            : rep.mode === 'organic'
+                              ? 'text-[#1A7A62]'
+                              : 'text-[#D26D14]'
                         }`}
                       >
-                        {rep.mode === 'organic' ? 'Organik Post-Publish' : 'Paid Ads Funnel'}
+                        {rep.mode === 'brand-consistency'
+                          ? 'Evaluasi Konsistensi Brand'
+                          : rep.mode === 'organic'
+                            ? 'Organik Post-Publish'
+                            : 'Paid Ads Funnel'}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>{rep.channel}</span>
                       <span aria-hidden="true">·</span>
                       <span className="font-semibold text-[#162A47]">
-                        {rep.analysis.overallHealth}
+                        {rep.mode === 'brand-consistency' && rep.brandConsistencyAudit
+                          ? `Skor ${rep.brandConsistencyAudit.overallConsistencyScore}/100 · ${rep.brandConsistencyAudit.healthStatus}`
+                          : rep.analysis.overallHealth}
                       </span>
                     </div>
                     <h3 className="text-sm font-bold text-[#162A47] truncate">{rep.title}</h3>
