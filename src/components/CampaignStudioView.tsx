@@ -21,7 +21,7 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   requestAgentRevision,
   requestContentCopy,
@@ -75,7 +75,7 @@ interface CampaignStudioViewProps {
   campaigns: CampaignKit[];
   performanceReports?: PerformanceReportRecord[];
   activeCampaignId: string | null;
-  onSelectCampaign: (id: string) => void;
+  onSelectCampaign: (id: string | null) => void;
   onUpsertCampaign: (kit: CampaignKit) => void;
   onAddQueueItems: (items: ContentQueueItem[]) => void;
   onNotify: (message: string) => void;
@@ -119,7 +119,12 @@ export function CampaignStudioView({
   onAddQueueItems,
   onNotify,
 }: CampaignStudioViewProps) {
-  const activeKit = campaigns.find((c) => c.id === activeCampaignId) ?? campaigns[0] ?? null;
+  const [isComposingNew, setIsComposingNew] = useState(false);
+  const goalInputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const activeKit = isComposingNew
+    ? null
+    : (campaigns.find((c) => c.id === activeCampaignId) ?? campaigns[0] ?? null);
 
   const [goal, setGoal] = useState(activeKit?.goal ?? SAMPLE_GOALS[0]);
   const [adObjective, setAdObjective] = useState<AdObjective>(activeKit?.adObjective ?? 'Sales');
@@ -248,6 +253,77 @@ export function CampaignStudioView({
   useEffect(() => {
     return subscribeApiRetryStatus(setRetryNotice);
   }, []);
+
+  function handleStartNewCampaign() {
+    if (isPipelineRunning) return;
+    setIsComposingNew(true);
+    onSelectCampaign(null);
+    setGoal('');
+    setAdObjective('Sales');
+    setLanguage(activeBrand.defaultLanguage);
+    setUseSearchGrounding(true);
+    setIncludeSeo(false);
+    setMarketRegion(activeBrand.defaultLanguage === 'en' ? 'Global' : 'Indonesia');
+    setReferenceUrlsText('');
+    setIncludeDataComparison(false);
+    setEvidenceAngle('balanced');
+    setChannelMix({ ...DEFAULT_CAMPAIGN_CHANNEL_MIX });
+    setStepStatuses({
+      brief: 'idle',
+      research: 'idle',
+      copy: 'idle',
+      ads: 'idle',
+      seo: 'idle',
+    });
+    setStepErrors({});
+    setRevisionError({});
+    setActiveResultTab('brief');
+    setIsEditingBrief(false);
+    setBriefDraft(null);
+    setIsEditingResearch(false);
+    setResearchDraft(null);
+    onNotify(
+      campaigns.length > 0
+        ? 'Kanvas Campaign Baru bersih & siap diisi. Campaign sebelumnya tetap tersimpan di dropdown Riwayat.'
+        : 'Form Campaign Baru berhasil dibersihkan dan siap diisi.'
+    );
+    window.requestAnimationFrame(() => {
+      goalInputRef.current?.focus();
+    });
+  }
+
+  function handleSelectHistoryCampaign(selectedId: string) {
+    if (!selectedId) return;
+    const picked = campaigns.find((c) => c.id === selectedId);
+    setIsComposingNew(false);
+    onSelectCampaign(selectedId);
+    if (picked) {
+      setGoal(picked.goal || '');
+      setAdObjective(picked.adObjective || 'Sales');
+      setLanguage(picked.language || activeBrand.defaultLanguage);
+      setUseSearchGrounding(picked.useSearchGrounding ?? true);
+      setIncludeSeo(picked.includeSeo ?? Boolean(picked.seoContent));
+      setMarketRegion(
+        picked.marketResearch?.marketRegion ||
+          (picked.language === 'en' ? 'Global' : 'Indonesia')
+      );
+      setReferenceUrlsText(picked.marketResearch?.referenceUrls?.join(', ') || '');
+      setChannelMix(
+        picked.channelMix
+          ? sanitizeCampaignChannelMix(picked.channelMix, DEFAULT_CAMPAIGN_CHANNEL_MIX)
+          : { ...DEFAULT_CAMPAIGN_CHANNEL_MIX }
+      );
+    }
+    setStepStatuses({
+      brief: 'idle',
+      research: 'idle',
+      copy: 'idle',
+      ads: 'idle',
+      seo: 'idle',
+    });
+    setStepErrors({});
+    setRevisionError({});
+  }
 
   useEffect(() => {
     setIsEditingBrief(false);
@@ -400,6 +476,7 @@ export function CampaignStudioView({
     };
 
     let workingKit = newKit;
+    setIsComposingNew(false);
     onUpsertCampaign(workingKit);
     onSelectCampaign(workingKit.id);
 
@@ -900,35 +977,44 @@ export function CampaignStudioView({
             </p>
           </div>
 
-          {campaigns.length > 0 && (
-            <div className="flex items-center gap-2 shrink-0">
-              <label htmlFor="campaign-history-select" className="text-xs text-slate-300 whitespace-nowrap">
-                Riwayat:
-              </label>
-              <select
-                id="campaign-history-select"
-                value={activeKit?.id ?? ''}
-                onChange={(e) => {
-                  onSelectCampaign(e.target.value);
-                  setStepStatuses({
-                    brief: 'idle',
-                    research: 'idle',
-                    copy: 'idle',
-                    ads: 'idle',
-                    seo: 'idle',
-                  });
-                  setStepErrors({});
-                }}
-                className="h-9 max-w-[240px] px-3 text-xs font-medium text-white bg-[#233D63] border border-[#355582] rounded-lg focus:border-[#E87D1E] focus:outline-none truncate"
-              >
-                {campaigns.map((c) => (
-                  <option key={c.id} value={c.id} className="text-[#162A47] bg-white">
-                    {c.orchestratorBrief?.campaignName || c.goal.slice(0, 40)} ({c.brandName})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              disabled={isPipelineRunning}
+              onClick={handleStartNewCampaign}
+              title="Bersihkan form dan tampilan campaign sebelumnya untuk mulai menyusun campaign baru"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors whitespace-nowrap shadow-sm"
+            >
+              <PlusCircle className="w-3.5 h-3.5" />
+              <span>Campaign Baru</span>
+            </button>
+
+            {campaigns.length > 0 && (
+              <div className="flex items-center gap-2">
+                <label htmlFor="campaign-history-select" className="text-xs text-slate-300 whitespace-nowrap">
+                  Riwayat:
+                </label>
+                <select
+                  id="campaign-history-select"
+                  disabled={isPipelineRunning}
+                  value={activeKit?.id ?? ''}
+                  onChange={(e) => handleSelectHistoryCampaign(e.target.value)}
+                  className="h-9 max-w-[240px] px-3 text-xs font-medium text-white bg-[#233D63] border border-[#355582] rounded-lg focus:border-[#E87D1E] focus:outline-none truncate disabled:opacity-50"
+                >
+                  {!activeKit && (
+                    <option value="" disabled className="text-[#64748B] bg-white">
+                      — Campaign Baru (Kosong) —
+                    </option>
+                  )}
+                  {campaigns.map((c) => (
+                    <option key={c.id} value={c.id} className="text-[#162A47] bg-white">
+                      {c.orchestratorBrief?.campaignName || c.goal.slice(0, 40)} ({c.brandName})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Campaign Trigger Form */}
@@ -942,6 +1028,7 @@ export function CampaignStudioView({
                 : 'Tujuan Kampanye (Campaign Goal)'}
             </label>
             <textarea
+              ref={goalInputRef}
               id="campaign-goal-input"
               rows={2}
               required
@@ -1418,10 +1505,14 @@ export function CampaignStudioView({
         <div className="bg-white border border-[#E6DFD5] rounded-2xl p-10 text-center shadow-[0_2px_10px_rgba(22,42,71,0.04)]">
           <div className="w-10 h-1.5 rounded-full bg-[#1A7A62] mx-auto mb-4" aria-hidden="true" />
           <h2 className="text-base font-bold text-[#162A47]">
-            Belum Ada Campaign Kit Aktif
+            {isComposingNew ? 'Kanvas Campaign Baru Siap Digunakan' : 'Belum Ada Campaign Kit Aktif'}
           </h2>
           <p className="text-sm text-[#475569] mt-1.5 max-w-lg mx-auto">
-            Tulis tujuan kampanye Anda di atas lalu klik <strong>Jalankan Kampanye</strong>. Tim agen AI akan menghasilkan riset audiens, naskah sosial & email, landing page, serta variasi iklan Meta & Google Ads secara berurutan.
+            Tulis tujuan kampanye baru Anda di atas lalu klik <strong>Brief &amp; Riset Dulu</strong> atau{' '}
+            <strong>Jalankan Semua</strong>.
+            {campaigns.length > 0
+              ? ' Campaign sebelumnya tetap aman dan bisa dibuka kembali kapan saja melalui dropdown Riwayat di pojok kanan atas.'
+              : ' Tim agen AI akan menghasilkan riset audiens, naskah sosial & email, landing page, serta variasi iklan Meta & Google Ads secara berurutan.'}
           </p>
         </div>
       ) : (
