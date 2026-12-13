@@ -97,16 +97,24 @@ async function startServer() {
         res.send(DISABLED_HMR_VITE_CLIENT_SHIM);
       });
     }
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        hmr: disableHmr ? false : { server: httpServer },
-        watch: disableHmr ? null : undefined,
-      },
-      appType: 'spa',
+    const viteReady = import('vite').then(({ createServer: createViteServer }) =>
+      createViteServer({
+        server: {
+          middlewareMode: true,
+          hmr: disableHmr ? false : { server: httpServer },
+          watch: disableHmr ? null : undefined,
+        },
+        appType: 'spa',
+      })
+    );
+    viteReady.catch((err) => {
+      console.error('Failed to initialize Vite dev middleware:', err);
     });
-    app.use(vite.middlewares);
+    app.use((req: Request, res: Response, next) => {
+      viteReady
+        .then((vite) => vite.middlewares(req, res, next))
+        .catch(next);
+    });
   } else {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
