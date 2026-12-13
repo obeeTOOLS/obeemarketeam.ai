@@ -58,6 +58,7 @@ import {
   getBrandVisualIdentity,
   getVisualFontOption,
   VISUAL_FONT_OPTIONS,
+  type BeforeAfterSplitDirection,
   type BrandBrain,
   type CarouselFontScale,
   type CarouselOverlayTone,
@@ -172,6 +173,10 @@ function computeCarouselSlideRenderHash(params: {
     credit: slide.photoCredit || '',
     pLayout: slide.photoLayout || '',
     tornPos: slide.tornPosition || '',
+    beforeLbl: slide.beforeLabel || '',
+    afterLbl: slide.afterLabel || '',
+    splitDir: slide.splitDirection || '',
+    statVal: slide.statValue || '',
     pFocus: slide.photoFocusY ?? '',
     tPos: slide.textPosition || '',
     tAlign: slide.textAlign || '',
@@ -324,6 +329,18 @@ export function QueueVisualStudio({
   const [singleTornPosition, setSingleTornPosition] = useState<TornPaperPosition>(
     () => initialDraft?.single?.tornPosition ?? 'center'
   );
+  const [singleBeforeLabel, setSingleBeforeLabel] = useState<string>(
+    () => initialDraft?.single?.beforeLabel ?? ''
+  );
+  const [singleAfterLabel, setSingleAfterLabel] = useState<string>(
+    () => initialDraft?.single?.afterLabel ?? ''
+  );
+  const [singleSplitDirection, setSingleSplitDirection] = useState<BeforeAfterSplitDirection>(
+    () => initialDraft?.single?.splitDirection ?? 'horizontal'
+  );
+  const [singleStatValue, setSingleStatValue] = useState<string>(
+    () => initialDraft?.single?.statValue ?? ''
+  );
   const [singlePhotoFocusY, setSinglePhotoFocusY] = useState<number>(
     () => initialDraft?.single?.photoFocusY ?? 35
   );
@@ -449,6 +466,10 @@ export function QueueVisualStudio({
         ...(photoToStore ? { bgPhotoUrl: photoToStore } : {}),
         ...(secondaryToStore ? { secondaryPhotoUrl: secondaryToStore } : {}),
         tornPosition: singleTornPosition,
+        ...(singleBeforeLabel ? { beforeLabel: singleBeforeLabel } : {}),
+        ...(singleAfterLabel ? { afterLabel: singleAfterLabel } : {}),
+        splitDirection: singleSplitDirection,
+        ...(singleStatValue ? { statValue: singleStatValue } : {}),
         photoFocusY: singlePhotoFocusY,
         ...(singlePhotoCredit ? { photoCredit: singlePhotoCredit } : {}),
         bgOverlayTone,
@@ -480,6 +501,10 @@ export function QueueVisualStudio({
       setBgPhotoSrc(draft.single.bgPhotoUrl ?? null);
       setSingleSecondaryPhotoSrc(draft.single.secondaryPhotoUrl ?? null);
       setSingleTornPosition(draft.single.tornPosition ?? 'center');
+      setSingleBeforeLabel(draft.single.beforeLabel ?? '');
+      setSingleAfterLabel(draft.single.afterLabel ?? '');
+      setSingleSplitDirection(draft.single.splitDirection ?? 'horizontal');
+      setSingleStatValue(draft.single.statValue ?? '');
       setSinglePhotoFocusY(draft.single.photoFocusY ?? 35);
       setSinglePhotoCredit(draft.single.photoCredit ?? '');
       setBgOverlayTone(draft.single.bgOverlayTone ?? 'brand-accent');
@@ -672,6 +697,10 @@ export function QueueVisualStudio({
         ...(bgPhotoSrc ? { bgPhotoUrl: bgPhotoSrc } : {}),
         ...(singleSecondaryPhotoSrc ? { secondaryPhotoUrl: singleSecondaryPhotoSrc } : {}),
         tornPosition: singleTornPosition,
+        ...(singleBeforeLabel ? { beforeLabel: singleBeforeLabel } : {}),
+        ...(singleAfterLabel ? { afterLabel: singleAfterLabel } : {}),
+        splitDirection: singleSplitDirection,
+        ...(singleStatValue ? { statValue: singleStatValue } : {}),
         photoFocusY: singlePhotoFocusY,
         ...(singlePhotoCredit ? { photoCredit: singlePhotoCredit } : {}),
         bgOverlayTone,
@@ -802,6 +831,10 @@ export function QueueVisualStudio({
     bgPhotoSrc,
     singleSecondaryPhotoSrc,
     singleTornPosition,
+    singleBeforeLabel,
+    singleAfterLabel,
+    singleSplitDirection,
+    singleStatValue,
     singlePhotoFocusY,
     singlePhotoCredit,
     bgOverlayTone,
@@ -894,6 +927,10 @@ export function QueueVisualStudio({
       bgImg: bgImgRef.current,
       secondaryBgImg: secondaryBgImgRef.current,
       tornPosition: singleTornPosition,
+      beforeLabel: singleBeforeLabel || undefined,
+      afterLabel: singleAfterLabel || undefined,
+      splitDirection: singleSplitDirection,
+      statValue: singleStatValue || undefined,
       photoFocusY: singlePhotoFocusY,
       photoCredit: singlePhotoCredit || undefined,
       logoImg: logoImgRef.current,
@@ -919,6 +956,10 @@ export function QueueVisualStudio({
     photoLoadedTick,
     secondaryPhotoLoadedTick,
     singleTornPosition,
+    singleBeforeLabel,
+    singleAfterLabel,
+    singleSplitDirection,
+    singleStatValue,
     singlePhotoFocusY,
     singlePhotoCredit,
     logoLoadedTick,
@@ -1422,6 +1463,10 @@ export function QueueVisualStudio({
         photoCredit: prev[idx]?.photoCredit,
         photoLayout: prev[idx]?.photoLayout,
         tornPosition: prev[idx]?.tornPosition,
+        beforeLabel: prev[idx]?.beforeLabel,
+        afterLabel: prev[idx]?.afterLabel,
+        splitDirection: prev[idx]?.splitDirection,
+        statValue: prev[idx]?.statValue,
         photoFocusY: prev[idx]?.photoFocusY,
         textPosition: prev[idx]?.textPosition,
         textAlign: prev[idx]?.textAlign,
@@ -1452,6 +1497,10 @@ export function QueueVisualStudio({
         | 'photoCredit'
         | 'photoLayout'
         | 'tornPosition'
+        | 'beforeLabel'
+        | 'afterLabel'
+        | 'splitDirection'
+        | 'statValue'
         | 'photoFocusY'
         | 'textPosition'
         | 'textAlign'
@@ -2478,6 +2527,9 @@ export function QueueVisualStudio({
                       { id: 'headline-highlight', label: 'Headline Stabilo' },
                       { id: 'editorial-fade', label: 'Editorial Fade Bawah' },
                       { id: 'torn-paper', label: 'Sobekan Kertas (2 Foto)' },
+                      { id: 'before-after', label: 'Before / After (2 Foto)' },
+                      { id: 'social-card', label: 'Social Post / Notes' },
+                      { id: 'big-stat', label: 'Big Stat (Angka Hero)' },
                     ] as Array<{ id: SinglePosterPhotoStyle; label: string }>
                   ).map((opt) => {
                     const active = singlePhotoStyle === opt.id;
@@ -2509,6 +2561,24 @@ export function QueueVisualStudio({
                     Teks editorial di bagian atas berpadu lembut ke foto di bawah. Pakai{' '}
                     <code className="font-mono bg-[#FAF6F0] px-1 rounded">**kata pembuka**</code>{' '}
                     di Headline untuk mengatur kata berwarna aksen secara manual.
+                  </p>
+                )}
+                {singlePhotoStyle === 'before-after' && (
+                  <p className="text-[11px] text-[#64748B]">
+                    Komparasi visual 2 foto bersebelahan (Kiri–Kanan atau Atas–Bawah) dengan label{' '}
+                    <strong>BEFORE / AFTER</strong> dan pembatas <strong>VS</strong> yang kontras.
+                  </p>
+                )}
+                {singlePhotoStyle === 'social-card' && (
+                  <p className="text-[11px] text-[#64748B]">
+                    Kartu organik bergaya Threads / X / Notes dengan avatar logo brand, badge centang,
+                    dan bar interaksi. Tambahkan foto opsional sebagai lampiran sudut bulat.
+                  </p>
+                )}
+                {singlePhotoStyle === 'big-stat' && (
+                  <p className="text-[11px] text-[#64748B]">
+                    Menonjolkan 1 angka/metrik raksasa sebagai fokus utama. Isi kolom Angka Hero di bawah
+                    atau biarkan otomatis membaca angka dari Headline.
                   </p>
                 )}
               </div>
@@ -2555,7 +2625,9 @@ export function QueueVisualStudio({
                   <label htmlFor="vs-badge" className="block text-xs font-semibold text-[#162A47] mb-1">
                     {singlePhotoStyle === 'editorial-fade'
                       ? 'Rubrik / Penulis (Kanan Atas)'
-                      : 'Label Kanal / Promo'}
+                      : singlePhotoStyle === 'social-card' || singlePhotoStyle === 'big-stat'
+                        ? 'Label Topik / Kategori'
+                        : 'Label Kanal / Promo'}
                   </label>
                   <input
                     id="vs-badge"
@@ -2570,17 +2642,27 @@ export function QueueVisualStudio({
                   <label htmlFor="vs-cta" className="block text-xs font-semibold text-[#162A47] mb-1">
                     {singlePhotoStyle === 'torn-paper'
                       ? 'Kalimat Penutup Miring (Opsional)'
-                      : singlePhotoStyle !== 'standard'
-                        ? 'Kredit Foto / Sumber (Opsional)'
-                        : 'Teks Tombol CTA'}
+                      : singlePhotoStyle === 'social-card'
+                        ? 'Catatan Bawah Kartu (Opsional)'
+                        : singlePhotoStyle !== 'standard'
+                          ? 'Kredit Foto / Sumber (Opsional)'
+                          : 'Teks Tombol CTA'}
                   </label>
-                  {singlePhotoStyle === 'headline-highlight' || singlePhotoStyle === 'editorial-fade' ? (
+                  {singlePhotoStyle === 'headline-highlight' ||
+                  singlePhotoStyle === 'editorial-fade' ||
+                  singlePhotoStyle === 'before-after' ||
+                  singlePhotoStyle === 'social-card' ||
+                  singlePhotoStyle === 'big-stat' ? (
                     <input
                       id="vs-cta"
                       type="text"
                       value={singlePhotoCredit}
                       onChange={(e) => setSinglePhotoCredit(e.target.value)}
-                      placeholder="Contoh: Sumber: UN Tourism / Visual: @brand"
+                      placeholder={
+                        singlePhotoStyle === 'social-card'
+                          ? 'Contoh: Simpan & bagikan ke tim kamu'
+                          : 'Contoh: Sumber: Riset Internal / Visual: @brand'
+                      }
                       className="w-full h-9 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
                     />
                   ) : (
@@ -2632,9 +2714,13 @@ export function QueueVisualStudio({
                         ? bgPhotoSrc
                           ? 'Ganti Foto 1 (Atas)'
                           : '+ Foto 1 (Atas Sobekan)'
-                        : bgPhotoSrc
-                          ? 'Ganti Foto'
-                          : '+ Foto Kegiatan / BTS'}
+                        : singlePhotoStyle === 'before-after'
+                          ? bgPhotoSrc
+                            ? 'Ganti Foto 1 (Before)'
+                            : '+ Foto 1 (Before)'
+                          : bgPhotoSrc
+                            ? 'Ganti Foto'
+                            : '+ Foto Kegiatan / BTS'}
                     </span>
                     <input
                       type="file"
@@ -2649,7 +2735,11 @@ export function QueueVisualStudio({
                     className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-lg whitespace-nowrap shrink-0"
                   >
                     <FolderOpen className="w-3.5 h-3.5" />
-                    <span>{singlePhotoStyle === 'torn-paper' ? 'Pustaka Foto 1' : 'Pustaka Foto'}</span>
+                    <span>
+                      {singlePhotoStyle === 'torn-paper' || singlePhotoStyle === 'before-after'
+                        ? 'Pustaka Foto 1'
+                        : 'Pustaka Foto'}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -2762,6 +2852,129 @@ export function QueueVisualStudio({
                   </div>
                 )}
 
+                {/* Single Poster Dual-Photo Controls for Before / After */}
+                {singlePhotoStyle === 'before-after' && (
+                  <div className="w-full p-3 bg-white border border-[#1A7A62]/40 rounded-xl space-y-2.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-[#162A47]">
+                        Slot Foto 2 (After), Arah Belah &amp; Label
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <label className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-md cursor-pointer">
+                          <Upload className="w-3 h-3" />
+                          <span>
+                            {singleSecondaryPhotoSrc ? 'Ganti Foto 2 (After)' : '+ Upload Foto 2 (After)'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            onChange={handleSecondaryBgPhotoChange}
+                            className="hidden"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setVaultTarget('single-secondary')}
+                          className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-md"
+                        >
+                          <FolderOpen className="w-3 h-3" />
+                          <span>Pustaka Foto 2</span>
+                        </button>
+                        {singleSecondaryPhotoSrc && (
+                          <button
+                            type="button"
+                            onClick={() => setSingleSecondaryPhotoSrc(null)}
+                            className="h-7 px-2 text-[11px] font-semibold text-[#DF5B42] hover:underline"
+                          >
+                            Hapus Foto 2
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#F0EAE0]">
+                      <span className="text-[#475569] font-semibold">Arah Belah:</span>
+                      {(
+                        [
+                          { id: 'horizontal', label: 'Kiri – Kanan' },
+                          { id: 'vertical', label: 'Atas – Bawah' },
+                        ] as Array<{ id: BeforeAfterSplitDirection; label: string }>
+                      ).map((dir) => {
+                        const active = singleSplitDirection === dir.id;
+                        return (
+                          <button
+                            key={dir.id}
+                            type="button"
+                            onClick={() => setSingleSplitDirection(dir.id)}
+                            className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors ${
+                              active
+                                ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
+                                : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
+                            }`}
+                          >
+                            {dir.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label
+                          htmlFor="vs-single-before-label"
+                          className="block text-[11px] font-semibold text-[#475569] mb-1"
+                        >
+                          Label Foto 1 (Default: BEFORE)
+                        </label>
+                        <input
+                          id="vs-single-before-label"
+                          type="text"
+                          value={singleBeforeLabel}
+                          onChange={(e) => setSingleBeforeLabel(e.target.value)}
+                          placeholder="BEFORE / CARA LAMA / MENTAH"
+                          className="w-full h-8 px-2.5 text-xs text-[#162A47] bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-md focus:border-[#1A7A62] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="vs-single-after-label"
+                          className="block text-[11px] font-semibold text-[#475569] mb-1"
+                        >
+                          Label Foto 2 (Default: AFTER)
+                        </label>
+                        <input
+                          id="vs-single-after-label"
+                          type="text"
+                          value={singleAfterLabel}
+                          onChange={(e) => setSingleAfterLabel(e.target.value)}
+                          placeholder="AFTER / CARA BARU / HASIL"
+                          className="w-full h-8 px-2.5 text-xs text-[#162A47] bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-md focus:border-[#1A7A62] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Single Poster Big Stat Hero Metric Input */}
+                {singlePhotoStyle === 'big-stat' && (
+                  <div className="w-full p-3 bg-white border border-[#E87D1E]/35 rounded-xl space-y-1.5 text-xs">
+                    <label
+                      htmlFor="vs-single-stat-value"
+                      className="block font-bold text-[#162A47]"
+                    >
+                      Angka / Metrik Hero (Opsional — Kosongkan untuk Deteksi Otomatis dari Headline)
+                    </label>
+                    <input
+                      id="vs-single-stat-value"
+                      type="text"
+                      value={singleStatValue}
+                      onChange={(e) => setSingleStatValue(e.target.value)}
+                      placeholder="Contoh: 87%, 3×, Rp 0, 5 Detik, #1"
+                      className="w-full h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none"
+                    />
+                  </div>
+                )}
+
                 {singlePhotoStyle !== 'standard' && bgPhotoSrc && (
                   <div className="w-full flex flex-wrap items-center gap-1.5 px-3 py-2 bg-white border border-[#E6DFD5] rounded-xl text-xs">
                     <span className="text-[#475569] font-semibold">Fokus Crop Foto 1:</span>
@@ -2789,7 +3002,7 @@ export function QueueVisualStudio({
                   </div>
                 )}
 
-                {bgPhotoSrc && (() => {
+                {(bgPhotoSrc || singlePhotoStyle !== 'standard') && (() => {
                   const singleBrandAccentHex = resolveCarouselOverlayColor(
                     activeBrand,
                     'brand-accent'
@@ -3490,7 +3703,15 @@ export function QueueVisualStudio({
                       <div className="flex flex-wrap items-center gap-1.5">
                         <label className="inline-flex items-center gap-1.5 h-7 px-2.5 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-md cursor-pointer">
                           <Upload className="w-3 h-3" />
-                          <span>{selectedSlide.photoDataUrl ? 'Ganti Foto' : '+ Upload Foto'}</span>
+                          <span>
+                            {selectedSlide.photoLayout === 'before-after'
+                              ? selectedSlide.photoDataUrl
+                                ? 'Ganti Foto 1 (Before)'
+                                : '+ Foto 1 (Before)'
+                              : selectedSlide.photoDataUrl
+                                ? 'Ganti Foto'
+                                : '+ Upload Foto'}
+                          </span>
                           <input
                             type="file"
                             accept="image/png,image/jpeg,image/webp"
@@ -3550,7 +3771,7 @@ export function QueueVisualStudio({
                       <div className="space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[#475569] font-semibold">
-                            Gaya Layout Slide (12 Variasi · Aktif Dengan/Tanpa Foto):
+                            Gaya Layout Slide (15 Variasi · Aktif Dengan/Tanpa Foto):
                           </span>
                           <button
                             type="button"
@@ -3577,6 +3798,9 @@ export function QueueVisualStudio({
                               { id: 'full-bg', label: 'Latar Penuh' },
                               { id: 'quote-speaker', label: 'Kutipan Narasumber' },
                               { id: 'torn-paper', label: 'Sobekan Kertas (2 Foto)' },
+                              { id: 'before-after', label: 'Before / After (2 Foto)' },
+                              { id: 'social-card', label: 'Social Post / Notes' },
+                              { id: 'big-stat', label: 'Big Stat (Angka Hero)' },
                               { id: 'directory-grid', label: 'Grid Kartu 2×2' },
                             ] as Array<{ id: CarouselPhotoLayout; label: string }>
                           ).map((opt) => {
@@ -3958,14 +4182,234 @@ export function QueueVisualStudio({
                         </div>
                       )}
 
-                      {/* Unified Per-Slide Background & Text Color Controls (Active on ALL 10 Layouts) */}
+                      {/* Contextual Controls for Before / After (2 Foto) */}
+                      {selectedSlide.photoLayout === 'before-after' && (
+                        <div className="p-2.5 bg-white border border-[#1A7A62]/35 rounded-lg space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-[#162A47]">
+                              Pengaturan Before / After (2 Foto Berbeda &amp; Arah Belah)
+                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <label className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-md cursor-pointer">
+                                <Upload className="w-3 h-3" />
+                                <span>
+                                  {selectedSlide.secondaryPhotoDataUrl
+                                    ? 'Ganti Foto 2 (After)'
+                                    : '+ Upload Foto 2 (After)'}
+                                </span>
+                                <input
+                                  type="file"
+                                  accept="image/png,image/jpeg,image/webp"
+                                  onChange={(e) => handleSecondarySlidePhotoUpload(safeIdx, e, false)}
+                                  className="hidden"
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => setVaultTarget('carousel-secondary')}
+                                className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-md"
+                              >
+                                <FolderOpen className="w-3 h-3" />
+                                <span>Pustaka Foto 2</span>
+                              </button>
+                              {selectedSlide.secondaryPhotoDataUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateCarouselSlide(safeIdx, {
+                                      secondaryPhotoDataUrl: undefined,
+                                    })
+                                  }
+                                  className="h-7 px-2 text-[11px] font-semibold text-[#DF5B42] hover:underline"
+                                >
+                                  Hapus Foto 2
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#F0EAE0]">
+                            <span className="text-[11px] font-semibold text-[#475569]">
+                              Arah Belah:
+                            </span>
+                            {(
+                              [
+                                { id: 'horizontal', label: 'Kiri – Kanan' },
+                                { id: 'vertical', label: 'Atas – Bawah' },
+                              ] as Array<{ id: BeforeAfterSplitDirection; label: string }>
+                            ).map((dir) => {
+                              const active = (selectedSlide.splitDirection ?? 'horizontal') === dir.id;
+                              return (
+                                <button
+                                  key={dir.id}
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateCarouselSlide(safeIdx, { splitDirection: dir.id })
+                                  }
+                                  className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors ${
+                                    active
+                                      ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
+                                      : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
+                                  }`}
+                                >
+                                  {dir.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div>
+                              <label
+                                htmlFor="car-ba-before"
+                                className="block text-[11px] font-semibold text-[#475569] mb-1"
+                              >
+                                Label Foto 1 (Default: BEFORE)
+                              </label>
+                              <input
+                                id="car-ba-before"
+                                type="text"
+                                value={selectedSlide.beforeLabel ?? ''}
+                                onChange={(e) =>
+                                  handleUpdateCarouselSlide(safeIdx, {
+                                    beforeLabel: e.target.value,
+                                  })
+                                }
+                                placeholder="BEFORE / CARA LAMA / MENTAH"
+                                className="w-full h-8 px-2.5 text-xs text-[#162A47] bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-md focus:border-[#1A7A62] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label
+                                htmlFor="car-ba-after"
+                                className="block text-[11px] font-semibold text-[#475569] mb-1"
+                              >
+                                Label Foto 2 (Default: AFTER)
+                              </label>
+                              <input
+                                id="car-ba-after"
+                                type="text"
+                                value={selectedSlide.afterLabel ?? ''}
+                                onChange={(e) =>
+                                  handleUpdateCarouselSlide(safeIdx, {
+                                    afterLabel: e.target.value,
+                                  })
+                                }
+                                placeholder="AFTER / CARA BARU / HASIL"
+                                className="w-full h-8 px-2.5 text-xs text-[#162A47] bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-md focus:border-[#1A7A62] focus:outline-none"
+                              />
+                            </div>
+                          </div>
+                          <p className="text-[11px] text-[#64748B]">
+                            Foto Utama tampil di slot <strong>Before</strong> dan Foto 2 tampil di slot{' '}
+                            <strong>After</strong> dengan pembatas <strong>VS</strong>. Pakai Posisi Teks
+                            (Atas / Tengah / Bawah) &amp; Kepekatan Gradasi untuk menata judul agar tidak
+                            menutupi subjek utama.
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Contextual Controls for Social Post / Notes Card (social-card) */}
+                      {selectedSlide.photoLayout === 'social-card' && (
+                        <div className="p-2.5 bg-white border border-[#162A47]/20 rounded-lg space-y-2">
+                          <span className="block text-[11px] font-bold text-[#162A47]">
+                            Pengaturan Social Post / Notes (Organik ala Threads · X · Notes)
+                          </span>
+                          <div>
+                            <label
+                              htmlFor="car-social-footnote"
+                              className="block text-[11px] font-semibold text-[#475569] mb-1"
+                            >
+                              Catatan Bawah Kartu (Opsional)
+                            </label>
+                            <input
+                              id="car-social-footnote"
+                              type="text"
+                              value={selectedSlide.photoCredit ?? ''}
+                              onChange={(e) =>
+                                handleUpdateCarouselSlide(safeIdx, {
+                                  photoCredit: e.target.value,
+                                })
+                              }
+                              placeholder="Contoh: Simpan & bagikan ke tim kamu"
+                              className="w-full h-8 px-2.5 text-xs text-[#162A47] bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-md focus:border-[#1A7A62] focus:outline-none"
+                            />
+                          </div>
+                          <p className="text-[11px] text-[#64748B]">
+                            Tips: Pakai{' '}
+                            <code className="font-mono bg-[#FAF6F0] px-1 rounded">**kata aksen**</code> di
+                            Judul Utama untuk menyorot frase kunci. Jika foto diunggah, foto tampil sebagai
+                            lampiran sudut bulat rapi di dalam kartu.
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Contextual Controls for Big Stat / Angka Hero (big-stat) */}
+                      {selectedSlide.photoLayout === 'big-stat' && (
+                        <div className="p-2.5 bg-white border border-[#E87D1E]/35 rounded-lg space-y-2">
+                          <span className="block text-[11px] font-bold text-[#162A47]">
+                            Pengaturan Big Stat / Angka Hero (Fokus Data &amp; Bukti)
+                          </span>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div>
+                              <label
+                                htmlFor="car-bigstat-value"
+                                className="block text-[11px] font-semibold text-[#475569] mb-1"
+                              >
+                                Angka / Metrik Utama (Opsional)
+                              </label>
+                              <input
+                                id="car-bigstat-value"
+                                type="text"
+                                value={selectedSlide.statValue ?? ''}
+                                onChange={(e) =>
+                                  handleUpdateCarouselSlide(safeIdx, {
+                                    statValue: e.target.value,
+                                  })
+                                }
+                                placeholder="Contoh: 87%, 3×, Rp 0, 5 Detik"
+                                className="w-full h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label
+                                htmlFor="car-bigstat-source"
+                                className="block text-[11px] font-semibold text-[#475569] mb-1"
+                              >
+                                Sumber Data / Kredit (Opsional)
+                              </label>
+                              <input
+                                id="car-bigstat-source"
+                                type="text"
+                                value={selectedSlide.photoCredit ?? ''}
+                                onChange={(e) =>
+                                  handleUpdateCarouselSlide(safeIdx, {
+                                    photoCredit: e.target.value,
+                                  })
+                                }
+                                placeholder="Contoh: Sumber: Riset Internal 2026"
+                                className="w-full h-8 px-2.5 text-xs text-[#162A47] bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-md focus:border-[#1A7A62] focus:outline-none"
+                              />
+                            </div>
+                          </div>
+                          <p className="text-[11px] text-[#64748B]">
+                            Kosongkan kolom Angka Utama untuk mendeteksi angka secara otomatis dari Headline
+                            (misal <strong>73%</strong> atau <strong>3x</strong>). Upload foto opsional
+                            sebagai latar sinematik di balik angka.
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Unified Per-Slide Background & Text Color Controls (Active on ALL 15 Layouts) */}
                       {(() => {
                         const activePhotoLayout = selectedSlide.photoLayout ?? 'split-top';
                         const isOverlayLayout =
                           activePhotoLayout === 'full-bg' ||
                           activePhotoLayout === 'bright-vignette' ||
                           activePhotoLayout === 'directory-grid' ||
-                          activePhotoLayout === 'headline-highlight';
+                          activePhotoLayout === 'headline-highlight' ||
+                          activePhotoLayout === 'before-after' ||
+                          activePhotoLayout === 'big-stat';
 
                         const currentSlideBgTone: CarouselSlideBgTone =
                           selectedSlide.slideBgTone ??
@@ -4049,7 +4493,9 @@ export function QueueVisualStudio({
                                 <span className="text-[#475569] font-semibold">
                                   {activePhotoLayout === 'headline-highlight'
                                     ? 'Warna Stabilo:'
-                                    : 'Warna Latar Slide:'}
+                                    : activePhotoLayout === 'before-after'
+                                      ? 'Warna Aksen / Badge:'
+                                      : 'Warna Latar Slide:'}
                                 </span>
                                 {bgOptions.map((opt) => {
                                   const active = currentSlideBgTone === opt.id;
@@ -4263,10 +4709,12 @@ export function QueueVisualStudio({
                               { id: 'bottom', label: 'Bawah' },
                             ] as Array<{ id: CarouselTextPosition; label: string }>
                           ).map((pos) => {
+                            const slideLayoutForPos = selectedSlide.photoLayout ?? 'split-top';
                             const defaultPos: CarouselTextPosition =
-                              (selectedSlide.photoLayout ?? 'split-top') === 'headline-highlight'
+                              slideLayoutForPos === 'headline-highlight' ||
+                              slideLayoutForPos === 'before-after'
                                 ? 'bottom'
-                                : (selectedSlide.photoLayout ?? 'split-top') === 'editorial-fade'
+                                : slideLayoutForPos === 'editorial-fade'
                                   ? 'top'
                                   : 'center';
                             const active = (selectedSlide.textPosition ?? defaultPos) === pos.id;
@@ -4299,12 +4747,16 @@ export function QueueVisualStudio({
                           ).map((al) => {
                             const slideLayout = selectedSlide.photoLayout ?? 'split-top';
                             const defaultAlign: CarouselTextAlign =
-                              slideLayout === 'headline-highlight' ||
-                              slideLayout === 'editorial-fade'
-                                ? 'left'
-                                : layoutStyle === 'minimal-frame' || selectedSlide.role === 'cta'
-                                  ? 'center'
-                                  : 'left';
+                              slideLayout === 'before-after'
+                                ? 'center'
+                                : slideLayout === 'headline-highlight' ||
+                                    slideLayout === 'editorial-fade' ||
+                                    slideLayout === 'social-card' ||
+                                    slideLayout === 'big-stat'
+                                  ? 'left'
+                                  : layoutStyle === 'minimal-frame' || selectedSlide.role === 'cta'
+                                    ? 'center'
+                                    : 'left';
                             const active = (selectedSlide.textAlign ?? defaultAlign) === al.id;
                             return (
                               <button
@@ -4737,11 +5189,19 @@ export function QueueVisualStudio({
             vaultTarget === 'single'
               ? singlePhotoStyle === 'torn-paper'
                 ? 'Poster Tunggal — Foto 1 (Atas Sobekan)'
-                : 'Kartu Visual (Poster Tunggal)'
+                : singlePhotoStyle === 'before-after'
+                  ? 'Poster Tunggal — Foto 1 (Before)'
+                  : 'Kartu Visual (Poster Tunggal)'
               : vaultTarget === 'single-secondary'
-                ? 'Poster Tunggal — Foto 2 (Bawah Sobekan)'
+                ? singlePhotoStyle === 'before-after'
+                  ? 'Poster Tunggal — Foto 2 (After)'
+                  : 'Poster Tunggal — Foto 2 (Bawah Sobekan)'
                 : vaultTarget === 'carousel-secondary'
-                  ? `Carousel Slide 0${Math.min(activeSlideIndex, Math.max(0, carouselSlides.length - 1)) + 1} — Foto 2 (Bawah Sobekan)`
+                  ? (() => {
+                      const idx = Math.min(activeSlideIndex, Math.max(0, carouselSlides.length - 1));
+                      const isBA = carouselSlides[idx]?.photoLayout === 'before-after';
+                      return `Carousel Slide 0${idx + 1} — ${isBA ? 'Foto 2 (After)' : 'Foto 2 (Bawah Sobekan)'}`;
+                    })()
                   : `Carousel Slide 0${Math.min(activeSlideIndex, Math.max(0, carouselSlides.length - 1)) + 1}`
           }
           carouselSlideCount={vaultTarget === 'carousel' ? carouselSlides.length : undefined}
@@ -4762,14 +5222,17 @@ export function QueueVisualStudio({
               onNotify(`Foto "${asset.label}" dipasang ke Kartu Visual.`);
             } else if (vaultTarget === 'single-secondary') {
               setSingleSecondaryPhotoSrc(asset.dataUrl);
-              onNotify(`Foto "${asset.label}" dipasang ke Slot Foto 2 (Bawah Sobekan).`);
+              onNotify(
+                `Foto "${asset.label}" dipasang ke Slot Foto 2 (${singlePhotoStyle === 'before-after' ? 'After' : 'Bawah Sobekan'}).`
+              );
             } else if (vaultTarget === 'carousel-secondary') {
               const targetIdx = Math.min(activeSlideIndex, Math.max(0, carouselSlides.length - 1));
+              const isBA = carouselSlides[targetIdx]?.photoLayout === 'before-after';
               handleUpdateCarouselSlide(targetIdx, {
                 secondaryPhotoDataUrl: asset.dataUrl,
               });
               onNotify(
-                `Foto "${asset.label}" dipasang ke Slot Foto 2 (Bawah Sobekan) Slide 0${targetIdx + 1}.`
+                `Foto "${asset.label}" dipasang ke Slot Foto 2 (${isBA ? 'After' : 'Bawah Sobekan'}) Slide 0${targetIdx + 1}.`
               );
             } else {
               const targetIdx = Math.min(activeSlideIndex, Math.max(0, carouselSlides.length - 1));

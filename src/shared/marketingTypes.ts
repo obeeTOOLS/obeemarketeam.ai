@@ -1165,13 +1165,20 @@ export type CarouselPhotoLayout =
   | 'torn-paper'
   | 'directory-grid'
   | 'headline-highlight'
-  | 'editorial-fade';
+  | 'editorial-fade'
+  | 'before-after'
+  | 'social-card'
+  | 'big-stat';
 export type TornPaperPosition = 'top' | 'center' | 'bottom';
+export type BeforeAfterSplitDirection = 'horizontal' | 'vertical';
 export type SinglePosterPhotoStyle =
   | 'standard'
   | 'headline-highlight'
   | 'editorial-fade'
-  | 'torn-paper';
+  | 'torn-paper'
+  | 'before-after'
+  | 'social-card'
+  | 'big-stat';
 export type CarouselTextPosition = 'top' | 'center' | 'bottom';
 export type CarouselTextAlign = 'left' | 'center';
 export type CarouselSlideBgTone =
@@ -1205,6 +1212,10 @@ export interface CarouselSlideDraft {
   photoCredit?: string;
   photoLayout?: CarouselPhotoLayout;
   tornPosition?: TornPaperPosition;
+  beforeLabel?: string;
+  afterLabel?: string;
+  splitDirection?: BeforeAfterSplitDirection;
+  statValue?: string;
   photoFocusY?: number;
   textPosition?: CarouselTextPosition;
   textAlign?: CarouselTextAlign;
@@ -1419,6 +1430,10 @@ export interface QueueVisualDraft {
     bgPhotoUrl?: string;
     secondaryPhotoUrl?: string;
     tornPosition?: TornPaperPosition;
+    beforeLabel?: string;
+    afterLabel?: string;
+    splitDirection?: BeforeAfterSplitDirection;
+    statValue?: string;
     photoFocusY?: number;
     photoCredit?: string;
     bgOverlayTone: CarouselOverlayTone;
