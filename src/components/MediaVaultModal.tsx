@@ -11,6 +11,8 @@ import {
   Layers,
   Loader2,
   LogOut,
+  Pencil,
+  Plus,
   RefreshCw,
   Search,
   Settings2,
@@ -27,19 +29,28 @@ import {
   upsertCloudMediaVaultAsset,
 } from '../lib/cloudSync';
 import {
+  buildDriveFolderUrl,
   DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
   DEFAULT_GOOGLE_DRIVE_FOLDER_URL,
   DriveAuthExpiredError,
   fetchDriveImageAsMediaAsset,
   fetchDriveThumbnailBlobUrl,
+  findMatchingBrandSubfolder,
   listDriveFolderContents,
   listDriveFolderImagesDeep,
   loadSavedDriveFolderId,
+  loadSavedDriveFolders,
   parseDriveFolderId,
+  rememberBrandSubfolder,
+  removeSavedDriveFolder,
+  renameSavedDriveFolderIfGeneric,
   saveDriveFolderId,
+  updateSavedDriveFolder,
+  upsertSavedDriveFolder,
   type DriveFolderContents,
   type DriveImageItem,
   type DriveIndexedImageItem,
+  type SavedDriveFolder,
 } from '../lib/googleDriveAssets';
 import {
   clearGoogleDriveToken,
@@ -175,14 +186,21 @@ export function MediaVaultModal({
   const [isSigningIn, setIsSigningIn] = useState(false);
 
   const [rootFolderId, setRootFolderId] = useState<string>(() => loadSavedDriveFolderId());
+  const [savedFolders, setSavedFolders] = useState<SavedDriveFolder[]>(() =>
+    loadSavedDriveFolders()
+  );
   const [folderPath, setFolderPath] = useState<Array<{ id: string; name: string }>>([]);
   const [folderContents, setFolderContents] = useState<DriveFolderContents | null>(null);
   const [isLoadingDrive, setIsLoadingDrive] = useState(false);
   const [driveSearch, setDriveSearch] = useState('');
   const [editingFolderUrl, setEditingFolderUrl] = useState(false);
-  const [folderUrlDraft, setFolderUrlDraft] = useState<string>(
-    () => `https://drive.google.com/drive/folders/${loadSavedDriveFolderId()}`
-  );
+  const [newFolderLabelDraft, setNewFolderLabelDraft] = useState('');
+  const [newFolderUrlDraft, setNewFolderUrlDraft] = useState('');
+  const [editingSavedId, setEditingSavedId] = useState<string | null>(null);
+  const [editSavedLabelDraft, setEditSavedLabelDraft] = useState('');
+  const [editSavedUrlDraft, setEditSavedUrlDraft] = useState('');
+  const [autoMatchedSubfolderName, setAutoMatchedSubfolderName] = useState<string | null>(null);
+  const autoEnteredRootRef = useRef<string | null>(null);
   const [downloadingFileId, setDownloadingFileId] = useState<string | null>(null);
   const [autoFillProgress, setAutoFillProgress] = useState<{ done: number; total: number } | null>(
     null
@@ -333,7 +351,11 @@ export function MediaVaultModal({
     folderPath.length > 0 ? folderPath[folderPath.length - 1].id : rootFolderId;
 
   const loadDriveFolder = useCallback(
-    async (folderIdToLoad: string, tokenOverride?: string | null) => {
+    async (
+      folderIdToLoad: string,
+      tokenOverride?: string | null,
+      options?: { allowAutoEnterBrand?: boolean }
+    ) => {
       const token = tokenOverride ?? driveToken ?? getGoogleDriveAccessToken();
       if (!token) {
         setNeedsAuth(true);
@@ -343,6 +365,44 @@ export function MediaVaultModal({
       setError(null);
       try {
         const contents = await listDriveFolderContents(token, folderIdToLoad);
+
+        // If this is the active root folder, refresh generic saved label & remember all brand subfolders
+        if (folderIdToLoad === rootFolderId) {
+          setSavedFolders(renameSavedDriveFolderIfGeneric(rootFolderId, contents.folderName));
+
+          if (contents.subfolders.length > 0) {
+            const brandsToIndex = Array.from(
+              new Set([brandName, ...(allowedBrandNames ?? [])].filter(Boolean))
+            );
+            for (const bName of brandsToIndex) {
+              const found = findMatchingBrandSubfolder(contents.subfolders, bName);
+              if (found) {
+                rememberBrandSubfolder(rootFolderId, bName, found);
+              }
+            }
+
+            // Auto-enter active brand subfolder once per root folder open
+            const shouldAutoEnter =
+              options?.allowAutoEnterBrand !== false &&
+              autoEnteredRootRef.current !== `${rootFolderId}::${brandName}`;
+            const activeBrandSubfolder = shouldAutoEnter
+              ? findMatchingBrandSubfolder(contents.subfolders, brandName)
+              : null;
+
+            if (activeBrandSubfolder) {
+              autoEnteredRootRef.current = `${rootFolderId}::${brandName}`;
+              const subContents = await listDriveFolderContents(token, activeBrandSubfolder.id);
+              setFolderContents(subContents);
+              setFolderPath([
+                { id: contents.folderId, name: contents.folderName },
+                { id: subContents.folderId, name: subContents.folderName },
+              ]);
+              setAutoMatchedSubfolderName(subContents.folderName);
+              return;
+            }
+          }
+        }
+
         setFolderContents(contents);
         setFolderPath((prev) => {
           if (prev.length === 0) {
@@ -371,15 +431,17 @@ export function MediaVaultModal({
         setIsLoadingDrive(false);
       }
     },
-    [driveToken]
+    [driveToken, rootFolderId, brandName, allowedBrandNames]
   );
 
   // Auto-load Drive folder whenever authenticated and on Drive tab
   useEffect(() => {
     if (sourceTab === 'drive' && driveToken && !needsAuth) {
-      void loadDriveFolder(activeDriveFolderId, driveToken);
+      void loadDriveFolder(activeDriveFolderId, driveToken, {
+        allowAutoEnterBrand: folderPath.length === 0,
+      });
     }
-  }, [sourceTab, driveToken, needsAuth, activeDriveFolderId, loadDriveFolder]);
+  }, [sourceTab, driveToken, needsAuth, activeDriveFolderId, folderPath.length, loadDriveFolder]);
 
   async function handleGoogleSignIn() {
     setIsSigningIn(true);
@@ -391,7 +453,9 @@ export function MediaVaultModal({
       setDriveUserEmail(user.email || user.displayName || 'Akun Google');
       setNeedsAuth(false);
       onNotify(`Terhubung ke Google Drive (${user.email || 'Akun Google'}).`);
-      await loadDriveFolder(activeDriveFolderId, accessToken);
+      await loadDriveFolder(activeDriveFolderId, accessToken, {
+        allowAutoEnterBrand: folderPath.length === 0,
+      });
     } catch (err) {
       const parsed = parseGoogleAuthError(err);
       if (parsed.silent) {
@@ -424,29 +488,84 @@ export function MediaVaultModal({
     setDriveUserEmail(null);
     setFolderContents(null);
     setFolderPath([]);
+    setAutoMatchedSubfolderName(null);
+    autoEnteredRootRef.current = null;
     setNeedsAuth(true);
     onNotify('Koneksi Google Drive diputus dari sesi ini.');
   }
 
-  function handleApplyFolderUrl() {
-    const parsed = parseDriveFolderId(folderUrlDraft);
-    if (!parsed) {
+  function handleActivateSavedFolder(folderId: string, label?: string) {
+    const cleanId = saveDriveFolderId(folderId);
+    onSyncDriveFolderId?.(cleanId);
+    setSavedFolders(loadSavedDriveFolders());
+    setRootFolderId(cleanId);
+    setFolderPath([]);
+    setAutoMatchedSubfolderName(null);
+    autoEnteredRootRef.current = null;
+    setError(null);
+    if (driveToken) {
+      void loadDriveFolder(cleanId, driveToken, { allowAutoEnterBrand: true });
+    }
+    if (label) {
+      onNotify(`Folder aktif berpindah ke "${label}" (ID: ${cleanId}).`);
+    }
+  }
+
+  function handleAddFolderUrl() {
+    const parsedId = parseDriveFolderId(newFolderUrlDraft);
+    if (!parsedId) {
       setError(
-        'Link atau ID folder Google Drive tidak valid. Contoh: https://drive.google.com/drive/folders/1z3OYUGbrblUv8QgkhY1BrboNolidWagQ'
+        `Link atau ID folder Google Drive tidak valid. Contoh: ${DEFAULT_GOOGLE_DRIVE_FOLDER_URL}`
       );
       return;
     }
+    const res = upsertSavedDriveFolder(newFolderUrlDraft, newFolderLabelDraft);
+    if (!res) return;
     setError(null);
-    saveDriveFolderId(parsed);
-    onSyncDriveFolderId?.(parsed);
-    setRootFolderId(parsed);
-    setFolderPath([]);
-    setEditingFolderUrl(false);
-    setFolderUrlDraft(`https://drive.google.com/drive/folders/${parsed}`);
-    if (driveToken) {
-      void loadDriveFolder(parsed, driveToken);
+    setSavedFolders(res.list);
+    setNewFolderLabelDraft('');
+    setNewFolderUrlDraft('');
+    handleActivateSavedFolder(res.folder.id, res.folder.label);
+  }
+
+  function handleStartEditSavedFolder(folder: SavedDriveFolder) {
+    setEditingSavedId(folder.id);
+    setEditSavedLabelDraft(folder.label);
+    setEditSavedUrlDraft(buildDriveFolderUrl(folder.id));
+    setError(null);
+  }
+
+  function handleSaveEditedFolder(oldId: string) {
+    const parsedId = parseDriveFolderId(editSavedUrlDraft);
+    if (!parsedId) {
+      setError(
+        `Link atau ID folder Google Drive tidak valid. Contoh: ${DEFAULT_GOOGLE_DRIVE_FOLDER_URL}`
+      );
+      return;
     }
-    onNotify('Folder utama Google Drive diperbarui & disinkronkan.');
+    const res = updateSavedDriveFolder(oldId, editSavedUrlDraft, editSavedLabelDraft);
+    if (!res) return;
+    setError(null);
+    setSavedFolders(res.list);
+    setEditingSavedId(null);
+    if (rootFolderId === oldId || rootFolderId === res.folder.id) {
+      handleActivateSavedFolder(res.folder.id, res.folder.label);
+    } else {
+      onNotify(`Folder "${res.folder.label}" diperbarui (ID: ${res.folder.id}).`);
+    }
+  }
+
+  function handleRemoveSavedFolder(folder: SavedDriveFolder) {
+    const nextList = removeSavedDriveFolder(folder.id);
+    setSavedFolders(nextList);
+    if (editingSavedId === folder.id) {
+      setEditingSavedId(null);
+    }
+    if (rootFolderId === folder.id && nextList[0]) {
+      handleActivateSavedFolder(nextList[0].id, nextList[0].label);
+    } else {
+      onNotify(`Folder "${folder.label}" dihapus dari daftar.`);
+    }
   }
 
   async function handleSelectDrivePhoto(
@@ -910,10 +1029,23 @@ export function MediaVaultModal({
                     </p>
                   </div>
 
-                  <div className="p-3 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl text-left text-[11px] text-[#475569] space-y-1">
-                    <div className="font-semibold text-[#162A47]">Folder Default Terpasang:</div>
+                  <div className="p-3 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl text-left text-[11px] text-[#475569] space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[#162A47]">
+                        Folder Utama Aktif (Otomatis masuk subfolder {brandName}):
+                      </span>
+                      <a
+                        href={buildDriveFolderUrl(rootFolderId)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[#D26D14] hover:underline font-semibold shrink-0"
+                      >
+                        <span>Buka Drive</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
                     <div className="font-mono text-[#1A7A62] break-all">
-                      {DEFAULT_GOOGLE_DRIVE_FOLDER_URL}
+                      {buildDriveFolderUrl(rootFolderId)}
                     </div>
                   </div>
 
@@ -980,21 +1112,34 @@ export function MediaVaultModal({
                         <span>Buka di Drive</span>
                         <ExternalLink className="w-3 h-3" />
                       </a>
+                      {autoMatchedSubfolderName && (
+                        <span className="text-[11px] font-medium text-[#1A7A62] bg-[#E6F4F0] px-2 py-0.5 rounded-md">
+                          Subfolder Brand: {autoMatchedSubfolderName}
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => setEditingFolderUrl((v) => !v)}
-                        className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg"
+                        className={`inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold border rounded-lg transition-colors ${
+                          editingFolderUrl
+                            ? 'bg-[#162A47] text-white border-[#162A47]'
+                            : 'text-[#162A47] bg-white hover:bg-[#F2EAE0] border-[#DDD4C7]'
+                        }`}
                       >
                         <Settings2 className="w-3.5 h-3.5" />
-                        <span>Ubah Folder</span>
+                        <span>Kelola / Tambah Folder ({savedFolders.length})</span>
                       </button>
                       <button
                         type="button"
                         disabled={isLoadingDrive}
-                        onClick={() => void loadDriveFolder(activeDriveFolderId)}
+                        onClick={() =>
+                          void loadDriveFolder(activeDriveFolderId, undefined, {
+                            allowAutoEnterBrand: false,
+                          })
+                        }
                         className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg disabled:opacity-50"
                       >
                         <RefreshCw
@@ -1014,43 +1159,241 @@ export function MediaVaultModal({
                     </div>
                   </div>
 
-                  {editingFolderUrl && (
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
-                      <input
-                        type="text"
-                        value={folderUrlDraft}
-                        onChange={(e) => setFolderUrlDraft(e.target.value)}
-                        placeholder="Tempel link folder Google Drive atau ID folder..."
-                        className="flex-1 h-9 px-3 text-xs font-mono text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
-                      />
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={handleApplyFolderUrl}
-                          className="h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap"
-                        >
-                          Buka Folder Ini
-                        </button>
-                        {rootFolderId !== DEFAULT_GOOGLE_DRIVE_FOLDER_ID && (
+                  {/* Quick Folder Switcher Strip when multiple folders are saved */}
+                  {savedFolders.length > 1 && !editingFolderUrl && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <span className="text-[11px] font-semibold text-[#64748B]">Folder:</span>
+                      {savedFolders.map((folder) => {
+                        const isActive = folder.id === rootFolderId;
+                        return (
                           <button
+                            key={folder.id}
                             type="button"
-                            onClick={() => {
-                              saveDriveFolderId(DEFAULT_GOOGLE_DRIVE_FOLDER_ID);
-                              onSyncDriveFolderId?.(DEFAULT_GOOGLE_DRIVE_FOLDER_ID);
-                              setRootFolderId(DEFAULT_GOOGLE_DRIVE_FOLDER_ID);
-                              setFolderPath([]);
-                              setFolderUrlDraft(DEFAULT_GOOGLE_DRIVE_FOLDER_URL);
-                              setEditingFolderUrl(false);
-                              void loadDriveFolder(DEFAULT_GOOGLE_DRIVE_FOLDER_ID);
-                            }}
-                            className="h-9 px-3 text-xs font-semibold text-[#475569] bg-white border border-[#DDD4C7] rounded-lg whitespace-nowrap"
+                            onClick={() => handleActivateSavedFolder(folder.id, folder.label)}
+                            className={`inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors ${
+                              isActive
+                                ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
+                                : 'bg-white text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
+                            }`}
                           >
-                            Reset Default
+                            <Folder className="w-3 h-3 shrink-0" />
+                            <span className="truncate max-w-[160px]">{folder.label}</span>
                           </button>
-                        )}
-                      </div>
+                        );
+                      })}
                     </div>
                   )}
+
+                  {editingFolderUrl && (() => {
+                    const parsedNewId = parseDriveFolderId(newFolderUrlDraft);
+                    const parsedEditId = parseDriveFolderId(editSavedUrlDraft);
+                    return (
+                      <div className="p-3 bg-white border border-[#DDD4C7] rounded-xl space-y-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="font-bold text-[#162A47]">
+                              Daftar Folder Google Drive (Bisa Diedit &amp; Ditambah)
+                            </div>
+                            <p className="text-[11px] text-[#64748B]">
+                              Tempel link Google Drive apa saja — sistem otomatis mengonversinya ke ID folder sesuai struktur aplikasi.
+                            </p>
+                          </div>
+                          {rootFolderId !== DEFAULT_GOOGLE_DRIVE_FOLDER_ID && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleActivateSavedFolder(
+                                  DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
+                                  'Pustaka Utama (Semua Brand)'
+                                )
+                              }
+                              className="h-7 px-2.5 text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-md whitespace-nowrap"
+                            >
+                              Kembali ke Folder Utama
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Saved Folders List */}
+                        <div className="space-y-1.5 max-h-44 overflow-y-auto pr-0.5">
+                          {savedFolders.map((folder) => {
+                            const isActive = folder.id === rootFolderId;
+                            const isEditing = editingSavedId === folder.id;
+
+                            if (isEditing) {
+                              return (
+                                <div
+                                  key={folder.id}
+                                  className="p-2.5 bg-[#FAF6F0] border border-[#E87D1E]/50 rounded-lg space-y-2"
+                                >
+                                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                    <input
+                                      type="text"
+                                      value={editSavedLabelDraft}
+                                      onChange={(e) => setEditSavedLabelDraft(e.target.value)}
+                                      placeholder="Nama / Label Folder"
+                                      className="h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none"
+                                    />
+                                    <input
+                                      type="text"
+                                      value={editSavedUrlDraft}
+                                      onChange={(e) => setEditSavedUrlDraft(e.target.value)}
+                                      placeholder="Tempel link folder Google Drive atau ID..."
+                                      className="sm:col-span-2 h-8 px-2.5 text-xs font-mono text-[#162A47] bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none"
+                                    />
+                                  </div>
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="text-[11px]">
+                                      {parsedEditId ? (
+                                        <span className="font-mono text-[#1A7A62] font-semibold">
+                                          ✓ ID Folder otomatis: {parsedEditId}
+                                        </span>
+                                      ) : (
+                                        <span className="text-[#DF5B42] font-medium">
+                                          Link / ID folder belum valid
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        disabled={!parsedEditId}
+                                        onClick={() => handleSaveEditedFolder(folder.id)}
+                                        className="h-7 px-3 text-[11px] font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md disabled:opacity-50"
+                                      >
+                                        Simpan Perubahan
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingSavedId(null)}
+                                        className="h-7 px-2.5 text-[11px] font-semibold text-[#64748B] bg-white border border-[#DDD4C7] rounded-md"
+                                      >
+                                        Batal
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            }
+
+                            return (
+                              <div
+                                key={folder.id}
+                                className={`flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-lg border ${
+                                  isActive
+                                    ? 'bg-[#EEF7F4] border-[#1A7A62]/45'
+                                    : 'bg-[#FAF6F0]/60 border-[#E6DFD5]'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => handleActivateSavedFolder(folder.id, folder.label)}
+                                  className="flex items-center gap-2 min-w-0 text-left flex-1"
+                                >
+                                  <Folder
+                                    className={`w-4 h-4 shrink-0 ${
+                                      isActive ? 'text-[#1A7A62]' : 'text-[#E87D1E]'
+                                    }`}
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="font-semibold text-[#162A47] truncate">
+                                        {folder.label}
+                                      </span>
+                                      {isActive && (
+                                        <span className="text-[10px] font-bold text-[#1A7A62] bg-white border border-[#1A7A62]/30 px-1.5 py-0.2 rounded">
+                                          Aktif
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="font-mono text-[10px] text-[#64748B] truncate">
+                                      ID: {folder.id}
+                                    </div>
+                                  </div>
+                                </button>
+
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <a
+                                    href={buildDriveFolderUrl(folder.id)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title="Buka folder di Google Drive"
+                                    className="p-1.5 text-[#64748B] hover:text-[#D26D14] bg-white border border-[#DDD4C7] rounded-md"
+                                  >
+                                    <ExternalLink className="w-3.5 h-3.5" />
+                                  </a>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleStartEditSavedFolder(folder)}
+                                    title="Edit nama atau ganti link folder"
+                                    className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-md"
+                                  >
+                                    <Pencil className="w-3 h-3" />
+                                    <span>Edit</span>
+                                  </button>
+                                  {savedFolders.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveSavedFolder(folder)}
+                                      title="Hapus dari daftar folder"
+                                      className="p-1.5 text-[#64748B] hover:text-[#DF5B42] bg-white border border-[#DDD4C7] rounded-md"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* Add New Drive Folder Form */}
+                        <div className="pt-2.5 border-t border-[#E6DFD5] space-y-2">
+                          <div className="text-[11px] font-bold text-[#162A47]">
+                            + Tambah Link Folder Google Drive Baru
+                          </div>
+                          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                            <input
+                              type="text"
+                              value={newFolderLabelDraft}
+                              onChange={(e) => setNewFolderLabelDraft(e.target.value)}
+                              placeholder="Nama folder (opsional, mis. Aset Klien)"
+                              className="sm:w-48 h-8 px-2.5 text-xs text-[#162A47] bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                            />
+                            <input
+                              type="text"
+                              value={newFolderUrlDraft}
+                              onChange={(e) => setNewFolderUrlDraft(e.target.value)}
+                              placeholder="Tempel link folder Google Drive atau ID..."
+                              className="flex-1 h-8 px-2.5 text-xs font-mono text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              disabled={!parsedNewId}
+                              onClick={handleAddFolderUrl}
+                              className="inline-flex items-center justify-center gap-1 h-8 px-3 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap disabled:opacity-50"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Tambah &amp; Buka</span>
+                            </button>
+                          </div>
+                          {newFolderUrlDraft.trim() && (
+                            <div className="text-[11px]">
+                              {parsedNewId ? (
+                                <span className="font-mono text-[#1A7A62] font-semibold">
+                                  ✓ Otomatis dikonversi ke ID Folder: {parsedNewId}
+                                </span>
+                              ) : (
+                                <span className="text-[#DF5B42] font-medium">
+                                  Format link belum dikenali — tempel URL folder Google Drive (contoh: https://drive.google.com/drive/folders/...)
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Breadcrumb + Search + Auto-Fill Carousel Bar */}

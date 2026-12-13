@@ -44,6 +44,8 @@ import {
   resolveOverlayOpacityPercent,
   suggestRatioForChannel,
 } from '../lib/posterRenderer';
+import { upsertCloudMediaVaultAsset } from '../lib/cloudSync';
+import { processPhotoFileForVault, saveMediaVaultAssets } from '../lib/mediaVault';
 import {
   clearLocalVisualDraft,
   loadLocalVisualDraft,
@@ -5302,7 +5304,8 @@ export function QueueVisualStudio({
             slideRole={isSingle ? 'single' : activeSlide?.role ?? 'content'}
             slideIndex={isSingle ? undefined : safeSlideIdx}
             slideTotal={isSingle ? undefined : carouselSlides.length}
-            onUploadGeneratedPhoto={async (file, recommendedFocusY) => {
+            onSyncDriveFolderId={onSyncDriveFolderId}
+            onUploadGeneratedPhoto={async (file, recommendedFocusY, saveToVault = true) => {
               if (file.size > 15 * 1024 * 1024) {
                 throw new Error('Ukuran file foto maksimal 15 MB.');
               }
@@ -5310,7 +5313,6 @@ export function QueueVisualStudio({
               if (isSingle) {
                 setBgPhotoSrc(dataUrl);
                 setError(null);
-                onNotify('Foto hasil generate AI berhasil dipasang ke Kartu Visual.');
               } else {
                 handleUpdateCarouselSlide(safeSlideIdx, {
                   photoDataUrl: dataUrl,
@@ -5318,8 +5320,48 @@ export function QueueVisualStudio({
                   photoFocusY: recommendedFocusY ?? activeSlide?.photoFocusY ?? 35,
                 });
                 setError(null);
-                onNotify(`Foto hasil generate AI berhasil dipasang ke Slide 0${safeSlideIdx + 1}.`);
               }
+
+              let savedVaultNote = '';
+              if (saveToVault) {
+                try {
+                  const vaultAsset = await processPhotoFileForVault(file, {
+                    brandName: activeBrand.brandName,
+                    category: 'Hasil Karya',
+                  });
+                  if (cloudWorkspaceId) {
+                    const uploaded = await uploadQueueVisualMedia({
+                      dataUrl: vaultAsset.dataUrl,
+                      aspectRatio: modalAspectRatio,
+                    });
+                    const hostedUrl = uploaded.data?.imageUrl;
+                    if (hostedUrl) {
+                      await upsertCloudMediaVaultAsset(cloudWorkspaceId, {
+                        id: vaultAsset.id,
+                        brandName: vaultAsset.brandName,
+                        label: vaultAsset.label,
+                        category: vaultAsset.category,
+                        imageUrl: hostedUrl,
+                        thumbUrl: hostedUrl,
+                        width: vaultAsset.width,
+                        height: vaultAsset.height,
+                      });
+                      savedVaultNote = ' & disimpan ke Pustaka Cloud';
+                    }
+                  } else {
+                    await saveMediaVaultAssets([vaultAsset]);
+                    savedVaultNote = ' & disimpan ke Pustaka Foto';
+                  }
+                } catch {
+                  // Photo is still attached to the poster even if background vault save fails
+                }
+              }
+
+              onNotify(
+                isSingle
+                  ? `Foto hasil generate AI berhasil dipasang ke Kartu Visual${savedVaultNote}.`
+                  : `Foto hasil generate AI berhasil dipasang ke Slide 0${safeSlideIdx + 1}${savedVaultNote}.`
+              );
             }}
             onNotify={onNotify}
             onClose={() => setPromptDirectorTarget(null)}

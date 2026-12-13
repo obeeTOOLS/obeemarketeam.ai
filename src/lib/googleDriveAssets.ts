@@ -1,13 +1,23 @@
 import type { MediaVaultAsset, MediaVaultCategory } from './mediaVault';
 
-export const DEFAULT_GOOGLE_DRIVE_FOLDER_ID = '1z3OYUGbrblUv8QgkhY1BrboNolidWagQ';
+export const LEGACY_GOOGLE_DRIVE_FOLDER_ID = '1z3OYUGbrblUv8QgkhY1BrboNolidWagQ';
+export const DEFAULT_GOOGLE_DRIVE_FOLDER_ID = '1jLHOF1Z5MJMF2fafkVG6Ce3i1R43xo6Q';
 export const DEFAULT_GOOGLE_DRIVE_FOLDER_URL = `https://drive.google.com/drive/folders/${DEFAULT_GOOGLE_DRIVE_FOLDER_ID}`;
 
 const DRIVE_FOLDER_STORAGE_KEY = 'marketeam_drive_folder_id_v1';
+const DRIVE_SAVED_FOLDERS_KEY = 'marketeam_drive_saved_folders_v1';
+const DRIVE_BRAND_SUBFOLDERS_KEY = 'marketeam_drive_brand_subfolders_v1';
 
 export interface DriveFolderItem {
   id: string;
   name: string;
+}
+
+export interface SavedDriveFolder {
+  id: string;
+  label: string;
+  isDefault?: boolean;
+  addedAt: string;
 }
 
 export interface DriveImageItem {
@@ -34,14 +44,14 @@ export class DriveAuthExpiredError extends Error {
 }
 
 export function parseDriveFolderId(rawInput: string): string | null {
-  const trimmed = rawInput.trim();
+  const trimmed = rawInput.trim().replace(/^["'<]+|["'>]+$/g, '');
   if (!trimmed) return null;
 
-  // Match /folders/<id>
+  // Match /folders/<id> (supports /drive/folders/, /drive/u/0/folders/, /drive/mobile/folders/)
   const foldersMatch = trimmed.match(/\/folders\/([a-zA-Z0-9_-]{10,})/);
   if (foldersMatch?.[1]) return foldersMatch[1];
 
-  // Match ?id=<id> or &id=<id>
+  // Match ?id=<id> or &id=<id> (supports open?id=, folderview?id=, embeddedfolderview?id=)
   const queryMatch = trimmed.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
   if (queryMatch?.[1]) return queryMatch[1];
 
@@ -51,11 +61,218 @@ export function parseDriveFolderId(rawInput: string): string | null {
   return null;
 }
 
+export function normalizeDriveFolderId(rawInput?: string | null): string {
+  const parsed = rawInput ? parseDriveFolderId(rawInput) : null;
+  if (!parsed || parsed === LEGACY_GOOGLE_DRIVE_FOLDER_ID) {
+    return DEFAULT_GOOGLE_DRIVE_FOLDER_ID;
+  }
+  return parsed;
+}
+
+export function buildDriveFolderUrl(folderId: string): string {
+  return `https://drive.google.com/drive/folders/${normalizeDriveFolderId(folderId)}`;
+}
+
+function createDefaultSavedFolder(): SavedDriveFolder {
+  return {
+    id: DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
+    label: 'Pustaka Utama (Semua Brand)',
+    isDefault: true,
+    addedAt: '2026-01-01T00:00:00.000Z',
+  };
+}
+
+export function loadSavedDriveFolders(): SavedDriveFolder[] {
+  const fallback = [createDefaultSavedFolder()];
+  try {
+    const raw = localStorage.getItem(DRIVE_SAVED_FOLDERS_KEY);
+    if (!raw) {
+      const currentActive = loadSavedDriveFolderId();
+      if (currentActive !== DEFAULT_GOOGLE_DRIVE_FOLDER_ID) {
+        return [
+          ...fallback,
+          {
+            id: currentActive,
+            label: 'Folder Pustaka Tersimpan',
+            addedAt: new Date().toISOString(),
+          },
+        ];
+      }
+      return fallback;
+    }
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) return fallback;
+
+    const seen = new Set<string>();
+    const cleaned: SavedDriveFolder[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const rawId = typeof item.id === 'string' ? parseDriveFolderId(item.id) : null;
+      if (!rawId) continue;
+      const normalizedId =
+        rawId === LEGACY_GOOGLE_DRIVE_FOLDER_ID ? DEFAULT_GOOGLE_DRIVE_FOLDER_ID : rawId;
+      if (seen.has(normalizedId)) continue;
+      seen.add(normalizedId);
+      cleaned.push({
+        id: normalizedId,
+        label:
+          typeof item.label === 'string' && item.label.trim()
+            ? item.label.trim().slice(0, 64)
+            : normalizedId === DEFAULT_GOOGLE_DRIVE_FOLDER_ID
+              ? 'Pustaka Utama (Semua Brand)'
+              : 'Folder Drive',
+        isDefault: Boolean(item.isDefault) || normalizedId === DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
+        addedAt: typeof item.addedAt === 'string' ? item.addedAt : new Date().toISOString(),
+      });
+    }
+    return cleaned.length > 0 ? cleaned : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveSavedDriveFolders(folders: SavedDriveFolder[]): void {
+  try {
+    const safeList = folders.length > 0 ? folders : [createDefaultSavedFolder()];
+    localStorage.setItem(DRIVE_SAVED_FOLDERS_KEY, JSON.stringify(safeList));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function upsertSavedDriveFolder(
+  rawLinkOrId: string,
+  label?: string
+): { folder: SavedDriveFolder; list: SavedDriveFolder[] } | null {
+  const parsedId = parseDriveFolderId(rawLinkOrId);
+  if (!parsedId) return null;
+  const cleanId =
+    parsedId === LEGACY_GOOGLE_DRIVE_FOLDER_ID ? DEFAULT_GOOGLE_DRIVE_FOLDER_ID : parsedId;
+
+  const list = loadSavedDriveFolders();
+  const existingIdx = list.findIndex((f) => f.id === cleanId);
+  const cleanLabel = (label || '').trim().slice(0, 64);
+
+  if (existingIdx >= 0) {
+    const updated: SavedDriveFolder = {
+      ...list[existingIdx],
+      label: cleanLabel || list[existingIdx].label,
+    };
+    const nextList = list.map((f, i) => (i === existingIdx ? updated : f));
+    saveSavedDriveFolders(nextList);
+    return { folder: updated, list: nextList };
+  }
+
+  const nextFolder: SavedDriveFolder = {
+    id: cleanId,
+    label: cleanLabel || `Folder Pustaka #${list.length + 1}`,
+    isDefault: cleanId === DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
+    addedAt: new Date().toISOString(),
+  };
+  const nextList = [...list, nextFolder];
+  saveSavedDriveFolders(nextList);
+  return { folder: nextFolder, list: nextList };
+}
+
+export function updateSavedDriveFolder(
+  oldId: string,
+  rawLinkOrId: string,
+  label: string
+): { folder: SavedDriveFolder; list: SavedDriveFolder[] } | null {
+  const parsedId = parseDriveFolderId(rawLinkOrId);
+  if (!parsedId) return null;
+  const cleanId =
+    parsedId === LEGACY_GOOGLE_DRIVE_FOLDER_ID ? DEFAULT_GOOGLE_DRIVE_FOLDER_ID : parsedId;
+
+  const list = loadSavedDriveFolders();
+  const cleanLabel = label.trim().slice(0, 64) || 'Folder Pustaka';
+  const targetIdx = list.findIndex((f) => f.id === oldId);
+
+  let nextList: SavedDriveFolder[];
+  let updated: SavedDriveFolder;
+
+  if (targetIdx >= 0) {
+    updated = {
+      ...list[targetIdx],
+      id: cleanId,
+      label: cleanLabel,
+      isDefault: list[targetIdx].isDefault || cleanId === DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
+    };
+    const seen = new Set<string>();
+    nextList = [];
+    for (let i = 0; i < list.length; i++) {
+      const candidate = i === targetIdx ? updated : list[i];
+      if (seen.has(candidate.id)) continue;
+      seen.add(candidate.id);
+      nextList.push(candidate);
+    }
+  } else {
+    updated = {
+      id: cleanId,
+      label: cleanLabel,
+      isDefault: cleanId === DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
+      addedAt: new Date().toISOString(),
+    };
+    nextList = [...list.filter((f) => f.id !== cleanId), updated];
+  }
+
+  saveSavedDriveFolders(nextList);
+  if (loadSavedDriveFolderId() === oldId) {
+    try {
+      localStorage.setItem(DRIVE_FOLDER_STORAGE_KEY, cleanId);
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return { folder: updated, list: nextList };
+}
+
+export function removeSavedDriveFolder(folderId: string): SavedDriveFolder[] {
+  const list = loadSavedDriveFolders();
+  if (list.length <= 1) return list;
+  const nextList = list.filter((f) => f.id !== folderId);
+  const safeList = nextList.length > 0 ? nextList : [createDefaultSavedFolder()];
+  saveSavedDriveFolders(safeList);
+  if (loadSavedDriveFolderId() === folderId) {
+    try {
+      localStorage.setItem(DRIVE_FOLDER_STORAGE_KEY, safeList[0].id);
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return safeList;
+}
+
+export function renameSavedDriveFolderIfGeneric(
+  folderId: string,
+  detectedName: string
+): SavedDriveFolder[] {
+  const cleanName = detectedName.trim().slice(0, 64);
+  if (!cleanName) return loadSavedDriveFolders();
+  const list = loadSavedDriveFolders();
+  const idx = list.findIndex((f) => f.id === folderId);
+  if (idx < 0) return list;
+  const current = list[idx];
+  const isGeneric =
+    /^Folder (Pustaka|Drive)/i.test(current.label) || current.label === 'Folder Aset Drive';
+  if (!isGeneric) return list;
+  const nextList = list.map((f, i) => (i === idx ? { ...f, label: cleanName } : f));
+  saveSavedDriveFolders(nextList);
+  return nextList;
+}
+
 export function loadSavedDriveFolderId(): string {
   try {
     const saved = localStorage.getItem(DRIVE_FOLDER_STORAGE_KEY);
-    if (saved && /^[a-zA-Z0-9_-]{10,}$/.test(saved)) {
-      return saved;
+    if (saved) {
+      const parsed = parseDriveFolderId(saved);
+      if (parsed) {
+        if (parsed === LEGACY_GOOGLE_DRIVE_FOLDER_ID) {
+          localStorage.setItem(DRIVE_FOLDER_STORAGE_KEY, DEFAULT_GOOGLE_DRIVE_FOLDER_ID);
+          return DEFAULT_GOOGLE_DRIVE_FOLDER_ID;
+        }
+        return parsed;
+      }
     }
   } catch {
     // ignore storage errors
@@ -63,12 +280,153 @@ export function loadSavedDriveFolderId(): string {
   return DEFAULT_GOOGLE_DRIVE_FOLDER_ID;
 }
 
-export function saveDriveFolderId(folderId: string): void {
+export function saveDriveFolderId(rawFolderIdOrUrl: string): string {
+  const normalized = normalizeDriveFolderId(rawFolderIdOrUrl);
   try {
-    localStorage.setItem(DRIVE_FOLDER_STORAGE_KEY, folderId);
+    localStorage.setItem(DRIVE_FOLDER_STORAGE_KEY, normalized);
   } catch {
     // ignore storage errors
   }
+  // Ensure the active folder is also present in the saved folder list
+  const list = loadSavedDriveFolders();
+  if (!list.some((f) => f.id === normalized)) {
+    saveSavedDriveFolders([
+      ...list,
+      {
+        id: normalized,
+        label:
+          normalized === DEFAULT_GOOGLE_DRIVE_FOLDER_ID
+            ? 'Pustaka Utama (Semua Brand)'
+            : `Folder Pustaka #${list.length + 1}`,
+        isDefault: normalized === DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
+        addedAt: new Date().toISOString(),
+      },
+    ]);
+  }
+  return normalized;
+}
+
+function normalizeBrandMatchKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+    .trim();
+}
+
+export function findMatchingBrandSubfolder(
+  subfolders: DriveFolderItem[],
+  brandName: string
+): DriveFolderItem | null {
+  const brandKey = normalizeBrandMatchKey(brandName);
+  if (!brandKey || subfolders.length === 0) return null;
+
+  // 1. Exact normalized match (e.g. "obeeAcademy" <-> "Obee Academy" / "obee_academy")
+  const exact = subfolders.find((sf) => normalizeBrandMatchKey(sf.name) === brandKey);
+  if (exact) return exact;
+
+  // 2. Contains / prefix match (e.g. "obeeAcademy" <-> "01 - obeeAcademy Assets")
+  if (brandKey.length >= 3) {
+    const partial = subfolders.find((sf) => {
+      const folderKey = normalizeBrandMatchKey(sf.name);
+      return (
+        folderKey.length >= 3 && (folderKey.includes(brandKey) || brandKey.includes(folderKey))
+      );
+    });
+    if (partial) return partial;
+  }
+
+  return null;
+}
+
+function loadBrandSubfolderMap(): Record<string, DriveFolderItem> {
+  try {
+    const raw = localStorage.getItem(DRIVE_BRAND_SUBFOLDERS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, DriveFolderItem>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function rememberBrandSubfolder(
+  rootFolderId: string,
+  brandName: string,
+  folder: DriveFolderItem
+): void {
+  const brandKey = normalizeBrandMatchKey(brandName);
+  if (!brandKey || !folder.id) return;
+  try {
+    const map = loadBrandSubfolderMap();
+    map[`${normalizeDriveFolderId(rootFolderId)}::${brandKey}`] = {
+      id: folder.id,
+      name: folder.name,
+    };
+    localStorage.setItem(DRIVE_BRAND_SUBFOLDERS_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getRememberedBrandSubfolder(
+  rootFolderId: string,
+  brandName: string
+): DriveFolderItem | null {
+  const brandKey = normalizeBrandMatchKey(brandName);
+  if (!brandKey) return null;
+  const map = loadBrandSubfolderMap();
+  const hit = map[`${normalizeDriveFolderId(rootFolderId)}::${brandKey}`];
+  return hit && hit.id ? hit : null;
+}
+
+export interface ResolvedBrandDriveTarget {
+  folderId: string;
+  folderUrl: string;
+  folderName: string;
+  rootFolderId: string;
+  isBrandSubfolder: boolean;
+}
+
+export function resolvePreferredBrandDriveTarget(brandName: string): ResolvedBrandDriveTarget {
+  const rootFolderId = loadSavedDriveFolderId();
+  const savedFolders = loadSavedDriveFolders();
+  const activeSaved = savedFolders.find((f) => f.id === rootFolderId);
+
+  // 1. If a specific custom saved folder label directly matches this brand, prefer it
+  const brandKey = normalizeBrandMatchKey(brandName);
+  const directSavedMatch = savedFolders.find(
+    (f) => !f.isDefault && brandKey.length >= 3 && normalizeBrandMatchKey(f.label).includes(brandKey)
+  );
+  if (directSavedMatch) {
+    return {
+      folderId: directSavedMatch.id,
+      folderUrl: buildDriveFolderUrl(directSavedMatch.id),
+      folderName: directSavedMatch.label,
+      rootFolderId,
+      isBrandSubfolder: true,
+    };
+  }
+
+  // 2. If we already discovered this brand's subfolder inside the active root folder, link straight to it
+  const remembered = getRememberedBrandSubfolder(rootFolderId, brandName);
+  if (remembered) {
+    return {
+      folderId: remembered.id,
+      folderUrl: buildDriveFolderUrl(remembered.id),
+      folderName: remembered.name,
+      rootFolderId,
+      isBrandSubfolder: true,
+    };
+  }
+
+  // 3. Fallback to the active root folder
+  return {
+    folderId: rootFolderId,
+    folderUrl: buildDriveFolderUrl(rootFolderId),
+    folderName: activeSaved?.label || 'Pustaka Utama',
+    rootFolderId,
+    isBrandSubfolder: false,
+  };
 }
 
 async function driveFetchJson<T>(url: string, accessToken: string): Promise<T> {

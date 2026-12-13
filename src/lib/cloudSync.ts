@@ -34,6 +34,7 @@ import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import {
   DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
   loadSavedDriveFolderId,
+  normalizeDriveFolderId,
   saveDriveFolderId,
 } from './googleDriveAssets';
 import type { MediaVaultAsset, MediaVaultCategory } from './mediaVault';
@@ -910,10 +911,11 @@ export async function ensureCloudWorkspaceInitialized(
     if (shouldMergeWebhooks || shouldUpdateActiveBrand) {
       await saveCloudWorkspaceMeta(uid, {
         activeBrandId: shouldUpdateActiveBrand ? localActiveBrandId : cloudActiveBrandId || localActiveBrandId,
-        driveFolderId:
+        driveFolderId: normalizeDriveFolderId(
           typeof data?.driveFolderId === 'string' && data.driveFolderId.trim()
             ? data.driveFolderId
-            : loadSavedDriveFolderId() || DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
+            : loadSavedDriveFolderId() || DEFAULT_GOOGLE_DRIVE_FOLDER_ID
+        ),
         webhookProfiles: shouldMergeWebhooks ? localData.webhookProfiles : cloudWebhooks,
         webhookLogs: Array.isArray(data?.webhookLogs)
           ? (data.webhookLogs as WebhookDispatchLog[])
@@ -1139,7 +1141,9 @@ export async function saveCloudWorkspaceMeta(
       ownerId: uid,
       activeBrandId: sanitizeFirestoreId(meta.activeBrandId, 'brand'),
       driveFolderId: clampString(
-        meta.driveFolderId || loadSavedDriveFolderId() || DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
+        normalizeDriveFolderId(
+          meta.driveFolderId || loadSavedDriveFolderId() || DEFAULT_GOOGLE_DRIVE_FOLDER_ID
+        ),
         128
       ),
       createdAt: ts ?? serverTimestamp(),
@@ -1184,7 +1188,7 @@ export async function saveCloudWorkspaceMeta(
 }
 
 export async function saveCloudDriveFolderId(uid: string, folderId: string): Promise<void> {
-  const safeFolder = clampString(folderId.trim(), 128);
+  const safeFolder = clampString(normalizeDriveFolderId(folderId), 128);
   if (!safeFolder) return;
   const rootPath = `workspaces/${uid}`;
   const rootRef = doc(db, 'workspaces', uid);
@@ -1502,9 +1506,11 @@ async function recoverAuthAndWorkspaceRoot(uid: string): Promise<RecoveryDiagnos
             'brand'
           ),
           driveFolderId: clampString(
-            typeof rootData?.driveFolderId === 'string' && rootData.driveFolderId
-              ? rootData.driveFolderId
-              : loadSavedDriveFolderId() || DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
+            normalizeDriveFolderId(
+              typeof rootData?.driveFolderId === 'string' && rootData.driveFolderId
+                ? rootData.driveFolderId
+                : loadSavedDriveFolderId() || DEFAULT_GOOGLE_DRIVE_FOLDER_ID
+            ),
             128
           ),
           createdAt: serverTimestamp(),
@@ -2243,8 +2249,12 @@ export function subscribeCloudWorkspace(
         if (data?.createdAt instanceof Timestamp) {
           knownCreatedAt.set(rootPath, data.createdAt);
         }
-        if (typeof data?.driveFolderId === 'string' && data.driveFolderId.trim()) {
-          saveDriveFolderId(data.driveFolderId.trim());
+        const normalizedDriveId =
+          typeof data?.driveFolderId === 'string' && data.driveFolderId.trim()
+            ? normalizeDriveFolderId(data.driveFolderId)
+            : undefined;
+        if (normalizedDriveId) {
+          saveDriveFolderId(normalizedDriveId);
         }
         const isSuperAdminWs = data?.isSuperAdminWorkspace === true;
         if (isSuperAdminWs) {
@@ -2254,7 +2264,7 @@ export function subscribeCloudWorkspace(
           activeBrandId: String(data?.activeBrandId || ''),
           workspaceName:
             typeof data?.workspaceName === 'string' ? data.workspaceName : undefined,
-          driveFolderId: typeof data?.driveFolderId === 'string' ? data.driveFolderId : undefined,
+          driveFolderId: normalizedDriveId,
           webhookProfiles: data?.webhookProfiles as WebhookProfilesStore | undefined,
           webhookLogs: Array.isArray(data?.webhookLogs)
             ? (data.webhookLogs as WebhookDispatchLog[])
