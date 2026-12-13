@@ -43,6 +43,15 @@ export class DriveAuthExpiredError extends Error {
   }
 }
 
+export class DriveApiDisabledError extends Error {
+  enableUrl: string | null;
+  constructor(message: string, enableUrl: string | null = null) {
+    super(message);
+    this.name = 'DriveApiDisabledError';
+    this.enableUrl = enableUrl;
+  }
+}
+
 export function parseDriveFolderId(rawInput: string): string | null {
   const trimmed = rawInput.trim().replace(/^["'<]+|["'>]+$/g, '');
   if (!trimmed) return null;
@@ -455,14 +464,45 @@ async function driveFetchJson<T>(url: string, accessToken: string): Promise<T> {
 
   if (!res.ok) {
     let detail = `Google Drive merespons status ${res.status}.`;
+    let reason = '';
     try {
-      const payload = (await res.json()) as { error?: { message?: string } };
+      const payload = (await res.json()) as {
+        error?: { message?: string; errors?: Array<{ reason?: string }> };
+      };
       if (payload?.error?.message) {
         detail = payload.error.message;
+      }
+      if (payload?.error?.errors?.[0]?.reason) {
+        reason = payload.error.errors[0].reason;
       }
     } catch {
       // ignore json parse failure
     }
+
+    const lowerDetail = detail.toLowerCase();
+    if (
+      reason === 'accessNotConfigured' ||
+      lowerDetail.includes('has not been used in project') ||
+      lowerDetail.includes('api has not been used') ||
+      lowerDetail.includes('drive.googleapis.com') && lowerDetail.includes('disabled')
+    ) {
+      const urlMatch = detail.match(/https:\/\/console\.[^\s)]+/i);
+      throw new DriveApiDisabledError(
+        'Layanan Google Drive API belum aktif (atau baru saja diaktifkan dan masih menunggu propagasi 1–2 menit). Klik tombol Aktifkan di bawah bila belum menyala, lalu klik Segarkan.',
+        urlMatch?.[0] ?? null
+      );
+    }
+
+    if (
+      reason === 'insufficientPermissions' ||
+      lowerDetail.includes('insufficient authentication scopes') ||
+      lowerDetail.includes('access_token_scope_insufficient')
+    ) {
+      throw new DriveAuthExpiredError(
+        'Izin akses Google Drive belum diberikan pada sesi login ini. Silakan masuk ulang dengan Google dan setujui akses baca Google Drive.'
+      );
+    }
+
     if (res.status === 403 || res.status === 404) {
       throw new Error(
         `Folder tidak ditemukan atau akun Google Anda belum memiliki izin akses ke folder ini. (${detail})`

@@ -32,6 +32,7 @@ import {
   buildDriveFolderUrl,
   DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
   DEFAULT_GOOGLE_DRIVE_FOLDER_URL,
+  DriveApiDisabledError,
   DriveAuthExpiredError,
   fetchDriveImageAsMediaAsset,
   fetchDriveThumbnailBlobUrl,
@@ -214,6 +215,7 @@ export function MediaVaultModal({
   );
 
   const [error, setError] = useState<string | null>(null);
+  const [driveApiEnableUrl, setDriveApiEnableUrl] = useState<string | null>(null);
   const [unauthorizedDomain, setUnauthorizedDomain] = useState<GoogleAuthErrorDetail | null>(null);
   const [copiedDomain, setCopiedDomain] = useState(false);
 
@@ -363,6 +365,7 @@ export function MediaVaultModal({
       }
       setIsLoadingDrive(true);
       setError(null);
+      setDriveApiEnableUrl(null);
       try {
         const contents = await listDriveFolderContents(token, folderIdToLoad);
 
@@ -421,8 +424,13 @@ export function MediaVaultModal({
           clearGoogleDriveToken();
           setDriveToken(null);
           setNeedsAuth(true);
+          setDriveApiEnableUrl(null);
+          setError(err.message);
+        } else if (err instanceof DriveApiDisabledError) {
+          setDriveApiEnableUrl(err.enableUrl);
           setError(err.message);
         } else {
+          setDriveApiEnableUrl(null);
           setError(
             err instanceof Error ? err.message : 'Gagal membaca isi folder Google Drive.'
           );
@@ -446,6 +454,7 @@ export function MediaVaultModal({
   async function handleGoogleSignIn() {
     setIsSigningIn(true);
     setError(null);
+    setDriveApiEnableUrl(null);
     setUnauthorizedDomain(null);
     try {
       const { user, accessToken } = await signInGoogleDrive();
@@ -1006,8 +1015,34 @@ export function MediaVaultModal({
         )}
 
         {error && !unauthorizedDomain && (
-          <div className="px-5 py-2.5 bg-[#FEF2F0] border-b border-[#DF5B42]/30 text-xs font-medium text-[#DF5B42] shrink-0">
-            {error}
+          <div className="px-5 py-3 bg-[#FEF2F0] border-b border-[#DF5B42]/30 text-xs font-medium text-[#9A3412] space-y-2 shrink-0">
+            <div className="leading-relaxed text-[#DF5B42]">{error}</div>
+            {driveApiEnableUrl && (
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <a
+                  href={driveApiEnableUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 h-8 px-3 bg-[#162A47] hover:bg-[#1E385D] text-white font-semibold rounded-lg transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Aktifkan Google Drive API</span>
+                </a>
+                <button
+                  type="button"
+                  disabled={isLoadingDrive}
+                  onClick={() =>
+                    void loadDriveFolder(activeDriveFolderId, undefined, {
+                      allowAutoEnterBrand: true,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 h-8 px-3 bg-white hover:bg-[#FAF6F0] text-[#162A47] font-semibold border border-[#DDD4C7] rounded-lg transition-colors disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingDrive ? 'animate-spin' : ''}`} />
+                  <span>Coba Segarkan</span>
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -1025,7 +1060,7 @@ export function MediaVaultModal({
                       Hubungkan Folder Aset Google Drive
                     </h3>
                     <p className="text-xs text-[#475569] leading-relaxed">
-                      Masuk dengan akun Google Anda (atau akun Google asisten yang sudah diberi izin akses ke folder aset) untuk menelusuri foto mengajar, produksi, &amp; BTS langsung dari Google Drive.
+                      Masuk dengan akun Google Anda (atau akun Google tim yang sudah diberi izin akses ke folder aset) untuk menelusuri foto aset brand langsung dari Google Drive.
                     </p>
                   </div>
 
@@ -1650,7 +1685,34 @@ export function MediaVaultModal({
                       )}
 
                       {/* Photo Grid */}
-                      {filteredDriveImages.length === 0 ? (
+                      {error && !folderContents ? (
+                        <div className="py-14 text-center space-y-3 max-w-md mx-auto">
+                          <Cloud className="w-8 h-8 text-[#DF5B42] mx-auto" />
+                          <h3 className="text-sm font-bold text-[#162A47]">
+                            Belum Dapat Memuat Isi Folder Google Drive
+                          </h3>
+                          <p className="text-xs text-[#64748B] leading-relaxed">
+                            Periksa pemberitahuan di bagian atas, lalu klik tombol di bawah untuk mencoba memuat ulang folder pustaka.
+                          </p>
+                          <div className="pt-1 flex justify-center gap-2">
+                            <button
+                              type="button"
+                              disabled={isLoadingDrive}
+                              onClick={() =>
+                                void loadDriveFolder(activeDriveFolderId, undefined, {
+                                  allowAutoEnterBrand: true,
+                                })
+                              }
+                              className="inline-flex items-center gap-1.5 h-9 px-4 bg-[#162A47] hover:bg-[#1E385D] text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-50"
+                            >
+                              <RefreshCw
+                                className={`w-3.5 h-3.5 ${isLoadingDrive ? 'animate-spin' : ''}`}
+                              />
+                              <span>Muat Ulang Folder</span>
+                            </button>
+                          </div>
+                        </div>
+                      ) : filteredDriveImages.length === 0 ? (
                         <div className="py-14 text-center space-y-2 max-w-md mx-auto">
                           <Camera className="w-8 h-8 text-[#94A3B8] mx-auto" />
                           <h3 className="text-sm font-bold text-[#162A47]">
@@ -1661,7 +1723,7 @@ export function MediaVaultModal({
                           <p className="text-xs text-[#64748B] leading-relaxed">
                             {folderContents?.subfolders.length
                               ? 'Buka salah satu subfolder di atas, atau unggah foto JPG/PNG ke folder Google Drive Anda lalu klik Segarkan.'
-                              : 'Unggah foto kegiatan mengajar, produksi, atau BTS ke folder Google Drive Anda lalu klik tombol Segarkan di atas.'}
+                              : 'Unggah foto aset brand ke folder Google Drive Anda lalu klik tombol Segarkan di atas.'}
                           </p>
                         </div>
                       ) : (
