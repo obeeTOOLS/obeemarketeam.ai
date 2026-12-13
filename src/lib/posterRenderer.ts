@@ -2497,6 +2497,7 @@ export function renderCarouselSlideOnCanvas(
   const isBeforeAfterLayout = photoMode === 'before-after';
   const isSocialCardLayout = photoMode === 'social-card';
   const isBigStatLayout = photoMode === 'big-stat';
+  const isPhotoOnlyLayout = photoMode === 'photo-only';
 
   const isFullBgPhoto = photoMode === 'full-bg';
   const isBrightVignettePhoto = photoMode === 'bright-vignette';
@@ -2622,6 +2623,85 @@ export function renderCarouselSlideOnCanvas(
     return { headline: 1, body: 1, kicker: 1, minHeadlineMul: 1, extraCompactLine: 0 };
   };
   const scaleMul = getFontScaleMultipliers(slide.fontScale);
+
+  // =========================================================================
+  // PURE PHOTO LAYOUT: FOTO PENUH TANPA TEKS (photo-only)
+  // Full-bleed edge-to-edge photo with zero headline/body/kicker/scrim/GESER.
+  // Optional subtle corner watermark & photo credit when photoOnlyWatermark=true.
+  // =========================================================================
+  if (isPhotoOnlyLayout) {
+    if (slidePhotoImg) {
+      drawCoverImageInBox(ctx, slidePhotoImg, 0, 0, width, height, 0, photoFocusY);
+    } else {
+      drawSoftFabricTexture(
+        ctx,
+        0,
+        0,
+        width,
+        height,
+        slideOverrideBgHex || basePalette.bgTop,
+        basePalette.accent
+      );
+      ctx.save();
+      const emptyInk = getContrastTextColor(slideOverrideBgHex || basePalette.bgTop);
+      ctx.fillStyle = withAlpha(emptyInk, 0.72);
+      ctx.font = `700 32px ${bodyFont}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Foto Penuh (Tanpa Teks)', width / 2, height / 2 - 20);
+      ctx.fillStyle = withAlpha(emptyInk, 0.52);
+      ctx.font = `500 22px ${bodyFont}`;
+      ctx.fillText('Pilih atau unggah foto untuk slide ini', width / 2, height / 2 + 24);
+      ctx.restore();
+    }
+
+    if (slide.photoOnlyWatermark) {
+      // Ultra-soft bottom edge shadow only in bottom 15% so watermark stays crisp without darkening photo
+      const wmGrad = ctx.createLinearGradient(0, height * 0.85, 0, height);
+      wmGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      wmGrad.addColorStop(1, 'rgba(0, 0, 0, 0.34)');
+      ctx.fillStyle = wmGrad;
+      ctx.fillRect(0, height * 0.85, width, height * 0.15);
+
+      const wmPadX = Math.round(width * 0.055);
+      const wmY = height - Math.round(height * 0.045);
+
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 2;
+
+      let labelStartX = wmPadX;
+      if (logoImg) {
+        const logoH = 34;
+        const { drawW } = drawContainedLogo(
+          ctx,
+          logoImg,
+          wmPadX,
+          wmY - logoH / 2,
+          68,
+          logoH
+        );
+        labelStartX = wmPadX + drawW + 12;
+      }
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.font = `600 20px ${bodyFont}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(watermarkText, labelStartX, wmY);
+
+      const creditText = slide.photoCredit?.trim() || '';
+      if (creditText) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+        ctx.font = `500 18px ${bodyFont}`;
+        ctx.textAlign = 'right';
+        ctx.fillText(creditText.slice(0, 48), width - wmPadX, wmY);
+      }
+      ctx.restore();
+    }
+    return;
+  }
 
   // =========================================================================
   // NEW EDITORIAL TEMPLATE 1: KUTIPAN NARASUMBER (quote-speaker — Ref 1)

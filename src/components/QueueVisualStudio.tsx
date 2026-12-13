@@ -174,6 +174,7 @@ function computeCarouselSlideRenderHash(params: {
     speaker: slide.speakerName || '',
     credit: slide.photoCredit || '',
     pLayout: slide.photoLayout || '',
+    poWm: slide.photoOnlyWatermark ? 1 : 0,
     tornPos: slide.tornPosition || '',
     beforeLbl: slide.beforeLabel || '',
     afterLbl: slide.afterLabel || '',
@@ -1464,6 +1465,7 @@ export function QueueVisualStudio({
         speakerName: prev[idx]?.speakerName,
         photoCredit: prev[idx]?.photoCredit,
         photoLayout: prev[idx]?.photoLayout,
+        photoOnlyWatermark: prev[idx]?.photoOnlyWatermark,
         tornPosition: prev[idx]?.tornPosition,
         beforeLabel: prev[idx]?.beforeLabel,
         afterLabel: prev[idx]?.afterLabel,
@@ -1498,6 +1500,7 @@ export function QueueVisualStudio({
         | 'speakerName'
         | 'photoCredit'
         | 'photoLayout'
+        | 'photoOnlyWatermark'
         | 'tornPosition'
         | 'beforeLabel'
         | 'afterLabel'
@@ -1804,6 +1807,7 @@ export function QueueVisualStudio({
             speakerName: prev[idx]?.speakerName,
             photoCredit: prev[idx]?.photoCredit,
             photoLayout: prev[idx]?.photoLayout,
+            photoOnlyWatermark: prev[idx]?.photoOnlyWatermark,
             photoFocusY: prev[idx]?.photoFocusY,
             textPosition: prev[idx]?.textPosition,
             textAlign: prev[idx]?.textAlign,
@@ -3515,6 +3519,7 @@ export function QueueVisualStudio({
                         speakerName: prev[i]?.speakerName,
                         photoCredit: prev[i]?.photoCredit,
                         photoLayout: prev[i]?.photoLayout,
+                        photoOnlyWatermark: prev[i]?.photoOnlyWatermark,
                         photoFocusY: prev[i]?.photoFocusY,
                         textPosition: prev[i]?.textPosition,
                         textAlign: prev[i]?.textAlign,
@@ -3798,6 +3803,7 @@ export function QueueVisualStudio({
                               { id: 'gallery-frame', label: 'Bingkai Galeri' },
                               { id: 'split-side', label: 'Split Samping' },
                               { id: 'full-bg', label: 'Latar Penuh' },
+                              { id: 'photo-only', label: 'Foto Penuh (Tanpa Teks)' },
                               { id: 'quote-speaker', label: 'Kutipan Narasumber' },
                               { id: 'torn-paper', label: 'Sobekan Kertas (2 Foto)' },
                               { id: 'before-after', label: 'Before / After (2 Foto)' },
@@ -4402,8 +4408,61 @@ export function QueueVisualStudio({
                         </div>
                       )}
 
-                      {/* Unified Per-Slide Background & Text Color Controls (Active on ALL 15 Layouts) */}
-                      {(() => {
+                      {/* Contextual Controls for Foto Penuh (Tanpa Teks) (photo-only) */}
+                      {selectedSlide.photoLayout === 'photo-only' && (
+                        <div className="pt-2 border-t border-[#E6DFD5] space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-[#162A47]">
+                              Mode Foto Penuh (Tanpa Teks)
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateCarouselSlide(safeIdx, { photoOnlyWatermark: false })
+                                }
+                                className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors ${
+                                  !selectedSlide.photoOnlyWatermark
+                                    ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
+                                    : 'bg-white text-[#475569] border-[#DDD4C7] hover:text-[#162A47]'
+                                }`}
+                              >
+                                Polos 100%
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateCarouselSlide(safeIdx, { photoOnlyWatermark: true })
+                                }
+                                className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors ${
+                                  selectedSlide.photoOnlyWatermark
+                                    ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
+                                    : 'bg-white text-[#475569] border-[#DDD4C7] hover:text-[#162A47]'
+                                }`}
+                              >
+                                Watermark Pojok
+                              </button>
+                            </div>
+                          </div>
+                          {selectedSlide.photoOnlyWatermark && (
+                            <input
+                              type="text"
+                              value={selectedSlide.photoCredit ?? ''}
+                              onChange={(e) =>
+                                handleUpdateCarouselSlide(safeIdx, { photoCredit: e.target.value })
+                              }
+                              placeholder="Kredit foto opsional (misal: Foto: @buktiindonesia · Danau Kelimutu)"
+                              className="w-full h-8 px-2.5 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-md focus:border-[#1A7A62] focus:outline-none"
+                            />
+                          )}
+                          <p className="text-[11px] text-[#64748B] leading-relaxed">
+                            Foto ditampilkan penuh tanpa headline, sub-headline, overlay gelap, maupun tombol GESER. Naskah slide tetap tersimpan aman jika Anda ingin kembali ke gaya lain.
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Unified Per-Slide Background & Text Color Controls (Hidden in photo-only mode) */}
+                      {selectedSlide.photoLayout !== 'photo-only' && (() => {
                         const activePhotoLayout = selectedSlide.photoLayout ?? 'split-top';
                         const isOverlayLayout =
                           activePhotoLayout === 'full-bg' ||
@@ -4699,6 +4758,7 @@ export function QueueVisualStudio({
                   </div>
 
                   {/* Per-Slide Text Position, Alignment & Proportional Font Scale Controls */}
+                  {selectedSlide.photoLayout !== 'photo-only' && (
                   <div className="p-3 bg-[#FAF6F0]/70 border border-[#E6DFD5] rounded-lg space-y-2.5 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2.5">
                       <div className="flex flex-wrap items-center gap-3">
@@ -4832,6 +4892,7 @@ export function QueueVisualStudio({
                       </button>
                     </div>
                   </div>
+                  )}
 
                   <div>
                     <label

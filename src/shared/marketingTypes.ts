@@ -1181,7 +1181,8 @@ export type CarouselPhotoLayout =
   | 'editorial-fade'
   | 'before-after'
   | 'social-card'
-  | 'big-stat';
+  | 'big-stat'
+  | 'photo-only';
 export type TornPaperPosition = 'top' | 'center' | 'bottom';
 export type BeforeAfterSplitDirection = 'horizontal' | 'vertical';
 export type SinglePosterPhotoStyle =
@@ -1224,6 +1225,7 @@ export interface CarouselSlideDraft {
   speakerName?: string;
   photoCredit?: string;
   photoLayout?: CarouselPhotoLayout;
+  photoOnlyWatermark?: boolean;
   tornPosition?: TornPaperPosition;
   beforeLabel?: string;
   afterLabel?: string;
