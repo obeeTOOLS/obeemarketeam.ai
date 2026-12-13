@@ -320,11 +320,11 @@ export function findMatchingBrandSubfolder(
   const brandKey = normalizeBrandMatchKey(brandName);
   if (!brandKey || subfolders.length === 0) return null;
 
-  // 1. Exact normalized match (e.g. "obeeAcademy" <-> "Obee Academy" / "obee_academy")
+  // 1. Exact normalized match (e.g. "Bukti Indonesia" <-> "Bukti_Indonesia" / "buktiindonesia")
   const exact = subfolders.find((sf) => normalizeBrandMatchKey(sf.name) === brandKey);
   if (exact) return exact;
 
-  // 2. Contains / prefix match (e.g. "obeeAcademy" <-> "01 - obeeAcademy Assets")
+  // 2. Contains / prefix match (e.g. "Bukti Indonesia" <-> "04 - Bukti Indonesia Assets")
   if (brandKey.length >= 3) {
     const partial = subfolders.find((sf) => {
       const folderKey = normalizeBrandMatchKey(sf.name);
@@ -333,6 +333,19 @@ export function findMatchingBrandSubfolder(
       );
     });
     if (partial) return partial;
+  }
+
+  // 3. Multi-word token match (e.g. "Bukti Indonesia" <-> "BI - Bukti" or "Bukti ID")
+  const tokens = brandName
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 4);
+  if (tokens.length > 0) {
+    const tokenMatch = subfolders.find((sf) => {
+      const folderKey = normalizeBrandMatchKey(sf.name);
+      return tokens.some((tok) => folderKey.includes(tok));
+    });
+    if (tokenMatch) return tokenMatch;
   }
 
   return null;

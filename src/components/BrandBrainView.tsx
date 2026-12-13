@@ -7,9 +7,12 @@ import {
   Code2,
   DatabaseBackup,
   Download,
+  ExternalLink,
   FileText,
   FolderKanban,
+  FolderOpen,
   Globe,
+  Link2,
   Loader2,
   Palette,
   Plus,
@@ -35,6 +38,13 @@ import {
   extractImageFilesFromClipboard,
   type UploadedAuditImage,
 } from '../lib/imageUploadCompress';
+import {
+  DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
+  parseDriveFolderId,
+  rememberBrandSubfolder,
+  resolvePreferredBrandDriveTarget,
+  upsertSavedDriveFolder,
+} from '../lib/googleDriveAssets';
 import {
   parseWorkspaceBackupFile,
   type WorkspaceBackupSnapshot,
@@ -113,6 +123,13 @@ interface BrandBrainViewProps {
     needsVisualUpgrade?: boolean;
   };
   onInstallObeeAcademyStarterKit?: (openQueueAfter?: boolean) => void;
+  buktiIndonesiaStarterReady?: {
+    hasBrand: boolean;
+    missingQueueCount: number;
+    needsBlueprintUpgrade?: boolean;
+  };
+  onInstallBuktiIndonesiaStarterKit?: (openQueueAfter?: boolean) => void;
+  onSyncDriveFolderId?: (folderId: string) => void;
   onSelectBrand: (id: string) => void;
   onSaveBrand: (updated: BrandBrain) => void;
   onCreateBrand: (brand: BrandBrain) => void;
@@ -301,6 +318,9 @@ export function BrandBrainView({
   onInstallFeedKreatifStarterKit,
   obeeAcademyStarterReady,
   onInstallObeeAcademyStarterKit,
+  buktiIndonesiaStarterReady,
+  onInstallBuktiIndonesiaStarterKit,
+  onSyncDriveFolderId,
   onSelectBrand,
   onSaveBrand,
   onCreateBrand,
@@ -314,6 +334,11 @@ export function BrandBrainView({
   const isViewer = workspaceRole === 'viewer';
   const isCoreLocked = !isOwner;
   const [showStarterDrawer, setShowStarterDrawer] = useState(false);
+  const [driveTargetVersion, setDriveTargetVersion] = useState(0);
+  const [showBrandDriveEditor, setShowBrandDriveEditor] = useState(false);
+  const [brandDriveLinkInput, setBrandDriveLinkInput] = useState('');
+  const [brandDriveLabelInput, setBrandDriveLabelInput] = useState('');
+  const [brandDriveError, setBrandDriveError] = useState<string | null>(null);
   const initialPersonal = getPersonalBrandProfile(activeBrand);
   const [brandName, setBrandName] = useState(activeBrand.brandName);
   const [brandMode, setBrandMode] = useState<BrandMode>(resolveBrandMode(activeBrand));
@@ -1527,7 +1552,16 @@ export function BrandBrainView({
               (!feedKreatifStarterReady.hasBrand ||
                 feedKreatifStarterReady.missingCarouselCount > 0)
           );
+          const showBuktiIndonesiaKit = Boolean(
+            isOwner &&
+              onInstallBuktiIndonesiaStarterKit &&
+              buktiIndonesiaStarterReady &&
+              (!buktiIndonesiaStarterReady.hasBrand ||
+                buktiIndonesiaStarterReady.missingQueueCount > 0 ||
+                buktiIndonesiaStarterReady.needsBlueprintUpgrade)
+          );
           const availableKitCount =
+            (showBuktiIndonesiaKit ? 1 : 0) +
             (showGarvinoesKit ? 1 : 0) +
             (showMarketeamKit ? 1 : 0) +
             (showObeeKit ? 1 : 0) +
@@ -1603,6 +1637,56 @@ export function BrandBrainView({
               {/* On-Demand Collapsible Starter Kits Drawer */}
               {showStarterDrawer && availableKitCount > 0 && (
                 <div className="divide-y divide-[#E6DFD5] border-b border-[#E6DFD5]">
+                  {showBuktiIndonesiaKit &&
+                    buktiIndonesiaStarterReady &&
+                    onInstallBuktiIndonesiaStarterKit && (
+                      <div className="px-6 py-4 bg-[#F4EFE6] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="text-xs font-bold text-[#1F4E3D]">
+                            {buktiIndonesiaStarterReady.hasBrand &&
+                            buktiIndonesiaStarterReady.needsBlueprintUpgrade
+                              ? 'Sinkronisasi Blueprint & Visual Earthy · Bukti Indonesia'
+                              : 'Starter Kit Resmi · Bukti Indonesia (@buktiindonesia)'}
+                          </div>
+                          <p className="text-xs text-[#475569] leading-relaxed">
+                            Pasang profil <strong>Brand Brain Bukti Indonesia</strong> (Palet{' '}
+                            <em>Earthy Nusantara</em> <code>#1F4E3D</code> / <code>#C1633B</code>,
+                            segel logo monokrom Krem Pasir, 5 Pilar, 4 Rubrik Signature, guardrail
+                            footer koordinat &amp; kredit foto) beserta{' '}
+                            <strong>4 Konten Awal Aktivasi</strong> ke Content Queue.
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => onInstallBuktiIndonesiaStarterKit(false)}
+                            className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-bold text-[#F4EFE6] bg-[#1F4E3D] hover:bg-[#16362A] rounded-lg whitespace-nowrap transition-colors"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 text-[#D9A441]" />
+                            <span>
+                              {buktiIndonesiaStarterReady.hasBrand &&
+                              buktiIndonesiaStarterReady.needsBlueprintUpgrade
+                                ? 'Sinkronkan Bukti Indonesia'
+                                : buktiIndonesiaStarterReady.hasBrand &&
+                                    buktiIndonesiaStarterReady.missingQueueCount > 0
+                                  ? `Lengkapi ${buktiIndonesiaStarterReady.missingQueueCount} Konten Awal`
+                                  : 'Pasang Bukti Indonesia + 4 Konten'}
+                            </span>
+                          </button>
+                          {(!buktiIndonesiaStarterReady.hasBrand ||
+                            buktiIndonesiaStarterReady.missingQueueCount > 0) && (
+                            <button
+                              type="button"
+                              onClick={() => onInstallBuktiIndonesiaStarterKit(true)}
+                              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#1F4E3D] bg-white hover:bg-[#E8D9C0] border border-[#1F4E3D]/30 rounded-lg whitespace-nowrap transition-colors"
+                            >
+                              <span>Pasang &amp; Buka Content Queue →</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
                   {showGarvinoesKit && garvinoesStarterReady && onInstallGarvinoesStarterKit && (
                     <div className="px-6 py-4 bg-[#FAF4EC] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                       <div className="space-y-1">
@@ -3700,6 +3784,142 @@ export function BrandBrainView({
                     </p>
                   </div>
                 </div>
+
+                {/* Folder Pustaka Google Drive (Per Brand) */}
+                {(() => {
+                  void driveTargetVersion;
+                  const activeBrandLabel = brandName.trim() || activeBrand.brandName;
+                  const driveTarget = resolvePreferredBrandDriveTarget(activeBrandLabel);
+                  const liveParsedId = brandDriveLinkInput.trim()
+                    ? parseDriveFolderId(brandDriveLinkInput)
+                    : null;
+
+                  return (
+                    <div className="p-3 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg space-y-2.5">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="flex items-start gap-2 min-w-0">
+                          <FolderOpen className="w-4 h-4 text-[#1A7A62] shrink-0 mt-0.5" />
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-xs font-semibold text-[#162A47]">
+                                Folder Pustaka Google Drive
+                              </span>
+                              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white border border-[#DDD4C7] text-[#1A7A62]">
+                                {driveTarget.isBrandSubfolder
+                                  ? `Subfolder: ${driveTarget.folderName}`
+                                  : `Root: ${driveTarget.folderName}`}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-[#64748B] mt-0.5 truncate">
+                              ID:{' '}
+                              <span className="font-mono text-[#162A47]">
+                                {driveTarget.folderId}
+                              </span>{' '}
+                              · Dipakai otomatis di Media Vault &amp; AI Photo Prompt Director.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          <a
+                            href={driveTarget.folderUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-md transition-colors"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5 text-[#1A7A62]" />
+                            <span>Buka Folder Pustaka</span>
+                          </a>
+                          {!isViewer && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowBrandDriveEditor((prev) => !prev);
+                                setBrandDriveError(null);
+                                if (!showBrandDriveEditor) {
+                                  setBrandDriveLinkInput(driveTarget.folderUrl);
+                                  setBrandDriveLabelInput(
+                                    driveTarget.isBrandSubfolder
+                                      ? driveTarget.folderName
+                                      : activeBrandLabel
+                                  );
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#1A7A62] bg-white hover:bg-[#ECFDF5] border border-[#1A7A62]/30 rounded-md transition-colors"
+                            >
+                              <Link2 className="w-3.5 h-3.5" />
+                              <span>{showBrandDriveEditor ? 'Tutup' : 'Atur Link Folder'}</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {showBrandDriveEditor && !isViewer && (
+                        <div className="pt-2.5 border-t border-[#E6DFD5] space-y-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                            <input
+                              type="text"
+                              value={brandDriveLabelInput}
+                              onChange={(e) => setBrandDriveLabelInput(e.target.value)}
+                              placeholder={`Label folder (mis: ${activeBrandLabel})`}
+                              className="sm:col-span-4 h-9 px-2.5 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-md focus:border-[#1A7A62] focus:outline-none"
+                            />
+                            <input
+                              type="text"
+                              value={brandDriveLinkInput}
+                              onChange={(e) => {
+                                setBrandDriveLinkInput(e.target.value);
+                                setBrandDriveError(null);
+                              }}
+                              placeholder="Tempel link folder Google Drive atau ID folder..."
+                              className="sm:col-span-6 h-9 px-2.5 font-mono text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-md focus:border-[#1A7A62] focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const parsed = parseDriveFolderId(brandDriveLinkInput);
+                                if (!parsed) {
+                                  setBrandDriveError(
+                                    'Link/ID folder Drive tidak valid. Tempel link drive.google.com/drive/folders/...'
+                                  );
+                                  return;
+                                }
+                                const label =
+                                  brandDriveLabelInput.trim() || activeBrandLabel || 'Folder Brand';
+                                upsertSavedDriveFolder(parsed, label);
+                                rememberBrandSubfolder(
+                                  DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
+                                  activeBrandLabel,
+                                  { id: parsed, name: label }
+                                );
+                                onSyncDriveFolderId?.(parsed);
+                                setDriveTargetVersion((v) => v + 1);
+                                setShowBrandDriveEditor(false);
+                                setBrandDriveError(null);
+                                onNotify(
+                                  `Folder Pustaka "${label}" (ID: ${parsed}) terhubung ke Brand Brain ${activeBrandLabel}.`
+                                );
+                              }}
+                              className="sm:col-span-2 h-9 px-3 text-xs font-bold text-white bg-[#1A7A62] hover:bg-[#14624E] rounded-md transition-colors"
+                            >
+                              Simpan Link
+                            </button>
+                          </div>
+                          {liveParsedId && (
+                            <p className="text-[11px] text-[#1A7A62] font-mono">
+                              ✓ Konversi otomatis ID Folder: {liveParsedId}
+                            </p>
+                          )}
+                          {brandDriveError && (
+                            <p className="text-[11px] text-[#DF5B42] font-medium">
+                              {brandDriveError}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Right 4 columns: Live Mini Poster Identity Preview */}

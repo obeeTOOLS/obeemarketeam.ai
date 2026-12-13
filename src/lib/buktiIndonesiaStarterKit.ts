@@ -1,0 +1,658 @@
+import type { BrandBrain, ContentQueueItem, ShowcaseProject } from '../shared/marketingTypes';
+import { BUKTI_INDONESIA_LOGO_DATA_URL } from './buktiIndonesiaLogoDataUrl';
+import { DEFAULT_GOOGLE_DRIVE_FOLDER_URL } from './googleDriveAssets';
+
+export const BUKTI_INDONESIA_BRAND_ID = 'brand_bukti_indonesia';
+export const BUKTI_INDONESIA_BLUEPRINT_VERSION_TAG =
+  'EARTHY NUSANTARA EDITORIAL · BUKTI INDONESIA 2026';
+
+export const BUKTI_INDONESIA_STARTER_QUEUE_IDS = [
+  'queue_bukti_pin_01_manifesto',
+  'queue_bukti_pin_02_bukti001',
+  'queue_bukti_pin_03_dulu_sekarang',
+  'queue_bukti_rubrik_04_dibalikpeta',
+] as const;
+
+export const BUKTI_INDONESIA_OFFICIAL_BIO = [
+  'Handle: @buktiindonesia | Name: Bukti Indonesia | Jurnal Nusantara | Kategori: Media / Berita',
+  '🇮🇩 Buka Mata! Ini Indonesia.',
+  '🧭 Jurnal visual & arsip bukti nyata alam, budaya & sejarah Nusantara',
+  '📍 Fakta lapangan, koordinat & cerita penjaga lokal',
+  '👇 Artikel arsip lengkap',
+  'Link: buktiindonesia.com',
+].join('\n');
+
+export const BUKTI_INDONESIA_TONE_STYLE =
+  'Hangat, berwibawa, sinematik, dan berbasis data/fakta lapangan seperti jurnalis majalah budaya-travel modern — bukan brosur kementerian yang kaku dan bukan akun clickbait sensasional.';
+
+export const BUKTI_INDONESIA_MANDATORY_DO_USE: string[] = [
+  'WAJIB cantumkan format metadata penutup di bagian bawah setiap caption: "📍 Koordinat/Lokasi · 📚 Sumber: ... · 📸 Kredit Foto: ..."',
+  'Gunakan tagline utama "Buka Mata! Ini Indonesia." untuk hook/outro dan misi pendukung "Merawat Budaya & Fakta Nusantara" untuk bio/editorial',
+  'Buka setiap konten dengan prinsip "Show, Don\'t Just Tell" — hadirkan minimal 1 bukti visual autentik + 1 fakta/angka/koordinat terverifikasi yang layak disimpan (saveable)',
+  'Gunakan penomoran arsip khas untuk rubrik utama: BUKTI #001, DI BALIK PETA, DULU vs SEKARANG, dan PENJAGA NUSANTARA',
+  'Cantumkan stempel metadata bergaya arsip (koordinat geografis, kabupaten/provinsi, tahun/sumber) dengan gaya bahasa jernih, elegan, dan menggugah rasa ingin tahu',
+  'Arahkan pembaca ke artikel arsip mendalam di buktiindonesia.com (SEO loop) atau CTA diskusi sehat ("Daerah mana lagi yang ingin kamu lihat buktinya?")',
+];
+
+export const BUKTI_INDONESIA_AVOID_WORDS: string[] = [
+  'MENCUNGKAP FAKTA (typo logo lama — DILARANG KERAS dipakai)',
+  'Bikin merinding!',
+  'Viral! Wajib tahu sebelum dihapus!',
+  'Auto bangga jadi orang Indonesia!',
+  'Terlalu keren untuk dilewatkan',
+  'Surga tersembunyi (klise tanpa data/koordinat nyata)',
+  'Klaim fakta atau angka tanpa sumber rujukan yang bisa dicek',
+  'Mengunggah foto orang lain tanpa kredit fotografer/arsip',
+  'Gaya bahasa brosur dinas/kementerian yang formal, kaku, dan seremonial',
+  'Narasi partisan, provokatif, atau memecah belah',
+];
+
+export const BUKTI_INDONESIA_SHOWCASE_PROJECTS: ShowcaseProject[] = [
+  {
+    id: 'proj_bukti_rubrik_nomor',
+    projectName: 'Rubrik Signature · BUKTI #001 (Arsip Fakta Bernomor)',
+    clientOrContext: 'Format Big Stat & Editorial Carousel 4:5 · Pilar Alam, Geografi & Data Nusantara',
+    visualHook:
+      'Setiap edisi bernomor arsip (BUKTI #001, #002, dst.) menampilkan 1 angka/fakta mengejutkan Indonesia yang terverifikasi lengkap dengan koordinat lokasi dan sumber data.',
+  },
+  {
+    id: 'proj_bukti_dibalikpeta',
+    projectName: 'Rubrik Signature · DI BALIK PETA (Geografi, Koordinat & Rute)',
+    clientOrContext: 'Format Editorial & Social Card · Pilar Alam & Event/Rute Wisata Lokal',
+    visualHook:
+      'Membedah lokasi nyata di peta Nusantara dengan stempel koordinat (contoh: 07°36\'S · MAGELANG), rute akses praktis, dan konteks ekologis/kultural di baliknya.',
+  },
+  {
+    id: 'proj_bukti_dulu_sekarang',
+    projectName: 'Rubrik Signature · DULU vs SEKARANG (Perbandingan Arsip Sejarah)',
+    clientOrContext: 'Format Before–After Split · Pilar Sejarah, Arsitektur & Heritage',
+    visualHook:
+      'Menyandingkan foto arsip sejarah (KITLV/ANRI/koleksi lama) dengan kondisi hari ini untuk membuktikan jejak peradaban dan arsitektur Nusantara yang masih hidup.',
+  },
+  {
+    id: 'proj_bukti_penjaga',
+    projectName: 'Rubrik Signature · PENJAGA NUSANTARA (Cerita Manusia & Maestro Lokal)',
+    clientOrContext: 'Format Portrait Editorial 4:5 & Reels · Pilar Manusia, Budaya & Kuliner',
+    visualHook:
+      'Mengangkat sosok pengrajin tenun, perawat situs sejarah, petani rempah, dan pegiat konservasi lokal dengan sudut pandang intim ala majalah dokumenter.',
+  },
+  {
+    id: 'proj_bukti_web_arsip',
+    projectName: 'Portal Arsip Editorial & SEO · buktiindonesia.com',
+    clientOrContext: 'Sinergi Website ↔ Instagram · Artikel Pilar Abadi & Katalog Rute Budaya',
+    visualHook:
+      'Menghubungkan konten visual ringkas di @buktiindonesia menuju artikel mendalam berbasis riset, peta koordinat, dan direktori budaya abadi di buktiindonesia.com.',
+  },
+];
+
+export const BUKTI_INDONESIA_PRODUCT_DETAILS = [
+  'IDENTITAS & POSITIONING — JURNAL VISUAL & ARSIP BUKTI NYATA NUSANTARA (buktiindonesia.com · @buktiindonesia):',
+  '• Tagline Utama (Public Facing / Hook): "Buka Mata! Ini Indonesia."',
+  '• Misi Pendukung (Bio / Editorial): "Merawat Budaya & Fakta Nusantara"',
+  '• Celah Pasar (White Space): Memadukan estetika fotografi sinematik autentik ala majalah travel (bukan brosur resmi kementerian seperti Wonderful/Pesona Indonesia) + kedalaman data & fakta terverifikasi (ala GNFI) + cerita manusia lokal di lapangan.',
+  '',
+  '5 PILAR KONTEN PROPORSIONAL:',
+  '1) Alam & Geografi Nusantara (30%): Lanskap autentik, fenomena geografis, keanekaragaman hayati, & koordinat peta.',
+  '2) Budaya, Tradisi & Kuliner Asli (25%): Tenun, upacara adat, warisan kriya, dan kuliner tradisional beserta sejarahnya.',
+  '3) Sejarah & Arsitektur (20%): Candi, kota tua, benteng, rumah adat, dan perbandingan arsip Dulu vs Sekarang.',
+  '4) Penjaga Nusantara / Manusia (15%): Profil pengrajin, penjaga situs, peneliti lapangan, dan komunitas konservasi.',
+  '5) Event Budaya & Rute Perjalanan (10%): Kalender festival daerah, panduan rute beretika, dan rekomendasi kunjungan bermakna.',
+  '',
+  '4 RUBRIK SIGNATURE & PEMETAAN GAYA VISUAL MARKETEAM:',
+  '• BUKTI #001 (Fakta Bernomor) → Gaya Visual: Big Stat / Editorial',
+  '• DI BALIK PETA (Geografi & Koordinat) → Gaya Visual: Editorial / Social Card',
+  '• DULU vs SEKARANG (Perbandingan Sejarah) → Gaya Visual: Before–After Split',
+  '• PENJAGA NUSANTARA (Profil Maestro Lokal) → Gaya Visual: Editorial / Quote',
+  '',
+  'STANDAR WAJIB PENUTUP CAPTION (GUARDRAIL VERIFIKASI):',
+  'Setiap unggahan WAJIB menyertakan baris penutup: "📍 Koordinat/Lokasi · 📚 Sumber: ... · 📸 Kredit Foto: ..."',
+  '',
+  '4 JALUR MONETISASI & KEMITRAAN:',
+  '1) Advertorial & Sponsored Editorial Daerah (Pemda, Dinas Pariwisata, BUMN, Destinasi Super Prioritas).',
+  '2) Media Partner Festival Budaya, Pameran Heritage & Event Pariwisata Nusantara.',
+  '3) Kolaborasi Eco-Resort, Hotel Heritage, & Brand Lokal Nusantara (storytelling editorial bergaya majalah).',
+  '4) Lisensi Arsip Visual, Panduan Rute Kurasi (e-Book/Guide), & Merchandise Editorial Terbatas.',
+  '',
+  'PUSTAKA ASET GOOGLE DRIVE TERHUBUNG:',
+  `• Folder Pustaka Utama: ${DEFAULT_GOOGLE_DRIVE_FOLDER_URL}`,
+  '• Auto-deteksi subfolder "Bukti Indonesia" di Media Vault & AI Photo Prompt Director.',
+  '',
+  'BIO INSTAGRAM RESMI (@buktiindonesia):',
+  BUKTI_INDONESIA_OFFICIAL_BIO,
+].join('\n');
+
+export const BUKTI_INDONESIA_VISUAL_GUIDELINES = [
+  `${BUKTI_INDONESIA_BLUEPRINT_VERSION_TAG}: Palet resmi Earthy Nusantara Editorial — Hijau Rimba #1F4E3D (Primary / latar editorial & tombol utama), Hijau Gelap #16362A (Secondary / bayangan sinematik), Terracotta #C1633B (Accent / tag rubrik, aksen tradisi & sorotan), Krem Pasir #F4EFE6 (Teks terang & latar catatan editorial), serta aksen pendukung Mustard Emas #D9A441 (highlight angka & badge), Tinta Tanah #2B241C (teks di atas krem), Abu Batu #4E5D63 (penanda Sejarah), dan Maroon Tenun #9B5470 (penanda Event).`,
+  'ATURAN LOGO & WATERMARK: Pensiunkan logo lama bertuliskan typo "MENCUNGKAP FAKTA". Gunakan lencana segel monokrom Krem Pasir (#F4EFE6) di atas Hijau Rimba (#1F4E3D) dari Ikon "B" bersih (Burung + Stupa + Gunung + Ombak) untuk watermark di atas foto, poster, dan carousel agar tidak bertabrakan warna dengan lanskap. Ikon Full-Color hanya dipakai di Avatar/Header Web/Outro polos.',
+  'ARAH FEED INSTAGRAM (4:5 FUJIFILM EDITORIAL): Tinggalkan pola checkerboard/baris-per-3 kaku. Gunakan komposisi 80% foto/Reels atmosferik 4:5 bergaya warna hangat film Fujifilm (natural grain halus, cahaya golden hour/pagi, manusia berinteraksi dengan ruang) + 20% kartu data/catatan arsip.',
+  'TIPOGRAFI & MOTIF ARSIP: Playfair Display (Editorial Serif) untuk judul majalah, Plus Jakarta Sans / Montserrat untuk isi yang bersih, dan gaya monospace untuk stempel koordinat/arsip (contoh: 07°36\'S · MAGELANG · BUKTI #014). Watermark resmi: "@buktiindonesia".',
+].join(' ');
+
+function getIsoDateOffset(daysFromToday: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + daysFromToday);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function isBuktiIndonesiaBrand(brand?: Pick<BrandBrain, 'id' | 'brandName'>): boolean {
+  if (!brand) return false;
+  if (brand.id === BUKTI_INDONESIA_BRAND_ID) return true;
+  return brand.brandName.trim().toLowerCase().includes('bukti indonesia');
+}
+
+export function needsBuktiIndonesiaUpgrade(brand?: BrandBrain): boolean {
+  if (!brand) return false;
+  const vi = brand.visualIdentity;
+  const hasBlueprintTag = (brand.knowledgeDocs ?? []).some(
+    (d) => d.id === 'doc_bukti_indonesia_blueprint_2026'
+  );
+  const hasCorrectPalette =
+    vi?.primaryColor?.toUpperCase() === '#1F4E3D' &&
+    vi?.accentColor?.toUpperCase() === '#C1633B' &&
+    Boolean(vi?.logoDataUrl);
+  const hasMandatoryFooterRule = (brand.toneOfVoice?.doUse ?? []).some((rule) =>
+    rule.includes('Koordinat/Lokasi')
+  );
+  return !hasBlueprintTag || !hasCorrectPalette || !hasMandatoryFooterRule;
+}
+
+export function buildBuktiIndonesiaBrandBrain(): BrandBrain {
+  const nowIso = new Date().toISOString();
+
+  return {
+    id: BUKTI_INDONESIA_BRAND_ID,
+    brandName: 'Bukti Indonesia',
+    brandMode: 'business',
+    industryNiche:
+      'Media Editorial Visual, Budaya, Sejarah, Geografi & Pariwisata Nusantara (buktiindonesia.com · @buktiindonesia)',
+    productDetails: BUKTI_INDONESIA_PRODUCT_DETAILS,
+    usp: 'Jurnal Visual & Arsip Bukti Nyata Kekayaan Nusantara ("Show, Don\'t Just Tell") — memadukan estetika fotografi sinematik 4:5 bergaya majalah travel dengan fakta, koordinat geografis, dan data terverifikasi ala GNFI, serta cerita manusia penjaga budaya lokal.',
+    targetAudience: {
+      demographics:
+        '1) Urban Curious Explorers (45%): Usia 20–36 tahun, pekerja kreatif & profesional muda di kota besar Indonesia. 2) Cultural & Heritage Enthusiasts (35%): Pecinta sejarah, fotografer, pelajar/mahasiswa, komunitas adat & diaspora Indonesia. 3) Partner B2B & Ekosistem Pariwisata (20%): Dinas Pariwisata/Pemda, hotel/eco-resort, panitia festival daerah, brand lokal Nusantara & BUMN.',
+      psychographics:
+        'Lelah dengan berita negatif dan doomscrolling; haus konten visual yang menenangkan sekaligus bergizi data; menghargai kedalaman riset, perbandingan arsip sejarah, kredit fotografer yang adil, serta cerita nyata di balik tempat atau tradisi Nusantara.',
+      corePainPoints: [
+        'Konten pariwisata resmi sering terasa seperti brosur kementerian yang kaku dan seremonial',
+        'Banyak akun fakta/berita positif minim pengalaman visual sinematik yang layak disimpan',
+        'Sulit menemukan referensi lokasi, rute, dan cerita budaya Nusantara yang terverifikasi koordinat & sumbernya',
+        'Kelelahan membaca berita sensasional/clickbait yang tidak memberi wawasan nyata tentang Indonesia',
+        'Partner destinasi/brand lokal kesulitan mencari media storytelling kredibel bergaya majalah editorial (bukan iklan kaku)',
+      ],
+    },
+    toneOfVoice: {
+      style: BUKTI_INDONESIA_TONE_STYLE,
+      doUse: [...BUKTI_INDONESIA_MANDATORY_DO_USE],
+      avoidWords: [...BUKTI_INDONESIA_AVOID_WORDS],
+    },
+    competitors: [
+      'Wonderful Indonesia (indonesia.travel / @wonderfulindonesia)',
+      'Pesona Indonesia (pesonaindo.com / @pesona.indonesia)',
+      'Good News From Indonesia / GNFI (goodnewsfromindonesia.id / @gnfi)',
+      'National Geographic Indonesia',
+    ],
+    defaultLanguage: 'id',
+    visualIdentity: {
+      primaryColor: '#1F4E3D',
+      secondaryColor: '#16362A',
+      accentColor: '#C1633B',
+      textColor: '#F4EFE6',
+      fontStyle: 'editorial-serif',
+      layoutStyle: 'editorial-card',
+      logoDataUrl: BUKTI_INDONESIA_LOGO_DATA_URL,
+      watermarkHandle: '@buktiindonesia',
+    },
+    showcaseProjects: BUKTI_INDONESIA_SHOWCASE_PROJECTS.map((p) => ({ ...p })),
+    knowledgeDocs: [
+      {
+        id: 'doc_bukti_indonesia_blueprint_2026',
+        fileName: 'Blueprint_Brand_Aktivasi_Bukti_Indonesia.docx',
+        docTitle: 'Master Brand & Visual Identity Blueprint — Bukti Indonesia (2026)',
+        category: 'brandbook',
+        uploadedAt: nowIso,
+        brandStoryAndOverview:
+          'Bukti Indonesia (buktiindonesia.com · @buktiindonesia) adalah Jurnal Visual & Arsip Bukti Nyata tentang alam, budaya, sejarah, dan karya manusia Nusantara. Hadir untuk menjembatani celah antara Wonderful Indonesia, Pesona Indonesia, dan GNFI dengan prinsip "Show, Don\'t Just Tell": visual sinematik autentik + fakta & koordinat terverifikasi.',
+        brandValues: [
+          'Autentik & Berbasis Bukti Lapangan (Show, Don\'t Just Tell)',
+          'Kredibel, Berbasis Data & Disiplin Sumber/Kredit Foto',
+          'Menghargai Penjaga Budaya & Cerita Manusia Lokal',
+          'Estetika Editorial Hangat, Dewasa & Abadi (Earthy Nusantara)',
+        ],
+        taglines: [
+          'Buka Mata! Ini Indonesia.',
+          'Merawat Budaya & Fakta Nusantara',
+        ],
+        keyProductsOrServices: [
+          'Jurnal Editorial & Portal Arsip SEO (buktiindonesia.com)',
+          '4 Rubrik Signature Instagram (@buktiindonesia): BUKTI #001, DI BALIK PETA, DULU vs SEKARANG, PENJAGA NUSANTARA',
+          'Advertorial & Sponsored Editorial Daerah / Destinasi / Eco-Resort',
+          'Media Partner Festival Budaya, Kurasi Rute & Lisensi Arsip Visual',
+        ],
+        visualAndPhotoGuidelines: BUKTI_INDONESIA_VISUAL_GUIDELINES,
+        keyFactsAndProofPoints: [
+          'Palet resmi Earthy Nusantara Editorial: #1F4E3D (Hijau Rimba), #16362A (Hijau Gelap), #C1633B (Terracotta), #D9A441 (Mustard Emas), #F4EFE6 (Krem Pasir), #2B241C (Tinta Tanah).',
+          'Logo lama bertuliskan typo "MENCUNGKAP FAKTA" resmi dipensiunkan; diganti lencana segel monokrom Krem Pasir (#F4EFE6) pada Hijau Rimba (#1F4E3D) dari Ikon "B" bersih.',
+          'Komposisi feed Instagram 4:5: 80% foto/Reels atmosferik bergaya film Fujifilm + 20% kartu data/arsip (tanpa checkerboard kaku).',
+          'Format wajib penutup caption: "📍 Koordinat/Lokasi · 📚 Sumber: ... · 📸 Kredit Foto: ...".',
+          `Folder Pustaka Google Drive utama: ${DEFAULT_GOOGLE_DRIVE_FOLDER_URL} (auto-deteksi subfolder "Bukti Indonesia").`,
+        ],
+      },
+      {
+        id: 'doc_bukti_indonesia_content_roadmap_2026',
+        fileName: 'Blueprint_Brand_Aktivasi_Bukti_Indonesia.pptx',
+        docTitle: 'Arsitektur Konten, 4 Rubrik Signature, SEO & Roadmap Aktivasi 90 Hari',
+        category: 'company-profile',
+        uploadedAt: nowIso,
+        brandStoryAndOverview:
+          'Peta eksekusi 90 hari Bukti Indonesia meliputi Bulan 1 (Fondasi identitas, 3 Pin Post pembuka & sinkronisasi buktiindonesia.com), Bulan 2 (Skala ritme 4 rubrik signature + kolaborasi fotografer daerah), dan Bulan 3 (Otoritas SEO arsip & aktivasi awal 4 jalur monetisasi).',
+        brandValues: [
+          'Konsistensi 5 Pilar: Alam & Geografi (30%), Budaya & Kuliner (25%), Sejarah & Arsitektur (20%), Penjaga Nusantara (15%), Event & Rute (10%)',
+          'Sinergi Loop Instagram ↔ Artikel SEO Abadi di buktiindonesia.com',
+          'Verifikasi Fakta & Kredit Fotografer Wajib Sebelum Tayang',
+        ],
+        taglines: [
+          'Buka Mata! Ini Indonesia.',
+          'Serius, ini beneran ada di Indonesia?',
+        ],
+        keyProductsOrServices: [
+          'BUKTI #001 (Fakta & Angka Nusantara — Big Stat)',
+          'DI BALIK PETA (Koordinat, Geografi & Rute — Editorial / Social Card)',
+          'DULU vs SEKARANG (Arsip Sejarah vs Hari Ini — Before–After)',
+          'PENJAGA NUSANTARA (Profil Maestro & Komunitas Lokal — Portrait Editorial)',
+        ],
+        visualAndPhotoGuidelines:
+          'Gunakan gaya visual MARKETEAM sesuai rubrik: Big Stat untuk BUKTI #001, Before–After untuk DULU vs SEKARANG, Social Card / Editorial untuk DI BALIK PETA, dan Editorial / Quote untuk PENJAGA NUSANTARA. Prioritaskan foto 4:5 bernuansa film hangat dengan ruang napas teks yang lega.',
+        keyFactsAndProofPoints: [
+          'Ritme tayang awal yang berkelanjutan: 4–5 konten/minggu (2 Carousel 4:5, 1–2 Reels atmosferik, 1 Kartu Data/Before-After) + Story interaktif mingguan.',
+          'KPI Bulan 1–3: Rasio Save > 4%, Share > 2%, trafik rujukan rutin ke buktiindonesia.com, dan 15+ kolaborasi fotografer/kontributor daerah.',
+          'Setiap artikel panjang di buktiindonesia.com dipecah menjadi 1 Carousel utama + 1 Reels atmosferik + 2 Story kuis koordinat.',
+        ],
+      },
+    ],
+    updatedAt: nowIso,
+  };
+}
+
+export function applyBuktiIndonesiaUpgrade(existing: BrandBrain): BrandBrain {
+  const fresh = buildBuktiIndonesiaBrandBrain();
+  const existingDocs = existing.knowledgeDocs ?? [];
+  const mergedDocs = [
+    ...existingDocs.filter(
+      (d) =>
+        d.id !== 'doc_bukti_indonesia_blueprint_2026' &&
+        d.id !== 'doc_bukti_indonesia_content_roadmap_2026'
+    ),
+    ...(fresh.knowledgeDocs ?? []),
+  ].slice(0, 10);
+
+  return {
+    ...existing,
+    brandName: existing.brandName?.trim() || fresh.brandName,
+    industryNiche: fresh.industryNiche,
+    productDetails: fresh.productDetails,
+    usp: fresh.usp,
+    targetAudience: fresh.targetAudience,
+    toneOfVoice: fresh.toneOfVoice,
+    competitors: fresh.competitors,
+    visualIdentity: {
+      ...fresh.visualIdentity!,
+      logoDataUrl: existing.visualIdentity?.logoDataUrl || fresh.visualIdentity!.logoDataUrl,
+    },
+    showcaseProjects: fresh.showcaseProjects,
+    knowledgeDocs: mergedDocs,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function buildBuktiIndonesiaStarterQueue(): ContentQueueItem[] {
+  const nowIso = new Date().toISOString();
+
+  return [
+    {
+      id: BUKTI_INDONESIA_STARTER_QUEUE_IDS[0],
+      brandName: 'Bukti Indonesia',
+      title: '#1 [PIN KIRI] · Buka Mata! Ini Indonesia. — Mengapa Bukti Indonesia Hadir',
+      agentSource: 'copywriter',
+      channel: 'Instagram',
+      contentType: 'Instagram Carousel (5 Slide · 4:5 · Pin Manifesto)',
+      mediaType: 'carousel',
+      imageAspectRatio: '4:5',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(1),
+      scheduledTime: '19:00',
+      leadCtaKeyword: 'BUKTI',
+      metadataSummary:
+        'PIN #1 Manifesto · Gaya Visual: Editorial · Earthy Nusantara (#1F4E3D / #C1633B / #F4EFE6) · Wajib Footer Koordinat, Sumber & Kredit Foto',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'editorial-card',
+        fontStyle: 'editorial-serif',
+        savedAt: nowIso,
+        carousel: {
+          aspectRatio: '4:5',
+          slides: [
+            {
+              id: 'bukti_p1_s1',
+              role: 'cover',
+              kicker: 'PIN #1 · MANIFESTO BUKTI INDONESIA',
+              headline: 'Buka Mata! Ini Indonesia.',
+              body: 'Indonesia tidak kekurangan keindahan — ia hanya terlalu sering diceritakan secara dangkal.',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'editorial-fade',
+            },
+            {
+              id: 'bukti_p1_s2',
+              role: 'content',
+              kicker: '01 · KENAPA KAMI HADIR',
+              headline: 'Bukan Brosur Resmi, Bukan Pula Sekadar Berita Cepat',
+              body: 'Kami merangkum kekayaan alam, budaya, dan sejarah Nusantara lewat visual sinematik autentik dan fakta lapangan yang bisa dicek.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'editorial-fade',
+            },
+            {
+              id: 'bukti_p1_s3',
+              role: 'content',
+              kicker: '02 · EMPAT RUBRIK SIGNATURE',
+              headline: 'BUKTI #001 · DI BALIK PETA · DULU vs SEKARANG · PENJAGA NUSANTARA',
+              body: 'Setiap unggahan menghadirkan minimal 1 bukti visual nyata, 1 wawasan baru yang layak disimpan, dan cerita manusia yang menjaganya.',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'editorial-fade',
+            },
+            {
+              id: 'bukti_p1_s4',
+              role: 'content',
+              kicker: '03 · JANJI REDAKSI KAMI',
+              headline: 'Fakta Terverifikasi, Koordinat Jelas & Kredit Foto Adil',
+              body: 'Tidak ada clickbait kosong. Setiap arsip selalu menyebut lokasi nyata, sumber data rujukan, dan kredit fotografer yang mengabadikannya.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'editorial-fade',
+            },
+            {
+              id: 'bukti_p1_s5',
+              role: 'cta',
+              kicker: 'SIMPAN & IKUTI PERJALANANNYA',
+              headline: 'Merawat Budaya & Fakta Nusantara Bersama @buktiindonesia',
+              body: 'Tulis di kolom komentar: kabupaten, pulau, atau tradisi daerah mana yang ingin kamu lihat buktinya lebih dulu? Baca arsip lengkap di buktiindonesia.com.',
+              slideBgTone: 'brand-accent',
+              photoLayout: 'editorial-fade',
+            },
+          ],
+        },
+      },
+      body: [
+        'Indonesia tidak kekurangan keindahan — ia hanya terlalu sering diceritakan secara dangkal.',
+        '',
+        'Di linimasa yang penuh berita cepat dan foto tanpa konteks, @buktiindonesia hadir sebagai jurnal visual dan arsip bukti nyata dari Sabang sampai Merauke.',
+        '',
+        'Di sini kamu akan menemukan 4 rubrik utama kami:',
+        '• BUKTI #001 — Fakta & angka nyata Nusantara yang jarang dibahas',
+        '• DI BALIK PETA — Koordinat, geografi, dan rute bermakna',
+        '• DULU vs SEKARANG — Perbandingan arsip sejarah dengan hari ini',
+        '• PENJAGA NUSANTARA — Kisah manusia yang merawat budaya dan alam lokal',
+        '',
+        'Daerah, tradisi, atau situs mana yang ingin kamu lihat kami bedah lebih dulu? Tulis di komentar dan jelajahi arsip panjangnya di buktiindonesia.com.',
+        '',
+        '📍 Nusantara, Indonesia (06°10\'S – 11°00\'S · 95°E – 141°E) · 📚 Sumber: Arsip Redaksi Bukti Indonesia (buktiindonesia.com) · 📸 Kredit Foto: Koleksi Visual @buktiindonesia',
+        '',
+        '#BuktiIndonesia #BukaMataIniIndonesia #MerawatBudayaNusantara #JurnalNusantara',
+      ].join('\n'),
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+    {
+      id: BUKTI_INDONESIA_STARTER_QUEUE_IDS[1],
+      brandName: 'Bukti Indonesia',
+      title: '#2 [PIN TENGAH] · BUKTI #001 — 17.000+ Pulau & 718 Bahasa Daerah di Satu Nusantara',
+      agentSource: 'copywriter',
+      channel: 'Instagram',
+      contentType: 'Instagram Carousel (5 Slide · 4:5 · Rubrik BUKTI #001)',
+      mediaType: 'carousel',
+      imageAspectRatio: '4:5',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(2),
+      scheduledTime: '19:00',
+      leadCtaKeyword: 'ARSIP',
+      metadataSummary:
+        'PIN #2 Rubrik BUKTI #001 · Gaya Visual: Big Stat & Editorial · Pilar Alam & Geografi (30%)',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'editorial-card',
+        fontStyle: 'editorial-serif',
+        savedAt: nowIso,
+        carousel: {
+          aspectRatio: '4:5',
+          slides: [
+            {
+              id: 'bukti_p2_s1',
+              role: 'cover',
+              kicker: 'BUKTI #001 · ARSIP DATA NUSANTARA',
+              headline: '718 Bahasa Daerah di Lebih dari 17.000 Pulau',
+              body: 'Bukan sekadar angka hafalan sekolah — inilah bukti mengapa setiap perjalanan 100 km di Indonesia terasa seperti memasuki peradaban baru.',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'big-stat',
+              statValue: '718',
+            },
+            {
+              id: 'bukti_p2_s2',
+              role: 'content',
+              kicker: '01 · FAKTA GEOGRAFI',
+              headline: '17.024 Pulau Bernama Resmi & Terverifikasi',
+              body: 'Indonesia memegang rekor sebagai negara kepulauan terbesar di dunia dengan bentang barat–timur lebih dari 5.100 kilometer.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'big-stat',
+              statValue: '17.024',
+            },
+            {
+              id: 'bukti_p2_s3',
+              role: 'content',
+              kicker: '02 · KEKAYAAN BAHASA',
+              headline: 'Terbesar Kedua di Dunia Setelah Papua Nugini',
+              body: 'Data Badan Bahasa mencatat 718 bahasa daerah hidup dari Aceh hingga Papua — setiap bahasa menyimpan pengetahuan ekologi dan kuliner lokal.',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'big-stat',
+              statValue: '#2 DUNIA',
+            },
+            {
+              id: 'bukti_p2_s4',
+              role: 'content',
+              kicker: '03 · MENGAPA INI PENTING',
+              headline: 'Ketika Satu Bahasa Hilang, Satu Arsip Pengetahuan Ikut Padam',
+              body: 'Merawat budaya dimulai dari mengenal buktinya: nama tanaman obat, teknik tenun, hingga kearifan membaca musim laut.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'editorial-fade',
+            },
+            {
+              id: 'bukti_p2_s5',
+              role: 'cta',
+              kicker: 'SIMPAN ARSIP BUKTI #001',
+              headline: 'Berapa Bahasa Daerah yang Kamu Pahami Hari Ini?',
+              body: 'Ceritakan bahasa daerah asalmu di kolom komentar dan baca riset lengkapnya di buktiindonesia.com.',
+              slideBgTone: 'brand-accent',
+              photoLayout: 'editorial-fade',
+            },
+          ],
+        },
+      },
+      body: [
+        'Sering kita dengar Indonesia itu luas dan beragam, tapi angka lapangannya jauh lebih mengejutkan saat dilihat secara utuh.',
+        '',
+        'Tercatat 17.024 pulau telah dibakukan namanya secara resmi, dan di atas bentang kepulauan itu hidup 718 bahasa daerah yang teridentifikasi oleh Badan Pengembangan dan Pembinaan Bahasa.',
+        '',
+        'Artinya, keberagaman Indonesia bukan sekadar slogan — ia adalah ribuan sistem pengetahuan lokal tentang alam, laut, pangan, dan arsitektur yang masih bertahan sampai hari ini.',
+        '',
+        'Bahasa daerah apa yang masih sering dipakai di keluargamu? Simpan arsip BUKTI #001 ini dan baca ulasan lengkapnya di buktiindonesia.com.',
+        '',
+        '📍 Kepulauan Nusantara (17.024 Pulau · 38 Provinsi) · 📚 Sumber: Badan Informasi Geospasial (BIG) & Badan Bahasa Kemendikbudristek · 📸 Kredit Foto: Arsip Visual @buktiindonesia / Kontributor Daerah',
+        '',
+        '#Bukti001 #BuktiIndonesia #BukaMataIniIndonesia #FaktaNusantara #BahasaDaerah',
+      ].join('\n'),
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+    {
+      id: BUKTI_INDONESIA_STARTER_QUEUE_IDS[2],
+      brandName: 'Bukti Indonesia',
+      title: '#3 [PIN KANAN] · DULU vs SEKARANG — Jejak Arsitektur Nusantara yang Masih Berdiri',
+      agentSource: 'copywriter',
+      channel: 'Instagram',
+      contentType: 'Instagram Carousel (4 Slide · 4:5 · Rubrik DULU vs SEKARANG)',
+      mediaType: 'carousel',
+      imageAspectRatio: '4:5',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(3),
+      scheduledTime: '19:00',
+      leadCtaKeyword: 'SEJARAH',
+      metadataSummary:
+        'PIN #3 Rubrik DULU vs SEKARANG · Gaya Visual: Before–After Split · Pilar Sejarah & Arsitektur (20%)',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'editorial-card',
+        fontStyle: 'editorial-serif',
+        savedAt: nowIso,
+        carousel: {
+          aspectRatio: '4:5',
+          slides: [
+            {
+              id: 'bukti_p3_s1',
+              role: 'cover',
+              kicker: 'DULU vs SEKARANG · ARSIP SEJARAH',
+              headline: 'Jejak Arsitektur Nusantara: Dari Foto Arsip Hingga Hari Ini',
+              body: 'Menyandingkan dokumentasi bersejarah dengan potret lapangan modern untuk melihat apa yang berubah dan apa yang tetap bertahan.',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'before-after',
+              beforeLabel: 'DULU',
+              afterLabel: 'SEKARANG',
+            },
+            {
+              id: 'bukti_p3_s2',
+              role: 'content',
+              kicker: '01 · ARSIP MASA LALU',
+              headline: 'Dibangun Mengikuti Iklim Tropis & Kearifan Lokal',
+              body: 'Atap tinggi, ventilasi silang, batu andesit, dan struktur kayu tahan gempa adalah teknologi rekayasa Nusantara sejak berabad silam.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'before-after',
+              beforeLabel: 'ARSIP LAMA',
+              afterLabel: 'HARI INI',
+            },
+            {
+              id: 'bukti_p3_s3',
+              role: 'content',
+              kicker: '02 · KONDISI HARI INI',
+              headline: 'Hidup Kembali Berkat Komunitas & Penjaga Situs',
+              body: 'Banyak kawasan pusaka kini bertahan bukan hanya karena beton, melainkan karena warga setempat yang terus menghidupkan ruang budayanya.',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'before-after',
+              beforeLabel: 'DULU',
+              afterLabel: 'SEKARANG',
+            },
+            {
+              id: 'bukti_p3_s4',
+              role: 'cta',
+              kicker: 'USULKAN LOKASI BERIKUTNYA',
+              headline: 'Kota Tua, Candi, atau Bangunan Bersejarah Mana Selanjutnya?',
+              body: 'Tulis nama kota atau bangunan bersejarah di daerahmu pada kolom komentar — tim arsip Bukti Indonesia akan menelusuri dokumentasi Dulu vs Sekarang-nya.',
+              slideBgTone: 'brand-accent',
+              photoLayout: 'editorial-fade',
+            },
+          ],
+        },
+      },
+      body: [
+        'Salah satu cara paling jujur memahami perjalanan sebuah bangsa adalah menyandingkan foto arsip masa lalu dengan wajah tempat yang sama hari ini.',
+        '',
+        'Di rubrik DULU vs SEKARANG, @buktiindonesia menelusuri bangunan pusaka, situs sejarah, dan kota lama Nusantara — membandingkan struktur aslinya, kisah pembangunannya, hingga kondisinya di masa kini.',
+        '',
+        'Geser sampai selesai dan tulis di komentar: situs atau kawasan bersejarah mana di daerahmu yang paling ingin kamu lihat versi Dulu vs Sekarang-nya?',
+        '',
+        '📍 Kawasan Pusaka & Arsitektur Nusantara · 📚 Sumber: Arsip Nasional RI (ANRI) & Koleksi Dokumentasi Sejarah · 📸 Kredit Foto: Arsip Publik / Fotografer Lapangan @buktiindonesia',
+        '',
+        '#DuluVsSekarang #BuktiIndonesia #SejarahNusantara #ArsitekturIndonesia #BukaMataIniIndonesia',
+      ].join('\n'),
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+    {
+      id: BUKTI_INDONESIA_STARTER_QUEUE_IDS[3],
+      brandName: 'Bukti Indonesia',
+      title: 'DI BALIK PETA #01 · Cara Membaca Koordinat & Cerita di Balik Destinasi Nusantara',
+      agentSource: 'copywriter',
+      channel: 'Instagram',
+      contentType: 'Instagram Carousel (4 Slide · 4:5 · Rubrik DI BALIK PETA)',
+      mediaType: 'carousel',
+      imageAspectRatio: '4:5',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(5),
+      scheduledTime: '19:00',
+      leadCtaKeyword: 'PETA',
+      metadataSummary:
+        'Rubrik DI BALIK PETA #01 · Gaya Visual: Social Card & Editorial · Pilar Event & Rute + Alam (40%)',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'editorial-card',
+        fontStyle: 'editorial-serif',
+        savedAt: nowIso,
+        carousel: {
+          aspectRatio: '4:5',
+          slides: [
+            {
+              id: 'bukti_p4_s1',
+              role: 'cover',
+              kicker: 'DI BALIK PETA · 07°36\'S · NUSANTARA',
+              headline: 'Bukan Sekadar "Hidden Gem" — Ini Peta Nyata & Cerita di Baliknya',
+              body: 'Mengapa setiap liputan destinasi di Bukti Indonesia selalu dilengkapi koordinat, musim terbaik, dan etika berkunjung.',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'social-card',
+            },
+            {
+              id: 'bukti_p4_s2',
+              role: 'content',
+              kicker: '01 · KOORDINAT & AKSES NYATA',
+              headline: 'Tahu Lokasi Pasti, Jarak Tempuh & Rute Lokal',
+              body: 'Bukan potongan video tanpa alamat — kami memberi konteks geografis agar perjalananmu lebih terencana dan menghormati wilayah setempat.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'editorial-fade',
+            },
+            {
+              id: 'bukti_p4_s3',
+              role: 'content',
+              kicker: '02 · ETIKA PERJALANAN BERMAKNA',
+              headline: 'Datang Sebagai Tamu, Pulang Membawa Cerita & Dampak',
+              body: 'Belanja di pengrajin lokal, jaga kebersihan lanskap, dan pahami aturan adat sebelum memotret — itulah standar wisata bertanggung jawab.',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'social-card',
+            },
+            {
+              id: 'bukti_p4_s4',
+              role: 'cta',
+              kicker: 'JELAJAHI PETA DI WEBSITE',
+              headline: 'Baca Panduan Rute & Artikel Lengkap di buktiindonesia.com',
+              body: 'Simpan postingan ini sebagai kompas perjalananmu, lalu tag teman jalan yang ingin kamu ajak menjelajahi Nusantara tahun ini.',
+              slideBgTone: 'brand-accent',
+              photoLayout: 'editorial-fade',
+            },
+          ],
+        },
+      },
+      body: [
+        'Terlalu banyak video wisata yang hanya memberi label "surga tersembunyi" tanpa konteks lokasi, akses nyata, ataupun etika berkunjung.',
+        '',
+        'Lewat rubrik DI BALIK PETA, @buktiindonesia memetakan destinasi alam dan budaya Nusantara secara jujur: mulai dari titik koordinat, musim terbaik, cerita warga lokal, hingga cara berkunjung yang menjaga kelestarian tempatnya.',
+        '',
+        'Simpan postingan ini untuk referensi perjalananmu berikutnya, dan baca panduan rute lengkapnya di buktiindonesia.com.',
+        '',
+        '📍 07°36\'S 110°12\'E · Jalur Eksplorasi Nusantara · 📚 Sumber: Kurasi Redaksi & Data Geografis buktiindonesia.com · 📸 Kredit Foto: Kontributor Lapangan @buktiindonesia',
+        '',
+        '#DiBalikPeta #BuktiIndonesia #BukaMataIniIndonesia #WisataBertanggungJawab #EksplorasiNusantara',
+      ].join('\n'),
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+  ];
+}

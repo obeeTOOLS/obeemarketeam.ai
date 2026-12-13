@@ -131,6 +131,14 @@ import {
   OBEE_ACADEMY_GRID9_QUEUE_IDS,
   sanitizeObeeAcademyQueueItem,
 } from './lib/obeeAcademyStarterKit';
+import {
+  applyBuktiIndonesiaUpgrade,
+  buildBuktiIndonesiaBrandBrain,
+  buildBuktiIndonesiaStarterQueue,
+  BUKTI_INDONESIA_STARTER_QUEUE_IDS,
+  isBuktiIndonesiaBrand,
+  needsBuktiIndonesiaUpgrade,
+} from './lib/buktiIndonesiaStarterKit';
 import { auth } from './lib/firebase';
 import {
   acceptWorkspaceInvite,
@@ -2094,6 +2102,211 @@ export default function App() {
     queueItems,
   ]);
 
+  function handleInstallBuktiIndonesiaStarterKit(openQueueAfter = false) {
+    if (!guardCanEdit(true)) return;
+
+    const existingBrand = brands.find((b) => isBuktiIndonesiaBrand(b));
+    if (!existingBrand && cloudUser && !isSuperAdmin && brands.length >= subscriptionAccess.maxBrands) {
+      const msg = `Batas Brand Brain paket ${subscriptionAccess.planLabel} (${subscriptionAccess.maxBrands} Brand) telah tercapai. Upgrade paket untuk menambahkan Brand Brain Bukti Indonesia.`;
+      openUpgradeModal(msg);
+      notify(msg);
+      return;
+    }
+
+    const shouldUpgradeBrand = existingBrand
+      ? needsBuktiIndonesiaUpgrade(existingBrand)
+      : false;
+    const starterBrand = existingBrand
+      ? shouldUpgradeBrand
+        ? applyBuktiIndonesiaUpgrade(existingBrand)
+        : existingBrand
+      : buildBuktiIndonesiaBrandBrain();
+
+    const existingIds = new Set(queueItems.map((q) => q.id));
+    const missingItems = buildBuktiIndonesiaStarterQueue().filter((item) => !existingIds.has(item.id));
+
+    if (!existingBrand) {
+      setBrands((prev) => [starterBrand, ...prev]);
+    } else if (shouldUpgradeBrand) {
+      setBrands((prev) => prev.map((b) => (b.id === starterBrand.id ? starterBrand : b)));
+    }
+    setActiveBrandId(starterBrand.id);
+    pendingCloudActiveBrandRef.current = starterBrand.id;
+
+    if (missingItems.length > 0) {
+      const nextQueue = [...missingItems, ...queueItems];
+      queueItemsRef.current = nextQueue;
+      setQueueItems(nextQueue);
+    }
+
+    try {
+      window.localStorage.setItem(
+        `marketeam_bukti_indonesia_seeded_v1:${effectiveWorkspaceId || 'local'}`,
+        '1'
+      );
+    } catch {
+      // ignore storage errors
+    }
+
+    const brandToken =
+      !existingBrand || shouldUpgradeBrand ? registerPendingBrandUpsert(starterBrand) : null;
+    const queueTokens = missingItems.map((it) => ({
+      id: it.id,
+      token: registerPendingQueueUpdate(it),
+    }));
+
+    runImmediateCloudWrite(async (uid) => {
+      try {
+        if (!existingBrand || shouldUpgradeBrand) {
+          await upsertCloudBrand(uid, starterBrand);
+        }
+        if (brandToken !== null) clearPendingBrandUpsert(starterBrand.id, brandToken);
+        await saveCloudWorkspaceMeta(uid, {
+          activeBrandId: starterBrand.id,
+          workspaceName: ownWorkspaceName,
+          webhookProfiles: latestBundleRef.current.webhookProfiles,
+          webhookLogs: latestBundleRef.current.webhookLogs,
+          isSuperAdminWorkspace: isOwnWorkspace && isSuperAdmin,
+        });
+        if (missingItems.length > 0) {
+          await upsertCloudQueueItems(uid, missingItems);
+        }
+        queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+        setCloudStatus('synced');
+        setCloudError(null);
+      } catch (err) {
+        if (brandToken !== null) clearPendingBrandUpsert(starterBrand.id, brandToken);
+        queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+        notify(`Gagal menyinkronkan Brand Brain Bukti Indonesia ke Cloud: ${formatCloudErrorMessage(err)}`);
+        throw err;
+      }
+    });
+
+    if (openQueueAfter) {
+      setActiveTab('queue');
+    }
+
+    notify(
+      !existingBrand && missingItems.length > 0
+        ? `Brand Brain Bukti Indonesia aktif! Palet Earthy Nusantara, logo monokrom & ${missingItems.length} Konten Awal siap di Content Queue.`
+        : missingItems.length > 0
+          ? `${missingItems.length} Konten Awal Bukti Indonesia ditambahkan ke Content Queue.`
+          : shouldUpgradeBrand
+            ? 'Brand Brain & Visual Identity Bukti Indonesia berhasil disinkronkan!'
+            : 'Brand Brain & 4 Konten Awal Bukti Indonesia sudah lengkap.'
+    );
+  }
+
+  // Automatic one-time installation of Bukti Indonesia Brand Brain & 4 Launch Posts
+  // for the workspace owner (respecting quota & never re-seeding if intentionally deleted later).
+  const buktiSyncInFlightRef = useRef(false);
+  useEffect(() => {
+    if (activeWorkspaceRole !== 'owner') return;
+    if (cloudStatus !== 'synced' && cloudStatus !== 'signed-out') return;
+    if (cloudStatus === 'synced' && (!cloudUser || !cloudIdentity.isVerified || !effectiveWorkspaceId)) {
+      return;
+    }
+    if (buktiSyncInFlightRef.current) return;
+
+    const seedKey = `marketeam_bukti_indonesia_seeded_v1:${effectiveWorkspaceId || 'local'}`;
+    let alreadySeeded = false;
+    try {
+      alreadySeeded = window.localStorage.getItem(seedKey) === '1';
+    } catch {
+      alreadySeeded = false;
+    }
+
+    const existingBrand = brands.find((b) => isBuktiIndonesiaBrand(b));
+    if (alreadySeeded && !existingBrand) return;
+
+    const needsBrandInstall = !existingBrand;
+    if (needsBrandInstall && cloudUser && !isSuperAdmin && brands.length >= subscriptionAccess.maxBrands) {
+      return;
+    }
+
+    const shouldUpgradeBrand = existingBrand ? needsBuktiIndonesiaUpgrade(existingBrand) : false;
+    const existingIds = new Set(queueItems.map((q) => q.id));
+    const missingItems = alreadySeeded
+      ? []
+      : buildBuktiIndonesiaStarterQueue().filter((it) => !existingIds.has(it.id));
+
+    if (!needsBrandInstall && !shouldUpgradeBrand && missingItems.length === 0) {
+      if (!alreadySeeded) {
+        try {
+          window.localStorage.setItem(seedKey, '1');
+        } catch {
+          // ignore storage errors
+        }
+      }
+      return;
+    }
+
+    buktiSyncInFlightRef.current = true;
+    const nextBrand = existingBrand
+      ? shouldUpgradeBrand
+        ? applyBuktiIndonesiaUpgrade(existingBrand)
+        : existingBrand
+      : buildBuktiIndonesiaBrandBrain();
+
+    if (needsBrandInstall) {
+      setBrands((prev) => [nextBrand, ...prev]);
+    } else if (shouldUpgradeBrand) {
+      setBrands((prev) => prev.map((b) => (b.id === nextBrand.id ? nextBrand : b)));
+    }
+
+    if (missingItems.length > 0) {
+      const nextQueue = [...missingItems, ...queueItems];
+      queueItemsRef.current = nextQueue;
+      setQueueItems(nextQueue);
+    }
+
+    try {
+      window.localStorage.setItem(seedKey, '1');
+    } catch {
+      // ignore storage errors
+    }
+
+    const brandToken =
+      needsBrandInstall || shouldUpgradeBrand ? registerPendingBrandUpsert(nextBrand) : null;
+    const queueTokens = missingItems.map((it) => ({
+      id: it.id,
+      token: registerPendingQueueUpdate(it),
+    }));
+
+    if (cloudStatus === 'synced' && cloudUser && cloudIdentity.isVerified) {
+      runImmediateCloudWrite(async (uid) => {
+        try {
+          if (needsBrandInstall || shouldUpgradeBrand) {
+            await upsertCloudBrand(uid, nextBrand);
+          }
+          if (brandToken !== null) clearPendingBrandUpsert(nextBrand.id, brandToken);
+          if (missingItems.length > 0) {
+            await upsertCloudQueueItems(uid, missingItems);
+          }
+          queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+        } finally {
+          buktiSyncInFlightRef.current = false;
+        }
+      });
+    } else {
+      buktiSyncInFlightRef.current = false;
+    }
+
+    notify(
+      `Brand Brain Bukti Indonesia (Earthy Nusantara + ${missingItems.length} Konten Awal) berhasil diaktifkan di workspace.`
+    );
+  }, [
+    activeWorkspaceRole,
+    brands,
+    cloudIdentity.isVerified,
+    cloudStatus,
+    cloudUser,
+    effectiveWorkspaceId,
+    isSuperAdmin,
+    queueItems,
+    subscriptionAccess.maxBrands,
+  ]);
+
   function handleDeleteBrand(id: string) {
     if (!guardCanEdit(true)) return;
     let nextActiveId = activeBrandId;
@@ -3465,6 +3678,17 @@ export default function App() {
               ),
             }}
             onInstallObeeAcademyStarterKit={handleInstallObeeAcademyStarterKit}
+            buktiIndonesiaStarterReady={{
+              hasBrand: visibleBrands.some((b) => isBuktiIndonesiaBrand(b)),
+              missingQueueCount: BUKTI_INDONESIA_STARTER_QUEUE_IDS.filter(
+                (id) => !visibleQueueItems.some((q) => q.id === id)
+              ).length,
+              needsBlueprintUpgrade: needsBuktiIndonesiaUpgrade(
+                visibleBrands.find((b) => isBuktiIndonesiaBrand(b))
+              ),
+            }}
+            onInstallBuktiIndonesiaStarterKit={handleInstallBuktiIndonesiaStarterKit}
+            onSyncDriveFolderId={handleSyncDriveFolderId}
             onSelectBrand={(id) => handleSelectBrand(id, false)}
             onSaveBrand={handleSaveBrand}
             onCreateBrand={handleCreateBrand}

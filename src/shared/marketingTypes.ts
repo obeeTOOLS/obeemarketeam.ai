@@ -268,6 +268,19 @@ export const BRAND_VISUAL_PRESETS: BrandVisualPreset[] = [
       layoutStyle: 'bold-split',
     },
   },
+  {
+    id: 'bukti-nusantara-editorial',
+    name: 'Earthy Nusantara Editorial (Bukti Indonesia)',
+    description: 'Jurnal Visual, Budaya, Wisata & Arsip Nusantara',
+    identity: {
+      primaryColor: '#1F4E3D',
+      secondaryColor: '#16362A',
+      accentColor: '#C1633B',
+      textColor: '#F4EFE6',
+      fontStyle: 'editorial-serif',
+      layoutStyle: 'editorial-card',
+    },
+  },
 ];
 
 const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;

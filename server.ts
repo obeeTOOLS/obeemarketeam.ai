@@ -65,6 +65,31 @@ async function startServer() {
   const disableHmr = process.env.DISABLE_HMR === 'true';
 
   if (!IS_PROD) {
+    app.get('/assets/aistudio/:filename', (req: Request, res: Response, next) => {
+      const safeName = path.basename(String(req.params.filename || ''));
+      if (!/^[a-zA-Z0-9._-]+$/.test(safeName)) {
+        next();
+        return;
+      }
+      const lower = safeName.toLowerCase();
+      const mimeMap: Record<string, string> = {
+        '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      };
+      const ext = path.extname(lower);
+      const mime = mimeMap[ext];
+      if (!mime) {
+        next();
+        return;
+      }
+      const filePath = path.resolve(__dirname, 'public', 'assets', 'aistudio', safeName);
+      res.setHeader('Content-Type', mime);
+      res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+      res.sendFile(filePath, (err) => {
+        if (err && !res.headersSent) next();
+      });
+    });
+
     if (disableHmr) {
       app.get('/@vite/client', (_req: Request, res: Response) => {
         res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
