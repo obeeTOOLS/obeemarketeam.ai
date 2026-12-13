@@ -1,6 +1,9 @@
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowRightLeft,
+  ArrowUp,
+  ArrowUpDown,
   CalendarClock,
   CalendarDays,
   Check,
@@ -157,6 +160,15 @@ interface ContentQueueViewProps {
 
 type StatusFilterOption = 'All' | 'PendingProduction' | QueueStatus;
 type DateHorizonOption = 'all' | 'today' | 'week' | 'unscheduled';
+type ScheduleSortOption = 'updated-desc' | 'schedule-asc' | 'schedule-desc';
+
+function getItemScheduleSortKey(item: ContentQueueItem): string | null {
+  const ymd = extractScheduledYmd(item.scheduledFor);
+  if (!ymd) return null;
+  const rawTime = item.scheduledTime || extractScheduledTimeFromString(item.scheduledFor) || '';
+  const hhmm = rawTime ? normalizeScheduledTime(rawTime) : '00:00';
+  return `${ymd}T${hhmm}`;
+}
 
 function getTodayYmd(): string {
   const now = new Date();
@@ -437,6 +449,7 @@ export function ContentQueueView({
   const [queueDisplayMode, setQueueDisplayMode] = useState<'table' | 'calendar'>('table');
   const [statusFilter, setStatusFilter] = useState<StatusFilterOption>('All');
   const [dateHorizon, setDateHorizon] = useState<DateHorizonOption>('all');
+  const [scheduleSort, setScheduleSort] = useState<ScheduleSortOption>('updated-desc');
   const [channelFilter, setChannelFilter] = useState<string>('All');
   const [brandFilter, setBrandFilter] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -901,6 +914,7 @@ export function ContentQueueView({
     channelFilter !== 'All' ||
     brandFilter !== 'All' ||
     dateHorizon !== 'all' ||
+    scheduleSort !== 'updated-desc' ||
     searchQuery.trim().length > 0;
 
   function handleResetTableFilters() {
@@ -908,6 +922,7 @@ export function ContentQueueView({
     setChannelFilter('All');
     setBrandFilter('All');
     setDateHorizon('all');
+    setScheduleSort('updated-desc');
     setSearchQuery('');
   }
 
@@ -1043,22 +1058,42 @@ export function ContentQueueView({
   }, [baseFilteredItems, todayYmd, weekEndYmd]);
 
   const filteredItems = useMemo(() => {
-    if (dateHorizon === 'all') return baseFilteredItems;
-    return baseFilteredItems.filter((item) => {
-      const ymd = extractScheduledYmd(item.scheduledFor);
-      if (dateHorizon === 'unscheduled') return !ymd;
-      if (!ymd) return false;
-      if (dateHorizon === 'today') return ymd === todayYmd;
-      return ymd >= todayYmd && ymd <= weekEndYmd;
+    const horizonFiltered =
+      dateHorizon === 'all'
+        ? baseFilteredItems
+        : baseFilteredItems.filter((item) => {
+            const ymd = extractScheduledYmd(item.scheduledFor);
+            if (dateHorizon === 'unscheduled') return !ymd;
+            if (!ymd) return false;
+            if (dateHorizon === 'today') return ymd === todayYmd;
+            return ymd >= todayYmd && ymd <= weekEndYmd;
+          });
+
+    if (scheduleSort === 'updated-desc') {
+      return horizonFiltered;
+    }
+
+    const direction = scheduleSort === 'schedule-asc' ? 1 : -1;
+    return [...horizonFiltered].sort((a, b) => {
+      const keyA = getItemScheduleSortKey(a);
+      const keyB = getItemScheduleSortKey(b);
+      if (keyA && !keyB) return -1;
+      if (!keyA && keyB) return 1;
+      if (keyA && keyB && keyA !== keyB) {
+        return keyA.localeCompare(keyB) * direction;
+      }
+      const updA = Date.parse(a.updatedAt || '') || 0;
+      const updB = Date.parse(b.updatedAt || '') || 0;
+      return updB - updA;
     });
-  }, [baseFilteredItems, dateHorizon, todayYmd, weekEndYmd]);
+  }, [baseFilteredItems, dateHorizon, scheduleSort, todayYmd, weekEndYmd]);
 
   const QUEUE_PAGE_SIZE = 30;
   const [visibleLimit, setVisibleLimit] = useState<number>(QUEUE_PAGE_SIZE);
 
   useEffect(() => {
     setVisibleLimit(QUEUE_PAGE_SIZE);
-  }, [channelFilter, statusFilter, brandFilter, dateHorizon, searchQuery]);
+  }, [channelFilter, statusFilter, brandFilter, dateHorizon, scheduleSort, searchQuery]);
 
   const visibleItems = useMemo(
     () => filteredItems.slice(0, visibleLimit),
@@ -1771,31 +1806,54 @@ export function ContentQueueView({
             })}
           </div>
 
-          <div className="inline-flex items-center p-0.5 bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg">
-            <button
-              type="button"
-              onClick={() => setQueueDisplayMode('table')}
-              className={`inline-flex items-center gap-1.5 h-7 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                queueDisplayMode === 'table'
-                  ? 'bg-[#162A47] text-white'
-                  : 'text-[#475569] hover:text-[#162A47]'
-              }`}
-            >
-              <Table2 className="w-3.5 h-3.5" />
-              <span>Tabel</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setQueueDisplayMode('calendar')}
-              className={`inline-flex items-center gap-1.5 h-7 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                queueDisplayMode === 'calendar'
-                  ? 'bg-[#162A47] text-white'
-                  : 'text-[#475569] hover:text-[#162A47]'
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span>Kalender Bulanan</span>
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-1.5 h-8 px-2.5 bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg">
+              <ArrowUpDown
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  scheduleSort !== 'updated-desc' ? 'text-[#E87D1E]' : 'text-[#64748B]'
+                }`}
+              />
+              <label htmlFor="queue-schedule-sort" className="sr-only">
+                Urutkan antrean konten
+              </label>
+              <select
+                id="queue-schedule-sort"
+                value={scheduleSort}
+                onChange={(e) => setScheduleSort(e.target.value as ScheduleSortOption)}
+                className="text-xs font-semibold text-[#162A47] bg-transparent focus:outline-none cursor-pointer"
+              >
+                <option value="updated-desc">Urut: Terakhir Diubah</option>
+                <option value="schedule-asc">Jadwal: Terdekat → Terjauh</option>
+                <option value="schedule-desc">Jadwal: Terbaru → Terlama</option>
+              </select>
+            </div>
+
+            <div className="inline-flex items-center p-0.5 bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg">
+              <button
+                type="button"
+                onClick={() => setQueueDisplayMode('table')}
+                className={`inline-flex items-center gap-1.5 h-7 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  queueDisplayMode === 'table'
+                    ? 'bg-[#162A47] text-white'
+                    : 'text-[#475569] hover:text-[#162A47]'
+                }`}
+              >
+                <Table2 className="w-3.5 h-3.5" />
+                <span>Tabel</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setQueueDisplayMode('calendar')}
+                className={`inline-flex items-center gap-1.5 h-7 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  queueDisplayMode === 'calendar'
+                    ? 'bg-[#162A47] text-white'
+                    : 'text-[#475569] hover:text-[#162A47]'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>Kalender Bulanan</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -3628,7 +3686,39 @@ export function ContentQueueView({
                       </select>
                     </th>
                     <th className="py-2.5 px-2 font-semibold whitespace-nowrap w-[214px] xl:w-[228px]">
-                      Jadwal Tayang
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setScheduleSort((prev) =>
+                            prev === 'updated-desc'
+                              ? 'schedule-asc'
+                              : prev === 'schedule-asc'
+                                ? 'schedule-desc'
+                                : 'updated-desc'
+                          )
+                        }
+                        title={
+                          scheduleSort === 'schedule-asc'
+                            ? 'Sedang urut: Jadwal Terdekat → Terjauh (klik untuk ubah ke Terbaru → Terlama)'
+                            : scheduleSort === 'schedule-desc'
+                              ? 'Sedang urut: Jadwal Terbaru → Terlama (klik untuk kembali ke default)'
+                              : 'Klik untuk mengurutkan berdasarkan tanggal & jam tayang'
+                        }
+                        className={`inline-flex items-center gap-1.5 h-7 px-2 rounded-md border transition-colors ${
+                          scheduleSort !== 'updated-desc'
+                            ? 'bg-[#162A47] text-white border-[#162A47]'
+                            : 'bg-white text-[#162A47] border-[#D8CFC2] hover:border-[#B8AC9B]'
+                        }`}
+                      >
+                        <span>Jadwal Tayang</span>
+                        {scheduleSort === 'schedule-asc' ? (
+                          <ArrowUp className="w-3 h-3 text-[#F59E3F]" />
+                        ) : scheduleSort === 'schedule-desc' ? (
+                          <ArrowDown className="w-3 h-3 text-[#F59E3F]" />
+                        ) : (
+                          <ArrowUpDown className="w-3 h-3 text-[#64748B]" />
+                        )}
+                      </button>
                     </th>
                     <th className="py-2.5 pl-1.5 pr-3 font-semibold text-right whitespace-nowrap w-[148px] xl:w-[154px]">
                       {hasActiveTableFilter ? (
