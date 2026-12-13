@@ -86,7 +86,17 @@ const PHOTO_MODES: Array<{
     label: 'Flatlay / Minimalis',
     desc: 'Komposisi overhead / meja bersih selaras warna Brand Brain.',
   },
+  {
+    id: 'documentary-nusantara',
+    label: 'Dokumenter & Travel Nusantara (Fujifilm Editorial)',
+    desc: 'Fotografi lapangan alam, budaya & manusia Indonesia bergaya film hangat tanpa kesan studio/brosur.',
+  },
 ];
+
+function isDocumentaryNusantaraBrand(brand: BrandBrain): boolean {
+  const haystack = `${brand.brandName} ${brand.industryNiche}`.toLowerCase();
+  return /bukti indonesia|nusantara|pariwisata|wisata|travel|budaya|sejarah|heritage/.test(haystack);
+}
 
 function focusToPercent(focus: 'top' | 'center' | 'bottom'): number {
   if (focus === 'top') return 18;
@@ -113,7 +123,9 @@ export function PhotoPromptDirectorModal({
   onClose,
 }: PhotoPromptDirectorModalProps) {
   const visual = getBrandVisualIdentity(activeBrand);
-  const [mode, setMode] = useState<PhotoPromptMode>('poster-background');
+  const [mode, setMode] = useState<PhotoPromptMode>(() =>
+    isDocumentaryNusantaraBrand(activeBrand) ? 'documentary-nusantara' : 'poster-background'
+  );
   const [customDirection, setCustomDirection] = useState('');
   const [selectedCharacterId, setSelectedCharacterId] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
@@ -343,7 +355,9 @@ export function PhotoPromptDirectorModal({
                   <span className="font-mono text-[#1A7A62]">{aspectRatio}</span>
                 </div>
                 <span className="text-[11px] font-medium text-[#1A7A62]">
-                  3 konsep: Metafora · Aksi+Properti · Close-Up
+                  {mode === 'documentary-nusantara'
+                    ? '3 konsep: Lanskap Alam · Penjaga Budaya · Detail Dokumenter'
+                    : '3 konsep: Metafora · Aksi+Properti · Close-Up'}
                 </span>
               </div>
               {subcopy?.trim() && (
@@ -358,6 +372,7 @@ export function PhotoPromptDirectorModal({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {PHOTO_MODES.map((opt) => {
                   const active = mode === opt.id;
+                  const isFullSpan = opt.id === 'documentary-nusantara';
                   return (
                     <button
                       key={opt.id}
@@ -365,6 +380,8 @@ export function PhotoPromptDirectorModal({
                       disabled={isGenerating}
                       onClick={() => setMode(opt.id)}
                       className={`p-3 rounded-xl border text-left transition-colors ${
+                        isFullSpan ? 'sm:col-span-2' : ''
+                      } ${
                         active
                           ? 'bg-[#162A47] text-white border-[#162A47]'
                           : 'bg-[#FAF6F0]/60 text-[#162A47] border-[#DDD4C7] hover:bg-[#FAF6F0]'
@@ -382,6 +399,14 @@ export function PhotoPromptDirectorModal({
                   );
                 })}
               </div>
+              {mode === 'documentary-nusantara' && (
+                <p className="mt-2 px-3 py-2 text-[11px] text-[#1F4E3D] bg-[#F4EFE6] border border-[#D8CEBE] rounded-lg leading-relaxed">
+                  <strong>Catatan Keaslian Bukti:</strong> Mode ini ideal untuk foto suasana alam,
+                  potret budaya, dan detail kriya bergaya film Fujifilm. Untuk landmark spesifik
+                  atau arsip <em>Dulu vs Sekarang</em> (misal Kelimutu, Wae Rebo, Borobudur),
+                  tetap utamakan foto asli dari <strong>Folder Pustaka Google Drive</strong>.
+                </p>
+              )}
             </div>
 
             <CharacterAssetSelectorBar
@@ -408,6 +433,8 @@ export function PhotoPromptDirectorModal({
                 placeholder={
                   mode === 'product-staging'
                     ? 'Contoh: letakkan produk di meja marmer krem dengan cahaya matahari pagi & bayangan daun'
+                    : mode === 'documentary-nusantara'
+                    ? 'Contoh: kabut pagi golden hour di pegunungan Flores, warna hangat film Fujifilm, tanpa keramaian turis'
                     : 'Contoh: suasana studio kreatif di Jakarta, meja kayu hangat, ada laptop dan kopi, mood optimis'
                 }
                 className="w-full h-10 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"

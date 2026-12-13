@@ -2612,7 +2612,8 @@ export function createApiApp(): Express {
       const safeMode: PhotoPromptMode =
         mode === 'product-staging' ||
         mode === 'editorial-lifestyle' ||
-        mode === 'flatlay-minimal'
+        mode === 'flatlay-minimal' ||
+        mode === 'documentary-nusantara'
           ? mode
           : 'poster-background';
       const safeSlideRole: 'cover' | 'content' | 'cta' | 'single' | undefined =

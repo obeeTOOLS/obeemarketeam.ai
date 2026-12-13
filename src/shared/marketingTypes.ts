@@ -2163,7 +2163,8 @@ export type PhotoPromptMode =
   | 'poster-background'
   | 'product-staging'
   | 'editorial-lifestyle'
-  | 'flatlay-minimal';
+  | 'flatlay-minimal'
+  | 'documentary-nusantara';
 
 export interface PhotoPromptConcept {
   conceptTitle: string;

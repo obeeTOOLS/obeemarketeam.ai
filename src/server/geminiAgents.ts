@@ -4079,6 +4079,14 @@ function photoModeDirective(mode: PhotoPromptMode): string {
         'MODE: MINIMALIST FLATLAY / OVERHEAD STUDIO COMPOSITION.',
         'Craft clean top-down (90-degree overhead) or crisp minimalist tabletop photography with generous uncluttered negative space and subtle props matching the brand color palette.',
       ].join(' ');
+    case 'documentary-nusantara':
+      return [
+        'MODE: DOCUMENTARY & TRAVEL NUSANTARA (FUJIFILM EDITORIAL FIELD PHOTOGRAPHY).',
+        'Act as a National Geographic / Kinfolk Indonesian Field Photojournalist — NOT a commercial studio tabletop photographer.',
+        'STRICTLY AVOID commercial desk setups, laptops, marketing props, color swatch cards, glossy studio strobes, or generic Western stock aesthetics.',
+        'Craft deeply atmospheric, authentic on-location Indonesian photography: Fujifilm Classic Chrome / Pro 400H warm earthy film color grading, subtle natural 35mm film grain, golden-hour or misty tropical morning daylight, authentic Indonesian geography (volcanic highlands, archipelago waters, mist-draped forests, traditional woven textiles, weathered timber/andesite heritage textures, natural spice harvests, traditional wooden vessels), and respectful candid Indonesian local people/artisans.',
+        'CRITICAL REAL-LANDMARK AUTHENTICITY GUARDRAIL: If the active slide mentions a specific real-world Indonesian landmark, protected heritage site, or historical "Dulu vs Sekarang" archive (e.g., Kelimutu crater, Wae Rebo Mbaru Niang, Borobudur, Benteng Belgica, specific Kota Tua building), NEVER pretend AI can fabricate an exact archival replica; focus the generated prompts on atmospheric regional context, natural environment, authentic cultural craft/human details, and in productAttachTip explicitly advise using real verified field/archive photography from Folder Pustaka Google Drive for exact landmark proof.',
+      ].join(' ');
     default:
       return [
         'MODE: POSTER BACKGROUND PHOTOGRAPHY (READY FOR TEXT OVERLAY).',
@@ -4169,9 +4177,11 @@ export async function runPhotoPromptDirector(params: {
   const mode: PhotoPromptMode =
     params.mode === 'product-staging' ||
     params.mode === 'editorial-lifestyle' ||
-    params.mode === 'flatlay-minimal'
+    params.mode === 'flatlay-minimal' ||
+    params.mode === 'documentary-nusantara'
       ? params.mode
       : 'poster-background';
+  const isDocumentaryNusantara = mode === 'documentary-nusantara';
 
   const characterBlock = buildCharacterDnaPromptBlock(params.characterAsset);
   const characterDirective = characterBlock
@@ -4179,7 +4189,9 @@ export async function runPhotoPromptDirector(params: {
     : '';
 
   const systemInstruction = [
-    'You are an Award-Winning Commercial Photography Art Director & Visual Storytelling Prompt Engineer for Instagram & Social Media.',
+    isDocumentaryNusantara
+      ? 'You are an Award-Winning National Geographic & Kinfolk Documentary Travel Photojournalist specializing in authentic Indonesian Nusantara landscapes, heritage, and local human stories.'
+      : 'You are an Award-Winning Commercial Photography Art Director & Visual Storytelling Prompt Engineer for Instagram & Social Media.',
     'Your job is to craft 3 distinct, ultra-specific, copy-paste-ready photo generation prompts for Google Gemini App / Google Flow (Imagen / Nano Banana) that genuinely TELL THE STORY of the active slide/post—never generic pretty stock filler.',
     photoModeDirective(mode),
     layoutSpaceDirective(params.layoutContext || 'poster-full', aspectRatio),
@@ -4187,21 +4199,37 @@ export async function runPhotoPromptDirector(params: {
     characterDirective,
     'CRITICAL PROMPT ENGINEERING & VISUAL RELEVANCE RULES:',
     '0. ANTI-GENERIC STORYTELLING MANDATE (TOP PRIORITY):',
-    '   - STRICTLY AVOID generic filler scenes like "a person sitting at a desk staring vaguely at blank paper/laptop" with zero connection to the headline.',
-    '   - FIRST dissect the ACTIVE SLIDE HEADLINE and SUB-COPY to identify the exact core theme, tension, process, or outcome (e.g., "sistem feed yang menjual" -> physical grid of curated photo prints arranged in a clean 3x3 modular layout on a warm studio table, studio lighting & color swatch cards, real product props arranged with precision; "behind the scenes kurasi" -> hands comparing tactile photo prints, camera lens, palette cards; "kesalahan umum / masalah" -> subtle visual contrast between disorganized cluttered props vs structured intentional composition).',
-    '   - Translate abstract marketing/business concepts into TANGIBLE, PHOTOGRAPHABLE NON-TEXT VISUALS (props, hands-on craft, lighting gear, structured grid layouts of image prints, product objects, physical textures, human expressions & purposeful action)—NEVER rely on readable words/charts/UI text inside the image.',
+    isDocumentaryNusantara
+      ? '   - STRICTLY AVOID generic commercial studio scenes, office desks, laptops, neon colors, overly HDR tourist-brochure skies, or European/Western landscapes.'
+      : '   - STRICTLY AVOID generic filler scenes like "a person sitting at a desk staring vaguely at blank paper/laptop" with zero connection to the headline.',
+    isDocumentaryNusantara
+      ? '   - FIRST dissect the ACTIVE SLIDE HEADLINE and SUB-COPY to identify the exact Indonesian region, ecological environment, cultural heritage, craft process, or human story (e.g., Flores misty highlands, Maluku nutmeg spices, Sumba natural-dye ikat weaving, Bugis-Konjo wooden boat joinery, heritage stone textures, archipelago morning light).'
+      : '   - FIRST dissect the ACTIVE SLIDE HEADLINE and SUB-COPY to identify the exact core theme, tension, process, or outcome (e.g., "sistem feed yang menjual" -> physical grid of curated photo prints arranged in a clean 3x3 modular layout on a warm studio table, studio lighting & color swatch cards, real product props arranged with precision; "behind the scenes kurasi" -> hands comparing tactile photo prints, camera lens, palette cards; "kesalahan umum / masalah" -> subtle visual contrast between disorganized cluttered props vs structured intentional composition).',
+    isDocumentaryNusantara
+      ? '   - Translate facts, coordinates, history, and cultural insight into TANGIBLE, ON-LOCATION PHOTOJOURNALISTIC VISUALS (real Indonesian terrain, misty daylight, weathered timber/stone, local artisan hands, natural raw materials, wooden vessels, warm earthy Fujifilm color palette)—NEVER rely on readable words/maps/UI text inside the image.'
+      : '   - Translate abstract marketing/business concepts into TANGIBLE, PHOTOGRAPHABLE NON-TEXT VISUALS (props, hands-on craft, lighting gear, structured grid layouts of image prints, product objects, physical textures, human expressions & purposeful action)—NEVER rely on readable words/charts/UI text inside the image.',
     '   - Treat ACTIVE SLIDE HEADLINE & SUB-COPY as the 90% primary visual brief; use FULL CONTENT CONTEXT only to understand the overarching topic so each carousel slide gets a genuinely distinct, content-accurate scene.',
     '1. NEVER put poster headlines, captions, logos, watermarks, UI text, or gibberish letters inside the generated photo. Every geminiPromptEn MUST explicitly end with: "Aspect ratio ' +
       aspectRatio +
-      '. Photorealistic, shot on professional full-frame camera. Strictly NO text, NO typography, NO letters, NO watermark, NO logos." (except in product-staging where the uploaded product packaging itself remains intact).',
-    '2. DEFAULT INDONESIAN HUMAN SUBJECTS (MANDATORY): Whenever ANY concept includes people, a model, founder, customer, team member, or human hands (in ANY mode, including both geminiPromptEn and geminiPromptId), ALWAYS explicitly describe authentic Indonesian people (e.g., "authentic Indonesian woman in her late 20s", "Indonesian creative entrepreneur in his early 30s", "Indonesian hands arranging...", natural Indonesian facial features, warm Indonesian skin tones, contemporary Indonesian casual/smart-casual attire, and modern Indonesian studio/cafe/lifestyle setting). NEVER leave human descriptions generic like "a young woman" or "a business owner" because image models default to Western/European faces. Only use another nationality/ethnicity if the user explicitly asks for it in USER EXTRA ART DIRECTION REQUEST.',
+      (isDocumentaryNusantara
+        ? '. Authentic documentary film photography, shot on Fujifilm 35mm full-frame camera, natural earthy tones, subtle film grain. Strictly NO text, NO typography, NO letters, NO watermark, NO logos."'
+        : '. Photorealistic, shot on professional full-frame camera. Strictly NO text, NO typography, NO letters, NO watermark, NO logos." (except in product-staging where the uploaded product packaging itself remains intact).'),
+    '2. DEFAULT INDONESIAN HUMAN SUBJECTS (MANDATORY): Whenever ANY concept includes people, a model, founder, customer, artisan, local keeper, or human hands (in ANY mode, including both geminiPromptEn and geminiPromptId), ALWAYS explicitly describe authentic Indonesian people with region-appropriate natural attire, warm Indonesian skin tones, and realistic Indonesian surroundings. NEVER leave human descriptions generic like "a young woman" or "a craftsman" because image models default to Western/European faces. Only use another nationality/ethnicity if the user explicitly asks for it in USER EXTRA ART DIRECTION REQUEST.',
     '3. Harmonize lighting, props, and surface tones subtly with the client Brand Visual Identity HEX palette (' +
       `${visual.primaryColor}, ${visual.secondaryColor}, accent ${visual.accentColor}` +
       ') without looking artificially neon or oversaturated.',
-    '4. THREE GENUINELY DISTINCT STORYTELLING ARCHETYPES (DO NOT REPEAT THE SAME POSE 3 TIMES):',
-    '   - Concept 1 (Visual Metaphor / Conceptual Hook): A clever, unmistakable visual metaphor or symbolic tabletop/studio scene that immediately communicates the slide message even if the text overlay were hidden.',
-    '   - Concept 2 (Human Action + Niche Props): Authentic Indonesian practitioner/subject actively doing a concrete, recognizable task directly tied to this slide headline & sub-copy, surrounded by unmistakable niche props.',
-    '   - Concept 3 (Editorial Close-Up / Tactile Craft Detail): Tight macro/editorial angle highlighting hands, craft tools, product textures, or dramatic light/shadow contrast that reinforces the slide point while leaving clean negative space for typography.',
+    isDocumentaryNusantara
+      ? '4. THREE GENUINELY DISTINCT DOCUMENTARY ARCHETYPES (DO NOT REPEAT THE SAME ANGLE 3 TIMES):'
+      : '4. THREE GENUINELY DISTINCT STORYTELLING ARCHETYPES (DO NOT REPEAT THE SAME POSE 3 TIMES):',
+    isDocumentaryNusantara
+      ? '   - Concept 1 (Atmospheric Nusantara Landscape / Sense of Place): Wide or mid-wide 35mm editorial view of the Indonesian landscape, archipelago coastline, misty highlands, or regional architectural atmosphere in soft golden-hour or morning light, with generous clean negative space in mist/sky/shadow for magazine typography.'
+      : '   - Concept 1 (Visual Metaphor / Conceptual Hook): A clever, unmistakable visual metaphor or symbolic tabletop/studio scene that immediately communicates the slide message even if the text overlay were hidden.',
+    isDocumentaryNusantara
+      ? '   - Concept 2 (Penjaga Budaya / Local Indonesian Human-in-Environment): Respectful, candid eye-level photojournalistic shot of authentic Indonesian local people, artisans, elders, or field explorers naturally engaged in the slide subject within their real regional environment (zero posed stock look).'
+      : '   - Concept 2 (Human Action + Niche Props): Authentic Indonesian practitioner/subject actively doing a concrete, recognizable task directly tied to this slide headline & sub-copy, surrounded by unmistakable niche props.',
+    isDocumentaryNusantara
+      ? '   - Concept 3 (Tactile Cultural / Natural Macro Detail): Intimate documentary close-up of weathered heritage textures, hands crafting traditional weaving/woodwork, raw Indonesian spices, volcanic stone, or tropical foliage in directional natural light with calm negative space for text readability.'
+      : '   - Concept 3 (Editorial Close-Up / Tactile Craft Detail): Tight macro/editorial angle highlighting hands, craft tools, product textures, or dramatic light/shadow contrast that reinforces the slide point while leaving clean negative space for typography.',
     '5. In moodAndComposition, explicitly explain in 1–2 crisp sentences HOW the chosen scene & props directly represent this exact slide headline/message (plus where negative space sits for text readability).',
     '6. Write artDirectionSummary, conceptTitle, moodAndComposition, and productAttachTip in ' +
       languageLabel(params.language) +
