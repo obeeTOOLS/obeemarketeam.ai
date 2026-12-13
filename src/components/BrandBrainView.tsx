@@ -1653,7 +1653,7 @@ export function BrandBrainView({
                             <em>Earthy Nusantara</em> <code>#1F4E3D</code> / <code>#C1633B</code>,
                             segel logo monokrom Krem Pasir, 5 Pilar, 4 Rubrik Signature, guardrail
                             footer koordinat &amp; kredit foto) beserta{' '}
-                            <strong>4 Konten Awal Aktivasi</strong> ke Content Queue.
+                            <strong>9 Konten Awal Grid 3x3</strong> ke Content Queue.
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1669,8 +1669,8 @@ export function BrandBrainView({
                                 ? 'Sinkronkan Bukti Indonesia'
                                 : buktiIndonesiaStarterReady.hasBrand &&
                                     buktiIndonesiaStarterReady.missingQueueCount > 0
-                                  ? `Lengkapi ${buktiIndonesiaStarterReady.missingQueueCount} Konten Awal`
-                                  : 'Pasang Bukti Indonesia + 4 Konten'}
+                                  ? `Lengkapi ${buktiIndonesiaStarterReady.missingQueueCount} Konten Grid 3x3`
+                                  : 'Pasang Bukti Indonesia + 9 Konten'}
                             </span>
                           </button>
                           {(!buktiIndonesiaStarterReady.hasBrand ||

@@ -2141,7 +2141,7 @@ export default function App() {
 
     try {
       window.localStorage.setItem(
-        `marketeam_bukti_indonesia_seeded_v1:${effectiveWorkspaceId || 'local'}`,
+        `marketeam_bukti_indonesia_seeded_v2:${effectiveWorkspaceId || 'local'}`,
         '1'
       );
     } catch {
@@ -2188,16 +2188,16 @@ export default function App() {
 
     notify(
       !existingBrand && missingItems.length > 0
-        ? `Brand Brain Bukti Indonesia aktif! Palet Earthy Nusantara, logo monokrom & ${missingItems.length} Konten Awal siap di Content Queue.`
+        ? `Brand Brain Bukti Indonesia aktif! Palet Earthy Nusantara, logo monokrom & ${missingItems.length} Konten Grid 3x3 siap di Content Queue.`
         : missingItems.length > 0
-          ? `${missingItems.length} Konten Awal Bukti Indonesia ditambahkan ke Content Queue.`
+          ? `${missingItems.length} Konten Tambahan Bukti Indonesia ditambahkan ke Content Queue.`
           : shouldUpgradeBrand
             ? 'Brand Brain & Visual Identity Bukti Indonesia berhasil disinkronkan!'
-            : 'Brand Brain & 4 Konten Awal Bukti Indonesia sudah lengkap.'
+            : 'Brand Brain & 9 Konten Grid 3x3 Bukti Indonesia sudah lengkap.'
     );
   }
 
-  // Automatic one-time installation of Bukti Indonesia Brand Brain & 4 Launch Posts
+  // Automatic one-time installation of Bukti Indonesia Brand Brain & 9 Grid 3x3 Launch Posts
   // for the workspace owner (respecting quota & never re-seeding if intentionally deleted later).
   const buktiSyncInFlightRef = useRef(false);
   useEffect(() => {
@@ -2208,7 +2208,7 @@ export default function App() {
     }
     if (buktiSyncInFlightRef.current) return;
 
-    const seedKey = `marketeam_bukti_indonesia_seeded_v1:${effectiveWorkspaceId || 'local'}`;
+    const seedKey = `marketeam_bukti_indonesia_seeded_v2:${effectiveWorkspaceId || 'local'}`;
     let alreadySeeded = false;
     try {
       alreadySeeded = window.localStorage.getItem(seedKey) === '1';

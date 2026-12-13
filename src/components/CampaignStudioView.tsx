@@ -1,8 +1,10 @@
 import {
   AlertCircle,
   ArrowRight,
+  BookOpen,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Copy,
   Download,
@@ -18,6 +20,7 @@ import {
   Save,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   TrendingUp,
   X,
 } from 'lucide-react';
@@ -120,6 +123,7 @@ export function CampaignStudioView({
   onNotify,
 }: CampaignStudioViewProps) {
   const [isComposingNew, setIsComposingNew] = useState(false);
+  const [showGoalGuide, setShowGoalGuide] = useState(false);
   const goalInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const activeKit = isComposingNew
@@ -1020,13 +1024,167 @@ export function CampaignStudioView({
         {/* Campaign Trigger Form */}
         <form onSubmit={handleRunFullCampaign} className="p-6 space-y-5">
           <div>
-            <label htmlFor="campaign-goal-input" className="block text-sm font-semibold text-[#162A47] mb-1.5">
-              {isPersonalBrand(activeBrand)
-                ? 'Tema Cerita / Tujuan Konten Personal'
-                : isCommunityBrand(activeBrand)
-                ? 'Agenda / Tujuan Publikasi Komunitas'
-                : 'Tujuan Kampanye (Campaign Goal)'}
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+              <label htmlFor="campaign-goal-input" className="block text-sm font-semibold text-[#162A47]">
+                {isPersonalBrand(activeBrand)
+                  ? 'Tema Cerita / Tujuan Konten Personal'
+                  : isCommunityBrand(activeBrand)
+                  ? 'Agenda / Tujuan Publikasi Komunitas'
+                  : 'Tujuan Kampanye (Campaign Goal)'}
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowGoalGuide((prev) => !prev)}
+                aria-expanded={showGoalGuide}
+                className={`inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors ${
+                  showGoalGuide
+                    ? 'bg-[#162A47] text-white border-[#162A47]'
+                    : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5 text-[#E87D1E]" />
+                <span>Panduan Struktur Goal</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform ${showGoalGuide ? 'rotate-180' : ''}`}
+                />
+              </button>
+            </div>
+
+            {showGoalGuide && (() => {
+              const personal = isPersonalBrand(activeBrand);
+              const community = isCommunityBrand(activeBrand);
+              const brandLabel = activeBrand.brandName.trim() || 'Brand Ini';
+
+              const scaffoldTemplate = personal
+                ? `Buat seri konten [RUBRIK/TEMA SPESIFIK] dari sudut pandang praktisi ${brandLabel} untuk [AUDIENS SPESIFIK & MASALAHNYA]. Fokus pada [CERITA NYATA / BUKTI PROYEK / PELAJARAN PRAKTIS] tanpa nada menggurui. Format [1 IG Carousel 4:5 gaya Editorial / Before-After + 1 Reels]. Akhiri dengan CTA [SIMPAN / KOMEN KEYWORD / LINK BIO].`
+                : community
+                ? `Publikasikan agenda [NAMA PROGRAM / KEGIATAN KOMUNITAS] oleh ${brandLabel} untuk [ANGGOTA / PUBLIK / PARTNER SPESIFIK]. Sorot [MANFAAT NYATA, JADWAL/LOKASI & DAMPAK KOLABORASI]. Format [1 IG Carousel 4:5 gaya Social Card + 1 Reels]. Akhiri dengan CTA [DAFTAR / KOMEN KEYWORD / AJAK REKAN].`
+                : `Buat kampanye [RUBRIK / TEMA / PENAWARAN SPESIFIK] untuk ${brandLabel} menargetkan [AUDIENS SPESIFIK & PAIN POINT-NYA]. Fokus pada [BUKTI NYATA / ANGKA / KEUNGGULAN UTAMA YANG MEMBEDAKAN]. Format [1 IG Carousel 4:5 gaya Editorial / Big Stat / Before-After + 1 Reels]. Akhiri dengan CTA [SIMPAN / KOMEN KEYWORD / KUNJUNGI WEBSITE].`;
+
+              const sharpExample = personal
+                ? `"Bedah proyek nyata pembenahan foto produk UMKM kopi untuk pemilik usaha F&B yang bingung kenapa iklannya sepi klik. Tampilkan kontras Before–After pencahayaan HP biasa dan 3 langkah teknis yang langsung bisa ditiru. Format 1 IG Carousel 4:5 gaya Before–After. CTA komen 'AUDIT' atau simpan postingan."`
+                : community
+                ? `"Publikasi Temu Kreatif & Workshop Visual UMKM di Yogyakarta untuk pelaku usaha lokal usia 22–40 tahun. Sorot jadwal, mentor praktisi, kuota terbatas 40 peserta, dan hasil nyata peserta sebelumnya. Format 1 IG Carousel 4:5 gaya Social Card + 1 Reels. CTA komen 'DAFTAR' atau klik link registrasi."`
+                : `"Susun edisi [Rubrik/Topik] ${brandLabel} untuk [audiens spesifik, mis: profesional muda 20–36 tahun] yang bosan konten dangkal. Fokus pada 3 fakta/bukti lapangan terverifikasi beserta data atau lokasi nyatanya. Format 1 IG Carousel 4:5 gaya Big Stat/Editorial + Artikel SEO. Akhiri dengan CTA simpan & baca lengkap di website."`;
+
+              return (
+                <div className="mb-3 p-4 bg-[#FAF6F0] border border-[#DDD4C7] rounded-xl space-y-3.5 text-xs text-[#334155]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E6DFD5]">
+                    <div className="flex items-center gap-1.5 font-bold text-[#162A47]">
+                      <Sparkles className="w-3.5 h-3.5 text-[#E87D1E]" />
+                      <span>
+                        Rumus 5 Unsur Goal Tajam · Mode{' '}
+                        {personal ? 'Personal Brand' : community ? 'Komunitas' : 'Bisnis / Media'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isPipelineRunning}
+                        onClick={() => {
+                          setGoal(scaffoldTemplate);
+                          setShowGoalGuide(false);
+                          window.setTimeout(() => goalInputRef.current?.focus(), 60);
+                        }}
+                        className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-bold text-white bg-[#1A7A62] hover:bg-[#14624E] disabled:opacity-50 rounded-md transition-colors"
+                      >
+                        <PlusCircle className="w-3.5 h-3.5" />
+                        <span>Sisipkan Kerangka ke Kotak Goal</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowGoalGuide(false)}
+                        className="inline-flex items-center justify-center w-7 h-7 text-[#64748B] hover:text-[#162A47] hover:bg-[#EFE7DC] rounded-md transition-colors"
+                        aria-label="Tutup panduan struktur goal"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 5-Element Formula Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+                    {[
+                      {
+                        num: '01',
+                        title: 'Rubrik / Tema',
+                        desc: 'Spesifik 1 topik, rubrik, atau promo (bukan umum).',
+                      },
+                      {
+                        num: '02',
+                        title: 'Audiens Fokus',
+                        desc: 'Siapa pembacanya & masalah/minat utamanya.',
+                      },
+                      {
+                        num: '03',
+                        title: 'Bukti / Angle',
+                        desc: 'Data, fakta lokasi, fitur unik, atau cerita nyata.',
+                      },
+                      {
+                        num: '04',
+                        title: 'Format & Gaya',
+                        desc: 'Misal: Carousel 4:5 Big Stat / Before–After / Reels.',
+                      },
+                      {
+                        num: '05',
+                        title: 'CTA / Tujuan',
+                        desc: 'Simpan, komen keyword, DM, atau klik website.',
+                      },
+                    ].map((step) => (
+                      <div
+                        key={step.num}
+                        className="p-2.5 bg-white border border-[#E6DFD5] rounded-lg space-y-0.5"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono text-[10px] font-bold text-[#E87D1E]">
+                            {step.num}
+                          </span>
+                          <span className="font-bold text-[11px] text-[#162A47]">{step.title}</span>
+                        </div>
+                        <p className="text-[11px] text-[#64748B] leading-snug">{step.desc}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Wrong vs Right Example + 3 Key Settings */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 pt-1">
+                    <div className="lg:col-span-7 p-2.5 bg-white border border-[#E6DFD5] rounded-lg space-y-1.5">
+                      <div className="text-[11px] font-bold text-[#162A47]">
+                        Perbandingan Penulisan
+                      </div>
+                      <p className="text-[11px] text-[#B91C1C] leading-snug">
+                        <span className="font-bold">Hindari terlalu umum:</span> &ldquo;Buat konten
+                        menarik tentang {brandLabel} biar banyak follower.&rdquo;
+                      </p>
+                      <p className="text-[11px] text-[#1A7A62] leading-snug">
+                        <span className="font-bold">Contoh tajam:</span> {sharpExample}
+                      </p>
+                    </div>
+
+                    <div className="lg:col-span-5 p-2.5 bg-white border border-[#E6DFD5] rounded-lg space-y-1.5">
+                      <div className="text-[11px] font-bold text-[#162A47]">
+                        3 Setting Kunci di Bawahnya
+                      </div>
+                      <ul className="space-y-1 text-[11px] text-[#475569] leading-snug">
+                        <li>
+                          <strong className="text-[#162A47]">Ad Objective:</strong>{' '}
+                          <code>Traffic</code> (media/artikel/edukasi), <code>Leads</code>{' '}
+                          (DM/kolab/B2B), <code>Sales</code> (produk/kelas berbayar).
+                        </li>
+                        <li>
+                          <strong className="text-[#162A47]">Kuota Kanal:</strong> Set <code>0</code>{' '}
+                          pada kanal yang tidak dipakai agar kualitas hook lebih dalam.
+                        </li>
+                        <li>
+                          <strong className="text-[#162A47]">Mode Aman:</strong> Klik{' '}
+                          <strong>Brief &amp; Riset Dulu</strong> untuk cek fakta sebelum copy dibuat.
+                        </li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
             <textarea
               ref={goalInputRef}
               id="campaign-goal-input"
