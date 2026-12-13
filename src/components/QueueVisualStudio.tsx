@@ -2,6 +2,8 @@ import {
   Briefcase,
   Camera,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
   ExternalLink,
@@ -14,6 +16,7 @@ import {
   Layers,
   Link2,
   Loader2,
+  Maximize2,
   Palette,
   Plus,
   RotateCcw,
@@ -24,6 +27,8 @@ import {
   Undo2,
   Upload,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -382,6 +387,19 @@ export function QueueVisualStudio({
   });
   const [activeSlideIndex, setActiveSlideIndex] = useState<number>(0);
   const [carouselPreviewUrls, setCarouselPreviewUrls] = useState<string[]>([]);
+  const [carouselPreviewZoom, setCarouselPreviewZoom] = useState<number>(100);
+  const [carouselLightboxOpen, setCarouselLightboxOpen] = useState<boolean>(false);
+  const [carouselLightboxZoom, setCarouselLightboxZoom] = useState<number>(100);
+  const [isPanningPreview, setIsPanningPreview] = useState<boolean>(false);
+  const inlinePreviewScrollRef = useRef<HTMLDivElement | null>(null);
+  const lightboxScrollRef = useRef<HTMLDivElement | null>(null);
+  const dragPanRef = useRef<{
+    target: 'inline' | 'lightbox';
+    startX: number;
+    startY: number;
+    scrollLeft: number;
+    scrollTop: number;
+  } | null>(null);
   const [carouselUploadProgress, setCarouselUploadProgress] = useState<{
     done: number;
     total: number;
@@ -523,6 +541,95 @@ export function QueueVisualStudio({
       setCarouselSlides(nextSlides);
     }
     setActiveSlideIndex(0);
+  }
+
+  // Keyboard shortcuts while Carousel Zoom Lightbox is open
+  useEffect(() => {
+    if (!carouselLightboxOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setCarouselLightboxOpen(false);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setActiveSlideIndex((prev) => Math.max(0, prev - 1));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setActiveSlideIndex((prev) => Math.min(Math.max(0, carouselSlides.length - 1), prev + 1));
+      } else if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        setCarouselLightboxZoom((z) => Math.min(300, z + 25));
+      } else if (e.key === '-') {
+        e.preventDefault();
+        setCarouselLightboxZoom((z) => Math.max(75, z - 25));
+      } else if (e.key === '0') {
+        e.preventDefault();
+        setCarouselLightboxZoom(100);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [carouselLightboxOpen, carouselSlides.length]);
+
+  const INLINE_ZOOM_WIDTH_CLASS: Record<number, string> = {
+    75: 'w-[75%]',
+    100: 'w-full',
+    125: 'w-[125%]',
+    150: 'w-[150%]',
+    175: 'w-[175%]',
+    200: 'w-[200%]',
+    225: 'w-[225%]',
+    250: 'w-[250%]',
+  };
+
+  const LIGHTBOX_ZOOM_WIDTH_CLASS: Record<number, string> = {
+    75: 'w-[340px] sm:w-[405px]',
+    100: 'w-[420px] sm:w-[540px]',
+    125: 'w-[525px] sm:w-[675px]',
+    150: 'w-[630px] sm:w-[810px]',
+    175: 'w-[735px] sm:w-[945px]',
+    200: 'w-[840px] sm:w-[1080px]',
+    225: 'w-[945px] sm:w-[1215px]',
+    250: 'w-[1050px] sm:w-[1350px]',
+    275: 'w-[1155px] sm:w-[1485px]',
+    300: 'w-[1260px] sm:w-[1620px]',
+  };
+
+  function handleStartPreviewPan(
+    target: 'inline' | 'lightbox',
+    e: React.MouseEvent<HTMLDivElement>
+  ) {
+    const zoom = target === 'inline' ? carouselPreviewZoom : carouselLightboxZoom;
+    if (zoom <= 100) return;
+    const container =
+      target === 'inline' ? inlinePreviewScrollRef.current : lightboxScrollRef.current;
+    if (!container) return;
+    e.preventDefault();
+    dragPanRef.current = {
+      target,
+      startX: e.clientX,
+      startY: e.clientY,
+      scrollLeft: container.scrollLeft,
+      scrollTop: container.scrollTop,
+    };
+    setIsPanningPreview(true);
+  }
+
+  function handleMovePreviewPan(e: React.MouseEvent<HTMLDivElement>) {
+    const pan = dragPanRef.current;
+    if (!pan) return;
+    const container =
+      pan.target === 'inline' ? inlinePreviewScrollRef.current : lightboxScrollRef.current;
+    if (!container) return;
+    e.preventDefault();
+    container.scrollLeft = pan.scrollLeft - (e.clientX - pan.startX);
+    container.scrollTop = pan.scrollTop - (e.clientY - pan.startY);
+  }
+
+  function handleEndPreviewPan() {
+    if (!dragPanRef.current) return;
+    dragPanRef.current = null;
+    setIsPanningPreview(false);
   }
 
   // Ensure selected Google Font is loaded before Canvas renders
@@ -3778,7 +3885,7 @@ export function QueueVisualStudio({
                       <div className="space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[#475569] font-semibold">
-                            Gaya Layout Slide (15 Variasi · Aktif Dengan/Tanpa Foto):
+                            Gaya Layout Slide (16 Variasi · Aktif Dengan/Tanpa Foto):
                           </span>
                           <button
                             type="button"
@@ -5139,20 +5246,108 @@ export function QueueVisualStudio({
                   </div>
                 </div>
 
-                <div className="lg:col-span-5 flex flex-col items-center">
-                  <div className="w-full max-w-[290px] bg-white p-2 border border-[#E6DFD5] rounded-xl shadow-xs">
-                    {carouselPreviewUrls[safeIdx] ? (
-                      <img
-                        src={carouselPreviewUrls[safeIdx]}
-                        alt={`Pratinjau Slide ${safeIdx + 1}`}
-                        className="w-full h-auto rounded-lg block"
-                      />
-                    ) : null}
+                <div className="lg:col-span-5 lg:sticky lg:top-4 self-start flex flex-col items-center w-full">
+                  {/* Zoom In / Zoom Out & Fullscreen Lightbox Toolbar */}
+                  <div className="w-full max-w-[360px] flex items-center justify-between gap-2 mb-2 px-2.5 py-1.5 bg-white border border-[#E6DFD5] rounded-xl shadow-2xs">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={carouselPreviewZoom <= 75}
+                        onClick={() => setCarouselPreviewZoom((z) => Math.max(75, z - 25))}
+                        title="Perkecil pratinjau (Zoom Out)"
+                        aria-label="Perkecil pratinjau"
+                        className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-[#162A47] bg-[#FAF6F0] hover:bg-[#EFE6DA] border border-[#E6DFD5] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                      >
+                        <ZoomOut className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCarouselPreviewZoom(100)}
+                        title="Klik untuk reset zoom ke 100%"
+                        className={`h-7 min-w-[52px] px-2 text-[11px] font-mono font-bold rounded-lg border transition-colors cursor-pointer ${
+                          carouselPreviewZoom === 100
+                            ? 'bg-white text-[#162A47] border-[#E6DFD5]'
+                            : 'bg-[#E6F4F0] text-[#1A7A62] border-[#1A7A62]/30 hover:bg-[#D5ECE6]'
+                        }`}
+                      >
+                        {carouselPreviewZoom}%
+                      </button>
+                      <button
+                        type="button"
+                        disabled={carouselPreviewZoom >= 250}
+                        onClick={() => setCarouselPreviewZoom((z) => Math.min(250, z + 25))}
+                        title="Perbesar pratinjau (Zoom In)"
+                        aria-label="Perbesar pratinjau"
+                        className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-[#162A47] bg-[#FAF6F0] hover:bg-[#EFE6DA] border border-[#E6DFD5] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                      >
+                        <ZoomIn className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!carouselPreviewUrls[safeIdx]}
+                      onClick={() => {
+                        setCarouselLightboxZoom(100);
+                        setCarouselLightboxOpen(true);
+                      }}
+                      title="Buka pratinjau layar penuh untuk cek detail gambar & teks"
+                      className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg disabled:opacity-40 transition-colors cursor-pointer"
+                    >
+                      <Maximize2 className="w-3.5 h-3.5" />
+                      <span>Perbesar</span>
+                    </button>
                   </div>
+
+                  {/* Interactive Zoomable & Draggable Slide Preview Frame */}
+                  <div className="w-full max-w-[360px] bg-white p-2 border border-[#E6DFD5] rounded-xl shadow-xs">
+                    <div
+                      ref={inlinePreviewScrollRef}
+                      onMouseDown={(e) => handleStartPreviewPan('inline', e)}
+                      onMouseMove={handleMovePreviewPan}
+                      onMouseUp={handleEndPreviewPan}
+                      onMouseLeave={handleEndPreviewPan}
+                      onDoubleClick={() => {
+                        if (!carouselPreviewUrls[safeIdx]) return;
+                        setCarouselLightboxZoom(100);
+                        setCarouselLightboxOpen(true);
+                      }}
+                      className={`w-full rounded-lg overflow-auto max-h-[540px] bg-[#FAF6F0]/60 select-none ${
+                        carouselPreviewZoom > 100
+                          ? isPanningPreview
+                            ? 'cursor-grabbing'
+                            : 'cursor-grab'
+                          : 'cursor-zoom-in'
+                      }`}
+                    >
+                      {carouselPreviewUrls[safeIdx] ? (
+                        <div
+                          className={
+                            carouselPreviewZoom <= 100
+                              ? 'w-full flex justify-center'
+                              : 'inline-block min-w-full'
+                          }
+                        >
+                          <img
+                            src={carouselPreviewUrls[safeIdx]}
+                            alt={`Pratinjau Slide ${safeIdx + 1}`}
+                            draggable={false}
+                            className={`${INLINE_ZOOM_WIDTH_CLASS[carouselPreviewZoom] ?? 'w-full'} max-w-none h-auto rounded-lg block transition-[width] duration-150`}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+
                   <span className="font-mono text-[11px] text-[#64748B] mt-2 text-center">
                     {selectedSlide.preservedSavedImageUrl
                       ? `Slide 0${safeIdx + 1}/0${carouselSlides.length} · Hasil Simpan Terakhir (utuh saat disimpan)`
                       : `Slide 0${safeIdx + 1}/0${carouselSlides.length} · ${RATIO_CONFIG[carouselRatio].hint} JPEG · Brand Guideline ${activeBrand.brandName}`}
+                  </span>
+                  <span className="text-[11px] text-[#94A3B8] mt-0.5 text-center">
+                    {carouselPreviewZoom > 100
+                      ? 'Seret foto untuk menggeser area · Klik % untuk reset 100%'
+                      : 'Klik + / − untuk zoom detail · Klik ganda untuk layar penuh'}
                   </span>
                 </div>
               </div>
@@ -5509,6 +5704,145 @@ export function QueueVisualStudio({
           </div>
         </div>
       )}
+
+      {/* Fullscreen Carousel Slide Zoom Inspector Lightbox */}
+      {carouselLightboxOpen && (() => {
+        const safeIdx = Math.min(activeSlideIndex, Math.max(0, carouselSlides.length - 1));
+        const imgUrl = carouselPreviewUrls[safeIdx];
+        if (!imgUrl) return null;
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-[#0B1526]/92 backdrop-blur-xs flex flex-col"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Inspeksi Zoom Slide ${safeIdx + 1}`}
+          >
+            {/* Top Inspector Controls */}
+            <div className="px-4 sm:px-6 py-3 bg-[#162A47] border-b border-white/10 flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 text-white">
+                <span className="font-mono text-xs font-bold bg-white/10 px-2.5 py-1 rounded-md">
+                  Slide 0{safeIdx + 1} / 0{carouselSlides.length}
+                </span>
+                <span className="hidden sm:inline text-xs text-white/75">
+                  {RATIO_CONFIG[carouselRatio].hint} JPEG · {activeBrand.brandName}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {/* Slide Prev / Next */}
+                <div className="flex items-center gap-1 mr-1">
+                  <button
+                    type="button"
+                    disabled={safeIdx <= 0}
+                    onClick={() => setActiveSlideIndex((prev) => Math.max(0, prev - 1))}
+                    title="Slide sebelumnya (Panah Kiri)"
+                    aria-label="Slide sebelumnya"
+                    className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white disabled:opacity-35 transition-colors cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={safeIdx >= carouselSlides.length - 1}
+                    onClick={() =>
+                      setActiveSlideIndex((prev) =>
+                        Math.min(Math.max(0, carouselSlides.length - 1), prev + 1)
+                      )
+                    }
+                    title="Slide berikutnya (Panah Kanan)"
+                    aria-label="Slide berikutnya"
+                    className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white disabled:opacity-35 transition-colors cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Zoom Out / Reset / Zoom In */}
+                <button
+                  type="button"
+                  disabled={carouselLightboxZoom <= 75}
+                  onClick={() => setCarouselLightboxZoom((z) => Math.max(75, z - 25))}
+                  title="Perkecil (-)"
+                  aria-label="Perkecil"
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white disabled:opacity-35 transition-colors cursor-pointer"
+                >
+                  <ZoomOut className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCarouselLightboxZoom(100)}
+                  title="Reset zoom ke 100% (tombol 0)"
+                  className="h-8 min-w-[56px] px-2.5 rounded-lg bg-white/15 hover:bg-white/25 text-white font-mono text-xs font-bold transition-colors cursor-pointer"
+                >
+                  {carouselLightboxZoom}%
+                </button>
+                <button
+                  type="button"
+                  disabled={carouselLightboxZoom >= 300}
+                  onClick={() => setCarouselLightboxZoom((z) => Math.min(300, z + 25))}
+                  title="Perbesar (+)"
+                  aria-label="Perbesar"
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white disabled:opacity-35 transition-colors cursor-pointer"
+                >
+                  <ZoomIn className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setCarouselLightboxOpen(false)}
+                  className="ml-1 inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#E87D1E] hover:bg-[#D26D14] text-white text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Tutup</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Draggable & Zoomable Fullscreen Canvas Area */}
+            <div
+              ref={lightboxScrollRef}
+              onMouseDown={(e) => handleStartPreviewPan('lightbox', e)}
+              onMouseMove={handleMovePreviewPan}
+              onMouseUp={handleEndPreviewPan}
+              onMouseLeave={handleEndPreviewPan}
+              onWheel={(e) => {
+                if (e.ctrlKey || e.metaKey) {
+                  e.preventDefault();
+                  setCarouselLightboxZoom((z) =>
+                    e.deltaY < 0 ? Math.min(300, z + 25) : Math.max(75, z - 25)
+                  );
+                }
+              }}
+              onClick={(e) => {
+                if (e.target === e.currentTarget) {
+                  setCarouselLightboxOpen(false);
+                }
+              }}
+              className={`flex-1 overflow-auto p-6 sm:p-10 flex items-start select-none ${
+                carouselLightboxZoom > 100
+                  ? isPanningPreview
+                    ? 'justify-start cursor-grabbing'
+                    : 'justify-start cursor-grab'
+                  : 'justify-center cursor-zoom-in'
+              }`}
+            >
+              <img
+                src={imgUrl}
+                alt={`Inspeksi Zoom Slide ${safeIdx + 1}`}
+                draggable={false}
+                onDoubleClick={() =>
+                  setCarouselLightboxZoom((z) => (z === 100 ? 200 : 100))
+                }
+                className={`${LIGHTBOX_ZOOM_WIDTH_CLASS[carouselLightboxZoom] ?? 'w-[420px] sm:w-[540px]'} max-w-none h-auto rounded-xl shadow-2xl border border-white/15 block transition-[width] duration-150 my-auto`}
+              />
+            </div>
+
+            <div className="px-4 py-2 bg-[#0F1E36] border-t border-white/10 text-center text-[11px] text-white/70 shrink-0">
+              Klik ganda gambar untuk cepat beralih 100% ↔ 200% · Seret untuk menggeser saat diperbesar · Panah Kiri/Kanan ganti slide · ESC untuk tutup
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
