@@ -197,7 +197,23 @@ function formatShortDate(iso?: string): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' });
+  return d.toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    timeZone: 'Asia/Jakarta',
+  });
+}
+
+function formatShortScheduledWib(scheduledFor?: string, scheduledTime?: string): string {
+  const info = buildScheduledWibInfo(scheduledFor, scheduledTime);
+  if (!info) return '';
+  const d = new Date(info.ms);
+  const shortDate = d.toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    timeZone: 'Asia/Jakarta',
+  });
+  return `${shortDate} ${info.timeWib} WIB`;
 }
 
 function findMatchedAvoidWords(text: string, avoidWords: string[]): string[] {
@@ -516,6 +532,8 @@ export function ContentQueueView({
   const [guardrailError, setGuardrailError] = useState<string | null>(null);
 
   const [sendingWebhookId, setSendingWebhookId] = useState<string | null>(null);
+  const [pendingImmediateSendItem, setPendingImmediateSendItem] =
+    useState<ContentQueueItem | null>(null);
   const [isSendingWebhookBatch, setIsSendingWebhookBatch] = useState(false);
   const [cloudScheduleMode, setCloudScheduleMode] = useState<WebhookScheduleModeInfo>({
     configured: false,
@@ -779,7 +797,196 @@ export function ContentQueueView({
     }
   }
 
-  async function handleSendSingleWebhook(item: ContentQueueItem) {
+  async function syncItemToCloud(
+    candidate: ContentQueueItem,
+    previousMessageId?: string,
+    silent = false
+  ) {
+    if (!cloudScheduleMode.configured) return;
+    const resolved = resolveWebhookTargetForBrand(undefined, candidate.brandName);
+    const isIg = candidate.channel.toLowerCase().includes('instagram');
+    const hasVisual = Boolean(
+      candidate.imageUrl?.trim() ||
+        candidate.videoUrl?.trim() ||
+        (Array.isArray(candidate.carouselImageUrls) && candidate.carouselImageUrls.length > 0)
+    );
+    const info = buildScheduledWibInfo(candidate.scheduledFor, candidate.scheduledTime);
+    const maxWindowMs = (cloudScheduleMode.maxDelayDays || 7) * 86_400_000;
+    const nowTime = Date.now();
+
+    const cannotUseCloud =
+      !resolved.url ||
+      (resolved.authHeader !== 'none' && !resolved.authToken) ||
+      (isIg && !hasVisual) ||
+      !info ||
+      info.ms <= nowTime + 30_000 ||
+      info.ms > nowTime + maxWindowMs;
+
+    if (cannotUseCloud) {
+      if (previousMessageId) {
+        void requestCancelCloudWebhookSchedule(previousMessageId).catch(() => undefined);
+        onUpdateItem({
+          ...candidate,
+          cloudScheduleMessageId: undefined,
+          cloudScheduleAtIso: undefined,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      if (!silent) {
+        if (!resolved.url) {
+          onNotify(
+            `Auto-Publish aktif, namun URL Webhook untuk "${resolved.brandName}" belum diatur. Atur di tab Webhook agar bisa tayang otomatis.`
+          );
+        } else if (isIg && !hasVisual) {
+          onNotify(
+            'Auto-Publish aktif — lampirkan visual/poster Instagram terlebih dahulu agar jadwal Cloud 24/7 bisa dikunci.'
+          );
+        } else if (!info || info.ms <= nowTime + 30_000) {
+          onNotify(
+            'Jadwal tayang berada di masa lalu/terlalu dekat — pilih tanggal & jam mendatang agar jadwal Cloud 24/7 bisa aktif.'
+          );
+        } else if (info.ms > nowTime + maxWindowMs) {
+          onNotify(
+            `Auto-Publish aktif untuk ${formatShortScheduledWib(candidate.scheduledFor, candidate.scheduledTime)} (mode browser; Cloud 24/7 berlaku untuk jadwal hingga H+${cloudScheduleMode.maxDelayDays || 7}).`
+          );
+        }
+      }
+      return;
+    }
+
+    setCloudSyncingItemId(candidate.id);
+    try {
+      const res = await requestCloudWebhookSchedule({
+        webhookUrl: resolved.url,
+        provider: resolved.provider,
+        authHeader: resolved.authHeader,
+        authToken: resolved.authToken,
+        brandName: resolved.brandName,
+        accountTag: resolved.accountTag || undefined,
+        items: [candidate],
+        scheduledAtIso: info.isoWib,
+        previousMessageId: previousMessageId || undefined,
+      });
+      onUpdateItem({
+        ...candidate,
+        cloudScheduleMessageId: res.data.messageId,
+        cloudScheduleAtIso: res.data.scheduledAtIso,
+        autoPublishError: undefined,
+        updatedAt: new Date().toISOString(),
+      });
+      if (!silent) {
+        onNotify(
+          `Cloud Auto-Publish 24/7 aktif untuk ${formatShortScheduledWib(candidate.scheduledFor, candidate.scheduledTime)} — perangkat boleh ditutup!`
+        );
+      }
+    } catch (err) {
+      const errMsg =
+        err instanceof Error ? err.message : 'Gagal menyinkronkan ke Cloud 24/7.';
+      onUpdateItem({
+        ...candidate,
+        cloudScheduleMessageId: undefined,
+        cloudScheduleAtIso: undefined,
+        autoPublishError: errMsg.slice(0, 300),
+        updatedAt: new Date().toISOString(),
+      });
+      if (!silent) {
+        onNotify(errMsg);
+      }
+    } finally {
+      setCloudSyncingItemId((curr) => (curr === candidate.id ? null : curr));
+    }
+  }
+
+  function handleRowStatusChange(item: ContentQueueItem, nextStatus: QueueStatus) {
+    const now = new Date().toISOString();
+    const prevMessageId = item.cloudScheduleMessageId;
+    if (nextStatus === 'Published' && prevMessageId) {
+      void requestCancelCloudWebhookSchedule(prevMessageId).catch(() => undefined);
+    }
+    onUpdateItem({
+      ...item,
+      status: nextStatus,
+      publishedAt: nextStatus === 'Published' ? item.publishedAt || now : undefined,
+      autoPublishEnabled: nextStatus === 'Published' ? false : item.autoPublishEnabled,
+      cloudScheduleMessageId: nextStatus === 'Published' ? undefined : item.cloudScheduleMessageId,
+      cloudScheduleAtIso: nextStatus === 'Published' ? undefined : item.cloudScheduleAtIso,
+      updatedAt: now,
+    });
+  }
+
+  function handleRowScheduleChange(item: ContentQueueItem, rawVal: string) {
+    const nextTime =
+      extractScheduledTimeFromString(rawVal) || item.scheduledTime || '09:00';
+    const nextItem: ContentQueueItem = {
+      ...item,
+      scheduledFor: rawVal,
+      scheduledTime: nextTime,
+      autoPublishError: undefined,
+      status: rawVal && item.status !== 'Published' ? 'Scheduled' : item.status,
+      updatedAt: new Date().toISOString(),
+    };
+    onUpdateItem(nextItem);
+    if (nextItem.autoPublishEnabled && nextItem.status !== 'Published' && cloudScheduleMode.configured) {
+      void syncItemToCloud(nextItem, item.cloudScheduleMessageId, false);
+    }
+  }
+
+  function handleRowToggleAutoPublish(item: ContentQueueItem, forceEnable?: boolean) {
+    const nextArmed = forceEnable !== undefined ? forceEnable : !item.autoPublishEnabled;
+    const prevMessageId = item.cloudScheduleMessageId;
+    const nextDate = extractScheduledYmd(item.scheduledFor) || getOffsetYmd(1);
+    const nextTime = normalizeScheduledTime(
+      item.scheduledTime || extractScheduledTimeFromString(item.scheduledFor) || '09:00'
+    );
+    const nextStatus: QueueStatus =
+      nextArmed &&
+      (item.status === 'Draft' ||
+        item.status === 'In Production' ||
+        item.status === 'Published')
+        ? 'Scheduled'
+        : item.status;
+
+    const nextItem: ContentQueueItem = {
+      ...item,
+      scheduledFor: item.scheduledFor || nextDate,
+      scheduledTime: nextTime,
+      status: nextStatus,
+      publishedAt: nextStatus === 'Published' ? item.publishedAt : undefined,
+      autoPublishEnabled: nextArmed,
+      autoPublishError: undefined,
+      cloudScheduleMessageId: nextArmed ? item.cloudScheduleMessageId : undefined,
+      cloudScheduleAtIso: nextArmed ? item.cloudScheduleAtIso : undefined,
+      updatedAt: new Date().toISOString(),
+    };
+    onUpdateItem(nextItem);
+
+    if (!nextArmed) {
+      if (prevMessageId) {
+        setCloudSyncingItemId(nextItem.id);
+        void requestCancelCloudWebhookSchedule(prevMessageId)
+          .then(() => {
+            onNotify('Auto-Publish & jadwal Cloud 24/7 dibatalkan.');
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            setCloudSyncingItemId((curr) => (curr === nextItem.id ? null : curr));
+          });
+      } else {
+        onNotify('Auto-Publish Terjadwal dimatikan.');
+      }
+      return;
+    }
+
+    if (cloudScheduleMode.configured) {
+      void syncItemToCloud(nextItem, prevMessageId, false);
+    } else {
+      onNotify(
+        `Auto-Publish Terjadwal aktif untuk ${formatShortScheduledWib(nextItem.scheduledFor, nextItem.scheduledTime)}.`
+      );
+    }
+  }
+
+  async function executeSendSingleWebhookNow(item: ContentQueueItem) {
     const resolved = resolveWebhookTargetForBrand(undefined, item.brandName);
     if (!resolved.url) {
       setSubTab('webhook');
@@ -794,6 +1001,24 @@ export function ContentQueueView({
     } finally {
       setSendingWebhookId(null);
     }
+  }
+
+  async function handleSendSingleWebhook(item: ContentQueueItem) {
+    const resolved = resolveWebhookTargetForBrand(undefined, item.brandName);
+    if (!resolved.url) {
+      setSubTab('webhook');
+      onNotify(
+        `Atur URL Webhook HTTPS untuk "${item.brandName}" terlebih dahulu di tab Webhook Auto-Publish.`
+      );
+      return;
+    }
+    const scheduleInfo = buildScheduledWibInfo(item.scheduledFor, item.scheduledTime);
+    const isFutureScheduled = Boolean(scheduleInfo && scheduleInfo.ms > Date.now() + 60_000);
+    if (isFutureScheduled || item.status === 'Published') {
+      setPendingImmediateSendItem(item);
+      return;
+    }
+    await executeSendSingleWebhookNow(item);
   }
 
   async function handleSendTestPing() {
@@ -1138,14 +1363,21 @@ export function ContentQueueView({
       onUpdateItem({
         ...item,
         status: revertStatus,
+        publishedAt: undefined,
         updatedAt: now,
       });
       onNotify(`Status "${item.title}" dikembalikan ke ${revertStatus}.`);
       return;
     }
+    if (item.cloudScheduleMessageId) {
+      void requestCancelCloudWebhookSchedule(item.cloudScheduleMessageId).catch(() => undefined);
+    }
     onUpdateItem({
       ...item,
       status: 'Published',
+      autoPublishEnabled: false,
+      cloudScheduleMessageId: undefined,
+      cloudScheduleAtIso: undefined,
       publishedAt: now,
       updatedAt: now,
     });
@@ -1952,15 +2184,26 @@ export function ContentQueueView({
 
           const handleBulkStatus = () => {
             const now = new Date().toISOString();
-            const updated = selectedBulkItems.map((it) => ({
-              ...it,
-              status: bulkStatusTarget,
-              publishedAt:
-                bulkStatusTarget === 'Published' ? it.publishedAt || now : it.publishedAt,
-              autoPublishEnabled:
-                bulkStatusTarget === 'Published' ? false : it.autoPublishEnabled,
-              updatedAt: now,
-            }));
+            const updated = selectedBulkItems.map((it) => {
+              if (bulkStatusTarget === 'Published' && it.cloudScheduleMessageId) {
+                void requestCancelCloudWebhookSchedule(it.cloudScheduleMessageId).catch(
+                  () => undefined
+                );
+              }
+              return {
+                ...it,
+                status: bulkStatusTarget,
+                publishedAt:
+                  bulkStatusTarget === 'Published' ? it.publishedAt || now : undefined,
+                autoPublishEnabled:
+                  bulkStatusTarget === 'Published' ? false : it.autoPublishEnabled,
+                cloudScheduleMessageId:
+                  bulkStatusTarget === 'Published' ? undefined : it.cloudScheduleMessageId,
+                cloudScheduleAtIso:
+                  bulkStatusTarget === 'Published' ? undefined : it.cloudScheduleAtIso,
+                updatedAt: now,
+              };
+            });
             applyBulkItems(updated);
             setSelectedBulkIds([]);
             setConfirmBulkDelete(false);
@@ -2112,6 +2355,7 @@ export function ContentQueueView({
                       type="button"
                       disabled={isSendingWebhookBatch}
                       onClick={() => void handleBulkWebhookSend()}
+                      title="Kirim semua konten terpilih langsung ke Webhook sekarang juga (tanpa menunggu jadwal)"
                       className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-md disabled:opacity-50 whitespace-nowrap"
                     >
                       {isSendingWebhookBatch ? (
@@ -2119,7 +2363,7 @@ export function ContentQueueView({
                       ) : (
                         <Send className="w-3.5 h-3.5" />
                       )}
-                      <span>Kirim Webhook</span>
+                      <span>Kirim Sekarang</span>
                     </button>
                   </>
                 )}
@@ -2396,6 +2640,7 @@ export function ContentQueueView({
                         type="button"
                         disabled={sendingWebhookId === selectedItem.id}
                         onClick={() => handleSendSingleWebhook(selectedItem)}
+                        title="Kirim langsung sekarang ke Webhook (tanpa menunggu jadwal)"
                         className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg disabled:opacity-50 whitespace-nowrap"
                       >
                         {sendingWebhookId === selectedItem.id ? (
@@ -2406,7 +2651,7 @@ export function ContentQueueView({
                         ) : (
                           <>
                             <Send className="w-3.5 h-3.5 shrink-0" />
-                            <span>Kirim Webhook</span>
+                            <span>Kirim Sekarang</span>
                           </>
                         )}
                       </button>
@@ -2514,6 +2759,7 @@ export function ContentQueueView({
                     type="button"
                     disabled={sendingWebhookId === selectedItem.id}
                     onClick={() => handleSendSingleWebhook(selectedItem)}
+                    title="Kirim langsung sekarang ke Webhook (tanpa menunggu jadwal)"
                     className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg disabled:opacity-50 whitespace-nowrap"
                   >
                     {sendingWebhookId === selectedItem.id ? (
@@ -2524,7 +2770,7 @@ export function ContentQueueView({
                     ) : (
                       <>
                         <Send className="w-3.5 h-3.5" />
-                        <span>Kirim ke Webhook</span>
+                        <span>Kirim Sekarang</span>
                       </>
                     )}
                   </button>
@@ -2765,88 +3011,6 @@ export function ContentQueueView({
                   hostLabel = targetWh.url;
                 }
               }
-
-              const syncItemToCloud = async (
-                candidate: ContentQueueItem,
-                previousMessageId?: string,
-                silent = false
-              ) => {
-                if (!cloudScheduleMode.configured) return;
-                const resolved = resolveWebhookTargetForBrand(undefined, candidate.brandName);
-                const isIg = candidate.channel.toLowerCase().includes('instagram');
-                const hasVisual = Boolean(
-                  candidate.imageUrl?.trim() ||
-                    candidate.videoUrl?.trim() ||
-                    (Array.isArray(candidate.carouselImageUrls) &&
-                      candidate.carouselImageUrls.length > 0)
-                );
-                const info = buildScheduledWibInfo(candidate.scheduledFor, candidate.scheduledTime);
-                const maxWindowMs = (cloudScheduleMode.maxDelayDays || 7) * 86_400_000;
-                const nowTime = Date.now();
-
-                const cannotUseCloud =
-                  !resolved.url ||
-                  (resolved.authHeader !== 'none' && !resolved.authToken) ||
-                  (isIg && !hasVisual) ||
-                  !info ||
-                  info.ms <= nowTime + 30_000 ||
-                  info.ms > nowTime + maxWindowMs;
-
-                if (cannotUseCloud) {
-                  if (previousMessageId) {
-                    void requestCancelCloudWebhookSchedule(previousMessageId).catch(() => undefined);
-                    onUpdateItem({
-                      ...candidate,
-                      cloudScheduleMessageId: undefined,
-                      cloudScheduleAtIso: undefined,
-                      updatedAt: new Date().toISOString(),
-                    });
-                  }
-                  return;
-                }
-
-                setCloudSyncingItemId(candidate.id);
-                try {
-                  const res = await requestCloudWebhookSchedule({
-                    webhookUrl: resolved.url,
-                    provider: resolved.provider,
-                    authHeader: resolved.authHeader,
-                    authToken: resolved.authToken,
-                    brandName: resolved.brandName,
-                    accountTag: resolved.accountTag || undefined,
-                    items: [candidate],
-                    scheduledAtIso: info.isoWib,
-                    previousMessageId: previousMessageId || undefined,
-                  });
-                  onUpdateItem({
-                    ...candidate,
-                    cloudScheduleMessageId: res.data.messageId,
-                    cloudScheduleAtIso: res.data.scheduledAtIso,
-                    autoPublishError: undefined,
-                    updatedAt: new Date().toISOString(),
-                  });
-                  if (!silent) {
-                    onNotify(
-                      `Cloud Auto-Publish 24/7 aktif untuk ${info.dateYmd} · ${info.timeWib} WIB — perangkat boleh ditutup!`
-                    );
-                  }
-                } catch (err) {
-                  const errMsg =
-                    err instanceof Error ? err.message : 'Gagal menyinkronkan ke Cloud 24/7.';
-                  onUpdateItem({
-                    ...candidate,
-                    cloudScheduleMessageId: undefined,
-                    cloudScheduleAtIso: undefined,
-                    autoPublishError: errMsg.slice(0, 300),
-                    updatedAt: new Date().toISOString(),
-                  });
-                  if (!silent) {
-                    onNotify(errMsg);
-                  }
-                } finally {
-                  setCloudSyncingItemId((curr) => (curr === candidate.id ? null : curr));
-                }
-              };
 
               const handleScheduleCardUpdate = (nextItem: ContentQueueItem) => {
                 const prevMessageId = selectedItem.cloudScheduleMessageId;
@@ -3381,6 +3545,34 @@ export function ContentQueueView({
                                 </span>
                               </>
                             )}
+                            {item.status === 'Published' ? (
+                              <>
+                                {' · '}
+                                <span
+                                  title="Tanggal aktual konten berstatus Published / terkirim ke Webhook"
+                                  className="text-[#1A7A62] font-bold"
+                                >
+                                  Terkirim
+                                  {item.publishedAt ? ` ${formatShortDate(item.publishedAt)}` : ''}
+                                </span>
+                              </>
+                            ) : item.autoPublishEnabled ? (
+                              <>
+                                {' · '}
+                                <span
+                                  title={
+                                    item.cloudScheduleMessageId
+                                      ? 'Jadwal Cloud Auto-Publish 24/7 AKTIF'
+                                      : 'Auto-Publish Terjadwal AKTIF'
+                                  }
+                                  className="text-[#1A7A62] font-bold"
+                                >
+                                  {item.cloudScheduleMessageId ? 'Cloud' : 'Auto'}{' '}
+                                  {formatShortScheduledWib(item.scheduledFor, item.scheduledTime) ||
+                                    'Terjadwal'}
+                                </span>
+                              </>
+                            ) : null}
                             {visualMeta.hasAttachedVisual ? (
                               <>
                                 {' · '}
@@ -3429,19 +3621,9 @@ export function ContentQueueView({
                         aria-label={`Status untuk ${item.title}`}
                         disabled={!canEdit}
                         value={item.status}
-                        onChange={(e) => {
-                          const nextStatus = e.target.value as QueueStatus;
-                          const now = new Date().toISOString();
-                          onUpdateItem({
-                            ...item,
-                            status: nextStatus,
-                            publishedAt:
-                              nextStatus === 'Published'
-                                ? item.publishedAt || now
-                                : item.publishedAt,
-                            updatedAt: now,
-                          });
-                        }}
+                        onChange={(e) =>
+                          handleRowStatusChange(item, e.target.value as QueueStatus)
+                        }
                         className={`h-10 w-full px-2.5 text-xs bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none disabled:opacity-65 ${statusTextClass(
                           item.status
                         )}`}
@@ -3463,61 +3645,31 @@ export function ContentQueueView({
                               ? `${item.scheduledFor.trim()}T${normalizeScheduledTime(item.scheduledTime)}`
                               : item.scheduledFor
                           }
-                          onChange={(e) => {
-                            const rawVal = e.target.value;
-                            const nextTime =
-                              extractScheduledTimeFromString(rawVal) ||
-                              item.scheduledTime ||
-                              '09:00';
-                            onUpdateItem({
-                              ...item,
-                              scheduledFor: rawVal,
-                              scheduledTime: nextTime,
-                              autoPublishError: undefined,
-                              status:
-                                rawVal && item.status !== 'Published'
-                                  ? 'Scheduled'
-                                  : item.status,
-                              updatedAt: new Date().toISOString(),
-                            });
-                          }}
+                          onChange={(e) => handleRowScheduleChange(item, e.target.value)}
                           className="h-10 flex-1 min-w-0 px-2 font-mono text-[11px] tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none disabled:opacity-65"
                         />
                         {canEdit && item.status !== 'Published' && (
                           <button
                             type="button"
-                            onClick={() => {
-                              const nextArmed = !item.autoPublishEnabled;
-                              const nextDate =
-                                extractScheduledYmd(item.scheduledFor) || getOffsetYmd(1);
-                              const nextTime = normalizeScheduledTime(
-                                item.scheduledTime ||
-                                  extractScheduledTimeFromString(item.scheduledFor) ||
-                                  '09:00'
-                              );
-                              onUpdateItem({
-                                ...item,
-                                scheduledFor: item.scheduledFor || nextDate,
-                                scheduledTime: nextTime,
-                                status:
-                                  nextArmed &&
-                                  (item.status === 'Draft' || item.status === 'In Production')
-                                    ? 'Scheduled'
-                                    : item.status,
-                                autoPublishEnabled: nextArmed,
-                                autoPublishError: undefined,
-                                updatedAt: new Date().toISOString(),
-                              });
-                            }}
+                            disabled={cloudSyncingItemId === item.id}
+                            onClick={() => handleRowToggleAutoPublish(item)}
                             aria-label="Aktifkan atau matikan Auto-Publish Terjadwal"
-                            className={`inline-flex items-center justify-center gap-1 h-10 px-2.5 text-xs font-bold rounded-lg border shrink-0 transition-colors ${
+                            className={`inline-flex items-center justify-center gap-1 h-10 px-2.5 text-xs font-bold rounded-lg border shrink-0 transition-colors disabled:opacity-60 ${
                               item.autoPublishEnabled
                                 ? 'bg-[#E6F4F0] text-[#1A7A62] border-[#1A7A62]/40'
                                 : 'bg-white text-[#64748B] border-[#DDD4C7]'
                             }`}
                           >
-                            <CalendarClock className="w-4 h-4" />
-                            <span>{item.autoPublishEnabled ? 'Auto' : 'Auto'}</span>
+                            {cloudSyncingItemId === item.id ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <CalendarClock className="w-4 h-4" />
+                            )}
+                            <span>
+                              {item.autoPublishEnabled && item.cloudScheduleMessageId
+                                ? 'Cloud'
+                                : 'Auto'}
+                            </span>
                           </button>
                         )}
                       </div>
@@ -3839,16 +3991,40 @@ export function ContentQueueView({
                                     </span>
                                   </>
                                 )}
-                                {item.status === 'Published' && (
+                                {item.status === 'Published' ? (
                                   <>
                                     {' '}
                                     ·{' '}
-                                    <span className="text-[#1A7A62] font-bold">
-                                      Tayang
-                                      {item.publishedAt ? ` ${formatShortDate(item.publishedAt)}` : ''}
+                                    <span
+                                      title="Tanggal aktual konten berstatus Published / terkirim ke Webhook"
+                                      className="text-[#1A7A62] font-bold"
+                                    >
+                                      Terkirim
+                                      {item.publishedAt
+                                        ? ` ${formatShortDate(item.publishedAt)}`
+                                        : ''}
                                     </span>
                                   </>
-                                )}
+                                ) : item.autoPublishEnabled ? (
+                                  <>
+                                    {' '}
+                                    ·{' '}
+                                    <span
+                                      title={
+                                        item.cloudScheduleMessageId
+                                          ? 'Jadwal Cloud Auto-Publish 24/7 AKTIF — akan tayang otomatis sesuai waktu WIB'
+                                          : 'Auto-Publish Terjadwal AKTIF sesuai waktu WIB'
+                                      }
+                                      className="text-[#1A7A62] font-bold"
+                                    >
+                                      {item.cloudScheduleMessageId ? 'Cloud' : 'Auto'}{' '}
+                                      {formatShortScheduledWib(
+                                        item.scheduledFor,
+                                        item.scheduledTime
+                                      ) || 'Terjadwal'}
+                                    </span>
+                                  </>
+                                ) : null}
                                 {item.videoUrl && (() => {
                                   const targets = resolveVideoPublishTargets(item);
                                   const targetLabel =
@@ -3959,19 +4135,9 @@ export function ContentQueueView({
                             aria-label={`Status untuk ${item.title}`}
                             disabled={!canEdit}
                             value={item.status}
-                            onChange={(e) => {
-                              const nextStatus = e.target.value as QueueStatus;
-                              const now = new Date().toISOString();
-                              onUpdateItem({
-                                ...item,
-                                status: nextStatus,
-                                publishedAt:
-                                  nextStatus === 'Published'
-                                    ? item.publishedAt || now
-                                    : item.publishedAt,
-                                updatedAt: now,
-                              });
-                            }}
+                            onChange={(e) =>
+                              handleRowStatusChange(item, e.target.value as QueueStatus)
+                            }
                             className={`h-8 w-full px-1.5 text-xs bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none disabled:opacity-65 disabled:cursor-not-allowed ${statusTextClass(
                               item.status
                             )}`}
@@ -3995,65 +4161,35 @@ export function ContentQueueView({
                                   ? `${item.scheduledFor.trim()}T${normalizeScheduledTime(item.scheduledTime)}`
                                   : item.scheduledFor
                               }
-                              onChange={(e) => {
-                                const rawVal = e.target.value;
-                                const nextTime =
-                                  extractScheduledTimeFromString(rawVal) ||
-                                  item.scheduledTime ||
-                                  '09:00';
-                                onUpdateItem({
-                                  ...item,
-                                  scheduledFor: rawVal,
-                                  scheduledTime: nextTime,
-                                  autoPublishError: undefined,
-                                  status:
-                                    rawVal && item.status !== 'Published'
-                                      ? 'Scheduled'
-                                      : item.status,
-                                  updatedAt: new Date().toISOString(),
-                                });
-                              }}
+                              onChange={(e) => handleRowScheduleChange(item, e.target.value)}
                               className="h-8 w-[150px] xl:w-[162px] px-1.5 font-mono text-[11px] tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none disabled:opacity-65 disabled:cursor-not-allowed"
                             />
                             {canEdit && item.status !== 'Published' && (
                               <button
                                 type="button"
-                                onClick={() => {
-                                  const nextArmed = !item.autoPublishEnabled;
-                                  const nextDate =
-                                    extractScheduledYmd(item.scheduledFor) || getOffsetYmd(1);
-                                  const nextTime = normalizeScheduledTime(
-                                    item.scheduledTime ||
-                                      extractScheduledTimeFromString(item.scheduledFor) ||
-                                      '09:00'
-                                  );
-                                  onUpdateItem({
-                                    ...item,
-                                    scheduledFor: item.scheduledFor || nextDate,
-                                    scheduledTime: nextTime,
-                                    status:
-                                      nextArmed &&
-                                      (item.status === 'Draft' || item.status === 'In Production')
-                                        ? 'Scheduled'
-                                        : item.status,
-                                    autoPublishEnabled: nextArmed,
-                                    autoPublishError: undefined,
-                                    updatedAt: new Date().toISOString(),
-                                  });
-                                }}
+                                disabled={cloudSyncingItemId === item.id}
+                                onClick={() => handleRowToggleAutoPublish(item)}
                                 title={
                                   item.autoPublishEnabled
-                                    ? 'Auto-Publish Terjadwal AKTIF (klik untuk matikan)'
+                                    ? item.cloudScheduleMessageId
+                                      ? `Cloud Auto-Publish 24/7 AKTIF (${formatShortScheduledWib(item.scheduledFor, item.scheduledTime)}) — klik untuk matikan`
+                                      : `Auto-Publish Terjadwal AKTIF (${formatShortScheduledWib(item.scheduledFor, item.scheduledTime)}) — klik untuk matikan`
                                     : 'Aktifkan Auto-Publish Terjadwal (WIB)'
                                 }
-                                className={`inline-flex items-center gap-1 h-8 px-2 text-[11px] font-bold rounded-md border transition-colors ${
+                                className={`inline-flex items-center gap-1 h-8 px-2 text-[11px] font-bold rounded-md border transition-colors disabled:opacity-60 ${
                                   item.autoPublishEnabled
                                     ? 'bg-[#E6F4F0] text-[#1A7A62] border-[#1A7A62]/40 hover:bg-[#D5ECE6]'
                                     : 'bg-white text-[#94A3B8] border-[#E6DFD5] hover:text-[#162A47] hover:bg-[#FAF6F0]'
                                 }`}
                               >
-                                <CalendarClock className="w-3.5 h-3.5" />
-                                {item.autoPublishEnabled && <span>Auto</span>}
+                                {cloudSyncingItemId === item.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <CalendarClock className="w-3.5 h-3.5" />
+                                )}
+                                {item.autoPublishEnabled && (
+                                  <span>{item.cloudScheduleMessageId ? 'Cloud' : 'Auto'}</span>
+                                )}
                               </button>
                             )}
                           </div>
@@ -4095,10 +4231,10 @@ export function ContentQueueView({
                                     item.brandName
                                   );
                                   return target.url
-                                    ? `Kirim [${item.brandName}] ke Webhook (${target.provider})`
+                                    ? `Kirim SEKARANG ke Webhook [${item.brandName}] (${target.provider}) — langsung tayang tanpa menunggu jadwal`
                                     : `Atur URL Webhook untuk ${item.brandName}`;
                                 })()}
-                                aria-label="Kirim item ke Webhook Auto-Publish"
+                                aria-label="Kirim item langsung sekarang ke Webhook"
                                 className="p-1.5 text-[#D26D14] hover:bg-[#FEF3E7] rounded-md transition-colors"
                               >
                                 {sendingWebhookId === item.id ? (
@@ -4577,6 +4713,125 @@ export function ContentQueueView({
             onNotify={onNotify}
             onClose={() => setYoutubeModalOpen(false)}
           />
+        );
+      })()}
+
+      {pendingImmediateSendItem && (() => {
+        const target = pendingImmediateSendItem;
+        const scheduleInfo = buildScheduledWibInfo(target.scheduledFor, target.scheduledTime);
+        const isFutureScheduled = Boolean(scheduleInfo && scheduleInfo.ms > Date.now() + 60_000);
+        const isAlreadyPublished = target.status === 'Published';
+        const formattedSchedule = formatShortScheduledWib(
+          target.scheduledFor,
+          target.scheduledTime
+        );
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/55 backdrop-blur-[2px] p-4"
+            onClick={() => setPendingImmediateSendItem(null)}
+          >
+            <div
+              className="w-full max-w-md rounded-2xl bg-white border border-[#E6DFD5] shadow-2xl overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-5 py-4 bg-[#FAF6F0] border-b border-[#E6DFD5] flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <div className="mt-0.5 p-2 rounded-xl bg-[#FEF3E7] text-[#D26D14] shrink-0">
+                    <AlertTriangle className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-[#162A47]">
+                      {isAlreadyPublished
+                        ? 'Konten Sudah Berstatus Published'
+                        : 'Kirim Langsung Sekarang atau Jadwalkan?'}
+                    </h3>
+                    <p className="text-xs text-[#64748B] truncate mt-0.5">{target.title}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPendingImmediateSendItem(null)}
+                  aria-label="Tutup dialog"
+                  className="p-1 text-[#64748B] hover:text-[#162A47] rounded-md"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-3 text-xs text-[#334155] leading-relaxed">
+                {isAlreadyPublished ? (
+                  <p>
+                    Konten ini sudah pernah ditandai <strong>Published</strong>
+                    {target.publishedAt ? ` (Terkirim ${formatShortDate(target.publishedAt)})` : ''}.
+                    Mengirim ulang langsung ke Webhook bisa menyebabkan posting ganda.
+                  </p>
+                ) : (
+                  <p>
+                    Konten ini memiliki jadwal tayang pada{' '}
+                    <strong className="text-[#162A47]">{formattedSchedule}</strong>. Tombol{' '}
+                    <strong>Kirim Sekarang</strong> akan langsung mengirim konten ke Webhook{' '}
+                    <strong>detik ini juga</strong> tanpa menunggu jadwal.
+                  </p>
+                )}
+
+                {isFutureScheduled && (
+                  <div className="p-3 rounded-xl bg-[#EEF7F4] border border-[#1A7A62]/25 text-[#162A47] flex items-start gap-2">
+                    <CalendarClock className="w-4 h-4 text-[#1A7A62] shrink-0 mt-0.5" />
+                    <div>
+                      Ingin konten tayang otomatis pada <strong>{formattedSchedule}</strong>? Pilih
+                      tombol hijau di bawah untuk mengaktifkan{' '}
+                      <strong>Auto-Publish Terjadwal</strong>.
+                    </div>
+                  </div>
+                )}
+
+                <div className="pt-2 flex flex-col gap-2">
+                  {isFutureScheduled && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const itemToArm = target;
+                        setPendingImmediateSendItem(null);
+                        handleRowToggleAutoPublish(itemToArm, true);
+                      }}
+                      className="w-full h-10 px-4 inline-flex items-center justify-center gap-2 text-xs font-bold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-xl transition-colors"
+                    >
+                      <CalendarClock className="w-4 h-4" />
+                      <span>
+                        {isAlreadyPublished
+                          ? `Jadwalkan Ulang Auto-Publish (${formattedSchedule})`
+                          : `Jadwalkan Auto-Publish (${formattedSchedule})`}
+                      </span>
+                    </button>
+                  )}
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPendingImmediateSendItem(null)}
+                      className="flex-1 h-9 px-3 text-xs font-semibold text-[#475569] bg-white hover:bg-[#FAF6F0] border border-[#DDD4C7] rounded-xl transition-colors"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const itemToSend = target;
+                        setPendingImmediateSendItem(null);
+                        void executeSendSingleWebhookNow(itemToSend);
+                      }}
+                      className="flex-1 h-9 px-3 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[#D26D14] bg-[#FFF7ED] hover:bg-[#FDE6CE] border border-[#E87D1E]/40 rounded-xl transition-colors"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>
+                        {isAlreadyPublished ? 'Tetap Kirim Ulang' : 'Tetap Kirim Sekarang'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         );
       })()}
     </div>

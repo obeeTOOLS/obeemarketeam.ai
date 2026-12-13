@@ -205,9 +205,9 @@ export function QueueActionMenu({
                   <Send className="w-4 h-4 shrink-0" />
                 )}
                 <div className="min-w-0">
-                  <div>Kirim ke Webhook Auto-Publish</div>
+                  <div>Kirim Sekarang ke Webhook</div>
                   <div className="text-[11px] font-normal text-[#9A3412]/80 truncate">
-                    {webhookTargetLabel}
+                    Langsung tayang detik ini · {webhookTargetLabel}
                   </div>
                 </div>
               </button>
