@@ -2436,6 +2436,115 @@ export const brandConsistencyAuditSchema: Schema = {
   ],
 };
 
+export const quickDailyStorySchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    storyTitle: {
+      type: Type.STRING,
+      description:
+        'Short, catchy Content Queue title for this 4-frame Instagram Story package (max 70 chars).',
+    },
+    themeLabel: {
+      type: Type.STRING,
+      description:
+        'Short label describing the angle used (e.g., "Polling Pilihan", "Kuis Mitos vs Fakta", "Diary Lapangan", "Tanya Jawab Q&A", "Soft CTA & Link").',
+    },
+    themeSummary: {
+      type: Type.STRING,
+      description:
+        '1 concise sentence explaining the story hook and why followers will tap or reply to this daily Story series.',
+    },
+    bestPostWindow: {
+      type: Type.STRING,
+      description:
+        'Recommended WIB posting window and brief reason (e.g., "Pagi 08:30 WIB · Cocok saat audiens cek Story sebelum aktivitas").',
+    },
+    uploadChecklist: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description:
+        '3 to 4 short, practical steps for uploading these 4 frames manually to Instagram Story and placing the native interactive stickers cleanly.',
+    },
+    frames: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          frameNumber: {
+            type: Type.INTEGER,
+            description: 'Sequential frame number from 1 to 4.',
+          },
+          role: {
+            type: Type.STRING,
+            description: 'Strictly "cover" for frame 1, "content" for frames 2 and 3, and "cta" for frame 4.',
+          },
+          kicker: {
+            type: Type.STRING,
+            description:
+              'Short uppercase 2-4 word frame label (e.g. "STORY 01 · HOOK", "POLLING CEPAT", "DUEL PILIHAN", "TANYA JAWAB", "BACA LENGKAP").',
+          },
+          headline: {
+            type: Type.STRING,
+            description:
+              'Punchy, mobile-readable headline for 9:16 Story (3 to 10 words, max 65 chars). For Poll/Quiz/Q&A frames, phrase as a crisp, engaging question.',
+          },
+          body: {
+            type: Type.STRING,
+            description:
+              'Short supporting copy (1 crisp sentence, max 105 chars) that leaves plenty of breathing room for the native Instagram sticker below.',
+          },
+          recommendedLayout: {
+            type: Type.STRING,
+            description:
+              'Strictly one of: "story-fact-quote", "story-poll-quiz", "story-versus", "story-qa", "story-teaser-link", or "story-diary".',
+          },
+          stickerHint: {
+            type: Type.STRING,
+            description:
+              'Exact, ready-to-type native Instagram sticker instruction (e.g. "Stiker Poll: Kamu lebih suka mana? (Opsi A / Opsi B)" or "Stiker Quiz: Jawaban benar? A / B / C" or "Stiker Link: Baca panduan lengkap").',
+          },
+          photoCue: {
+            type: Type.STRING,
+            description:
+              'Concrete 1-sentence suggestion for what real photo from Google Drive archive or phone camera fits this frame best.',
+          },
+          versusLabelA: {
+            type: Type.STRING,
+            description:
+              'Only used when recommendedLayout is "story-versus": short top photo label (max 18 chars, e.g. "OPSI A · GUNUNG"). Empty string otherwise.',
+          },
+          versusLabelB: {
+            type: Type.STRING,
+            description:
+              'Only used when recommendedLayout is "story-versus": short bottom photo label (max 18 chars, e.g. "OPSI B · PANTAI"). Empty string otherwise.',
+          },
+        },
+        required: [
+          'frameNumber',
+          'role',
+          'kicker',
+          'headline',
+          'body',
+          'recommendedLayout',
+          'stickerHint',
+          'photoCue',
+          'versusLabelA',
+          'versusLabelB',
+        ],
+      },
+      description: 'Exactly 4 sequential Instagram Story frames (Hook -> Interaksi -> Cerita/Bukti -> CTA/Link/DM).',
+    },
+  },
+  required: [
+    'storyTitle',
+    'themeLabel',
+    'themeSummary',
+    'bestPostWindow',
+    'uploadChecklist',
+    'frames',
+  ],
+};
+
 export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   orchestrator: orchestratorBriefSchema,
   researcher: marketResearchSchema,

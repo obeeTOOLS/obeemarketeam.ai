@@ -2544,8 +2544,32 @@ export function parseCanonicalYoutubeUrl(rawUrl?: string | null): {
   };
 }
 
+export type QuickStoryTheme =
+  | 'auto-surprise'
+  | 'poll-debate'
+  | 'quiz-myth'
+  | 'bts-diary'
+  | 'qa-curhat'
+  | 'soft-cta';
 
+export interface QuickStoryFrameDraft {
+  frameNumber: number;
+  role: 'cover' | 'content' | 'cta';
+  kicker: string;
+  headline: string;
+  body: string;
+  recommendedLayout: CarouselPhotoLayout;
+  stickerHint: string;
+  photoCue: string;
+  versusLabelA?: string;
+  versusLabelB?: string;
+}
 
-
-
-
+export interface QuickDailyStoryOutput {
+  storyTitle: string;
+  themeLabel: string;
+  themeSummary: string;
+  bestPostWindow: string;
+  uploadChecklist: string[];
+  frames: QuickStoryFrameDraft[];
+}

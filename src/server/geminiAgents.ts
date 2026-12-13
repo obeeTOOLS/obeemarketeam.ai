@@ -40,6 +40,7 @@ import {
   type CampaignAnalysisOutput,
   type CampaignChannelMix,
   type CampaignMetricsInput,
+  type CarouselPhotoLayout,
   type CarouselSlideDraft,
   type CarouselSlideSubtitleItem,
   type CarouselSlideSubtitlesOutput,
@@ -78,6 +79,9 @@ import {
   type PhotoToVideoStyle,
   type PosterVisualAuditResult,
   type PosterVisualAuditSegment,
+  type QuickDailyStoryOutput,
+  type QuickStoryFrameDraft,
+  type QuickStoryTheme,
   type ReelsLeadCopyOutput,
   type RepurposeTargetChannel,
   type RepurposedAssetItem,
@@ -134,6 +138,7 @@ import {
   photoPromptDirectorSchema,
   photoToVideoPromptSchema,
   posterVisualAuditSchema,
+  quickDailyStorySchema,
   reelsLeadCopySchema,
   seoManualOptimizeSchema,
   visualIdentityExtractSchema,
@@ -6269,6 +6274,177 @@ export async function runBrandConsistencyAudit(params: {
       .filter((item) => item.action.length > 0),
   };
 }
+
+const VALID_QUICK_STORY_LAYOUTS = new Set<CarouselPhotoLayout>([
+  'story-fact-quote',
+  'story-poll-quiz',
+  'story-versus',
+  'story-qa',
+  'story-teaser-link',
+  'story-diary',
+]);
+
+const QUICK_STORY_THEME_GUIDE: Record<QuickStoryTheme, string> = {
+  'auto-surprise':
+    'Pick the highest-engagement daily angle for this brand today (mix of fresh insight, quick Poll/Quiz, authentic visual story, and natural soft CTA). Avoid generic clichés.',
+  'poll-debate':
+    'Build a lively, relatable A-vs-B opinion or preference poll series (include at least one "story-poll-quiz" and one "story-versus" frame so followers eagerly vote).',
+  'quiz-myth':
+    'Build a fun Myth-vs-Fact or Quick Trivia quiz series (Frame 1 hooks curiosity, Frame 2 runs a Poll/Quiz guess, Frame 3 reveals the surprising truth/proof, Frame 4 invites saving/DM/link).',
+  'bts-diary':
+    'Build a warm, candid Behind-The-Scenes / Field Diary mini-story (use "story-diary" and "story-fact-quote" for raw authentic atmosphere + 1 easy interaction sticker).',
+  'qa-curhat':
+    'Build a conversational community Q&A / Curhat / Experience-sharing Story (warm hook -> quick relatable Poll -> open "story-qa" Question Box -> soft wrap-up CTA).',
+  'soft-cta':
+    'Build a value-first micro-story that warms up viewers organically across Frames 1–3 before landing a crisp, friction-free "story-teaser-link" CTA on Frame 4.',
+};
+
+export async function runQuickDailyStoryGenerator(params: {
+  brand: BrandBrain;
+  storyTheme: QuickStoryTheme;
+  topicHint?: string;
+  recentQueueTitles?: string[];
+  variationSeed?: string;
+  language: OutputLanguage;
+}): Promise<QuickDailyStoryOutput> {
+  const lang = languageLabel(params.language);
+  const brandContext = formatBrandBrainContext(params.brand);
+  const communityBrand = isCommunityBrand(params.brand);
+  const personalBrand = isPersonalBrand(params.brand);
+  const themeInstruction =
+    QUICK_STORY_THEME_GUIDE[params.storyTheme] ?? QUICK_STORY_THEME_GUIDE['auto-surprise'];
+
+  const avoidList = (params.recentQueueTitles ?? [])
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .slice(0, 12);
+
+  const systemInstruction = `You are a Senior Instagram Story Producer & Creative Copywriter for MARKETEAM.
+Your job is to craft a sharp, authentic, thumb-stopping 4-frame daily Instagram Story series (9:16 vertical) that followers actually tap, vote, and reply to—never sounding like a stiff corporate banner.
+
+STRICT STORY DESIGN RULES:
+- Write 100% in natural, conversational ${lang} aligned strictly with the Brand Brain voice & taboo/avoid words.
+- Produce EXACTLY 4 sequential frames:
+  - Frame 1 (role: "cover"): Instant 1-second hook that stops people from swiping past.
+  - Frame 2 (role: "content"): Easy low-friction interaction (Poll, Quiz, or A-vs-B Versus).
+  - Frame 3 (role: "content"): Real context, surprising proof, field diary detail, or community Q&A.
+  - Frame 4 (role: "cta"): Natural soft CTA (Link sticker, DM keyword, or Reply invitation—NO hard-selling spam${communityBrand ? '; respect community/media/editorial spirit' : ''}${personalBrand ? '; speak authentically as a practitioner' : ''}).
+- Every headline MUST be crisp (3–10 words, max 65 chars) and every body max 105 chars so the 9:16 Story canvas keeps a wide, clean Native Sticker Slot (58%–79% height) without text collisions.
+- Every frame's recommendedLayout MUST strictly be one of: "story-fact-quote", "story-poll-quiz", "story-versus", "story-qa", "story-teaser-link", "story-diary".
+- Every frame's stickerHint MUST give the exact ready-to-paste native Instagram sticker text (e.g. Poll question + 2 short options, Quiz question + options, Question Box prompt, or Link sticker label).
+- Every frame's photoCue MUST describe a practical, realistic photo the user can easily pick from their Google Drive photo archive or snap with their phone camera (no stock-photo clichés).
+- Never use avoidWords from Brand Brain.`;
+
+  const userPrompt = `BRAND BRAIN CONTEXT:
+${brandContext}
+
+REQUESTED DAILY STORY ANGLE:
+${params.storyTheme} — ${themeInstruction}
+
+${
+  params.topicHint?.trim()
+    ? `USER'S OPTIONAL TOPIC / TODAY'S MOMENT:\n"${params.topicHint.trim()}"\nBuild the 4-frame Story specifically around this topic while keeping it conversational and interactive.`
+    : `NO SPECIFIC TOPIC PROVIDED:\nInvent a fresh, high-engagement daily Instagram Story topic grounded directly in this Brand Brain's USP, audience pain points, products/destinations/pillars, or daily behind-the-scenes reality.`
+}
+
+${
+  avoidList.length > 0
+    ? `RECENT CONTENT QUEUE TITLES (DO NOT REPEAT THESE EXACT TOPICS — PICK A FRESH ANGLE):\n- ${avoidList.join('\n- ')}`
+    : ''
+}
+
+${params.variationSeed ? `FRESH VARIATION SEED: ${params.variationSeed} (Choose a distinctly different hook, angle, and sticker question than any standard default).` : ''}
+
+Return strictly valid JSON matching the schema with exactly 4 frames.`;
+
+  const raw = await generateStructuredJson<QuickDailyStoryOutput>({
+    agent: 'copywriter',
+    model: 'gemini-4-hydrogen',
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    systemInstruction,
+    userPrompt,
+    schema: quickDailyStorySchema,
+    primaryTimeoutMs: 28_000,
+    fallbackTimeoutMs: 22_000,
+    totalBudgetMs: 45_000,
+  });
+
+  const fallbackLayouts: CarouselPhotoLayout[] = [
+    'story-fact-quote',
+    'story-poll-quiz',
+    'story-qa',
+    'story-teaser-link',
+  ];
+  const fallbackRoles: Array<'cover' | 'content' | 'cta'> = ['cover', 'content', 'content', 'cta'];
+
+  const rawFrames = Array.isArray(raw.frames) ? raw.frames : [];
+  const normalizedFrames: QuickStoryFrameDraft[] = [0, 1, 2, 3].map((idx) => {
+    const f = rawFrames[idx];
+    const layoutCandidate = f?.recommendedLayout as CarouselPhotoLayout | undefined;
+    const recommendedLayout: CarouselPhotoLayout =
+      layoutCandidate && VALID_QUICK_STORY_LAYOUTS.has(layoutCandidate)
+        ? layoutCandidate
+        : fallbackLayouts[idx];
+    const isVersus = recommendedLayout === 'story-versus';
+    return {
+      frameNumber: idx + 1,
+      role: fallbackRoles[idx],
+      kicker: String(f?.kicker || `STORY 0${idx + 1}`).trim().toUpperCase().slice(0, 32),
+      headline: String(f?.headline || params.brand.brandName).trim().slice(0, 78),
+      body: String(f?.body || '').trim().slice(0, 130),
+      recommendedLayout,
+      stickerHint: String(
+        f?.stickerHint ||
+          (idx === 1
+            ? 'Stiker Poll: Setuju atau tidak? (Setuju / Belum tentu)'
+            : idx === 3
+              ? `Stiker Link / Reply DM ke ${params.brand.brandName}`
+              : 'Opsional: Stiker Lokasi atau Emoji Slider')
+      )
+        .trim()
+        .slice(0, 160),
+      photoCue: String(
+        f?.photoCue || 'Pilih foto arsip natural dari Pustaka Google Drive atau kamera HP.'
+      )
+        .trim()
+        .slice(0, 180),
+      ...(isVersus
+        ? {
+            versusLabelA: String(f?.versusLabelA || 'OPSI A').trim().slice(0, 22),
+            versusLabelB: String(f?.versusLabelB || 'OPSI B').trim().slice(0, 22),
+          }
+        : {}),
+    };
+  });
+
+  const checklist = (Array.isArray(raw.uploadChecklist) ? raw.uploadChecklist : [])
+    .map((step) => String(step || '').trim().slice(0, 180))
+    .filter(Boolean)
+    .slice(0, 5);
+
+  return {
+    storyTitle: String(raw.storyTitle || `IG Story Harian — ${params.brand.brandName}`)
+      .trim()
+      .slice(0, 90),
+    themeLabel: String(raw.themeLabel || 'IG Story Interaktif').trim().slice(0, 50),
+    themeSummary: String(raw.themeSummary || '').trim().slice(0, 260),
+    bestPostWindow: String(
+      raw.bestPostWindow || 'Pagi 08:30 WIB atau Sore 17:30 WIB · Jam ramai cek Story'
+    )
+      .trim()
+      .slice(0, 140),
+    uploadChecklist:
+      checklist.length > 0
+        ? checklist
+        : [
+            'Unduh 4 frame 9:16 dari Visual Studio ke galeri HP.',
+            'Unggah berurutan Frame 01 → 04 langsung di aplikasi Instagram Story.',
+            'Tempel stiker native Poll / Quiz / Q&A / Link di area kosong tengah-bawah sesuai catatan tiap frame.',
+          ],
+    frames: normalizedFrames,
+  };
+}
+
 
 
 

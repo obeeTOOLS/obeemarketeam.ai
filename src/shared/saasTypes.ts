@@ -264,6 +264,7 @@ export const AI_ENDPOINT_CREDIT_COSTS: Record<string, number> = {
   '/api/agents/revise': 1,
   '/api/agents/organic-rehooks': 1,
   '/api/agents/ads-from-analysis': 1,
+  '/api/agents/quick-daily-story': 1,
 };
 
 export function getCreditCostForEndpoint(pathname: string): number {

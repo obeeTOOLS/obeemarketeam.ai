@@ -104,6 +104,7 @@ import { ContentCalendarPanel } from './ContentCalendarPanel';
 import { InstagramTagCollabPanel } from './InstagramTagCollabPanel';
 import { NewsToContentModal } from './NewsToContentModal';
 import { ProductionBriefModal } from './ProductionBriefModal';
+import { QuickDailyStoryModal } from './QuickDailyStoryModal';
 import { QueueActionMenu } from './QueueActionMenu';
 import { extractScheduledYmd, QueueCalendarGrid } from './QueueCalendarGrid';
 import { QueueVisualStudio } from './QueueVisualStudio';
@@ -498,6 +499,7 @@ export function ContentQueueView({
   const [briefModalOpen, setBriefModalOpen] = useState(false);
   const [newsModalOpen, setNewsModalOpen] = useState(false);
   const [youtubeModalOpen, setYoutubeModalOpen] = useState(false);
+  const [quickStoryModalOpen, setQuickStoryModalOpen] = useState(false);
   const [mobileExportOpen, setMobileExportOpen] = useState(false);
   const [mobileEditorActionsOpen, setMobileEditorActionsOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -1639,6 +1641,19 @@ export function ContentQueueView({
                   <span>Buat dari YouTube</span>
                 </button>
               )}
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubTab('queue');
+                    setQuickStoryModalOpen(true);
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] border border-[#C4B5FD]/35 rounded-lg whitespace-nowrap shadow-xs col-span-2"
+                >
+                  <Smartphone className="w-3.5 h-3.5 text-[#DDD6FE] shrink-0" />
+                  <span>Story Harian AI (9:16)</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -1744,6 +1759,19 @@ export function ContentQueueView({
               >
                 <Youtube className="w-3.5 h-3.5 text-[#FECACA]" />
                 <span>Buat dari YouTube</span>
+              </button>
+            )}
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSubTab('queue');
+                  setQuickStoryModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] border border-[#C4B5FD]/35 rounded-lg whitespace-nowrap shrink-0 shadow-xs"
+              >
+                <Smartphone className="w-3.5 h-3.5 text-[#DDD6FE]" />
+                <span>Story Harian AI</span>
               </button>
             )}
             <button
@@ -4712,6 +4740,40 @@ export function ContentQueueView({
             }}
             onNotify={onNotify}
             onClose={() => setYoutubeModalOpen(false)}
+          />
+        );
+      })()}
+
+      {quickStoryModalOpen && canEdit && (() => {
+        const defaultTargetBrand =
+          brandFilter !== 'All' && brandFilter !== ARCHIVED_BRAND_FILTER
+            ? brands.find((b) => b.brandName === brandFilter) ?? activeBrand
+            : activeBrand;
+        const recentQueueTitlesByBrand: Record<string, string[]> = {};
+        for (const qItem of items) {
+          const bName = qItem.brandName;
+          if (!recentQueueTitlesByBrand[bName]) {
+            recentQueueTitlesByBrand[bName] = [];
+          }
+          if (recentQueueTitlesByBrand[bName].length < 12 && qItem.title.trim()) {
+            recentQueueTitlesByBrand[bName].push(qItem.title.trim());
+          }
+        }
+        return (
+          <QuickDailyStoryModal
+            brands={brands}
+            defaultBrand={defaultTargetBrand}
+            recentQueueTitlesByBrand={recentQueueTitlesByBrand}
+            onAddItem={(newItem, openVisualStudio) => {
+              onAddItem(newItem);
+              if (openVisualStudio) {
+                openItemEditor(newItem.id, true);
+              } else {
+                setSelectedId(newItem.id);
+              }
+            }}
+            onNotify={onNotify}
+            onClose={() => setQuickStoryModalOpen(false)}
           />
         );
       })()}

@@ -53,6 +53,8 @@ import type {
   PhotoToVideoStyle,
   PosterVisualAuditResult,
   PosterVisualAuditSegment,
+  QuickDailyStoryOutput,
+  QuickStoryTheme,
   ReelsLeadCopyOutput,
   RepurposeTargetChannel,
   SeoContentOutput,
@@ -980,6 +982,18 @@ export function requestBrandConsistencyAudit(params: {
 }) {
   return postJson<BrandConsistencyAuditResult>('/api/agents/audit-brand-consistency', params);
 }
+
+export function requestQuickDailyStory(params: {
+  brand: BrandBrain;
+  storyTheme: QuickStoryTheme;
+  topicHint?: string;
+  recentQueueTitles?: string[];
+  variationSeed?: string;
+  language: OutputLanguage;
+}) {
+  return postJson<QuickDailyStoryOutput>('/api/agents/quick-daily-story', params);
+}
+
 
 
 

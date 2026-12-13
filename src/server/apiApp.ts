@@ -53,6 +53,7 @@ import {
   runPhotoPromptDirector,
   runPhotoToVideoPromptDirector,
   runPosterVisualAudit,
+  runQuickDailyStoryGenerator,
   runReelsLeadCopyOptimizer,
   runSeoWriter,
   runTextToAudioVoiceover,
@@ -94,6 +95,7 @@ import {
   type PhotoToVideoAspectRatio,
   type PhotoToVideoStyle,
   type PosterVisualAuditSegment,
+  type QuickStoryTheme,
   type RepurposeTargetChannel,
   type VideoPublishTarget,
   type VoiceoverDialogueTurn,
@@ -1544,6 +1546,56 @@ export function createApiApp(): Express {
       res.json({ data, model: 'gemini-4-hydrogen' });
     } catch (err) {
       sendAgentError(res, err, 'Gagal merangkum video YouTube menjadi naskah konten.');
+    }
+  });
+
+  app.post('/api/agents/quick-daily-story', async (req: Request, res: Response) => {
+    try {
+      const { brand, storyTheme, topicHint, recentQueueTitles, variationSeed, language } =
+        req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Profil Brand Brain aktif diperlukan.' });
+        return;
+      }
+
+      const ALLOWED_THEMES = new Set<QuickStoryTheme>([
+        'auto-surprise',
+        'poll-debate',
+        'quiz-myth',
+        'bts-diary',
+        'qa-curhat',
+        'soft-cta',
+      ]);
+      const safeTheme: QuickStoryTheme = ALLOWED_THEMES.has(storyTheme)
+        ? storyTheme
+        : 'auto-surprise';
+      const safeTopicHint =
+        typeof topicHint === 'string' && topicHint.trim()
+          ? topicHint.trim().slice(0, 280)
+          : undefined;
+      const safeRecentTitles = Array.isArray(recentQueueTitles)
+        ? recentQueueTitles
+            .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+            .slice(0, 12)
+            .map((t) => t.trim().slice(0, 110))
+        : undefined;
+      const safeVariationSeed =
+        typeof variationSeed === 'string' && variationSeed.trim()
+          ? variationSeed.trim().slice(0, 60)
+          : undefined;
+
+      const data = await runQuickDailyStoryGenerator({
+        brand,
+        storyTheme: safeTheme,
+        topicHint: safeTopicHint,
+        recentQueueTitles: safeRecentTitles,
+        variationSeed: safeVariationSeed,
+        language: normalizeLanguage(language),
+      });
+
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal membuat ide paket Instagram Story harian.');
     }
   });
 
