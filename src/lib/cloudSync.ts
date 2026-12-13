@@ -140,6 +140,9 @@ function sanitizeVisualDraftForCloud(
       if (typeof slide?.photoOnlyWatermark === 'boolean') {
         slideClean.photoOnlyWatermark = slide.photoOnlyWatermark;
       }
+      if (typeof slide?.storyStickerHint === 'string' && slide.storyStickerHint.trim()) {
+        slideClean.storyStickerHint = clampString(slide.storyStickerHint.trim(), 160);
+      }
       if (typeof slide?.photoFocusY === 'number' && Number.isFinite(slide.photoFocusY)) {
         slideClean.photoFocusY = Math.max(0, Math.min(100, Math.round(slide.photoFocusY)));
       }

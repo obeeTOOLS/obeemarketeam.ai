@@ -56,6 +56,28 @@ export const REELS_SAFE_ZONE_METRICS = {
   safeBoxRightPct: 16.5, // 902px max right edge
 } as const;
 
+// Exact percentages of 1080×1920 Instagram Story UI hazard zones + Native Sticker Slot
+export const STORY_SAFE_ZONE_METRICS = {
+  topHazardPct: 14.0, // 0–269px: Progress bars, avatar, username, close button
+  bottomHazardPct: 16.5, // 1603–1920px: "Kirim pesan...", heart, paper plane
+  stickerSlotTopPct: 58.0, // 1114px: Optimal thumb-zone for Poll / Quiz / Q&A / Link sticker
+  stickerSlotBottomPct: 79.0, // 1517px: Clean bottom boundary above reply bar
+  sidePaddingPct: 7.5, // 81px safe margin left & right
+} as const;
+
+export const IG_STORY_PHOTO_LAYOUTS: CarouselPhotoLayout[] = [
+  'story-poll-quiz',
+  'story-versus',
+  'story-teaser-link',
+  'story-qa',
+  'story-fact-quote',
+  'story-diary',
+];
+
+export function isIgStoryPhotoLayout(layout?: CarouselPhotoLayout): boolean {
+  return Boolean(layout && IG_STORY_PHOTO_LAYOUTS.includes(layout));
+}
+
 export const BUILTIN_THEMES: Record<
   Exclude<VisualCardTheme, 'brand-guideline'>,
   ResolvedCardPalette & { label: string }
@@ -1797,6 +1819,135 @@ export function buildCarouselSlidesFromItem(
   return slides;
 }
 
+export function buildIgStorySlidesFromItem(
+  item: ContentQueueItem,
+  brand: BrandBrain,
+  existingPhotos?: Array<{ photoDataUrl?: string; secondaryPhotoDataUrl?: string }>
+): CarouselSlideDraft[] {
+  const copy = extractCreativeCopy(item, brand);
+  const rawBody = (item.body || '')
+    .replace(/\r\n/g, '\n')
+    .split(/\n*(?:VISUAL DIRECTION|HASHTAGS|TARGETING|KEYWORDS)\s*:/i)[0]
+    .trim();
+
+  // Check if the item body already contains explicit FRAME 1..4 sections from Campaign Studio
+  const frameMatches = Array.from(
+    rawBody.matchAll(/(?:^|\n)\s*(?:\*{0,2})?(?:FRAME|STORY|SLIDE)\s*(\d+)[^\n:]*[:\-—]?\s*([\s\S]*?)(?=(?:\n\s*(?:\*{0,2})?(?:FRAME|STORY|SLIDE)\s*\d+)|$)/gi)
+  );
+
+  const extractStickerHint = (text: string): { cleanText: string; stickerHint: string } => {
+    const match = text.match(/\[(?:STIKER\s*IG|STICKER)\s*:\s*([^\]]+)\]/i);
+    if (!match) return { cleanText: text.trim(), stickerHint: '' };
+    return {
+      cleanText: text.replace(match[0], '').replace(/\s{2,}/g, ' ').trim(),
+      stickerHint: match[1].trim().slice(0, 140),
+    };
+  };
+
+  const combinedText = `${item.title} ${rawBody}`.toLowerCase();
+  const isComparisonTheme =
+    /\b(vs|versus|dulu\s+vs\s+sekarang|before|after|banding|perbandingan)\b/i.test(combinedText);
+
+  const baseSlides = buildCarouselSlidesFromItem(item, brand, 4);
+
+  const defaultTemplates: Array<{
+    role: 'cover' | 'content' | 'cta';
+    kicker: string;
+    layout: CarouselPhotoLayout;
+    stickerHint: string;
+    beforeLabel?: string;
+    afterLabel?: string;
+  }> = [
+    {
+      role: 'cover',
+      kicker: 'STORY 01 · HOOK',
+      layout: 'story-fact-quote',
+      stickerHint: 'Opsional: Stiker Lokasi / Emoji Slider di bagian bawah',
+    },
+    {
+      role: 'content',
+      kicker: 'POLLING CEPAT',
+      layout: 'story-poll-quiz',
+      stickerHint: 'Stiker Poll / Quiz: Pernah tahu fakta ini? (Sudah / Baru tahu!)',
+    },
+    isComparisonTheme
+      ? {
+          role: 'content',
+          kicker: 'PILIHANMU?',
+          layout: 'story-versus',
+          stickerHint: 'Stiker Poll A vs B tepat di garis pemisah tengah',
+          beforeLabel: 'DULU / OPSI A',
+          afterLabel: 'SEKARANG / OPSI B',
+        }
+      : {
+          role: 'content',
+          kicker: 'TANYA JAWAB',
+          layout: 'story-qa',
+          stickerHint: 'Stiker Question Box: Tulis pendapat atau pengalamanmu di sini',
+        },
+    {
+      role: 'cta',
+      kicker: 'BACA SELENGKAPNYA',
+      layout: 'story-teaser-link',
+      stickerHint: `Stiker Link: Buka halaman / artikel lengkap ${brand.brandName}`,
+    },
+  ];
+
+  return defaultTemplates.map((tpl, idx) => {
+    const existing = existingPhotos?.[idx];
+    const parsedFrame = frameMatches[idx]?.[2] ?? '';
+    const fallbackSlide = baseSlides[idx] ?? baseSlides[baseSlides.length - 1];
+
+    let frameHeadline = fallbackSlide?.headline || copy.headline || brand.brandName;
+    let frameBody = fallbackSlide?.body || '';
+    let stickerHint = tpl.stickerHint;
+
+    if (parsedFrame.trim().length >= 8) {
+      const { cleanText, stickerHint: extractedHint } = extractStickerHint(parsedFrame);
+      if (extractedHint) stickerHint = extractedHint;
+      const lines = cleanText
+        .split(/\n+/)
+        .map((l) => cleanSlideSentence(l))
+        .filter((l) => l.length >= 4);
+      if (lines.length >= 2) {
+        frameHeadline = trimHeadlineClean(lines[0], 68);
+        frameBody = trimAtSentenceOrClause(lines.slice(1).join(' '), 115);
+      } else if (lines.length === 1) {
+        const pair = splitChunkIntoHeadlineAndBody(lines[0], idx + 1);
+        frameHeadline = trimHeadlineClean(pair.headline, 68);
+        frameBody = trimAtSentenceOrClause(pair.body, 110);
+      }
+    } else {
+      frameHeadline = trimHeadlineClean(frameHeadline, 66);
+      frameBody = trimAtSentenceOrClause(frameBody, 105);
+    }
+
+    // Ensure Frame 2 reads like a crisp interactive prompt if it wasn't already framed as a question
+    if (idx === 1 && !parsedFrame.trim() && !frameHeadline.includes('?')) {
+      frameBody = trimAtSentenceOrClause(
+        frameBody || 'Pilih jawabanmu di stiker bawah — nanti kita bahas bareng di slide berikutnya.',
+        95
+      );
+    }
+
+    return {
+      id: `story-frame-${idx + 1}`,
+      role: tpl.role,
+      kicker: tpl.kicker,
+      headline: frameHeadline,
+      body: frameBody,
+      photoLayout: tpl.layout,
+      storyStickerHint: stickerHint,
+      beforeLabel: tpl.beforeLabel,
+      afterLabel: tpl.afterLabel,
+      photoDataUrl: existing?.photoDataUrl,
+      secondaryPhotoDataUrl: existing?.secondaryPhotoDataUrl,
+      photoFocusY: 42,
+      overlayOpacity: 55,
+    };
+  });
+}
+
 export interface RenderCarouselSlideOptions {
   activeBrand: BrandBrain;
   aspectRatio: ImageAspectRatio;
@@ -2498,6 +2649,7 @@ export function renderCarouselSlideOnCanvas(
   const isSocialCardLayout = photoMode === 'social-card';
   const isBigStatLayout = photoMode === 'big-stat';
   const isPhotoOnlyLayout = photoMode === 'photo-only';
+  const isStoryLayout = isIgStoryPhotoLayout(photoMode);
 
   const isFullBgPhoto = photoMode === 'full-bg';
   const isBrightVignettePhoto = photoMode === 'bright-vignette';
@@ -2700,6 +2852,576 @@ export function renderCarouselSlideOnCanvas(
       }
       ctx.restore();
     }
+    return;
+  }
+
+  // =========================================================================
+  // INSTAGRAM STORY SERIES (9:16) — 6 NATIVE-STICKER-SAFE TEMPLATES
+  // Respects top 14% profile bar, bottom 16.5% reply bar, and clean 58%-79%
+  // native IG Sticker Slot (Poll / Quiz / Question Box / Link Sticker).
+  // =========================================================================
+  if (isStoryLayout) {
+    const storyPadX = Math.round(width * (STORY_SAFE_ZONE_METRICS.sidePaddingPct / 100));
+    const storyContentW = width - storyPadX * 2;
+    const topSafeY = Math.round(height * ((STORY_SAFE_ZONE_METRICS.topHazardPct + 2.2) / 100));
+    const bottomSafeY = Math.round(height * ((100 - STORY_SAFE_ZONE_METRICS.bottomHazardPct - 1.5) / 100));
+    const storyHeadline = cleanSlideSentence(slide.headline.trim()) || activeBrand.brandName;
+    const storyBody = cleanSlideSentence(slide.body.trim());
+    const storyKicker = (slide.kicker || '').trim().toUpperCase().slice(0, 32);
+    const storyScrimStrength = Math.max(0, Math.min(1, overlayOpacityPct / 75));
+    const storyAccent =
+      getRelativeLuminance(basePalette.accent) > 0.15 ? basePalette.accent : '#E87D1E';
+
+    // Helper: draw compact brand mark cleanly inside top safe zone
+    const drawStoryTopBrandMark = (inkColor: string, subtleShadow = true) => {
+      ctx.save();
+      if (subtleShadow) {
+        ctx.shadowColor = 'rgba(0,0,0,0.42)';
+        ctx.shadowBlur = 10;
+        ctx.shadowOffsetY = 2;
+      }
+      let nextX = storyPadX;
+      if (logoImg) {
+        const logoH = 38;
+        const { drawW } = drawContainedLogo(ctx, logoImg, storyPadX, topSafeY, 76, logoH);
+        nextX = storyPadX + drawW + 12;
+      }
+      ctx.fillStyle = inkColor;
+      ctx.font = `700 22px ${bodyFont}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(activeBrand.brandName, nextX, topSafeY + 19);
+
+      // Right side subtle slide indicator (01/04)
+      ctx.font = `700 18px "JetBrains Mono", monospace`;
+      ctx.fillStyle = withAlpha(inkColor, 0.78);
+      ctx.textAlign = 'right';
+      ctx.fillText(
+        `${String(slideIndex + 1).padStart(2, '0')}/${String(totalSlides).padStart(2, '0')}`,
+        width - storyPadX,
+        topSafeY + 19
+      );
+      ctx.restore();
+    };
+
+    // 1. STORY: DUEL 2 FOTO (A vs B) — Split Top & Bottom with Center Poll Space
+    if (photoMode === 'story-versus') {
+      const splitY = Math.round(height * 0.5);
+      // Top half photo
+      if (slidePhotoImg) {
+        drawCoverImageInBox(ctx, slidePhotoImg, 0, 0, width, splitY, 0, photoFocusY);
+      } else {
+        drawSoftFabricTexture(ctx, 0, 0, width, splitY, basePalette.bgTop, storyAccent);
+      }
+      // Bottom half photo
+      if (secondaryPhotoImg) {
+        drawCoverImageInBox(ctx, secondaryPhotoImg, 0, splitY, width, height - splitY, 0, 50);
+      } else {
+        drawSoftFabricTexture(
+          ctx,
+          0,
+          splitY,
+          width,
+          height - splitY,
+          darkenHex(basePalette.bgTop, 0.78),
+          basePalette.accent
+        );
+      }
+
+      // Soft top & bottom readability vignettes
+      const topVig = ctx.createLinearGradient(0, 0, 0, height * 0.32);
+      topVig.addColorStop(0, withAlpha('#0B1526', 0.52 * storyScrimStrength));
+      topVig.addColorStop(1, 'rgba(11,21,38,0)');
+      ctx.fillStyle = topVig;
+      ctx.fillRect(0, 0, width, height * 0.32);
+
+      const midBandGrad = ctx.createLinearGradient(0, splitY - 120, 0, splitY + 120);
+      midBandGrad.addColorStop(0, 'rgba(11,21,38,0)');
+      midBandGrad.addColorStop(0.5, withAlpha(scrimHex || '#0B1526', Math.max(0.45, 0.72 * storyScrimStrength)));
+      midBandGrad.addColorStop(1, 'rgba(11,21,38,0)');
+      ctx.fillStyle = midBandGrad;
+      ctx.fillRect(0, splitY - 120, width, 240);
+
+      // Crisp hairline divider at exact midpoint
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.fillRect(0, splitY - 2, width, 4);
+
+      drawStoryTopBrandMark('#FFFFFF', true);
+
+      // Option A badge (below top brand mark)
+      const labelA = (slide.beforeLabel?.trim() || 'OPSI A').toUpperCase().slice(0, 26);
+      const labelB = (slide.afterLabel?.trim() || 'OPSI B').toUpperCase().slice(0, 26);
+
+      ctx.save();
+      ctx.font = `800 22px "JetBrains Mono", monospace`;
+      const pillAW = Math.min(storyContentW, ctx.measureText(labelA).width + 44);
+      drawRoundedRect(ctx, storyPadX, topSafeY + 66, pillAW, 48, 12);
+      ctx.fillStyle = withAlpha('#0B1526', 0.76);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(labelA, storyPadX + 22, topSafeY + 90);
+
+      // Option B badge (above bottom safe zone)
+      const pillBW = Math.min(storyContentW, ctx.measureText(labelB).width + 44);
+      const pillBY = bottomSafeY - 58;
+      drawRoundedRect(ctx, storyPadX, pillBY, pillBW, 48, 12);
+      ctx.fillStyle = storyAccent;
+      ctx.fill();
+      ctx.fillStyle = getContrastTextColor(storyAccent);
+      ctx.fillText(labelB, storyPadX + 22, pillBY + 24);
+
+      // Question headline anchored cleanly right above the center line (leaving below-center free for Poll sticker)
+      const headSize = Math.round(46 * scaleMul.headline);
+      ctx.font = `${headingWeight} ${headSize}px ${headingFont}`;
+      const qLines = wrapTextLines(ctx, storyHeadline, storyContentW - 24, 2);
+      const qLineH = Math.round(headSize * 1.18);
+      const qStartY = splitY - 30 - qLines.length * qLineH;
+      ctx.shadowColor = 'rgba(0,0,0,0.55)';
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      qLines.forEach((line, i) => {
+        ctx.fillText(line, width / 2, qStartY + i * qLineH);
+      });
+      ctx.restore();
+      return;
+    }
+
+    // 2. STORY: TEBAK / QUIZ & POLL (Upper-Mid Prompt + Clean Lower-Center Sticker Slot)
+    if (photoMode === 'story-poll-quiz') {
+      if (slidePhotoImg) {
+        drawCoverImageInBox(ctx, slidePhotoImg, 0, 0, width, height, 0, photoFocusY);
+      } else {
+        drawSoftFabricTexture(ctx, 0, 0, width, height, scrimHex || basePalette.bgTop, storyAccent);
+      }
+
+      // Soft top-to-mid scrim ONLY so upper text pops while lower sticker zone stays natural
+      const pollGrad = ctx.createLinearGradient(0, 0, 0, height);
+      pollGrad.addColorStop(0, withAlpha(scrimHex || '#0B1526', Math.max(0.32, 0.72 * storyScrimStrength)));
+      pollGrad.addColorStop(0.5, withAlpha(scrimHex || '#0B1526', Math.max(0.24, 0.56 * storyScrimStrength)));
+      pollGrad.addColorStop(0.78, withAlpha('#0B1526', 0.14 * storyScrimStrength));
+      pollGrad.addColorStop(1, withAlpha('#0B1526', 0.36 * storyScrimStrength));
+      ctx.fillStyle = pollGrad;
+      ctx.fillRect(0, 0, width, height);
+
+      drawStoryTopBrandMark('#FFFFFF', true);
+
+      // Upper-mid editorial question block (23% to 52%)
+      let cursorY = Math.round(height * 0.235);
+      ctx.save();
+      if (storyKicker) {
+        ctx.font = `800 ${Math.round(20 * scaleMul.kicker)}px "JetBrains Mono", monospace`;
+        const kw = Math.min(storyContentW, ctx.measureText(storyKicker).width + 38);
+        drawRoundedRect(ctx, width / 2 - kw / 2, cursorY, kw, 44, 10);
+        ctx.fillStyle = storyAccent;
+        ctx.fill();
+        ctx.fillStyle = getContrastTextColor(storyAccent);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(storyKicker, width / 2, cursorY + 22);
+        cursorY += 66;
+      }
+
+      const headSize = Math.round(58 * scaleMul.headline);
+      ctx.font = `${headingWeight} ${headSize}px ${headingFont}`;
+      const hLines = wrapTextLines(ctx, storyHeadline, storyContentW - 16, 4);
+      const hLineH = Math.round(headSize * 1.16);
+      ctx.shadowColor = 'rgba(0,0,0,0.48)';
+      ctx.shadowBlur = 16;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      hLines.forEach((line, i) => {
+        ctx.fillText(line, width / 2, cursorY + i * hLineH);
+      });
+      cursorY += hLines.length * hLineH + 22;
+
+      if (storyBody) {
+        const bSize = Math.round(28 * scaleMul.body);
+        ctx.font = `500 ${bSize}px ${bodyFont}`;
+        const bLines = wrapTextLines(ctx, storyBody, storyContentW - 40, 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.9)';
+        bLines.forEach((line, i) => {
+          ctx.fillText(line, width / 2, cursorY + i * Math.round(bSize * 1.38));
+        });
+      }
+      ctx.restore();
+
+      // Bottom subtle brand handle just above bottom safe zone (keeps 58%-79% 100% open for native Poll/Quiz!)
+      ctx.save();
+      ctx.fillStyle = 'rgba(255,255,255,0.78)';
+      ctx.font = `600 20px ${bodyFont}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(watermarkText, width / 2, bottomSafeY);
+      ctx.restore();
+      return;
+    }
+
+    // 3. STORY: TEASER POST & LINK STICKER (Framed Preview Card + Arrow to Empty Link Zone)
+    if (photoMode === 'story-teaser-link') {
+      const surfaceBg = slideOverrideBgHex || basePalette.bgTop;
+      if (slidePhotoImg) {
+        drawCoverImageInBox(ctx, slidePhotoImg, 0, 0, width, height, 0, photoFocusY);
+        ctx.fillStyle = withAlpha(surfaceBg, Math.max(0.62, 0.84 * storyScrimStrength));
+        ctx.fillRect(0, 0, width, height);
+      } else {
+        drawSoftFabricTexture(ctx, 0, 0, width, height, surfaceBg, storyAccent);
+      }
+
+      const bgInk = getContrastTextColor(surfaceBg);
+      drawStoryTopBrandMark(bgInk, bgInk === '#FFFFFF');
+
+      // Crisp centered teaser card sitting cleanly between 20.5% and 57%
+      const cardX = storyPadX;
+      const cardY = Math.round(height * 0.205);
+      const cardW = storyContentW;
+      const cardH = Math.round(height * 0.365);
+
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.22)';
+      ctx.shadowBlur = 36;
+      ctx.shadowOffsetY = 14;
+      drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 28);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+      ctx.restore();
+
+      const innerPad = 32;
+      let innerY = cardY + innerPad;
+
+      if (slidePhotoImg) {
+        const photoBoxH = Math.round(cardH * 0.52);
+        drawCoverImageInBox(
+          ctx,
+          slidePhotoImg,
+          cardX + innerPad,
+          innerY,
+          cardW - innerPad * 2,
+          photoBoxH,
+          18,
+          photoFocusY
+        );
+        innerY += photoBoxH + 26;
+      } else {
+        innerY += 16;
+      }
+
+      ctx.save();
+      if (storyKicker) {
+        ctx.font = `800 18px "JetBrains Mono", monospace`;
+        ctx.fillStyle = storyAccent;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(storyKicker, cardX + innerPad, innerY);
+        innerY += 32;
+      }
+
+      const cardHeadSize = Math.round((slidePhotoImg ? 38 : 50) * scaleMul.headline);
+      ctx.font = `${headingWeight} ${cardHeadSize}px ${headingFont}`;
+      const cHeadLines = wrapTextLines(
+        ctx,
+        storyHeadline,
+        cardW - innerPad * 2,
+        slidePhotoImg ? 2 : 3
+      );
+      const cHeadH = Math.round(cardHeadSize * 1.18);
+      ctx.fillStyle = '#162A47';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      cHeadLines.forEach((line, i) => {
+        ctx.fillText(line, cardX + innerPad, innerY + i * cHeadH);
+      });
+      innerY += cHeadLines.length * cHeadH + 14;
+
+      if (storyBody) {
+        const cbSize = Math.round(23 * scaleMul.body);
+        ctx.font = `500 ${cbSize}px ${bodyFont}`;
+        const cbLines = wrapTextLines(ctx, storyBody, cardW - innerPad * 2, slidePhotoImg ? 2 : 3);
+        ctx.fillStyle = '#475569';
+        cbLines.forEach((line, i) => {
+          ctx.fillText(line, cardX + innerPad, innerY + i * Math.round(cbSize * 1.35));
+        });
+      }
+      ctx.restore();
+
+      // Subtle directional cue pointing directly into the empty 63%-79% native Link Sticker Slot
+      const cueY = cardY + cardH + 34;
+      ctx.save();
+      ctx.fillStyle = withAlpha(bgInk, 0.85);
+      ctx.font = `700 20px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText('KETUK TAUTAN DI BAWAH', width / 2, cueY);
+
+      ctx.strokeStyle = storyAccent;
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const arrowTop = cueY + 34;
+      const arrowBot = arrowTop + 34;
+      ctx.beginPath();
+      ctx.moveTo(width / 2, arrowTop);
+      ctx.lineTo(width / 2, arrowBot);
+      ctx.moveTo(width / 2 - 12, arrowBot - 12);
+      ctx.lineTo(width / 2, arrowBot);
+      ctx.lineTo(width / 2 + 12, arrowBot - 12);
+      ctx.stroke();
+
+      ctx.fillStyle = withAlpha(bgInk, 0.7);
+      ctx.font = `600 20px ${bodyFont}`;
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(watermarkText, width / 2, bottomSafeY);
+      ctx.restore();
+      return;
+    }
+
+    // 4. STORY: TANYA JAWAB / Q&A (Clean Conversational Top + Open Question Box Slot)
+    if (photoMode === 'story-qa') {
+      const qaBg = slideOverrideBgHex || '#FAF6F0';
+      if (slidePhotoImg) {
+        drawCoverImageInBox(ctx, slidePhotoImg, 0, 0, width, height, 0, photoFocusY);
+        ctx.fillStyle = withAlpha(scrimHex || '#162A47', Math.max(0.45, 0.72 * storyScrimStrength));
+        ctx.fillRect(0, 0, width, height);
+      } else {
+        drawSoftFabricTexture(ctx, 0, 0, width, height, qaBg, storyAccent);
+      }
+
+      const qaInk = slidePhotoImg ? '#FFFFFF' : getContrastTextColor(qaBg);
+      const qaSubInk = slidePhotoImg ? 'rgba(255,255,255,0.88)' : withAlpha(qaInk, 0.78);
+      drawStoryTopBrandMark(qaInk, Boolean(slidePhotoImg));
+
+      // Conversational prompt anchored cleanly at 23%–51%
+      let cursorY = Math.round(height * 0.24);
+      ctx.save();
+      ctx.fillStyle = storyAccent;
+      drawRoundedRect(ctx, width / 2 - 36, cursorY, 72, 6, 3);
+      ctx.fill();
+      cursorY += 28;
+
+      if (storyKicker) {
+        ctx.font = `800 ${Math.round(20 * scaleMul.kicker)}px "JetBrains Mono", monospace`;
+        ctx.fillStyle = slidePhotoImg ? '#F8D48C' : storyAccent;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillText(storyKicker, width / 2, cursorY);
+        cursorY += 40;
+      }
+
+      const qaHeadSize = Math.round(56 * scaleMul.headline);
+      ctx.font = `${headingWeight} ${qaHeadSize}px ${headingFont}`;
+      const qaLines = wrapTextLines(ctx, storyHeadline, storyContentW - 24, 4);
+      const qaLineH = Math.round(qaHeadSize * 1.18);
+      if (slidePhotoImg) {
+        ctx.shadowColor = 'rgba(0,0,0,0.42)';
+        ctx.shadowBlur = 14;
+      }
+      ctx.fillStyle = qaInk;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      qaLines.forEach((line, i) => {
+        ctx.fillText(line, width / 2, cursorY + i * qaLineH);
+      });
+      cursorY += qaLines.length * qaLineH + 24;
+
+      if (storyBody) {
+        const bSize = Math.round(28 * scaleMul.body);
+        ctx.font = `500 ${bSize}px ${bodyFont}`;
+        const bLines = wrapTextLines(ctx, storyBody, storyContentW - 44, 3);
+        ctx.fillStyle = qaSubInk;
+        bLines.forEach((line, i) => {
+          ctx.fillText(line, width / 2, cursorY + i * Math.round(bSize * 1.4));
+        });
+      }
+
+      // Subtle footer handle above bottom safe zone (56%–79% stays 100% open for native Question Box!)
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = withAlpha(qaInk, 0.72);
+      ctx.font = `600 20px ${bodyFont}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(watermarkText, width / 2, bottomSafeY);
+      ctx.restore();
+      return;
+    }
+
+    // 5. STORY: FAKTA CEPAT / MICRO-QUOTE (3-Second Editorial Story)
+    if (photoMode === 'story-fact-quote') {
+      if (slidePhotoImg) {
+        drawCoverImageInBox(ctx, slidePhotoImg, 0, 0, width, height, 0, photoFocusY);
+        const fqGrad = ctx.createLinearGradient(0, 0, 0, height);
+        fqGrad.addColorStop(0, withAlpha(scrimHex || '#0B1526', Math.max(0.28, 0.62 * storyScrimStrength)));
+        fqGrad.addColorStop(0.5, withAlpha(scrimHex || '#0B1526', Math.max(0.38, 0.72 * storyScrimStrength)));
+        fqGrad.addColorStop(1, withAlpha(scrimHex || '#0B1526', Math.max(0.52, 0.86 * storyScrimStrength)));
+        ctx.fillStyle = fqGrad;
+        ctx.fillRect(0, 0, width, height);
+      } else {
+        drawSoftFabricTexture(
+          ctx,
+          0,
+          0,
+          width,
+          height,
+          slideOverrideBgHex || basePalette.bgTop,
+          storyAccent
+        );
+      }
+
+      const fqInk = slidePhotoImg
+        ? '#FFFFFF'
+        : getContrastTextColor(slideOverrideBgHex || basePalette.bgTop);
+      const fqSubInk = slidePhotoImg ? 'rgba(255,255,255,0.9)' : withAlpha(fqInk, 0.8);
+      drawStoryTopBrandMark(fqInk, Boolean(slidePhotoImg));
+
+      // Vertical center editorial text block inside safe window
+      const headSize = Math.round(64 * scaleMul.headline);
+      const bodySize = Math.round(30 * scaleMul.body);
+      ctx.save();
+      ctx.font = `${headingWeight} ${headSize}px ${headingFont}`;
+      const hLines = wrapTextLines(ctx, storyHeadline, storyContentW - 12, 5);
+      const hLineH = Math.round(headSize * 1.15);
+
+      ctx.font = `500 ${bodySize}px ${bodyFont}`;
+      const bLines = storyBody ? wrapTextLines(ctx, storyBody, storyContentW - 16, 4) : [];
+      const bLineH = Math.round(bodySize * 1.42);
+
+      const blockH =
+        (storyKicker ? 54 : 0) + hLines.length * hLineH + (bLines.length > 0 ? 28 + bLines.length * bLineH : 0);
+      let cursorY = Math.max(
+        topSafeY + 110,
+        Math.round(height * 0.49 - blockH / 2)
+      );
+
+      // Editorial accent vertical rule on left edge
+      ctx.fillStyle = storyAccent;
+      drawRoundedRect(ctx, storyPadX, cursorY, 84, 8, 4);
+      ctx.fill();
+      cursorY += 32;
+
+      if (storyKicker) {
+        ctx.font = `800 ${Math.round(21 * scaleMul.kicker)}px "JetBrains Mono", monospace`;
+        ctx.fillStyle = slidePhotoImg ? '#F8D48C' : storyAccent;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(storyKicker, storyPadX, cursorY);
+        cursorY += 42;
+      }
+
+      if (slidePhotoImg) {
+        ctx.shadowColor = 'rgba(0,0,0,0.45)';
+        ctx.shadowBlur = 16;
+      }
+      ctx.font = `${headingWeight} ${headSize}px ${headingFont}`;
+      ctx.fillStyle = fqInk;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      hLines.forEach((line, i) => {
+        ctx.fillText(line, storyPadX, cursorY + i * hLineH);
+      });
+      cursorY += hLines.length * hLineH + 28;
+
+      if (bLines.length > 0) {
+        ctx.font = `500 ${bodySize}px ${bodyFont}`;
+        ctx.fillStyle = fqSubInk;
+        bLines.forEach((line, i) => {
+          ctx.fillText(line, storyPadX, cursorY + i * bLineH);
+        });
+      }
+
+      // Clean editorial footer above bottom safe zone
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = withAlpha(fqInk, 0.78);
+      ctx.font = `600 20px ${bodyFont}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(watermarkText, storyPadX, bottomSafeY);
+      if (slide.photoCredit?.trim()) {
+        ctx.textAlign = 'right';
+        ctx.font = `500 18px ${bodyFont}`;
+        ctx.fillText(slide.photoCredit.trim().slice(0, 42), width - storyPadX, bottomSafeY);
+      }
+      ctx.restore();
+      return;
+    }
+
+    // 6. STORY: DIARY / BTS FOTO (Clean Full-Bleed Photo + Minimal Documentary Stamp)
+    if (slidePhotoImg) {
+      drawCoverImageInBox(ctx, slidePhotoImg, 0, 0, width, height, 0, photoFocusY);
+    } else {
+      drawSoftFabricTexture(
+        ctx,
+        0,
+        0,
+        width,
+        height,
+        slideOverrideBgHex || basePalette.bgTop,
+        storyAccent
+      );
+    }
+
+    // Ultra-gentle top & bottom edge polish so documentary stamp stays legible without dulling photo
+    const diaryTopGrad = ctx.createLinearGradient(0, 0, 0, height * 0.28);
+    diaryTopGrad.addColorStop(0, 'rgba(0,0,0,0.34)');
+    diaryTopGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = diaryTopGrad;
+    ctx.fillRect(0, 0, width, height * 0.28);
+
+    const diaryBotGrad = ctx.createLinearGradient(0, height * 0.74, 0, height);
+    diaryBotGrad.addColorStop(0, 'rgba(0,0,0,0)');
+    diaryBotGrad.addColorStop(1, 'rgba(0,0,0,0.44)');
+    ctx.fillStyle = diaryBotGrad;
+    ctx.fillRect(0, height * 0.74, width, height * 0.26);
+
+    // Minimal documentary stamp top-left inside safe zone
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = 10;
+    const stampLabel = storyKicker || activeBrand.brandName.toUpperCase();
+    ctx.font = `700 18px "JetBrains Mono", monospace`;
+    const stampW = Math.min(storyContentW, ctx.measureText(stampLabel).width + 38);
+    drawRoundedRect(ctx, storyPadX, topSafeY, stampW, 40, 10);
+    ctx.fillStyle = 'rgba(11, 21, 38, 0.52)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(stampLabel, storyPadX + 19, topSafeY + 20);
+
+    // Compact 1-2 line documentary caption just above bottom safe zone
+    if (slide.headline.trim()) {
+      const capSize = Math.round(32 * scaleMul.headline);
+      ctx.font = `600 ${capSize}px ${bodyFont}`;
+      const capLines = wrapTextLines(ctx, storyHeadline, storyContentW, 2);
+      const capLineH = Math.round(capSize * 1.28);
+      const capStartY = bottomSafeY - 38 - capLines.length * capLineH;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      capLines.forEach((line, i) => {
+        ctx.fillText(line, storyPadX, capStartY + i * capLineH);
+      });
+    }
+
+    ctx.font = `600 19px ${bodyFont}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.84)';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(watermarkText, storyPadX, bottomSafeY);
+    if (slide.photoCredit?.trim()) {
+      ctx.textAlign = 'right';
+      ctx.font = `500 18px ${bodyFont}`;
+      ctx.fillText(slide.photoCredit.trim().slice(0, 42), width - storyPadX, bottomSafeY);
+    }
+    ctx.restore();
     return;
   }
 

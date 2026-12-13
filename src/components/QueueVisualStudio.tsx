@@ -38,8 +38,10 @@ import {
 } from '../lib/apiClient';
 import {
   buildCarouselSlidesFromItem,
+  buildIgStorySlidesFromItem,
   BUILTIN_THEMES,
   extractCreativeCopy,
+  isIgStoryPhotoLayout,
   loadImageElementCached,
   RATIO_CONFIG,
   REELS_SAFE_ZONE_METRICS,
@@ -122,13 +124,19 @@ function isSafeImageSrc(url: string | undefined): boolean {
   }
 }
 
+function isIgStoryQueueItem(item: ContentQueueItem): boolean {
+  const haystack = `${item.channel || ''} ${item.contentType || ''} ${item.title || ''}`;
+  return /\b(ig\s*story|instagram\s*story|story\s*series)\b/i.test(haystack);
+}
+
 function resolveDefaultVisualMode(item: ContentQueueItem): 'studio' | 'carousel' {
   if (item.visualDraft?.mode === 'carousel' || item.visualDraft?.mode === 'studio') {
     return item.visualDraft.mode;
   }
   if (
     (Array.isArray(item.carouselImageUrls) && item.carouselImageUrls.length > 1) ||
-    item.mediaType === 'carousel'
+    item.mediaType === 'carousel' ||
+    isIgStoryQueueItem(item)
   ) {
     return 'carousel';
   }
@@ -180,6 +188,7 @@ function computeCarouselSlideRenderHash(params: {
     credit: slide.photoCredit || '',
     pLayout: slide.photoLayout || '',
     poWm: slide.photoOnlyWatermark ? 1 : 0,
+    sHint: slide.storyStickerHint || '',
     tornPos: slide.tornPosition || '',
     beforeLbl: slide.beforeLabel || '',
     afterLbl: slide.afterLabel || '',
@@ -368,25 +377,37 @@ export function QueueVisualStudio({
     () => initialDraft?.single?.bgTextTone ?? 'auto'
   );
 
-  // Multi-Slide Carousel state (5–7 slides)
+  // Multi-Slide Carousel & IG Story Series state (4–7 slides)
   const [carouselRatio, setCarouselRatio] = useState<ImageAspectRatio>(
     () =>
       initialDraft?.carousel?.aspectRatio ||
-      (Array.isArray(item.carouselImageUrls) && item.carouselImageUrls.length > 1
-        ? item.imageAspectRatio
-        : undefined) ||
+      (isIgStoryQueueItem(item)
+        ? '9:16'
+        : Array.isArray(item.carouselImageUrls) && item.carouselImageUrls.length > 1
+          ? item.imageAspectRatio
+          : undefined) ||
       '4:5'
   );
-  const [carouselSlideCount, setCarouselSlideCount] = useState<number>(initialCarouselCount);
+  const [carouselSlideCount, setCarouselSlideCount] = useState<number>(() =>
+    !initialDraft?.carousel?.slides && isIgStoryQueueItem(item) ? 4 : initialCarouselCount
+  );
   const [carouselSlides, setCarouselSlides] = useState<CarouselSlideDraft[]>(() => {
     if (initialDraft?.carousel?.slides && initialDraft.carousel.slides.length >= 3) {
       const normalized = backfillSavedRenderHashes(initialDraft, item, activeBrand, brandVisual);
       return normalized.carousel?.slides ?? initialDraft.carousel.slides;
     }
+    if (isIgStoryQueueItem(item)) {
+      return buildIgStorySlidesFromItem(item, activeBrand);
+    }
     return buildBaselineCarouselSlides(item, activeBrand, initialCarouselCount);
   });
   const [activeSlideIndex, setActiveSlideIndex] = useState<number>(0);
   const [carouselPreviewUrls, setCarouselPreviewUrls] = useState<string[]>([]);
+  const [showStorySafeZone, setShowStorySafeZone] = useState<boolean>(true);
+  const [previousNonStorySnapshot, setPreviousNonStorySnapshot] = useState<{
+    ratio: ImageAspectRatio;
+    slides: CarouselSlideDraft[];
+  } | null>(null);
   const [carouselPreviewZoom, setCarouselPreviewZoom] = useState<number>(100);
   const [carouselLightboxOpen, setCarouselLightboxOpen] = useState<boolean>(false);
   const [carouselLightboxZoom, setCarouselLightboxZoom] = useState<number>(100);
@@ -1561,6 +1582,48 @@ export function QueueVisualStudio({
     }
   }
 
+  function handleConvertToIgStorySeries() {
+    const isAlreadyStory =
+      carouselRatio === '9:16' && carouselSlides.some((s) => isIgStoryPhotoLayout(s.photoLayout));
+    if (!isAlreadyStory) {
+      setPreviousNonStorySnapshot({
+        ratio: carouselRatio,
+        slides: carouselSlides,
+      });
+    }
+    const existingPhotos = carouselSlides.map((s) => ({
+      photoDataUrl: s.photoDataUrl,
+      secondaryPhotoDataUrl: s.secondaryPhotoDataUrl,
+    }));
+    // If converting from Single Poster mode with a photo, carry it into Frame 1
+    if (mode === 'studio' && bgPhotoSrc && !existingPhotos[0]?.photoDataUrl) {
+      existingPhotos[0] = {
+        photoDataUrl: bgPhotoSrc,
+        secondaryPhotoDataUrl: existingPhotos[0]?.secondaryPhotoDataUrl,
+      };
+    }
+    const nextStorySlides = buildIgStorySlidesFromItem(item, activeBrand, existingPhotos);
+    setMode('carousel');
+    setCarouselRatio('9:16');
+    setCarouselSlideCount(nextStorySlides.length);
+    setCarouselSlides(nextStorySlides);
+    setActiveSlideIndex(0);
+    setShowStorySafeZone(true);
+    onNotify(
+      'Paket IG Story Series (4 Frame · 9:16) siap dengan Zona Stiker & Safe-Zone! Foto yang ada tetap dipertahankan.'
+    );
+  }
+
+  function handleRestorePreStorySnapshot() {
+    if (!previousNonStorySnapshot) return;
+    setCarouselRatio(previousNonStorySnapshot.ratio);
+    setCarouselSlideCount(previousNonStorySnapshot.slides.length);
+    setCarouselSlides(previousNonStorySnapshot.slides);
+    setActiveSlideIndex(0);
+    setPreviousNonStorySnapshot(null);
+    onNotify('Draft Carousel sebelumnya berhasil dikembalikan.');
+  }
+
   function handleChangeCarouselCount(nextCount: number) {
     setCarouselSlideCount(nextCount);
     setCarouselSlides((prev) => {
@@ -1573,6 +1636,7 @@ export function QueueVisualStudio({
         photoCredit: prev[idx]?.photoCredit,
         photoLayout: prev[idx]?.photoLayout,
         photoOnlyWatermark: prev[idx]?.photoOnlyWatermark,
+        storyStickerHint: prev[idx]?.storyStickerHint,
         tornPosition: prev[idx]?.tornPosition,
         beforeLabel: prev[idx]?.beforeLabel,
         afterLabel: prev[idx]?.afterLabel,
@@ -1608,6 +1672,7 @@ export function QueueVisualStudio({
         | 'photoCredit'
         | 'photoLayout'
         | 'photoOnlyWatermark'
+        | 'storyStickerHint'
         | 'tornPosition'
         | 'beforeLabel'
         | 'afterLabel'
@@ -2334,15 +2399,43 @@ export function QueueVisualStudio({
           </button>
           <button
             type="button"
-            onClick={() => setMode('carousel')}
+            onClick={() => {
+              setMode('carousel');
+              if (carouselRatio === '9:16' && previousNonStorySnapshot) {
+                handleRestorePreStorySnapshot();
+              } else if (carouselRatio === '9:16') {
+                setCarouselRatio('4:5');
+              }
+            }}
             className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 sm:py-1 text-xs font-semibold rounded-md whitespace-nowrap ${
-              mode === 'carousel'
+              mode === 'carousel' && carouselRatio !== '9:16'
                 ? 'bg-[#1A7A62] text-white'
                 : 'text-[#475569] hover:text-[#162A47]'
             }`}
           >
             <Layers className="w-3.5 h-3.5 shrink-0" />
-            <span>Carousel 5–7 Slide</span>
+            <span>Carousel 4:5</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (mode === 'carousel' && carouselRatio === '9:16') return;
+              if (carouselSlides.some((s) => isIgStoryPhotoLayout(s.photoLayout))) {
+                setMode('carousel');
+                setCarouselRatio('9:16');
+                setShowStorySafeZone(true);
+              } else {
+                handleConvertToIgStorySeries();
+              }
+            }}
+            className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 sm:py-1 text-xs font-semibold rounded-md whitespace-nowrap ${
+              mode === 'carousel' && carouselRatio === '9:16'
+                ? 'bg-[#E87D1E] text-white'
+                : 'text-[#475569] hover:text-[#162A47]'
+            }`}
+          >
+            <Smartphone className="w-3.5 h-3.5 shrink-0" />
+            <span>IG Story 9:16</span>
           </button>
           <button
             type="button"
@@ -3462,10 +3555,12 @@ export function QueueVisualStudio({
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5">
                 <div className="flex items-center gap-1.5">
                   <span className="text-xs font-semibold text-[#475569] whitespace-nowrap">
-                    <span className="sm:hidden">Slide:</span>
-                    <span className="hidden sm:inline">Jumlah Slide:</span>
+                    <span className="sm:hidden">{carouselRatio === '9:16' ? 'Frame:' : 'Slide:'}</span>
+                    <span className="hidden sm:inline">
+                      {carouselRatio === '9:16' ? 'Jumlah Frame:' : 'Jumlah Slide:'}
+                    </span>
                   </span>
-                  {[5, 6, 7].map((cnt) => (
+                  {[4, 5, 6, 7].map((cnt) => (
                     <button
                       key={cnt}
                       type="button"
@@ -3476,7 +3571,7 @@ export function QueueVisualStudio({
                           : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
                       }`}
                     >
-                      {cnt} Slide
+                      {cnt} {carouselRatio === '9:16' ? 'Frame' : 'Slide'}
                     </button>
                   ))}
                 </div>
@@ -3485,21 +3580,48 @@ export function QueueVisualStudio({
                   <span className="text-xs font-semibold text-[#475569] whitespace-nowrap">
                     Rasio:
                   </span>
-                  {(['4:5', '1:1'] as ImageAspectRatio[]).map((r) => (
+                  {(['4:5', '1:1', '9:16'] as ImageAspectRatio[]).map((r) => (
                     <button
                       key={r}
                       type="button"
-                      onClick={() => setCarouselRatio(r)}
+                      onClick={() => {
+                        setCarouselRatio(r);
+                        if (r === '9:16') setShowStorySafeZone(true);
+                      }}
                       className={`h-7 px-2.5 text-xs font-mono font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 ${
                         carouselRatio === r
-                          ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
+                          ? r === '9:16'
+                            ? 'bg-[#E87D1E] text-white border-[#E87D1E]'
+                            : 'bg-[#1A7A62] text-white border-[#1A7A62]'
                           : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7]'
                       }`}
                     >
-                      {r}
+                      {r === '9:16' ? '9:16 Story' : r}
                     </button>
                   ))}
                 </div>
+
+                {/* 1-Click Feed-to-Story Converter or Restore Previous Carousel Snapshot */}
+                {carouselRatio !== '9:16' ? (
+                  <button
+                    type="button"
+                    onClick={handleConvertToIgStorySeries}
+                    title="Otomatis ubah naskah & foto konten ini menjadi paket 4 Frame Instagram Story 9:16 siap unduh"
+                    className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-[#B45309] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/45 rounded-md whitespace-nowrap transition-colors"
+                  >
+                    <Smartphone className="w-3.5 h-3.5 text-[#E87D1E]" />
+                    <span>Turunkan ke Paket IG Story (4 Frame)</span>
+                  </button>
+                ) : previousNonStorySnapshot ? (
+                  <button
+                    type="button"
+                    onClick={handleRestorePreStorySnapshot}
+                    className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] border border-[#1A7A62]/35 rounded-md whitespace-nowrap transition-colors"
+                  >
+                    <Undo2 className="w-3.5 h-3.5" />
+                    <span>Kembalikan Draft Carousel</span>
+                  </button>
+                ) : null}
 
                 <div className="flex items-center gap-1.5 w-full sm:w-auto">
                   <span className="text-xs font-semibold text-[#475569] whitespace-nowrap">
@@ -3896,6 +4018,55 @@ export function QueueVisualStudio({
                             <Sparkles className="w-3 h-3 text-[#E87D1E]" />
                             <span>Variasi Gaya Otomatis</span>
                           </button>
+                        </div>
+
+                        {/* Dedicated 6 Instagram Story Templates (9:16 Safe-Zone & Native Sticker Slot) */}
+                        <div className="p-2.5 bg-[#FFF9F2] border border-[#E87D1E]/30 rounded-lg space-y-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#9A3412]">
+                              <Smartphone className="w-3.5 h-3.5 text-[#E87D1E]" />
+                              <span>Template IG Story (9:16 · 6 Gaya Safe-Zone Stiker)</span>
+                            </span>
+                            {carouselRatio !== '9:16' && (
+                              <span className="text-[10px] font-medium text-[#B45309]">
+                                Klik salah satu otomatis beralih ke rasio 9:16
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {(
+                              [
+                                { id: 'story-poll-quiz', label: 'Story: Tebak / Poll' },
+                                { id: 'story-versus', label: 'Story: Duel 2 Foto (A vs B)' },
+                                { id: 'story-teaser-link', label: 'Story: Teaser & Link' },
+                                { id: 'story-qa', label: 'Story: Tanya Jawab (Q&A)' },
+                                { id: 'story-fact-quote', label: 'Story: Fakta Cepat' },
+                                { id: 'story-diary', label: 'Story: Diary / BTS' },
+                              ] as Array<{ id: CarouselPhotoLayout; label: string }>
+                            ).map((opt) => {
+                              const active = selectedSlide.photoLayout === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() => {
+                                    handleUpdateCarouselSlide(safeIdx, { photoLayout: opt.id });
+                                    if (carouselRatio !== '9:16') {
+                                      setCarouselRatio('9:16');
+                                      setShowStorySafeZone(true);
+                                    }
+                                  }}
+                                  className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                                    active
+                                      ? 'bg-[#E87D1E] text-white border-[#E87D1E]'
+                                      : 'bg-white text-[#162A47] border-[#E87D1E]/35 hover:bg-[#FFF3E6]'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -4512,6 +4683,129 @@ export function QueueVisualStudio({
                             (misal <strong>73%</strong> atau <strong>3x</strong>). Upload foto opsional
                             sebagai latar sinematik di balik angka.
                           </p>
+                        </div>
+                      )}
+
+                      {/* Contextual Controls for IG Story Templates */}
+                      {isIgStoryPhotoLayout(selectedSlide.photoLayout) && (
+                        <div className="p-2.5 bg-[#FFF9F2] border border-[#E87D1E]/35 rounded-lg space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-[#9A3412]">
+                              Pengaturan Frame IG Story (9:16 · Zona Stiker Native)
+                            </span>
+                            <span className="text-[10px] font-mono font-semibold text-[#1A7A62] bg-white px-2 py-0.5 rounded border border-[#1A7A62]/25">
+                              Stiker IG ditempel saat upload di aplikasi IG
+                            </span>
+                          </div>
+
+                          <div>
+                            <label
+                              htmlFor="car-story-sticker-hint"
+                              className="block text-[11px] font-semibold text-[#475569] mb-1"
+                            >
+                              Catatan Stiker Native IG (hanya tampil di panduan pratinjau, tidak ikut terunduh)
+                            </label>
+                            <input
+                              id="car-story-sticker-hint"
+                              type="text"
+                              value={selectedSlide.storyStickerHint ?? ''}
+                              onChange={(e) =>
+                                handleUpdateCarouselSlide(safeIdx, {
+                                  storyStickerHint: e.target.value,
+                                })
+                              }
+                              placeholder="Misal: Stiker Poll 'Pernah ke sini? (Sudah / Belum!)' atau Link Artikel"
+                              className="w-full h-8 px-2.5 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none"
+                            />
+                          </div>
+
+                          {selectedSlide.photoLayout === 'story-versus' && (
+                            <div className="space-y-2 pt-1 border-t border-[#E87D1E]/20">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-[11px] font-semibold text-[#162A47]">
+                                  Foto 2 — Bagian Bawah (Opsi B)
+                                </span>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <label className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-md cursor-pointer">
+                                    <Upload className="w-3 h-3" />
+                                    <span>
+                                      {selectedSlide.secondaryPhotoDataUrl
+                                        ? 'Ganti Foto Bawah'
+                                        : 'Upload Foto Bawah'}
+                                    </span>
+                                    <input
+                                      type="file"
+                                      accept="image/png,image/jpeg,image/webp"
+                                      onChange={(e) =>
+                                        handleSecondarySlidePhotoUpload(safeIdx, e, false)
+                                      }
+                                      className="hidden"
+                                    />
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() => setVaultTarget('carousel-secondary')}
+                                    className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-[#14634F] bg-white hover:bg-[#E6F4F0] border border-[#1A7A62]/35 rounded-md"
+                                  >
+                                    <FolderOpen className="w-3 h-3" />
+                                    <span>Dari Pustaka</span>
+                                  </button>
+                                  {selectedSlide.secondaryPhotoDataUrl && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleUpdateCarouselSlide(safeIdx, {
+                                          secondaryPhotoDataUrl: undefined,
+                                        })
+                                      }
+                                      className="h-7 px-2 text-[11px] font-semibold text-[#DF5B42] hover:underline"
+                                    >
+                                      Hapus
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <input
+                                  type="text"
+                                  value={selectedSlide.beforeLabel ?? ''}
+                                  onChange={(e) =>
+                                    handleUpdateCarouselSlide(safeIdx, {
+                                      beforeLabel: e.target.value,
+                                    })
+                                  }
+                                  placeholder="Label Foto Atas (misal: DULU / OPSI A)"
+                                  className="w-full h-8 px-2.5 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none"
+                                />
+                                <input
+                                  type="text"
+                                  value={selectedSlide.afterLabel ?? ''}
+                                  onChange={(e) =>
+                                    handleUpdateCarouselSlide(safeIdx, {
+                                      afterLabel: e.target.value,
+                                    })
+                                  }
+                                  placeholder="Label Foto Bawah (misal: SEKARANG / OPSI B)"
+                                  className="w-full h-8 px-2.5 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none"
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          {(selectedSlide.photoLayout === 'story-diary' ||
+                            selectedSlide.photoLayout === 'story-fact-quote') && (
+                            <input
+                              type="text"
+                              value={selectedSlide.photoCredit ?? ''}
+                              onChange={(e) =>
+                                handleUpdateCarouselSlide(safeIdx, {
+                                  photoCredit: e.target.value,
+                                })
+                              }
+                              placeholder="Kredit foto / lokasi opsional (misal: Flores, NTT · @buktiindonesia)"
+                              className="w-full h-8 px-2.5 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-md focus:border-[#E87D1E] focus:outline-none"
+                            />
+                          )}
                         </div>
                       )}
 
@@ -5284,19 +5578,36 @@ export function QueueVisualStudio({
                       </button>
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={!carouselPreviewUrls[safeIdx]}
-                      onClick={() => {
-                        setCarouselLightboxZoom(100);
-                        setCarouselLightboxOpen(true);
-                      }}
-                      title="Buka pratinjau layar penuh untuk cek detail gambar & teks"
-                      className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg disabled:opacity-40 transition-colors cursor-pointer"
-                    >
-                      <Maximize2 className="w-3.5 h-3.5" />
-                      <span>Perbesar</span>
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      {carouselRatio === '9:16' && (
+                        <button
+                          type="button"
+                          onClick={() => setShowStorySafeZone((v) => !v)}
+                          title="Tampilkan / sembunyikan panduan Safe-Zone & Zona Stiker IG Story (tidak ikut terunduh)"
+                          className={`inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold rounded-lg border transition-colors cursor-pointer ${
+                            showStorySafeZone
+                              ? 'bg-[#E6F4F0] text-[#1A7A62] border-[#1A7A62]/35'
+                              : 'bg-[#FAF6F0] text-[#64748B] border-[#E6DFD5] hover:text-[#162A47]'
+                          }`}
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          <span>Safe-Zone</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={!carouselPreviewUrls[safeIdx]}
+                        onClick={() => {
+                          setCarouselLightboxZoom(100);
+                          setCarouselLightboxOpen(true);
+                        }}
+                        title="Buka pratinjau layar penuh untuk cek detail gambar & teks"
+                        className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg disabled:opacity-40 transition-colors cursor-pointer"
+                      >
+                        <Maximize2 className="w-3.5 h-3.5" />
+                        <span>Perbesar</span>
+                      </button>
+                    </div>
                   </div>
 
                   {/* Interactive Zoomable & Draggable Slide Preview Frame */}
@@ -5328,12 +5639,57 @@ export function QueueVisualStudio({
                               : 'inline-block min-w-full'
                           }
                         >
-                          <img
-                            src={carouselPreviewUrls[safeIdx]}
-                            alt={`Pratinjau Slide ${safeIdx + 1}`}
-                            draggable={false}
-                            className={`${INLINE_ZOOM_WIDTH_CLASS[carouselPreviewZoom] ?? 'w-full'} max-w-none h-auto rounded-lg block transition-[width] duration-150`}
-                          />
+                          <div
+                            className={`relative ${INLINE_ZOOM_WIDTH_CLASS[carouselPreviewZoom] ?? 'w-full'} max-w-none transition-[width] duration-150`}
+                          >
+                            <img
+                              src={carouselPreviewUrls[safeIdx]}
+                              alt={`Pratinjau Slide ${safeIdx + 1}`}
+                              draggable={false}
+                              className="w-full h-auto rounded-lg block"
+                            />
+                            {/* Non-Destructive IG Story 9:16 Safe-Zone & Native Sticker Slot Guide (never exported) */}
+                            {carouselRatio === '9:16' && showStorySafeZone && (
+                              <div className="pointer-events-none absolute inset-0 rounded-lg overflow-hidden">
+                                {/* Top 14%: Profile & Story Progress Bar Hazard */}
+                                <div className="absolute top-0 inset-x-0 h-[14%] bg-[#0F172A]/45 border-b border-dashed border-[#F87171]/90 flex items-end justify-center pb-1">
+                                  <span className="text-[9px] font-mono font-bold text-white bg-[#0F172A]/75 px-1.5 py-0.5 rounded">
+                                    Area Profil &amp; Bar Story (14%)
+                                  </span>
+                                </div>
+
+                                {/* Native IG Sticker Slot Guide */}
+                                {(selectedSlide.photoLayout === 'story-poll-quiz' ||
+                                  selectedSlide.photoLayout === 'story-teaser-link' ||
+                                  selectedSlide.photoLayout === 'story-qa' ||
+                                  selectedSlide.photoLayout === 'story-versus') && (
+                                  <div
+                                    className={`absolute inset-x-[9%] border-2 border-dashed border-[#34D399] bg-[#10B981]/15 rounded-xl flex flex-col items-center justify-center p-2 text-center ${
+                                      selectedSlide.photoLayout === 'story-versus'
+                                        ? 'top-[47%] bottom-[38%]'
+                                        : 'top-[58%] bottom-[21%]'
+                                    }`}
+                                  >
+                                    <span className="text-[9px] font-mono font-bold uppercase tracking-wide text-white bg-[#065F46]/90 px-2 py-0.5 rounded">
+                                      Zona Stiker Native IG
+                                    </span>
+                                    {selectedSlide.storyStickerHint && (
+                                      <span className="mt-1 text-[10px] font-semibold text-white bg-[#0B1526]/75 px-2 py-0.5 rounded leading-tight line-clamp-2">
+                                        {selectedSlide.storyStickerHint}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+
+                                {/* Bottom 16.5%: Reply Bar & Icons Hazard */}
+                                <div className="absolute bottom-0 inset-x-0 h-[16.5%] bg-[#0F172A]/45 border-t border-dashed border-[#F87171]/90 flex items-start justify-center pt-1">
+                                  <span className="text-[9px] font-mono font-bold text-white bg-[#0F172A]/75 px-1.5 py-0.5 rounded">
+                                    Area Kirim Pesan &amp; Balas (16.5%)
+                                  </span>
+                                </div>
+                              </div>
+                            )}
+                          </div>
                         </div>
                       ) : null}
                     </div>

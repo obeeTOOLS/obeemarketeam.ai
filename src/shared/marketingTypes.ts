@@ -962,6 +962,7 @@ export type CampaignChannelFocusPreset =
 export interface CampaignChannelMix {
   preset: CampaignChannelFocusPreset;
   instagramCarousel: number;
+  instagramStory: number;
   instagramReels: number;
   tiktokVideo: number;
   linkedinAuthority: number;
@@ -985,6 +986,7 @@ export const CAMPAIGN_CHANNEL_PRESETS: CampaignChannelPresetOption[] = [
     description: 'Fokus pertumbuhan cepat: dominan IG Carousel (edukasi/save) + Reels/TikTok (jangkauan) + 1 LinkedIn B2B.',
     mix: {
       instagramCarousel: 3,
+      instagramStory: 1,
       instagramReels: 2,
       tiktokVideo: 2,
       linkedinAuthority: 1,
@@ -998,6 +1000,7 @@ export const CAMPAIGN_CHANNEL_PRESETS: CampaignChannelPresetOption[] = [
     description: 'Ideal untuk bedah kasus, framework 1 halaman, edukasi mendalam & magnet Save/DM lewat Visual Studio.',
     mix: {
       instagramCarousel: 5,
+      instagramStory: 1,
       instagramReels: 1,
       tiktokVideo: 0,
       linkedinAuthority: 0,
@@ -1011,6 +1014,7 @@ export const CAMPAIGN_CHANNEL_PRESETS: CampaignChannelPresetOption[] = [
     description: 'Kejar jangkauan organik (discovery) lewat video pendek 30–45 detik yang siap rekam di Teleprompter.',
     mix: {
       instagramCarousel: 1,
+      instagramStory: 1,
       instagramReels: 2,
       tiktokVideo: 4,
       linkedinAuthority: 0,
@@ -1021,9 +1025,10 @@ export const CAMPAIGN_CHANNEL_PRESETS: CampaignChannelPresetOption[] = [
   {
     id: 'omnichannel',
     label: 'Omnichannel Lengkap',
-    description: 'Paket lengkap terbagi rata: IG, TikTok, LinkedIn, 3 Email Drip, dan Copy Landing Page.',
+    description: 'Paket lengkap terbagi rata: IG Feed/Story, TikTok, LinkedIn, 3 Email Drip, dan Copy Landing Page.',
     mix: {
       instagramCarousel: 1,
+      instagramStory: 1,
       instagramReels: 0,
       tiktokVideo: 1,
       linkedinAuthority: 1,
@@ -1047,6 +1052,7 @@ function clampInt(raw: unknown, min: number, max: number, fallback: number): num
 export function getCampaignChannelMixTotalPosts(mix: CampaignChannelMix): number {
   return (
     mix.instagramCarousel +
+    (mix.instagramStory ?? 0) +
     mix.instagramReels +
     mix.tiktokVideo +
     mix.linkedinAuthority
@@ -1075,6 +1081,7 @@ export function sanitizeCampaignChannelMix(
       : 'custom';
 
   const instagramCarousel = clampInt(obj.instagramCarousel, 0, 8, fallback.instagramCarousel);
+  const instagramStory = clampInt(obj.instagramStory, 0, 6, fallback.instagramStory ?? 0);
   const instagramReels = clampInt(obj.instagramReels, 0, 8, fallback.instagramReels);
   const tiktokVideo = clampInt(obj.tiktokVideo, 0, 8, fallback.tiktokVideo);
   const linkedinAuthority = clampInt(obj.linkedinAuthority, 0, 6, fallback.linkedinAuthority);
@@ -1086,25 +1093,28 @@ export function sanitizeCampaignChannelMix(
 
   // Ensure total social posts is at least 1 and capped reasonably (<= 10) for reliable JSON output
   let igC = instagramCarousel;
+  let igS = instagramStory;
   let igR = instagramReels;
   let tt = tiktokVideo;
   let li = linkedinAuthority;
 
-  const total = igC + igR + tt + li;
+  const total = igC + igS + igR + tt + li;
   if (total === 0) {
     igC = 3;
   } else if (total > 10) {
     const scale = 10 / total;
     igC = Math.round(igC * scale);
+    igS = Math.round(igS * scale);
     igR = Math.round(igR * scale);
     tt = Math.round(tt * scale);
     li = Math.round(li * scale);
-    if (igC + igR + tt + li === 0) igC = 1;
+    if (igC + igS + igR + tt + li === 0) igC = 1;
   }
 
   return {
     preset,
     instagramCarousel: igC,
+    instagramStory: igS,
     instagramReels: igR,
     tiktokVideo: tt,
     linkedinAuthority: li,
@@ -1182,7 +1192,13 @@ export type CarouselPhotoLayout =
   | 'before-after'
   | 'social-card'
   | 'big-stat'
-  | 'photo-only';
+  | 'photo-only'
+  | 'story-poll-quiz'
+  | 'story-versus'
+  | 'story-teaser-link'
+  | 'story-qa'
+  | 'story-fact-quote'
+  | 'story-diary';
 export type TornPaperPosition = 'top' | 'center' | 'bottom';
 export type BeforeAfterSplitDirection = 'horizontal' | 'vertical';
 export type SinglePosterPhotoStyle =
@@ -1226,6 +1242,7 @@ export interface CarouselSlideDraft {
   photoCredit?: string;
   photoLayout?: CarouselPhotoLayout;
   photoOnlyWatermark?: boolean;
+  storyStickerHint?: string;
   tornPosition?: TornPaperPosition;
   beforeLabel?: string;
   afterLabel?: string;

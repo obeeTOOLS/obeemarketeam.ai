@@ -162,12 +162,17 @@ export function CampaignStudioView({
   }
 
   function handleAdjustSocialQuota(
-    field: 'instagramCarousel' | 'instagramReels' | 'tiktokVideo' | 'linkedinAuthority',
+    field:
+      | 'instagramCarousel'
+      | 'instagramStory'
+      | 'instagramReels'
+      | 'tiktokVideo'
+      | 'linkedinAuthority',
     delta: number
   ) {
     setChannelMix((prev) => {
-      const maxPerField = field === 'linkedinAuthority' ? 6 : 8;
-      const nextVal = Math.max(0, Math.min(maxPerField, prev[field] + delta));
+      const maxPerField = field === 'linkedinAuthority' || field === 'instagramStory' ? 6 : 8;
+      const nextVal = Math.max(0, Math.min(maxPerField, (prev[field] ?? 0) + delta));
       if (nextVal === prev[field]) return prev;
       const candidate: CampaignChannelMix = {
         ...prev,
@@ -1368,7 +1373,7 @@ export function CampaignStudioView({
             </div>
 
             {/* Custom Per-Format Quota Steppers */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 pt-1">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-1">
               {(
                 [
                   {
@@ -1377,6 +1382,13 @@ export function CampaignStudioView({
                     val: channelMix.instagramCarousel,
                     max: 8,
                     onStep: (d: number) => handleAdjustSocialQuota('instagramCarousel', d),
+                  },
+                  {
+                    key: 'instagramStory',
+                    label: 'IG Story (9:16)',
+                    val: channelMix.instagramStory ?? 0,
+                    max: 6,
+                    onStep: (d: number) => handleAdjustSocialQuota('instagramStory', d),
                   },
                   {
                     key: 'instagramReels',

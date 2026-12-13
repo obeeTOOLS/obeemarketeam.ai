@@ -747,6 +747,7 @@ function formatChannelMixBriefHint(mix?: CampaignChannelMix): string {
   const m = sanitizeCampaignChannelMix(mix);
   const activeLines: string[] = [];
   if (m.instagramCarousel > 0) activeLines.push(`${m.instagramCarousel}x Instagram Carousel (4:5)`);
+  if (m.instagramStory > 0) activeLines.push(`${m.instagramStory}x Instagram Story Series (9:16 · 4 Frame)`);
   if (m.instagramReels > 0) activeLines.push(`${m.instagramReels}x Instagram Reels (9:16 short video)`);
   if (m.tiktokVideo > 0) activeLines.push(`${m.tiktokVideo}x TikTok Video (9:16 short video)`);
   if (m.linkedinAuthority > 0) activeLines.push(`${m.linkedinAuthority}x LinkedIn Authority Post`);
@@ -1317,6 +1318,7 @@ export async function runContentCopywriter(params: {
   const mix = sanitizeCampaignChannelMix(params.channelMix);
   const totalSocial =
     mix.instagramCarousel +
+    mix.instagramStory +
     mix.instagramReels +
     mix.tiktokVideo +
     mix.linkedinAuthority;
@@ -1325,6 +1327,11 @@ export async function runContentCopywriter(params: {
   if (mix.instagramCarousel > 0) {
     socialQuotaLines.push(
       `  • EXACTLY ${mix.instagramCarousel} post(s) with platform: "Instagram" and format: "Instagram Carousel (4:5)" — structure body clearly into numbered slides (SLIDE 1..SLIDE 5/6) with distinct educational/case-study/conversion angles (no duplicate topics).`
+    );
+  }
+  if (mix.instagramStory > 0) {
+    socialQuotaLines.push(
+      `  • EXACTLY ${mix.instagramStory} post(s) with platform: "Instagram" and format: "Instagram Story Series (9:16 · 4 Frame)" — structure body strictly into 4 ultra-concise vertical frames readable in 3 seconds each: FRAME 1 (HOOK) → FRAME 2 (INTERAKSI · POLL/QUIZ) → FRAME 3 (BUKTI/CERITA) → FRAME 4 (CTA · LINK/DM). On each frame write max 1-2 short punchy sentences AND include an explicit native sticker suggestion in brackets like [STIKER IG: Poll "Pernah ke sini? (Sudah / Belum!)"] or [STIKER IG: Link "Baca panduan lengkap"].`
     );
   }
   if (mix.instagramReels > 0) {
