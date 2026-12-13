@@ -1269,13 +1269,13 @@ export function normalizeScheduledTime(raw?: string): string {
 
 export function extractScheduledYmdDate(raw?: string): string {
   if (!raw) return '';
-  const m = /\b(\d{4}-\d{2}-\d{2})\b/.exec(raw.trim());
+  const m = /(?:^|\D)(\d{4}-\d{2}-\d{2})(?=$|\D)/.exec(raw.trim());
   return m ? m[1] : '';
 }
 
 export function extractScheduledTimeFromString(raw?: string): string {
   if (!raw) return '';
-  const m = /T(\d{2}:\d{2})/.exec(raw.trim());
+  const m = /[T\s](\d{1,2}:\d{2})/.exec(raw.trim());
   return m ? normalizeScheduledTime(m[1]) : '';
 }
 

@@ -152,7 +152,9 @@ export function useAutoPublishScheduler({
     }
 
     const isInstagram = item.channel.toLowerCase().includes('instagram');
-    if (isInstagram && !item.imageUrl?.trim() && !item.videoUrl?.trim()) {
+    const hasCarousel =
+      Array.isArray(item.carouselImageUrls) && item.carouselImageUrls.length > 0;
+    if (isInstagram && !item.imageUrl?.trim() && !item.videoUrl?.trim() && !hasCarousel) {
       const msg =
         'Tambahkan poster/gambar publik atau video Reels MP4 sebelum mengaktifkan Auto-Publish Instagram.';
       onUpdateRef.current({

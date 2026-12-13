@@ -2884,9 +2884,9 @@ export function createApiApp(): Express {
           scheduledFor: typeof item.scheduledFor === 'string' ? item.scheduledFor : '',
           ...(() => {
             const rawDate = typeof item.scheduledFor === 'string' ? item.scheduledFor.trim() : '';
-            const dateMatch = /\b(\d{4}-\d{2}-\d{2})\b/.exec(rawDate);
+            const dateMatch = /(?:^|\D)(\d{4}-\d{2}-\d{2})(?=$|\D)/.exec(rawDate);
             const dateYmd = dateMatch ? dateMatch[1] : '';
-            const embeddedTimeMatch = /T(\d{2}:\d{2})/.exec(rawDate);
+            const embeddedTimeMatch = /[T\s](\d{1,2}:\d{2})/.exec(rawDate);
             const rawTime =
               (typeof item.scheduledTime === 'string' && item.scheduledTime.trim()) ||
               (embeddedTimeMatch ? embeddedTimeMatch[1] : '');
