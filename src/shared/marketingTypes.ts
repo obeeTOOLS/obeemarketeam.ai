@@ -1163,7 +1163,15 @@ export type CarouselPhotoLayout =
   | 'split-side'
   | 'quote-speaker'
   | 'torn-paper'
-  | 'directory-grid';
+  | 'directory-grid'
+  | 'headline-highlight'
+  | 'editorial-fade';
+export type TornPaperPosition = 'top' | 'center' | 'bottom';
+export type SinglePosterPhotoStyle =
+  | 'standard'
+  | 'headline-highlight'
+  | 'editorial-fade'
+  | 'torn-paper';
 export type CarouselTextPosition = 'top' | 'center' | 'bottom';
 export type CarouselTextAlign = 'left' | 'center';
 export type CarouselSlideBgTone =
@@ -1196,6 +1204,7 @@ export interface CarouselSlideDraft {
   speakerName?: string;
   photoCredit?: string;
   photoLayout?: CarouselPhotoLayout;
+  tornPosition?: TornPaperPosition;
   photoFocusY?: number;
   textPosition?: CarouselTextPosition;
   textAlign?: CarouselTextAlign;
@@ -1401,12 +1410,17 @@ export interface QueueVisualDraft {
   fontStyle: VisualFontStyle;
   single?: {
     aspectRatio: ImageAspectRatio;
+    photoStyle?: SinglePosterPhotoStyle;
     badgeText: string;
     headline: string;
     subcopy: string;
     ctaText: string;
     reelsSafeZone: boolean;
     bgPhotoUrl?: string;
+    secondaryPhotoUrl?: string;
+    tornPosition?: TornPaperPosition;
+    photoFocusY?: number;
+    photoCredit?: string;
     bgOverlayTone: CarouselOverlayTone;
     bgOverlayCustomColor?: string;
     bgOverlayOpacity: number;

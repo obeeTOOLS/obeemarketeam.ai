@@ -71,6 +71,8 @@ import {
   type GroundingSource,
   type ImageAspectRatio,
   type QueueVisualDraft,
+  type SinglePosterPhotoStyle,
+  type TornPaperPosition,
   type VisualCardTheme,
   type VisualFontStyle,
   type VisualLayoutStyle,
@@ -169,6 +171,7 @@ function computeCarouselSlideRenderHash(params: {
     speaker: slide.speakerName || '',
     credit: slide.photoCredit || '',
     pLayout: slide.photoLayout || '',
+    tornPos: slide.tornPosition || '',
     pFocus: slide.photoFocusY ?? '',
     tPos: slide.textPosition || '',
     tAlign: slide.textAlign || '',
@@ -312,6 +315,21 @@ export function QueueVisualStudio({
   const [bgPhotoSrc, setBgPhotoSrc] = useState<string | null>(
     () => initialDraft?.single?.bgPhotoUrl ?? null
   );
+  const [singlePhotoStyle, setSinglePhotoStyle] = useState<SinglePosterPhotoStyle>(
+    () => initialDraft?.single?.photoStyle ?? 'standard'
+  );
+  const [singleSecondaryPhotoSrc, setSingleSecondaryPhotoSrc] = useState<string | null>(
+    () => initialDraft?.single?.secondaryPhotoUrl ?? null
+  );
+  const [singleTornPosition, setSingleTornPosition] = useState<TornPaperPosition>(
+    () => initialDraft?.single?.tornPosition ?? 'center'
+  );
+  const [singlePhotoFocusY, setSinglePhotoFocusY] = useState<number>(
+    () => initialDraft?.single?.photoFocusY ?? 35
+  );
+  const [singlePhotoCredit, setSinglePhotoCredit] = useState<string>(
+    () => initialDraft?.single?.photoCredit ?? ''
+  );
   const [bgOverlayTone, setBgOverlayTone] = useState<CarouselOverlayTone>(
     () => initialDraft?.single?.bgOverlayTone ?? 'brand-accent'
   );
@@ -367,7 +385,9 @@ export function QueueVisualStudio({
   const [previousSubtitleBySlideId, setPreviousSubtitleBySlideId] = useState<
     Record<string, string>
   >({});
-  const [vaultTarget, setVaultTarget] = useState<null | 'single' | 'carousel'>(null);
+  const [vaultTarget, setVaultTarget] = useState<
+    null | 'single' | 'single-secondary' | 'carousel' | 'carousel-secondary'
+  >(null);
   const [promptDirectorTarget, setPromptDirectorTarget] = useState<null | 'single' | 'carousel'>(
     null
   );
@@ -381,6 +401,7 @@ export function QueueVisualStudio({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const bgImgRef = useRef<HTMLImageElement | null>(null);
+  const secondaryBgImgRef = useRef<HTMLImageElement | null>(null);
   const logoImgRef = useRef<HTMLImageElement | null>(null);
   const hydratedItemIdRef = useRef<string | null>(null);
   const isHydratingRef = useRef<boolean>(true);
@@ -395,6 +416,7 @@ export function QueueVisualStudio({
   const onAttachCarouselRef = useRef(onAttachCarousel);
   onAttachCarouselRef.current = onAttachCarousel;
   const [photoLoadedTick, setPhotoLoadedTick] = useState(0);
+  const [secondaryPhotoLoadedTick, setSecondaryPhotoLoadedTick] = useState(0);
   const [logoLoadedTick, setLogoLoadedTick] = useState(0);
   const [fontLoadedTick, setFontLoadedTick] = useState(0);
 
@@ -402,12 +424,15 @@ export function QueueVisualStudio({
     overrideMode?: 'studio' | 'carousel',
     overrideSlides?: CarouselSlideDraft[],
     overrideBgPhotoUrl?: string | null,
-    savedAtIso = new Date().toISOString()
+    savedAtIso = new Date().toISOString(),
+    overrideSecondaryPhotoUrl?: string | null
   ): QueueVisualDraft {
     const resolvedMode: 'studio' | 'carousel' =
       overrideMode ?? (mode === 'carousel' ? 'carousel' : 'studio');
     const slidesToStore = overrideSlides ?? carouselSlides;
     const photoToStore = overrideBgPhotoUrl !== undefined ? overrideBgPhotoUrl : bgPhotoSrc;
+    const secondaryToStore =
+      overrideSecondaryPhotoUrl !== undefined ? overrideSecondaryPhotoUrl : singleSecondaryPhotoSrc;
     return {
       mode: resolvedMode,
       theme,
@@ -415,12 +440,17 @@ export function QueueVisualStudio({
       fontStyle,
       single: {
         aspectRatio,
+        photoStyle: singlePhotoStyle,
         badgeText,
         headline,
         subcopy,
         ctaText,
         reelsSafeZone,
         ...(photoToStore ? { bgPhotoUrl: photoToStore } : {}),
+        ...(secondaryToStore ? { secondaryPhotoUrl: secondaryToStore } : {}),
+        tornPosition: singleTornPosition,
+        photoFocusY: singlePhotoFocusY,
+        ...(singlePhotoCredit ? { photoCredit: singlePhotoCredit } : {}),
         bgOverlayTone,
         ...(bgOverlayCustomColor ? { bgOverlayCustomColor } : {}),
         bgOverlayOpacity,
@@ -441,12 +471,17 @@ export function QueueVisualStudio({
     if (draft.fontStyle) setFontStyle(draft.fontStyle);
     if (draft.single) {
       setAspectRatio(draft.single.aspectRatio || suggestRatioForChannel(item.channel, item.contentType));
+      setSinglePhotoStyle(draft.single.photoStyle ?? 'standard');
       setBadgeText(draft.single.badgeText ?? item.channel.toUpperCase());
       setHeadline(draft.single.headline ?? '');
       setSubcopy(draft.single.subcopy ?? '');
       setCtaText(draft.single.ctaText ?? '');
       setReelsSafeZone(draft.single.reelsSafeZone ?? true);
       setBgPhotoSrc(draft.single.bgPhotoUrl ?? null);
+      setSingleSecondaryPhotoSrc(draft.single.secondaryPhotoUrl ?? null);
+      setSingleTornPosition(draft.single.tornPosition ?? 'center');
+      setSinglePhotoFocusY(draft.single.photoFocusY ?? 35);
+      setSinglePhotoCredit(draft.single.photoCredit ?? '');
       setBgOverlayTone(draft.single.bgOverlayTone ?? 'brand-accent');
       setBgOverlayCustomColor(draft.single.bgOverlayCustomColor ?? '');
       setBgOverlayOpacity(draft.single.bgOverlayOpacity ?? 65);
@@ -536,6 +571,11 @@ export function QueueVisualStudio({
       setSubcopy(nextCopy.subcopy);
       setCtaText(nextCopy.cta);
       setBgPhotoSrc(null);
+      setSinglePhotoStyle('standard');
+      setSingleSecondaryPhotoSrc(null);
+      setSingleTornPosition('center');
+      setSinglePhotoFocusY(35);
+      setSinglePhotoCredit('');
       setBgOverlayTone('brand-accent');
       setBgOverlayCustomColor('');
       setBgOverlayOpacity(65);
@@ -623,12 +663,17 @@ export function QueueVisualStudio({
       fontStyle,
       single: {
         aspectRatio,
+        photoStyle: singlePhotoStyle,
         badgeText,
         headline,
         subcopy,
         ctaText,
         reelsSafeZone,
         ...(bgPhotoSrc ? { bgPhotoUrl: bgPhotoSrc } : {}),
+        ...(singleSecondaryPhotoSrc ? { secondaryPhotoUrl: singleSecondaryPhotoSrc } : {}),
+        tornPosition: singleTornPosition,
+        photoFocusY: singlePhotoFocusY,
+        ...(singlePhotoCredit ? { photoCredit: singlePhotoCredit } : {}),
         bgOverlayTone,
         ...(bgOverlayCustomColor ? { bgOverlayCustomColor } : {}),
         bgOverlayOpacity,
@@ -686,6 +731,11 @@ export function QueueVisualStudio({
               draftPayload.single?.aspectRatio || aspectRatio,
               cache
             );
+            const hostedSingleSecondary = await ensureHostedAssetUrl(
+              draftPayload.single?.secondaryPhotoUrl,
+              draftPayload.single?.aspectRatio || aspectRatio,
+              cache
+            );
             const hostedSlides = await Promise.all(
               (draftPayload.carousel?.slides ?? []).map(async (slide) => {
                 const hostedPhoto = await ensureHostedAssetUrl(
@@ -712,6 +762,7 @@ export function QueueVisualStudio({
                 ? {
                     ...draftPayload.single,
                     bgPhotoUrl: hostedBg,
+                    secondaryPhotoUrl: hostedSingleSecondary,
                   }
                 : undefined,
               carousel: draftPayload.carousel
@@ -742,12 +793,17 @@ export function QueueVisualStudio({
     layoutStyle,
     fontStyle,
     aspectRatio,
+    singlePhotoStyle,
     badgeText,
     headline,
     subcopy,
     ctaText,
     reelsSafeZone,
     bgPhotoSrc,
+    singleSecondaryPhotoSrc,
+    singleTornPosition,
+    singlePhotoFocusY,
+    singlePhotoCredit,
     bgOverlayTone,
     bgOverlayCustomColor,
     bgOverlayOpacity,
@@ -756,7 +812,7 @@ export function QueueVisualStudio({
     carouselSlides,
   ]);
 
-  // Load uploaded product/background photo
+  // Load uploaded product/background photo (Foto 1)
   useEffect(() => {
     if (!bgPhotoSrc) {
       bgImgRef.current = null;
@@ -777,6 +833,28 @@ export function QueueVisualStudio({
     };
     img.src = bgPhotoSrc;
   }, [bgPhotoSrc]);
+
+  // Load secondary photo for Single Poster Dual-Photo Torn Paper (Foto 2 / Bawah)
+  useEffect(() => {
+    if (!singleSecondaryPhotoSrc) {
+      secondaryBgImgRef.current = null;
+      setSecondaryPhotoLoadedTick((t) => t + 1);
+      return;
+    }
+    const img = new Image();
+    if (/^https?:\/\//i.test(singleSecondaryPhotoSrc)) {
+      img.crossOrigin = 'anonymous';
+    }
+    img.onload = () => {
+      secondaryBgImgRef.current = img;
+      setSecondaryPhotoLoadedTick((t) => t + 1);
+    };
+    img.onerror = () => {
+      secondaryBgImgRef.current = null;
+      setSecondaryPhotoLoadedTick((t) => t + 1);
+    };
+    img.src = singleSecondaryPhotoSrc;
+  }, [singleSecondaryPhotoSrc]);
 
   // Load client brand logo from Brand Brain Visual Identity
   useEffect(() => {
@@ -807,12 +885,17 @@ export function QueueVisualStudio({
       theme,
       layoutStyle,
       fontStyle,
+      photoStyle: singlePhotoStyle,
       badgeText,
       headline,
       subcopy,
       ctaText,
       channelFallback: item.channel,
       bgImg: bgImgRef.current,
+      secondaryBgImg: secondaryBgImgRef.current,
+      tornPosition: singleTornPosition,
+      photoFocusY: singlePhotoFocusY,
+      photoCredit: singlePhotoCredit || undefined,
       logoImg: logoImgRef.current,
       reelsSafeZone: aspectRatio === '9:16' ? reelsSafeZone : false,
       bgOverlayTone,
@@ -825,6 +908,7 @@ export function QueueVisualStudio({
     theme,
     layoutStyle,
     fontStyle,
+    singlePhotoStyle,
     badgeText,
     headline,
     subcopy,
@@ -833,6 +917,10 @@ export function QueueVisualStudio({
     brandVisual,
     item.channel,
     photoLoadedTick,
+    secondaryPhotoLoadedTick,
+    singleTornPosition,
+    singlePhotoFocusY,
+    singlePhotoCredit,
     logoLoadedTick,
     fontLoadedTick,
     reelsSafeZone,
@@ -1333,6 +1421,7 @@ export function QueueVisualStudio({
         speakerName: prev[idx]?.speakerName,
         photoCredit: prev[idx]?.photoCredit,
         photoLayout: prev[idx]?.photoLayout,
+        tornPosition: prev[idx]?.tornPosition,
         photoFocusY: prev[idx]?.photoFocusY,
         textPosition: prev[idx]?.textPosition,
         textAlign: prev[idx]?.textAlign,
@@ -1362,6 +1451,7 @@ export function QueueVisualStudio({
         | 'speakerName'
         | 'photoCredit'
         | 'photoLayout'
+        | 'tornPosition'
         | 'photoFocusY'
         | 'textPosition'
         | 'textAlign'
@@ -1848,9 +1938,21 @@ export function QueueVisualStudio({
         aspectRatio,
         assetCache
       );
+      const hostedSecondaryPhoto = await ensureHostedAssetUrl(
+        singleSecondaryPhotoSrc ?? undefined,
+        aspectRatio,
+        assetCache
+      );
       const nextBgPhoto = hostedBgPhoto ?? bgPhotoSrc;
+      const nextSecondaryPhoto = hostedSecondaryPhoto ?? singleSecondaryPhotoSrc;
       const nowIso = new Date().toISOString();
-      const studioDraft = buildDraftSnapshot('studio', carouselSlides, nextBgPhoto, nowIso);
+      const studioDraft = buildDraftSnapshot(
+        'studio',
+        carouselSlides,
+        nextBgPhoto,
+        nowIso,
+        nextSecondaryPhoto
+      );
       lastSavedAtRef.current = nowIso;
       lastPersistedSignatureRef.current = JSON.stringify({
         mode: studioDraft.mode,
@@ -1866,6 +1968,9 @@ export function QueueVisualStudio({
       }
       if (hostedBgPhoto && hostedBgPhoto !== bgPhotoSrc) {
         setBgPhotoSrc(hostedBgPhoto);
+      }
+      if (hostedSecondaryPhoto && hostedSecondaryPhoto !== singleSecondaryPhotoSrc) {
+        setSingleSecondaryPhotoSrc(hostedSecondaryPhoto);
       }
       void saveLocalVisualDraft(item.id, studioDraft);
 
@@ -1921,6 +2026,24 @@ export function QueueVisualStudio({
       }
     };
     reader.readAsDataURL(file);
+  }
+
+  function handleSecondaryBgPhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 4.5 * 1024 * 1024) {
+      setError('Ukuran Foto 2 maksimal 4.5 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setSingleSecondaryPhotoSrc(reader.result);
+        setError(null);
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
   }
 
   function convertDataUrlToJpeg(sourceDataUrl: string): Promise<string> {
@@ -2337,16 +2460,70 @@ export function QueueVisualStudio({
                 </div>
               </div>
 
+              <div className="p-3 bg-white border border-[#E6DFD5] rounded-xl space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#162A47]">
+                    Gaya Visual Poster (Editorial &amp; Foto)
+                  </span>
+                  {singlePhotoStyle !== 'standard' && (
+                    <span className="text-[11px] font-medium text-[#1A7A62]">
+                      Aktif dengan atau tanpa foto
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'standard', label: 'Standar Brand' },
+                      { id: 'headline-highlight', label: 'Headline Stabilo' },
+                      { id: 'editorial-fade', label: 'Editorial Fade Bawah' },
+                      { id: 'torn-paper', label: 'Sobekan Kertas (2 Foto)' },
+                    ] as Array<{ id: SinglePosterPhotoStyle; label: string }>
+                  ).map((opt) => {
+                    const active = singlePhotoStyle === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setSinglePhotoStyle(opt.id)}
+                        className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                          active
+                            ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
+                            : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {singlePhotoStyle === 'headline-highlight' && (
+                  <p className="text-[11px] text-[#64748B]">
+                    Tip: Bungkus kata kunci di Headline dengan{' '}
+                    <code className="font-mono bg-[#FAF6F0] px-1 rounded">**frase kunci**</code>{' '}
+                    untuk mengatur blok stabilo warna Brand secara manual (atau biarkan otomatis).
+                  </p>
+                )}
+                {singlePhotoStyle === 'editorial-fade' && (
+                  <p className="text-[11px] text-[#64748B]">
+                    Teks editorial di bagian atas berpadu lembut ke foto di bawah. Pakai{' '}
+                    <code className="font-mono bg-[#FAF6F0] px-1 rounded">**kata pembuka**</code>{' '}
+                    di Headline untuk mengatur kata berwarna aksen secara manual.
+                  </p>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="vs-layout" className="block text-xs font-semibold text-[#162A47] mb-1">
-                    Gaya Layout
+                    Gaya Layout {singlePhotoStyle !== 'standard' ? '(Mode Standar)' : ''}
                   </label>
                   <select
                     id="vs-layout"
                     value={layoutStyle}
+                    disabled={singlePhotoStyle !== 'standard'}
                     onChange={(e) => setLayoutStyle(e.target.value as VisualLayoutStyle)}
-                    className="w-full h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                    className="w-full h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none disabled:opacity-50"
                   >
                     <option value="editorial-card">Editorial Card</option>
                     <option value="minimal-frame">Minimal Frame (Bingkai)</option>
@@ -2376,7 +2553,9 @@ export function QueueVisualStudio({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="vs-badge" className="block text-xs font-semibold text-[#162A47] mb-1">
-                    Label Kanal / Promo
+                    {singlePhotoStyle === 'editorial-fade'
+                      ? 'Rubrik / Penulis (Kanan Atas)'
+                      : 'Label Kanal / Promo'}
                   </label>
                   <input
                     id="vs-badge"
@@ -2389,15 +2568,30 @@ export function QueueVisualStudio({
 
                 <div>
                   <label htmlFor="vs-cta" className="block text-xs font-semibold text-[#162A47] mb-1">
-                    Teks Tombol CTA
+                    {singlePhotoStyle === 'torn-paper'
+                      ? 'Kalimat Penutup Miring (Opsional)'
+                      : singlePhotoStyle !== 'standard'
+                        ? 'Kredit Foto / Sumber (Opsional)'
+                        : 'Teks Tombol CTA'}
                   </label>
-                  <input
-                    id="vs-cta"
-                    type="text"
-                    value={ctaText}
-                    onChange={(e) => setCtaText(e.target.value)}
-                    className="w-full h-9 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
-                  />
+                  {singlePhotoStyle === 'headline-highlight' || singlePhotoStyle === 'editorial-fade' ? (
+                    <input
+                      id="vs-cta"
+                      type="text"
+                      value={singlePhotoCredit}
+                      onChange={(e) => setSinglePhotoCredit(e.target.value)}
+                      placeholder="Contoh: Sumber: UN Tourism / Visual: @brand"
+                      className="w-full h-9 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                    />
+                  ) : (
+                    <input
+                      id="vs-cta"
+                      type="text"
+                      value={ctaText}
+                      onChange={(e) => setCtaText(e.target.value)}
+                      className="w-full h-9 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                    />
+                  )}
                 </div>
               </div>
 
@@ -2416,7 +2610,9 @@ export function QueueVisualStudio({
 
               <div>
                 <label htmlFor="vs-subcopy" className="block text-xs font-semibold text-[#162A47] mb-1">
-                  Sub-Copy / Poin Penawaran
+                  {singlePhotoStyle === 'headline-highlight'
+                    ? 'Baris Sumber / Sub-Label Bawah'
+                    : 'Sub-Copy / Poin Penawaran'}
                 </label>
                 <textarea
                   id="vs-subcopy"
@@ -2431,7 +2627,15 @@ export function QueueVisualStudio({
                 <div className="flex flex-wrap items-center gap-2">
                   <label className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg cursor-pointer">
                     <Camera className="w-3.5 h-3.5 text-[#E87D1E]" />
-                    <span>{bgPhotoSrc ? 'Ganti Foto' : '+ Foto Kegiatan / BTS'}</span>
+                    <span>
+                      {singlePhotoStyle === 'torn-paper'
+                        ? bgPhotoSrc
+                          ? 'Ganti Foto 1 (Atas)'
+                          : '+ Foto 1 (Atas Sobekan)'
+                        : bgPhotoSrc
+                          ? 'Ganti Foto'
+                          : '+ Foto Kegiatan / BTS'}
+                    </span>
                     <input
                       type="file"
                       accept="image/png,image/jpeg,image/webp"
@@ -2445,7 +2649,7 @@ export function QueueVisualStudio({
                     className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-lg whitespace-nowrap shrink-0"
                   >
                     <FolderOpen className="w-3.5 h-3.5" />
-                    <span>Pustaka Foto</span>
+                    <span>{singlePhotoStyle === 'torn-paper' ? 'Pustaka Foto 1' : 'Pustaka Foto'}</span>
                   </button>
                   <button
                     type="button"
@@ -2473,6 +2677,117 @@ export function QueueVisualStudio({
                     </button>
                   )}
                 </div>
+
+                {/* Single Poster Dual-Photo & Tear Position Controls for Sobekan Kertas */}
+                {singlePhotoStyle === 'torn-paper' && (
+                  <div className="w-full p-3 bg-white border border-[#E87D1E]/40 rounded-xl space-y-2.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-[#162A47]">
+                        Slot Foto 2 (Bawah Sobekan) &amp; Posisi Kertas
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <label className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-md cursor-pointer">
+                          <Upload className="w-3 h-3" />
+                          <span>
+                            {singleSecondaryPhotoSrc ? 'Ganti Foto 2 (Bawah)' : '+ Upload Foto 2 (Bawah)'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            onChange={handleSecondaryBgPhotoChange}
+                            className="hidden"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setVaultTarget('single-secondary')}
+                          className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-md"
+                        >
+                          <FolderOpen className="w-3 h-3" />
+                          <span>Pustaka Foto 2</span>
+                        </button>
+                        {singleSecondaryPhotoSrc && (
+                          <button
+                            type="button"
+                            onClick={() => setSingleSecondaryPhotoSrc(null)}
+                            className="h-7 px-2 text-[11px] font-semibold text-[#DF5B42] hover:underline"
+                          >
+                            Hapus Foto 2
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#F0EAE0]">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[#475569] font-semibold">Posisi Sobekan Kertas:</span>
+                        {(
+                          [
+                            { id: 'top', label: 'Atas' },
+                            { id: 'center', label: 'Tengah' },
+                            { id: 'bottom', label: 'Bawah' },
+                          ] as Array<{ id: TornPaperPosition; label: string }>
+                        ).map((pos) => {
+                          const active = singleTornPosition === pos.id;
+                          return (
+                            <button
+                              key={pos.id}
+                              type="button"
+                              onClick={() => setSingleTornPosition(pos.id)}
+                              className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors ${
+                                active
+                                  ? 'bg-[#E87D1E] text-white border-[#E87D1E]'
+                                  : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
+                              }`}
+                            >
+                              {pos.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <input
+                        type="text"
+                        value={singlePhotoCredit}
+                        onChange={(e) => setSinglePhotoCredit(e.target.value)}
+                        placeholder="Kredit foto (opsional)"
+                        className="h-7 px-2.5 text-[11px] text-[#162A47] bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-md focus:border-[#1A7A62] focus:outline-none w-48"
+                      />
+                    </div>
+
+                    <p className="text-[11px] text-[#64748B]">
+                      Foto 1 tampil di <strong>atas sobekan</strong> dan Foto 2 tampil di{' '}
+                      <strong>bawah sobekan</strong> (tidak lagi menduplikasi foto yang sama).
+                    </p>
+                  </div>
+                )}
+
+                {singlePhotoStyle !== 'standard' && bgPhotoSrc && (
+                  <div className="w-full flex flex-wrap items-center gap-1.5 px-3 py-2 bg-white border border-[#E6DFD5] rounded-xl text-xs">
+                    <span className="text-[#475569] font-semibold">Fokus Crop Foto 1:</span>
+                    {[
+                      { val: 15, label: 'Atas' },
+                      { val: 45, label: 'Tengah' },
+                      { val: 82, label: 'Bawah' },
+                    ].map((pos) => {
+                      const active = Math.abs(singlePhotoFocusY - pos.val) <= 18;
+                      return (
+                        <button
+                          key={pos.label}
+                          type="button"
+                          onClick={() => setSinglePhotoFocusY(pos.val)}
+                          className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors ${
+                            active
+                              ? 'bg-[#162A47] text-white border-[#162A47]'
+                              : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
+                          }`}
+                        >
+                          {pos.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
                 {bgPhotoSrc && (() => {
                   const singleBrandAccentHex = resolveCarouselOverlayColor(
@@ -3235,7 +3550,7 @@ export function QueueVisualStudio({
                       <div className="space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[#475569] font-semibold">
-                            Gaya Layout Slide (10 Variasi · Aktif Dengan/Tanpa Foto):
+                            Gaya Layout Slide (12 Variasi · Aktif Dengan/Tanpa Foto):
                           </span>
                           <button
                             type="button"
@@ -3253,13 +3568,15 @@ export function QueueVisualStudio({
                             [
                               { id: 'split-top', label: 'Split Atas' },
                               { id: 'split-bottom', label: 'Teks Atas · Foto Bawah' },
+                              { id: 'headline-highlight', label: 'Headline Stabilo' },
+                              { id: 'editorial-fade', label: 'Editorial Fade Bawah' },
                               { id: 'bright-vignette', label: 'Vignette Cerah' },
                               { id: 'news-card', label: 'Kartu Berita' },
                               { id: 'gallery-frame', label: 'Bingkai Galeri' },
                               { id: 'split-side', label: 'Split Samping' },
                               { id: 'full-bg', label: 'Latar Penuh' },
                               { id: 'quote-speaker', label: 'Kutipan Narasumber' },
-                              { id: 'torn-paper', label: 'Sobekan Kertas' },
+                              { id: 'torn-paper', label: 'Sobekan Kertas (2 Foto)' },
                               { id: 'directory-grid', label: 'Grid Kartu 2×2' },
                             ] as Array<{ id: CarouselPhotoLayout; label: string }>
                           ).map((opt) => {
@@ -3406,20 +3723,91 @@ export function QueueVisualStudio({
                         </div>
                       )}
 
+                      {/* Contextual Controls for Headline Stabilo & Editorial Fade Bawah */}
+                      {(selectedSlide.photoLayout === 'headline-highlight' ||
+                        selectedSlide.photoLayout === 'editorial-fade') && (
+                        <div className="p-2.5 bg-white border border-[#1A7A62]/30 rounded-lg space-y-2">
+                          <span className="block text-[11px] font-bold text-[#162A47]">
+                            {selectedSlide.photoLayout === 'headline-highlight'
+                              ? 'Pengaturan Headline Stabilo (Editorial Foto Penuh)'
+                              : 'Pengaturan Editorial Fade Bawah (Teks Atas + Foto Pudar Halus)'}
+                          </span>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {selectedSlide.photoLayout === 'editorial-fade' && (
+                              <div>
+                                <label
+                                  htmlFor="car-editorial-rubric"
+                                  className="block text-[11px] font-semibold text-[#475569] mb-1"
+                                >
+                                  Penulis / Nama Rubrik (Kanan Atas)
+                                </label>
+                                <input
+                                  id="car-editorial-rubric"
+                                  type="text"
+                                  value={selectedSlide.speakerName ?? ''}
+                                  onChange={(e) =>
+                                    handleUpdateCarouselSlide(safeIdx, {
+                                      speakerName: e.target.value,
+                                    })
+                                  }
+                                  placeholder="Contoh: Andai Saja / Penulis: Tim Redaksi"
+                                  className="w-full h-8 px-2.5 text-xs text-[#162A47] bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-md focus:border-[#1A7A62] focus:outline-none"
+                                />
+                              </div>
+                            )}
+                            <div>
+                              <label
+                                htmlFor="car-editorial-credit"
+                                className="block text-[11px] font-semibold text-[#475569] mb-1"
+                              >
+                                {selectedSlide.photoLayout === 'headline-highlight'
+                                  ? 'Sumber / Sub-Label Bawah (Opsional)'
+                                  : 'Kredit Foto (Kiri Bawah)'}
+                              </label>
+                              <input
+                                id="car-editorial-credit"
+                                type="text"
+                                value={selectedSlide.photoCredit ?? ''}
+                                onChange={(e) =>
+                                  handleUpdateCarouselSlide(safeIdx, {
+                                    photoCredit: e.target.value,
+                                  })
+                                }
+                                placeholder={
+                                  selectedSlide.photoLayout === 'headline-highlight'
+                                    ? 'Contoh: UN Tourism / Riset Internal'
+                                    : 'Contoh: Visual: Dokumentasi Brand'
+                                }
+                                className="w-full h-8 px-2.5 text-xs text-[#162A47] bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-md focus:border-[#1A7A62] focus:outline-none"
+                              />
+                            </div>
+                          </div>
+                          <p className="text-[11px] text-[#64748B]">
+                            Tips: Pakai{' '}
+                            <code className="font-mono bg-[#FAF6F0] px-1 rounded">**frase kunci**</code>{' '}
+                            di Headline untuk mengatur kata yang diberi{' '}
+                            {selectedSlide.photoLayout === 'headline-highlight'
+                              ? 'blok stabilo warna Brand'
+                              : 'warna aksen Brand'}{' '}
+                            secara manual (kosongkan tanda untuk otomatis).
+                          </p>
+                        </div>
+                      )}
+
                       {/* Contextual Controls for Sobekan Kertas (torn-paper) */}
                       {selectedSlide.photoLayout === 'torn-paper' && (
                         <div className="p-2.5 bg-white border border-[#E87D1E]/35 rounded-lg space-y-2.5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="text-[11px] font-bold text-[#162A47]">
-                              Pengaturan Sobekan Kertas (Dual Foto &amp; Penutup Miring)
+                              Pengaturan Sobekan Kertas (2 Foto Berbeda &amp; Posisi Sobekan)
                             </span>
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <label className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-md cursor-pointer">
                                 <Upload className="w-3 h-3" />
                                 <span>
                                   {selectedSlide.secondaryPhotoDataUrl
-                                    ? 'Ganti Foto Bawah'
-                                    : '+ Upload Foto Bawah (Opsional)'}
+                                    ? 'Ganti Foto 2 (Bawah)'
+                                    : '+ Upload Foto 2 (Bawah)'}
                                 </span>
                                 <input
                                   type="file"
@@ -3428,6 +3816,14 @@ export function QueueVisualStudio({
                                   className="hidden"
                                 />
                               </label>
+                              <button
+                                type="button"
+                                onClick={() => setVaultTarget('carousel-secondary')}
+                                className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-md"
+                              >
+                                <FolderOpen className="w-3 h-3" />
+                                <span>Pustaka Foto 2</span>
+                              </button>
                               {selectedSlide.secondaryPhotoDataUrl && (
                                 <button
                                   type="button"
@@ -3438,10 +3834,41 @@ export function QueueVisualStudio({
                                   }
                                   className="h-7 px-2 text-[11px] font-semibold text-[#DF5B42] hover:underline"
                                 >
-                                  Hapus Foto Bawah
+                                  Hapus Foto 2
                                 </button>
                               )}
                             </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#F0EAE0]">
+                            <span className="text-[11px] font-semibold text-[#475569]">
+                              Posisi Sobekan Kertas:
+                            </span>
+                            {(
+                              [
+                                { id: 'top', label: 'Atas' },
+                                { id: 'center', label: 'Tengah' },
+                                { id: 'bottom', label: 'Bawah' },
+                              ] as Array<{ id: TornPaperPosition; label: string }>
+                            ).map((pos) => {
+                              const active = (selectedSlide.tornPosition ?? 'center') === pos.id;
+                              return (
+                                <button
+                                  key={pos.id}
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateCarouselSlide(safeIdx, { tornPosition: pos.id })
+                                  }
+                                  className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors ${
+                                    active
+                                      ? 'bg-[#E87D1E] text-white border-[#E87D1E]'
+                                      : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
+                                  }`}
+                                >
+                                  {pos.label}
+                                </button>
+                              );
+                            })}
                           </div>
 
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -3487,7 +3914,13 @@ export function QueueVisualStudio({
                             </div>
                           </div>
                           <p className="text-[11px] text-[#64748B]">
-                            Tips: Pakai <code className="font-mono bg-[#FAF6F0] px-1 rounded">**tebal**</code> dan <code className="font-mono bg-[#FAF6F0] px-1 rounded">*aksen kuning miring*</code> di isi slide. Jika Foto Bawah kosong, otomatis melanjutkan foto atas / tekstur brand.
+                            Foto Utama tampil di <strong>atas sobekan</strong> dan Foto 2 tampil di{' '}
+                            <strong>bawah sobekan</strong> (tanpa menduplikasi foto). Jika salah satu
+                            slot belum diisi, tampil latar tekstur Brand. Pakai{' '}
+                            <code className="font-mono bg-[#FAF6F0] px-1 rounded">**tebal**</code>{' '}
+                            dan{' '}
+                            <code className="font-mono bg-[#FAF6F0] px-1 rounded">*miring*</code> di
+                            isi slide.
                           </p>
                         </div>
                       )}
@@ -4289,8 +4722,14 @@ export function QueueVisualStudio({
           onSyncDriveFolderId={onSyncDriveFolderId}
           targetLabel={
             vaultTarget === 'single'
-              ? 'Kartu Visual (Poster Tunggal)'
-              : `Carousel Slide 0${Math.min(activeSlideIndex, Math.max(0, carouselSlides.length - 1)) + 1}`
+              ? singlePhotoStyle === 'torn-paper'
+                ? 'Poster Tunggal — Foto 1 (Atas Sobekan)'
+                : 'Kartu Visual (Poster Tunggal)'
+              : vaultTarget === 'single-secondary'
+                ? 'Poster Tunggal — Foto 2 (Bawah Sobekan)'
+                : vaultTarget === 'carousel-secondary'
+                  ? `Carousel Slide 0${Math.min(activeSlideIndex, Math.max(0, carouselSlides.length - 1)) + 1} — Foto 2 (Bawah Sobekan)`
+                  : `Carousel Slide 0${Math.min(activeSlideIndex, Math.max(0, carouselSlides.length - 1)) + 1}`
           }
           carouselSlideCount={vaultTarget === 'carousel' ? carouselSlides.length : undefined}
           contentContext={{
@@ -4308,6 +4747,17 @@ export function QueueVisualStudio({
             if (vaultTarget === 'single') {
               setBgPhotoSrc(asset.dataUrl);
               onNotify(`Foto "${asset.label}" dipasang ke Kartu Visual.`);
+            } else if (vaultTarget === 'single-secondary') {
+              setSingleSecondaryPhotoSrc(asset.dataUrl);
+              onNotify(`Foto "${asset.label}" dipasang ke Slot Foto 2 (Bawah Sobekan).`);
+            } else if (vaultTarget === 'carousel-secondary') {
+              const targetIdx = Math.min(activeSlideIndex, Math.max(0, carouselSlides.length - 1));
+              handleUpdateCarouselSlide(targetIdx, {
+                secondaryPhotoDataUrl: asset.dataUrl,
+              });
+              onNotify(
+                `Foto "${asset.label}" dipasang ke Slot Foto 2 (Bawah Sobekan) Slide 0${targetIdx + 1}.`
+              );
             } else {
               const targetIdx = Math.min(activeSlideIndex, Math.max(0, carouselSlides.length - 1));
               handleUpdateCarouselSlide(targetIdx, {
