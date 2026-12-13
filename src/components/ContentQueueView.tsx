@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  ArrowRightLeft,
   CalendarClock,
   CalendarDays,
   Check,
@@ -56,7 +57,9 @@ import {
 } from '../lib/exporters';
 import { generateAndUploadAutoPoster } from '../lib/posterRenderer';
 import {
+  clearLocalVisualDraft,
   loadAllLocalVisualDrafts,
+  saveLocalVisualDraft,
   subscribeLocalVisualDraftChanges,
   type LocalVisualDraftEntry,
 } from '../lib/visualDraftCache';
@@ -89,6 +92,11 @@ import {
 } from '../shared/marketingTypes';
 import { AutoPublishScheduleCard } from './AutoPublishScheduleCard';
 import { BulkAutoScheduleModal } from './BulkAutoScheduleModal';
+import {
+  BulkTransferBrandModal,
+  transformQueueItemForBrandTransfer,
+  type BulkTransferBrandOptions,
+} from './BulkTransferBrandModal';
 import { ContentCalendarPanel } from './ContentCalendarPanel';
 import { InstagramTagCollabPanel } from './InstagramTagCollabPanel';
 import { NewsToContentModal } from './NewsToContentModal';
@@ -451,6 +459,7 @@ export function ContentQueueView({
   const [bulkStatusTarget, setBulkStatusTarget] = useState<QueueStatus>('Approved');
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const [bulkScheduleOpen, setBulkScheduleOpen] = useState(false);
+  const [bulkTransferOpen, setBulkTransferOpen] = useState(false);
   const [previewItemId, setPreviewItemId] = useState<string | null>(null);
   const [actionMenuItemId, setActionMenuItemId] = useState<string | null>(null);
   const [teleprompterItem, setTeleprompterItem] = useState<ContentQueueItem | null>(null);
@@ -2017,6 +2026,19 @@ export function ContentQueueView({
                     >
                       <CalendarClock className="w-3.5 h-3.5" />
                       <span>Auto-Jadwal WIB</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmBulkDelete(false);
+                        setBulkTransferOpen(true);
+                      }}
+                      title="Pindahkan atau duplikat konten terpilih ke Brand Brain lain"
+                      className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-white/10 hover:bg-white/20 border border-white/25 rounded-md whitespace-nowrap transition-colors"
+                    >
+                      <ArrowRightLeft className="w-3.5 h-3.5 text-[#F59E3F]" />
+                      <span>Pindah / Salin Brand</span>
                     </button>
 
                     <button
@@ -4274,6 +4296,95 @@ export function ContentQueueView({
               }
             }}
             onClose={() => setBulkScheduleOpen(false)}
+          />
+        );
+      })()}
+
+      {bulkTransferOpen && canEdit && (() => {
+        const selectedSet = new Set(selectedBulkIds);
+        const visibleTargets = filteredItems.filter((it) => selectedSet.has(it.id));
+        const targets =
+          visibleTargets.length > 0
+            ? visibleTargets
+            : items.filter((it) => selectedSet.has(it.id));
+        if (targets.length === 0) return null;
+
+        const allowedSet =
+          allowedBrandNames && allowedBrandNames.length > 0
+            ? new Set(allowedBrandNames.map((n) => n.trim().toLowerCase()))
+            : null;
+        const availableTargetBrands = allowedSet
+          ? brands.filter((b) => allowedSet.has(b.brandName.trim().toLowerCase()))
+          : brands;
+        const modalBrands = availableTargetBrands.length > 0 ? availableTargetBrands : brands;
+
+        const handleBulkTransferConfirm = (options: BulkTransferBrandOptions) => {
+          const transformed = targets.map((item, idx) =>
+            transformQueueItemForBrandTransfer(item, idx, brands, options)
+          );
+
+          if (options.mode === 'move') {
+            if (onBulkUpdateItems) {
+              onBulkUpdateItems(transformed);
+            } else {
+              transformed.forEach((it) => onUpdateItem(it));
+            }
+            // Keep IndexedDB local visual cache consistent with moved items
+            transformed.forEach((it) => {
+              if (options.clearOldVisuals) {
+                if (it.visualDraft) {
+                  void saveLocalVisualDraft(it.id, it.visualDraft, { coverThumbDataUrl: '' });
+                } else {
+                  void clearLocalVisualDraft(it.id);
+                }
+              } else if (options.replaceBrandMentions && it.visualDraft) {
+                void saveLocalVisualDraft(it.id, it.visualDraft);
+              }
+            });
+            if (
+              selectedId &&
+              targets.some((it) => it.id === selectedId) &&
+              !options.switchToTargetBrand &&
+              brandFilter !== 'All' &&
+              brandFilter.toLowerCase() !== options.targetBrand.brandName.toLowerCase()
+            ) {
+              setSelectedId(null);
+            }
+          } else {
+            onAddItems(transformed);
+          }
+
+          setBulkTransferOpen(false);
+          setSelectedBulkIds([]);
+          setConfirmBulkDelete(false);
+
+          if (options.switchToTargetBrand) {
+            onSelectBrand(options.targetBrand.id);
+            setBrandFilter(options.targetBrand.brandName);
+          }
+
+          const actionVerb = options.mode === 'move' ? 'dipindahkan' : 'diduplikat';
+          const extras: string[] = [];
+          if (options.resetStatusToDraft || options.mode === 'copy') {
+            extras.push('status direset ke Draft');
+          }
+          if (options.clearOldVisuals) {
+            extras.push('poster lama dilepas');
+          }
+          const extraText = extras.length > 0 ? ` (${extras.join(', ')})` : '';
+          onNotify(
+            `${transformed.length} konten berhasil ${actionVerb} ke Brand "${options.targetBrand.brandName}"${extraText}.`
+          );
+        };
+
+        return (
+          <BulkTransferBrandModal
+            open={bulkTransferOpen}
+            selectedItems={targets}
+            brands={modalBrands}
+            activeBrand={activeBrand}
+            onClose={() => setBulkTransferOpen(false)}
+            onConfirm={handleBulkTransferConfirm}
           />
         );
       })()}

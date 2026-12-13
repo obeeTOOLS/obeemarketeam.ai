@@ -2414,9 +2414,19 @@ export default function App() {
 
   function handleBulkUpdateQueueItems(updatedItems: ContentQueueItem[]) {
     if (!guardCanEdit(false) || updatedItems.length === 0) return;
+    const prevById = new Map(queueItemsRef.current.map((it) => [it.id, it]));
     const updatedMap = new Map(updatedItems.map((it) => [it.id, it]));
     const tokensById = new Map<string, number>();
     for (const [id, item] of updatedMap.entries()) {
+      const prevItem = prevById.get(id);
+      if (
+        prevItem?.cloudScheduleMessageId &&
+        prevItem.cloudScheduleMessageId !== item.cloudScheduleMessageId
+      ) {
+        void requestCancelCloudWebhookSchedule(prevItem.cloudScheduleMessageId).catch(
+          () => undefined
+        );
+      }
       const pending = debouncedTimersRef.current.get(`queue:${id}`);
       if (pending) {
         window.clearTimeout(pending.timerId);
