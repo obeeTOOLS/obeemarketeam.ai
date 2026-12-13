@@ -10,6 +10,7 @@ import {
   type CarouselPhotoLayout,
   type CarouselSlideBgTone,
   type CarouselSlideDraft,
+  type CarouselTextPosition,
   type ContentQueueItem,
   type ImageAspectRatio,
   type SinglePosterPhotoStyle,
@@ -2829,20 +2830,52 @@ export function renderCarouselSlideOnCanvas(
   }
 
   // =========================================================================
-  // =========================================================================
   // NEW EDITORIAL TEMPLATE 4: HEADLINE STABILO (headline-highlight)
-  // Full-bleed photo + smooth dark bottom scrim + crisp top-left brand mark
-  // + bottom editorial headline with solid accent highlight block + source line
+  // Full-bleed photo + adaptive editorial scrim + crisp top-left brand mark
+  // + headline with solid stabilo highlight blocks + source line
+  // Fully respects: Warna Latar Slide (all presets + custom), Kepekatan Gradasi,
+  // Warna Tulisan (all presets), Posisi Teks (top/center/bottom), & Rata (left/center)
   // =========================================================================
   if (isHeadlineHighlightLayout) {
-    const highlightBgHex =
-      slide.overlayTone === 'custom' && slide.overlayCustomColor
-        ? slide.overlayCustomColor
-        : basePalette.accent;
-    const highlightTextHex =
+    const highlightBgHex = slideOverrideBgHex
+      ? slideOverrideBgHex
+      : slide.overlayTone === 'custom' && slide.overlayCustomColor
+        ? sanitizeHexColor(slide.overlayCustomColor, basePalette.accent)
+        : slide.overlayTone === 'brand-light'
+          ? resolveCarouselOverlayColor(activeBrand, 'brand-light')
+          : slide.overlayTone === 'dark-cinematic'
+            ? '#0E141E'
+            : basePalette.accent;
+
+    const hlTextTone: VisualTextTone = slide.textTone ?? 'auto';
+    const useLightScrim = hlTextTone === 'dark';
+    const hlColors = resolvePhotoOverlayTextColors({
+      activeBrand,
+      palette: basePalette,
+      scrimHex: useLightScrim ? '#F8F6F2' : '#0A1018',
+      textTone: hlTextTone,
+    });
+    const plainHeadlineHex = hlColors.titleColor;
+    const subLabelHex =
+      hlTextTone === 'brand-accent'
+        ? withAlpha(brandVisual.accentColor, 0.94)
+        : hlColors.bodyColor;
+
+    const autoHighlightTextHex =
       getRelativeLuminance(highlightBgHex) > 0.54 ? '#0F172A' : '#FFFFFF';
+    const highlightTextHex =
+      hlTextTone === 'auto'
+        ? autoHighlightTextHex
+        : Math.abs(
+              getRelativeLuminance(plainHeadlineHex) - getRelativeLuminance(highlightBgHex)
+            ) >= 0.14
+          ? plainHeadlineHex
+          : autoHighlightTextHex;
+
     const isWide = aspectRatio === '16:9';
     const isTall = aspectRatio === '9:16';
+    const hlPos: CarouselTextPosition = slide.textPosition ?? 'bottom';
+    const hlCentered = slide.textAlign === 'center';
 
     // 1. Full-bleed background photo or refined editorial fabric fallback
     if (slidePhotoImg) {
@@ -2866,25 +2899,56 @@ export function renderCarouselSlideOnCanvas(
     ctx.fillStyle = topVignette;
     ctx.fillRect(0, 0, width, Math.round(height * 0.22));
 
-    // Smooth dark bottom editorial scrim (preserves center photo subject clarity)
-    const scrimScale = Math.max(0.45, Math.min(1.25, (overlayOpacityPct || 75) / 72));
-    const clampA = (a: number) => Math.max(0, Math.min(0.96, Number((a * scrimScale).toFixed(3))));
-    const scrimStartY = Math.round(height * (isWide ? 0.28 : 0.4));
-    const bottomScrim = ctx.createLinearGradient(0, scrimStartY, 0, height);
-    bottomScrim.addColorStop(0, 'rgba(6, 10, 16, 0)');
-    bottomScrim.addColorStop(0.32, `rgba(6, 10, 16, ${clampA(0.34)})`);
-    bottomScrim.addColorStop(0.68, `rgba(6, 10, 16, ${clampA(0.82)})`);
-    bottomScrim.addColorStop(1, `rgba(6, 10, 16, ${clampA(0.95)})`);
-    ctx.fillStyle = bottomScrim;
-    ctx.fillRect(0, scrimStartY, width, height - scrimStartY);
+    // Adaptive editorial scrim aligned with textPosition (top / center / bottom) & opacity slider
+    const rawOp = typeof slide.overlayOpacity === 'number' ? overlayOpacityPct : 72;
+    const scrimScale = rawOp <= 0 ? 0 : Math.max(0.25, Math.min(1.28, rawOp / 72));
+    const scrimRgb = useLightScrim ? '248, 246, 242' : '6, 10, 16';
+    const clampA = (a: number) =>
+      Math.max(0, Math.min(0.96, Number((a * scrimScale).toFixed(3))));
 
-    // 2. Top-left crisp white brand mark + optional top-right carousel counter
+    if (scrimScale > 0) {
+      if (hlPos === 'top') {
+        const scrimEndY = Math.round(height * (isWide ? 0.72 : 0.62));
+        const topScrim = ctx.createLinearGradient(0, 0, 0, scrimEndY);
+        topScrim.addColorStop(0, `rgba(${scrimRgb}, ${clampA(0.92)})`);
+        topScrim.addColorStop(0.55, `rgba(${scrimRgb}, ${clampA(0.76)})`);
+        topScrim.addColorStop(0.82, `rgba(${scrimRgb}, ${clampA(0.32)})`);
+        topScrim.addColorStop(1, `rgba(${scrimRgb}, 0)`);
+        ctx.fillStyle = topScrim;
+        ctx.fillRect(0, 0, width, scrimEndY);
+      } else if (hlPos === 'center') {
+        const bandTopY = Math.round(height * 0.16);
+        const bandBotY = Math.round(height * 0.86);
+        const midScrim = ctx.createLinearGradient(0, bandTopY, 0, bandBotY);
+        midScrim.addColorStop(0, `rgba(${scrimRgb}, 0)`);
+        midScrim.addColorStop(0.24, `rgba(${scrimRgb}, ${clampA(0.58)})`);
+        midScrim.addColorStop(0.5, `rgba(${scrimRgb}, ${clampA(0.84)})`);
+        midScrim.addColorStop(0.76, `rgba(${scrimRgb}, ${clampA(0.58)})`);
+        midScrim.addColorStop(1, `rgba(${scrimRgb}, 0)`);
+        ctx.fillStyle = midScrim;
+        ctx.fillRect(0, bandTopY, width, bandBotY - bandTopY);
+      } else {
+        const scrimStartY = Math.round(height * (isWide ? 0.28 : 0.4));
+        const bottomScrim = ctx.createLinearGradient(0, scrimStartY, 0, height);
+        bottomScrim.addColorStop(0, `rgba(${scrimRgb}, 0)`);
+        bottomScrim.addColorStop(0.32, `rgba(${scrimRgb}, ${clampA(0.34)})`);
+        bottomScrim.addColorStop(0.68, `rgba(${scrimRgb}, ${clampA(0.82)})`);
+        bottomScrim.addColorStop(1, `rgba(${scrimRgb}, ${clampA(0.95)})`);
+        ctx.fillStyle = bottomScrim;
+        ctx.fillRect(0, scrimStartY, width, height - scrimStartY);
+      }
+    }
+
+    // 2. Top-left crisp brand mark + optional top-right carousel counter
     const topPadX = Math.round(width * 0.068);
     const topPadY = Math.round(height * (isTall ? 0.08 : 0.055));
+    const headerDarkText = useLightScrim && hlPos === 'top';
     ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
-    ctx.shadowBlur = 12;
-    ctx.shadowOffsetY = 2;
+    if (!headerDarkText) {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetY = 2;
+    }
 
     let markTextX = topPadX;
     if (logoImg) {
@@ -2895,11 +2959,11 @@ export function renderCarouselSlideOnCanvas(
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = headerDarkText ? '#162A47' : '#FFFFFF';
     ctx.font = `800 ${isWide ? 24 : 28}px ${bodyFont}`;
     ctx.fillText(activeBrand.brandName, markTextX, topPadY + (logoImg ? 4 : 0));
 
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.fillStyle = headerDarkText ? 'rgba(22, 42, 71, 0.78)' : 'rgba(255, 255, 255, 0.85)';
     ctx.font = `600 ${isWide ? 14 : 16}px "JetBrains Mono", monospace`;
     ctx.fillText(
       watermarkText.toUpperCase().slice(0, 32),
@@ -2911,15 +2975,16 @@ export function renderCarouselSlideOnCanvas(
       const counterStr = `${String(slideIndex + 1).padStart(2, '0')} / ${String(totalSlides).padStart(2, '0')}`;
       ctx.textAlign = 'right';
       ctx.font = `700 ${isWide ? 18 : 22}px "JetBrains Mono", monospace`;
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.fillStyle = headerDarkText ? 'rgba(22, 42, 71, 0.85)' : 'rgba(255, 255, 255, 0.9)';
       ctx.fillText(counterStr, width - topPadX, topPadY + 8);
     }
     ctx.restore();
 
-    // 3. Bottom-left editorial headline with solid accent stabilo highlight blocks
+    // 3. Editorial headline with solid stabilo highlight blocks (respects top/center/bottom & left/center)
     const textPadX = Math.round(width * 0.068);
     const maxTextW = width - textPadX * 2;
     const bottomPadY = Math.round(height * (isTall ? 0.14 : isWide ? 0.085 : 0.065));
+    const topSafeY = topPadY + (logoImg ? 74 : 62) + Math.round(height * (isWide ? 0.04 : 0.032));
 
     const sourceLineRaw =
       cleanSlideSentence(slide.body) ||
@@ -2969,10 +3034,13 @@ export function renderCarouselSlideOnCanvas(
     const headLH = Math.round(headSize * 1.24);
     const sourceBlockH = sourceLines.length > 0 ? sourceLines.length * sourceLH + 16 : 0;
     const headBlockH = wrappedHead.length * headLH;
-    const headStartY = Math.max(
-      Math.round(height * (isWide ? 0.36 : 0.48)),
-      height - bottomPadY - sourceBlockH - headBlockH
-    );
+    const totalBlockH = headBlockH + sourceBlockH;
+    const headStartY =
+      hlPos === 'top'
+        ? topSafeY
+        : hlPos === 'center'
+          ? Math.max(topSafeY, Math.round((height - totalBlockH) / 2))
+          : Math.max(topSafeY, height - bottomPadY - totalBlockH);
 
     const headFontCss = `700 ${headSize}px ${headFontFamily}`;
     ctx.font = headFontCss;
@@ -2982,26 +3050,37 @@ export function renderCarouselSlideOnCanvas(
 
     wrappedHead.forEach((line, lineIdx) => {
       const lineY = headStartY + lineIdx * headLH;
-      // Measure positions of every token first
-      const positioned: Array<{
+      // Measure relative token offsets first so we can support left OR center alignment cleanly
+      const relPositioned: Array<{
         tok: HighlightWordToken;
-        x: number;
+        relX: number;
         w: number;
       }> = [];
-      let cursorX = textPadX;
+      let relCursor = 0;
       line.forEach((tok, idx) => {
         const w = ctx.measureText(tok.text).width;
         const prevHl = idx > 0 ? line[idx - 1].highlighted : false;
         if (idx > 0) {
-          cursorX += spaceW;
-          if (tok.highlighted && !prevHl) cursorX += hlPadX;
-          if (!tok.highlighted && prevHl) cursorX += hlPadX;
+          relCursor += spaceW;
+          if (tok.highlighted && !prevHl) relCursor += hlPadX;
+          if (!tok.highlighted && prevHl) relCursor += hlPadX;
         } else if (tok.highlighted) {
-          cursorX += hlPadX;
+          relCursor += hlPadX;
         }
-        positioned.push({ tok, x: cursorX, w });
-        cursorX += w;
+        relPositioned.push({ tok, relX: relCursor, w });
+        relCursor += w;
       });
+      const trailingHlPad =
+        line.length > 0 && line[line.length - 1].highlighted ? hlPadX : 0;
+      const lineTotalW = relCursor + trailingHlPad;
+      const lineStartX = hlCentered
+        ? Math.round((width - lineTotalW) / 2)
+        : textPadX;
+      const positioned = relPositioned.map((p) => ({
+        tok: p.tok,
+        x: lineStartX + p.relX,
+        w: p.w,
+      }));
 
       // Draw contiguous solid accent highlight blocks behind highlighted runs
       let i = 0;
@@ -3035,28 +3114,33 @@ export function renderCarouselSlideOnCanvas(
         if (tok.highlighted) {
           ctx.fillStyle = highlightTextHex;
         } else {
-          ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
-          ctx.shadowBlur = 10;
-          ctx.shadowOffsetY = 2;
-          ctx.fillStyle = '#FFFFFF';
+          if (!useLightScrim) {
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+            ctx.shadowBlur = 10;
+            ctx.shadowOffsetY = 2;
+          }
+          ctx.fillStyle = plainHeadlineHex;
         }
         ctx.fillText(tok.text, x, lineY);
         ctx.restore();
       });
     });
 
-    // 4. Clean source / sub-label right beneath headline (e.g. "UN Tourism")
+    // 4. Clean source / sub-label right beneath headline (respects textColor & alignment)
     if (sourceLines.length > 0) {
       const sourceY = headStartY + headBlockH + 14;
       ctx.save();
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
-      ctx.shadowBlur = 8;
-      ctx.textAlign = 'left';
+      if (!useLightScrim) {
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+        ctx.shadowBlur = 8;
+      }
+      ctx.textAlign = hlCentered ? 'center' : 'left';
       ctx.textBaseline = 'top';
       ctx.font = `500 ${sourceSize}px ${bodyFont}`;
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+      ctx.fillStyle = subLabelHex;
+      const sourceX = hlCentered ? Math.round(width / 2) : textPadX;
       sourceLines.forEach((ln, idx) => {
-        ctx.fillText(ln, textPadX, sourceY + idx * sourceLH);
+        ctx.fillText(ln, sourceX, sourceY + idx * sourceLH);
       });
       ctx.restore();
     }
@@ -3065,40 +3149,197 @@ export function renderCarouselSlideOnCanvas(
 
   // =========================================================================
   // NEW EDITORIAL TEMPLATE 5: EDITORIAL FADE BAWAH (editorial-fade)
-  // Crisp light top canvas with 2-side rubric header + accent-led bold headline
-  // + readable editorial paragraph + full-width bottom photo with feathered
-  // top gradient fade + subtle bottom credit & slide number
+  // Crisp editorial canvas with 2-side rubric header + accent-led bold headline
+  // + readable editorial paragraph + full-width photo with seamless feathered fade
+  // Fully respects: Warna Latar Slide, Warna Tulisan, Posisi Teks (top/center/bottom), & Rata
   // =========================================================================
   if (isEditorialFadeLayout) {
     const surfaceHex = slideOverrideBgHex ?? '#FFFFFF';
     const isLightSurface = getRelativeLuminance(surfaceHex) > 0.56;
     const rawAccent =
       slide.overlayTone === 'custom' && slide.overlayCustomColor
-        ? slide.overlayCustomColor
+        ? sanitizeHexColor(slide.overlayCustomColor, basePalette.accent)
         : basePalette.accent;
     const accentHex =
       isLightSurface && getRelativeLuminance(rawAccent) > 0.52
         ? darkenHex(rawAccent, 0.72)
         : rawAccent;
     const titleHex = surfaceTextColors.titleColor;
-    const bodyHex = isLightSurface
-      ? '#1E293B'
-      : surfaceTextColors.bodyColor;
+    const bodyHex = hasTextToneOverride
+      ? slide.textTone === 'brand-accent'
+        ? accentHex
+        : surfaceTextColors.bodyColor
+      : isLightSurface
+        ? '#1E293B'
+        : surfaceTextColors.bodyColor;
     const mutedHex = isLightSurface
       ? '#64748B'
       : 'rgba(255, 255, 255, 0.72)';
 
     const isWide = aspectRatio === '16:9';
     const isTall = aspectRatio === '9:16';
+    const efPos: CarouselTextPosition = slide.textPosition ?? 'top';
+    const efCentered = slide.textAlign === 'center';
     const ePadX = Math.round(width * 0.064);
     const eMaxW = width - ePadX * 2;
     const topBarY = Math.round(height * (isTall ? 0.07 : isWide ? 0.055 : 0.045));
 
-    // 1. Clean top editorial surface
+    // 1. Clean editorial surface
     ctx.fillStyle = surfaceHex;
     ctx.fillRect(0, 0, width, height);
 
-    // 2. Two-side editorial header: Brand left (accent color) + Rubric/Author right
+    // Measure headline & body first so we can position cleanly for top / center / bottom
+    const headTokens = tokenizeHighlightHeadline(
+      slide.headline || activeBrand.brandName,
+      'opening'
+    );
+    let headSize = Math.round((isWide ? 44 : isTall ? 64 : 58) * scaleMul.headline);
+    const minHeadSize = Math.round(32 * scaleMul.minHeadlineMul);
+    let wrappedHead = wrapHighlightTokens(
+      ctx,
+      headTokens,
+      eMaxW,
+      `700 ${headSize}px ${headingFont}`,
+      isWide ? 3 : 4
+    );
+    while (headSize > minHeadSize && wrappedHead.length > (isWide ? 2 : 4)) {
+      headSize -= 3;
+      wrappedHead = wrapHighlightTokens(
+        ctx,
+        headTokens,
+        eMaxW,
+        `700 ${headSize}px ${headingFont}`,
+        isWide ? 3 : 4
+      );
+    }
+    const headLH = Math.round(headSize * 1.16);
+    const headBlockH = wrappedHead.length * headLH;
+
+    const bodyText = cleanSlideSentence(slide.body);
+    let bodySize = Math.round((isWide ? 22 : isTall ? 31 : 28) * scaleMul.body);
+    const minBodySize = Math.round(19 * scaleMul.minHeadlineMul);
+    let bodyLH = Math.round(bodySize * 1.44);
+    ctx.font = `400 ${bodySize}px ${bodyFont}`;
+    let bodyLines = bodyText ? wrapTextLines(ctx, bodyText, eMaxW, isWide ? 3 : 6) : [];
+    const maxAllowedTextH = Math.round(height * (isWide ? 0.42 : 0.45));
+    while (
+      bodySize > minBodySize &&
+      bodyLines.length > 0 &&
+      headBlockH + Math.round(height * 0.022) + bodyLines.length * bodyLH > maxAllowedTextH
+    ) {
+      bodySize -= 2;
+      bodyLH = Math.round(bodySize * 1.42);
+      ctx.font = `400 ${bodySize}px ${bodyFont}`;
+      bodyLines = wrapTextLines(ctx, bodyText, eMaxW, isWide ? 3 : 6);
+    }
+    const bodyGap = Math.round(height * 0.022);
+    const totalCopyH = headBlockH + (bodyLines.length > 0 ? bodyGap + bodyLines.length * bodyLH : 0);
+
+    const isPhotoTopMode = efPos === 'bottom';
+
+    if (isPhotoTopMode) {
+      // Flipped editorial fade: photo at top fading smoothly down into clean bottom editorial copy
+      const bottomPad = Math.round(height * (isTall ? 0.095 : isWide ? 0.075 : 0.068));
+      const headStartY = Math.max(
+        Math.round(height * 0.42),
+        height - bottomPad - totalCopyH
+      );
+      const photoH = Math.min(Math.round(height * 0.56), headStartY + Math.round(height * 0.03));
+
+      if (slidePhotoImg) {
+        drawCoverImageInBox(ctx, slidePhotoImg, 0, 0, width, photoH, 0, photoFocusY);
+      } else {
+        drawSoftFabricTexture(
+          ctx,
+          0,
+          0,
+          width,
+          photoH,
+          darkenHex(basePalette.bgBottom, 0.78),
+          accentHex
+        );
+      }
+
+      // Subtle top vignette for crisp white brand header over top photo
+      const topPhotoVig = ctx.createLinearGradient(0, 0, 0, Math.round(height * 0.16));
+      topPhotoVig.addColorStop(0, 'rgba(6, 10, 16, 0.56)');
+      topPhotoVig.addColorStop(1, 'rgba(6, 10, 16, 0)');
+      ctx.fillStyle = topPhotoVig;
+      ctx.fillRect(0, 0, width, Math.round(height * 0.16));
+
+      // Feathered bottom melt gradient into surfaceHex
+      const fadeH = Math.round(photoH * 0.48);
+      const fadeStartY = Math.max(0, photoH - fadeH);
+      const featherGrad = ctx.createLinearGradient(0, fadeStartY, 0, photoH + Math.round(height * 0.015));
+      featherGrad.addColorStop(0, withAlpha(surfaceHex, 0));
+      featherGrad.addColorStop(0.28, withAlpha(surfaceHex, 0.22));
+      featherGrad.addColorStop(0.62, withAlpha(surfaceHex, 0.72));
+      featherGrad.addColorStop(0.86, withAlpha(surfaceHex, 0.96));
+      featherGrad.addColorStop(1, withAlpha(surfaceHex, 1));
+      ctx.fillStyle = featherGrad;
+      ctx.fillRect(0, fadeStartY, width, photoH - fadeStartY + Math.round(height * 0.02));
+
+      // Top header over photo
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+      ctx.shadowBlur = 10;
+      let brandLeftX = ePadX;
+      if (logoImg) {
+        const logoH = isWide ? 40 : 48;
+        const { drawW } = drawContainedLogo(ctx, logoImg, ePadX, topBarY, 110, logoH);
+        brandLeftX = ePadX + drawW + 12;
+      }
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `800 ${isWide ? 24 : 28}px ${bodyFont}`;
+      ctx.fillText(activeBrand.brandName, brandLeftX, topBarY);
+      ctx.font = `700 ${isWide ? 12 : 14}px "JetBrains Mono", monospace`;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.fillText(watermarkText.toUpperCase().slice(0, 32), brandLeftX, topBarY + (isWide ? 28 : 33));
+      if (totalSlides > 1) {
+        ctx.textAlign = 'right';
+        ctx.font = `600 ${isWide ? 22 : 26}px "JetBrains Mono", monospace`;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText(String(slideIndex + 1).padStart(2, '0'), width - ePadX, topBarY + 6);
+      }
+      ctx.restore();
+
+      // Headline & body in clean bottom surface
+      const headFontCss = `700 ${headSize}px ${headingFont}`;
+      ctx.font = headFontCss;
+      const headSpaceW = ctx.measureText(' ').width;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      wrappedHead.forEach((line, lineIdx) => {
+        const lineW = line.reduce(
+          (acc, tok, idx) => acc + (idx > 0 ? headSpaceW : 0) + ctx.measureText(tok.text).width,
+          0
+        );
+        let cx = efCentered ? Math.round((width - lineW) / 2) : ePadX;
+        const ly = headStartY + lineIdx * headLH;
+        line.forEach((tok, idx) => {
+          if (idx > 0) cx += headSpaceW;
+          ctx.fillStyle = tok.highlighted ? accentHex : titleHex;
+          ctx.fillText(tok.text, cx, ly);
+          cx += ctx.measureText(tok.text).width;
+        });
+      });
+
+      if (bodyLines.length > 0) {
+        const bodyStartY = headStartY + headBlockH + bodyGap;
+        ctx.fillStyle = bodyHex;
+        ctx.font = `400 ${bodySize}px ${bodyFont}`;
+        ctx.textAlign = efCentered ? 'center' : 'left';
+        const bx = efCentered ? Math.round(width / 2) : ePadX;
+        bodyLines.forEach((ln, idx) => {
+          ctx.fillText(ln, bx, bodyStartY + idx * bodyLH);
+        });
+      }
+      return;
+    }
+
+    // Standard top / center editorial mode: 2-side editorial header top + copy + feathered photo bottom
     ctx.save();
     let brandLeftX = ePadX;
     if (logoImg) {
@@ -3138,32 +3379,15 @@ export function renderCarouselSlideOnCanvas(
     }
     ctx.restore();
 
-    // 3. Large editorial headline with opening accent phrase (supports **...** or auto first 2–3 words)
-    const headStartY = topBarY + Math.round(height * (isWide ? 0.11 : isTall ? 0.068 : 0.088));
-    const headTokens = tokenizeHighlightHeadline(
-      slide.headline || activeBrand.brandName,
-      'opening'
-    );
-    let headSize = Math.round((isWide ? 44 : isTall ? 64 : 58) * scaleMul.headline);
-    const minHeadSize = Math.round(32 * scaleMul.minHeadlineMul);
-    let wrappedHead = wrapHighlightTokens(
-      ctx,
-      headTokens,
-      eMaxW,
-      `700 ${headSize}px ${headingFont}`,
-      isWide ? 3 : 4
-    );
-    while (headSize > minHeadSize && wrappedHead.length > (isWide ? 2 : 4)) {
-      headSize -= 3;
-      wrappedHead = wrapHighlightTokens(
-        ctx,
-        headTokens,
-        eMaxW,
-        `700 ${headSize}px ${headingFont}`,
-        isWide ? 3 : 4
-      );
-    }
-    const headLH = Math.round(headSize * 1.16);
+    const baseHeadStartY = topBarY + Math.round(height * (isWide ? 0.11 : isTall ? 0.068 : 0.088));
+    const headStartY =
+      efPos === 'center'
+        ? Math.min(
+            Math.round(height * 0.24),
+            baseHeadStartY + Math.round(height * 0.048)
+          )
+        : baseHeadStartY;
+
     const headFontCss = `700 ${headSize}px ${headingFont}`;
     ctx.font = headFontCss;
     const headSpaceW = ctx.measureText(' ').width;
@@ -3171,7 +3395,11 @@ export function renderCarouselSlideOnCanvas(
     ctx.textBaseline = 'top';
 
     wrappedHead.forEach((line, lineIdx) => {
-      let cx = ePadX;
+      const lineW = line.reduce(
+        (acc, tok, idx) => acc + (idx > 0 ? headSpaceW : 0) + ctx.measureText(tok.text).width,
+        0
+      );
+      let cx = efCentered ? Math.round((width - lineW) / 2) : ePadX;
       const ly = headStartY + lineIdx * headLH;
       line.forEach((tok, idx) => {
         if (idx > 0) cx += headSpaceW;
@@ -3181,39 +3409,22 @@ export function renderCarouselSlideOnCanvas(
       });
     });
 
-    // 4. Readable editorial body paragraph beneath headline
-    const bodyText = cleanSlideSentence(slide.body);
-    const bodyStartY = headStartY + wrappedHead.length * headLH + Math.round(height * 0.022);
-    const maxBodyBottomY = Math.round(height * (isWide ? 0.56 : isTall ? 0.56 : 0.61));
-    let bodySize = Math.round((isWide ? 22 : isTall ? 31 : 28) * scaleMul.body);
-    const minBodySize = Math.round(19 * scaleMul.minHeadlineMul);
-    let bodyLH = Math.round(bodySize * 1.44);
-    ctx.font = `400 ${bodySize}px ${bodyFont}`;
-    let bodyLines = bodyText ? wrapTextLines(ctx, bodyText, eMaxW, isWide ? 3 : 6) : [];
-    while (
-      bodySize > minBodySize &&
-      bodyLines.length > 0 &&
-      bodyStartY + bodyLines.length * bodyLH > maxBodyBottomY
-    ) {
-      bodySize -= 2;
-      bodyLH = Math.round(bodySize * 1.42);
-      ctx.font = `400 ${bodySize}px ${bodyFont}`;
-      bodyLines = wrapTextLines(ctx, bodyText, eMaxW, isWide ? 3 : 6);
-    }
-
+    const bodyStartY = headStartY + headBlockH + bodyGap;
     ctx.fillStyle = bodyHex;
     ctx.font = `400 ${bodySize}px ${bodyFont}`;
+    ctx.textAlign = efCentered ? 'center' : 'left';
+    const bodyX = efCentered ? Math.round(width / 2) : ePadX;
     bodyLines.forEach((ln, idx) => {
-      ctx.fillText(ln, ePadX, bodyStartY + idx * bodyLH);
+      ctx.fillText(ln, bodyX, bodyStartY + idx * bodyLH);
     });
 
     const bodyBottomY =
-      bodyLines.length > 0 ? bodyStartY + bodyLines.length * bodyLH : headStartY + wrappedHead.length * headLH;
+      bodyLines.length > 0 ? bodyStartY + bodyLines.length * bodyLH : headStartY + headBlockH;
 
     // 5. Full-width bottom photo with seamless feathered top gradient fade into surfaceHex
     const photoTopY = Math.max(
       Math.round(height * (isWide ? 0.52 : 0.54)),
-      Math.min(Math.round(height * 0.65), bodyBottomY + Math.round(height * 0.012))
+      Math.min(Math.round(height * 0.67), bodyBottomY + Math.round(height * 0.012))
     );
     const photoH = height - photoTopY;
 
@@ -3231,7 +3442,7 @@ export function renderCarouselSlideOnCanvas(
       );
     }
 
-    // Feathered top melt gradient so photo emerges softly from white/cream text area
+    // Feathered top melt gradient so photo emerges softly from text surface
     const fadeOverlapTop = Math.round(height * 0.015);
     const fadeStartY = Math.max(0, photoTopY - fadeOverlapTop);
     const fadeH = Math.round(photoH * 0.44) + fadeOverlapTop;
@@ -3252,7 +3463,7 @@ export function renderCarouselSlideOnCanvas(
     ctx.fillStyle = footVig;
     ctx.fillRect(0, height - footVigH, width, footVigH);
 
-    // 6. Bottom-left subtle credit + bottom-right crisp slide number (or handle in Single Poster)
+    // 6. Bottom-left subtle credit + bottom-right crisp slide number
     const footY = height - Math.round(height * (isTall ? 0.055 : 0.032));
     ctx.save();
     ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';

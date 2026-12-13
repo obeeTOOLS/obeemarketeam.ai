@@ -3964,7 +3964,8 @@ export function QueueVisualStudio({
                         const isOverlayLayout =
                           activePhotoLayout === 'full-bg' ||
                           activePhotoLayout === 'bright-vignette' ||
-                          activePhotoLayout === 'directory-grid';
+                          activePhotoLayout === 'directory-grid' ||
+                          activePhotoLayout === 'headline-highlight';
 
                         const currentSlideBgTone: CarouselSlideBgTone =
                           selectedSlide.slideBgTone ??
@@ -4046,7 +4047,9 @@ export function QueueVisualStudio({
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="text-[#475569] font-semibold">
-                                  Warna Latar Slide:
+                                  {activePhotoLayout === 'headline-highlight'
+                                    ? 'Warna Stabilo:'
+                                    : 'Warna Latar Slide:'}
                                 </span>
                                 {bgOptions.map((opt) => {
                                   const active = currentSlideBgTone === opt.id;
@@ -4260,7 +4263,13 @@ export function QueueVisualStudio({
                               { id: 'bottom', label: 'Bawah' },
                             ] as Array<{ id: CarouselTextPosition; label: string }>
                           ).map((pos) => {
-                            const active = (selectedSlide.textPosition ?? 'center') === pos.id;
+                            const defaultPos: CarouselTextPosition =
+                              (selectedSlide.photoLayout ?? 'split-top') === 'headline-highlight'
+                                ? 'bottom'
+                                : (selectedSlide.photoLayout ?? 'split-top') === 'editorial-fade'
+                                  ? 'top'
+                                  : 'center';
+                            const active = (selectedSlide.textPosition ?? defaultPos) === pos.id;
                             return (
                               <button
                                 key={pos.id}
@@ -4288,10 +4297,14 @@ export function QueueVisualStudio({
                               { id: 'center', label: 'Tengah' },
                             ] as Array<{ id: CarouselTextAlign; label: string }>
                           ).map((al) => {
+                            const slideLayout = selectedSlide.photoLayout ?? 'split-top';
                             const defaultAlign: CarouselTextAlign =
-                              layoutStyle === 'minimal-frame' || selectedSlide.role === 'cta'
-                                ? 'center'
-                                : 'left';
+                              slideLayout === 'headline-highlight' ||
+                              slideLayout === 'editorial-fade'
+                                ? 'left'
+                                : layoutStyle === 'minimal-frame' || selectedSlide.role === 'cta'
+                                  ? 'center'
+                                  : 'left';
                             const active = (selectedSlide.textAlign ?? defaultAlign) === al.id;
                             return (
                               <button
