@@ -4,7 +4,7 @@ import { DEFAULT_GOOGLE_DRIVE_FOLDER_URL } from './googleDriveAssets';
 
 export const BUKTI_INDONESIA_BRAND_ID = 'brand_bukti_indonesia';
 export const BUKTI_INDONESIA_BLUEPRINT_VERSION_TAG =
-  'EARTHY NUSANTARA EDITORIAL · BUKTI INDONESIA 2026';
+  'EARTHY NUSANTARA EDITORIAL · MEDIA EDITORIAL DIGITAL 2026';
 
 export const BUKTI_INDONESIA_STARTER_QUEUE_IDS = [
   'queue_bukti_pin_01_manifesto',
@@ -19,24 +19,24 @@ export const BUKTI_INDONESIA_STARTER_QUEUE_IDS = [
 ] as const;
 
 export const BUKTI_INDONESIA_OFFICIAL_BIO = [
-  'Handle: @buktiindonesia | Name: Bukti Indonesia | Jurnal Nusantara | Kategori: Media / Berita',
+  'Handle: @buktiindonesia | Name: Bukti Indonesia | Media Editorial Digital | Kategori: Media',
   '🇮🇩 Buka Mata! Ini Indonesia.',
-  '🧭 Jurnal visual & arsip bukti nyata alam, budaya & sejarah Nusantara',
-  '📍 Fakta lapangan, koordinat & cerita penjaga lokal',
-  '👇 Artikel arsip lengkap',
+  '🧭 Media editorial digital: mendokumentasikan, memverifikasi & menceritakan kekayaan Indonesia lewat visual, data, sejarah & manusia di baliknya',
+  '📍 Arsip terverifikasi · Koordinat & sumber primer',
+  '👇 Rumah arsip editorial lengkap',
   'Link: buktiindonesia.com',
 ].join('\n');
 
 export const BUKTI_INDONESIA_TONE_STYLE =
-  'Hangat, berwibawa, sinematik, dan berbasis data/fakta lapangan seperti jurnalis majalah budaya-travel modern — bukan brosur kementerian yang kaku dan bukan akun clickbait sensasional.';
+  'Hangat, berwibawa, jernih, dan berbasis verifikasi lapangan seperti redaksi media editorial dokumenter modern — bukan brosur pariwisata yang seremonial, bukan akun informasi umum yang menyalin fakta tanpa sumber primer, dan bukan portal berita konvensional yang mengejar breaking news sensasional.';
 
 export const BUKTI_INDONESIA_MANDATORY_DO_USE: string[] = [
-  'WAJIB cantumkan format metadata penutup di bagian bawah setiap caption: "📍 Koordinat/Lokasi · 📚 Sumber: ... · 📸 Kredit Foto: ..."',
+  'WAJIB cantumkan format metadata penutup di bagian bawah setiap caption/artikel: "📍 Koordinat/Lokasi · 📚 Sumber: ... · 📸 Kredit Foto: ..."',
   'Gunakan tagline utama "Buka Mata! Ini Indonesia." untuk hook/outro dan misi pendukung "Merawat Budaya & Fakta Nusantara" untuk bio/editorial',
   'Buka setiap konten dengan prinsip "Show, Don\'t Just Tell" — hadirkan minimal 1 bukti visual autentik + 1 fakta/angka/koordinat terverifikasi yang layak disimpan (saveable)',
-  'Gunakan penomoran arsip khas untuk rubrik utama: BUKTI #001, DI BALIK PETA, DULU vs SEKARANG, dan PENJAGA NUSANTARA',
-  'Cantumkan stempel metadata bergaya arsip (koordinat geografis, kabupaten/provinsi, tahun/sumber) dengan gaya bahasa jernih, elegan, dan menggugah rasa ingin tahu',
-  'Arahkan pembaca ke artikel arsip mendalam di buktiindonesia.com (SEO loop) atau CTA diskusi sehat ("Daerah mana lagi yang ingin kamu lihat buktinya?")',
+  'Terapkan disiplin Slow Journalism & Verifikasi Fakta: utamakan kedalaman arsip abadi (evergreen) daripada berita cepat (breaking news); rujuk sumber primer yang bisa dicek (BRIN, ANRI, KITLV, BPS, jurnal ilmiah, arsip sejarah, atau kesaksian penjaga lokal) dan luruskan mitos populer dengan bukti nyata',
+  'Gunakan penomoran arsip khas untuk 4 rubrik utama: BUKTI #001 (Data & Verifikasi), DI BALIK PETA (Geografi & Koordinat), DULU vs SEKARANG (Arsip Sejarah), dan PENJAGA NUSANTARA (Manusia di Baliknya)',
+  'Perlakukan buktiindonesia.com sebagai Rumah Arsip Editorial Utama (artikel mendalam bernomor arsip) dan media sosial (Instagram, Facebook Page, TikTok) sebagai etalase distribusi yang selalu mengarahkan pembaca ke arsip lengkap di website + CTA diskusi sehat ("Daerah atau arsip mana lagi yang wajib kita verifikasi berikutnya?")',
 ];
 
 export const BUKTI_INDONESIA_AVOID_WORDS: string[] = [
@@ -45,78 +45,81 @@ export const BUKTI_INDONESIA_AVOID_WORDS: string[] = [
   'Viral! Wajib tahu sebelum dihapus!',
   'Auto bangga jadi orang Indonesia!',
   'Terlalu keren untuk dilewatkan',
-  'Surga tersembunyi (klise tanpa data/koordinat nyata)',
-  'Klaim fakta atau angka tanpa sumber rujukan yang bisa dicek',
-  'Mengunggah foto orang lain tanpa kredit fotografer/arsip',
-  'Gaya bahasa brosur dinas/kementerian yang formal, kaku, dan seremonial',
-  'Narasi partisan, provokatif, atau memecah belah',
+  'Surga tersembunyi / hidden gem wajib dikunjungi akhir pekan ini (gaya akun wisata generik tanpa data, sejarah, atau verifikasi lapangan)',
+  'Klaim fakta, sejarah, atau angka tanpa sumber primer yang dapat diverifikasi',
+  'Mengunggah foto atau arsip orang lain tanpa kredit fotografer/lembaga arsip',
+  'Gaya bahasa brosur dinas/kementerian pariwisata yang kaku dan seremonial',
+  'Gaya portal berita konvensional / breaking news yang terburu-buru, clickbait, partisan, atau memecah belah',
 ];
 
 export const BUKTI_INDONESIA_SHOWCASE_PROJECTS: ShowcaseProject[] = [
   {
-    id: 'proj_bukti_rubrik_nomor',
-    projectName: 'Rubrik Signature · BUKTI #001 (Arsip Fakta Bernomor)',
-    clientOrContext: 'Format Big Stat & Editorial Carousel 4:5 · Pilar Alam, Geografi & Data Nusantara',
+    id: 'proj_bukti_web_arsip',
+    projectName: 'Rumah Arsip Editorial Utama · buktiindonesia.com (Website-First)',
+    clientOrContext: 'Portal Media Editorial Digital & SEO Abadi · Pusat Dokumentasi Bernomor Arsip',
     visualHook:
-      'Setiap edisi bernomor arsip (BUKTI #001, #002, dst.) menampilkan 1 angka/fakta mengejutkan Indonesia yang terverifikasi lengkap dengan koordinat lokasi dan sumber data.',
+      'Menjadi rumah utama setiap laporan mendalam, verifikasi data/sumber primer, peta koordinat, dan direktori budaya abadi — sementara Instagram, Facebook Page, dan Reels berfungsi sebagai etalase distribusi.',
+  },
+  {
+    id: 'proj_bukti_rubrik_nomor',
+    projectName: 'Rubrik Signature · BUKTI #001 (Data & Verifikasi Bernomor)',
+    clientOrContext: 'Format Big Stat & Editorial Carousel 4:5 · Dimensi Data & Fakta Lapangan',
+    visualHook:
+      'Setiap edisi arsip bernomor (BUKTI #001, #002, dst.) memverifikasi 1 fakta atau meluruskan 1 mitos tentang Indonesia dengan angka, koordinat lokasi, dan sumber primer yang dapat dicek.',
   },
   {
     id: 'proj_bukti_dibalikpeta',
-    projectName: 'Rubrik Signature · DI BALIK PETA (Geografi, Koordinat & Rute)',
-    clientOrContext: 'Format Editorial & Social Card · Pilar Alam & Event/Rute Wisata Lokal',
+    projectName: 'Rubrik Signature · DI BALIK PETA (Geografi, Ekologi & Koordinat)',
+    clientOrContext: 'Format Editorial & Social Card · Dimensi Visual & Konteks Geografis',
     visualHook:
-      'Membedah lokasi nyata di peta Nusantara dengan stempel koordinat (contoh: 07°36\'S · MAGELANG), rute akses praktis, dan konteks ekologis/kultural di baliknya.',
+      'Membedah lokasi nyata di peta Nusantara dengan stempel koordinat (contoh: 07°36\'S · MAGELANG), konteks ekologis, geologis, dan kultural di baliknya — bukan sekadar rekomendasi jalan-jalan.',
   },
   {
     id: 'proj_bukti_dulu_sekarang',
-    projectName: 'Rubrik Signature · DULU vs SEKARANG (Perbandingan Arsip Sejarah)',
-    clientOrContext: 'Format Before–After Split · Pilar Sejarah, Arsitektur & Heritage',
+    projectName: 'Rubrik Signature · DULU vs SEKARANG (Verifikasi Arsip Sejarah)',
+    clientOrContext: 'Format Before–After Split · Dimensi Sejarah & Arsitektur Nusantara',
     visualHook:
-      'Menyandingkan foto arsip sejarah (KITLV/ANRI/koleksi lama) dengan kondisi hari ini untuk membuktikan jejak peradaban dan arsitektur Nusantara yang masih hidup.',
+      'Menyandingkan foto arsip sejarah (KITLV/ANRI/koleksi lama) dengan dokumentasi hari ini untuk membuktikan jejak peradaban, perubahan lanskap, dan ketahanan arsitektur Nusantara.',
   },
   {
     id: 'proj_bukti_penjaga',
-    projectName: 'Rubrik Signature · PENJAGA NUSANTARA (Cerita Manusia & Maestro Lokal)',
-    clientOrContext: 'Format Portrait Editorial 4:5 & Reels · Pilar Manusia, Budaya & Kuliner',
+    projectName: 'Rubrik Signature · PENJAGA NUSANTARA (Manusia di Balik Kekayaan)',
+    clientOrContext: 'Format Portrait Editorial 4:5, Artikel Fitur & Reels · Dimensi Manusia',
     visualHook:
-      'Mengangkat sosok pengrajin tenun, perawat situs sejarah, petani rempah, dan pegiat konservasi lokal dengan sudut pandang intim ala majalah dokumenter.',
-  },
-  {
-    id: 'proj_bukti_web_arsip',
-    projectName: 'Portal Arsip Editorial & SEO · buktiindonesia.com',
-    clientOrContext: 'Sinergi Website ↔ Instagram · Artikel Pilar Abadi & Katalog Rute Budaya',
-    visualHook:
-      'Menghubungkan konten visual ringkas di @buktiindonesia menuju artikel mendalam berbasis riset, peta koordinat, dan direktori budaya abadi di buktiindonesia.com.',
+      'Mengangkat sosok pengrajin tenun, perawat situs sejarah, petani rempah, nelayan adat, dan peneliti lapangan dengan sudut pandang intim ala jurnalisme dokumenter.',
   },
 ];
 
 export const BUKTI_INDONESIA_PRODUCT_DETAILS = [
-  'IDENTITAS & POSITIONING — JURNAL VISUAL & ARSIP BUKTI NYATA NUSANTARA (buktiindonesia.com · @buktiindonesia):',
+  'IDENTITAS & POSITIONING INTI — MEDIA EDITORIAL DIGITAL NUSANTARA (buktiindonesia.com · @buktiindonesia):',
+  '• Definisi Utama: Media editorial digital yang mendokumentasikan, memverifikasi, dan menceritakan kekayaan Indonesia melalui 4 dimensi utama: Visual, Data, Sejarah, dan Manusia di baliknya.',
   '• Tagline Utama (Public Facing / Hook): "Buka Mata! Ini Indonesia."',
   '• Misi Pendukung (Bio / Editorial): "Merawat Budaya & Fakta Nusantara"',
-  '• Celah Pasar (White Space): Memadukan estetika fotografi sinematik autentik ala majalah travel (bukan brosur resmi kementerian seperti Wonderful/Pesona Indonesia) + kedalaman data & fakta terverifikasi (ala GNFI) + cerita manusia lokal di lapangan.',
+  '• Pembeda Utama (White Space): Bukan sekadar akun media sosial tentang keindahan alam/pariwisata (brosur destinasi), bukan akun informasi umum yang menyalin fun-fact tanpa verifikasi, dan bukan portal berita konvensional yang mengejar breaking news. Bukti Indonesia menjalankan Slow Journalism & arsip abadi (evergreen) yang memadukan estetika dokumenter sinematik + disiplin verifikasi sumber primer + cerita manusia lokal.',
+  '• Arsitektur Website-First: buktiindonesia.com adalah Rumah Arsip Editorial Utama (artikel mendalam & indeks arsip bernomor); Instagram, Facebook Page, dan TikTok berfungsi sebagai etalase distribusi multi-format dari setiap edisi arsip.',
   '',
-  '5 PILAR KONTEN PROPORSIONAL:',
-  '1) Alam & Geografi Nusantara (30%): Lanskap autentik, fenomena geografis, keanekaragaman hayati, & koordinat peta.',
-  '2) Budaya, Tradisi & Kuliner Asli (25%): Tenun, upacara adat, warisan kriya, dan kuliner tradisional beserta sejarahnya.',
-  '3) Sejarah & Arsitektur (20%): Candi, kota tua, benteng, rumah adat, dan perbandingan arsip Dulu vs Sekarang.',
-  '4) Penjaga Nusantara / Manusia (15%): Profil pengrajin, penjaga situs, peneliti lapangan, dan komunitas konservasi.',
-  '5) Event Budaya & Rute Perjalanan (10%): Kalender festival daerah, panduan rute beretika, dan rekomendasi kunjungan bermakna.',
+  '5 PILAR EDITORIAL PROPORSIONAL:',
+  '1) Alam, Ekologi & Geografi Terverifikasi (30%): Fenomena geografis, keanekaragaman hayati, dokumentasi lanskap autentik, dan koordinat peta.',
+  '2) Budaya, Tradisi & Pengetahuan Lokal (25%): Tenun, kriya, upacara adat, bahasa, dan kuliner tradisional beserta asal-usul terverifikasi.',
+  '3) Sejarah, Arsip & Arsitektur (20%): Candi, kota tua, benteng, rumah adat, pelurusan mitos sejarah, dan perbandingan arsip Dulu vs Sekarang.',
+  '4) Manusia di Baliknya / Penjaga Nusantara (15%): Profil pengrajin, juru pelihara situs, peneliti lapangan, dan komunitas konservasi lokal.',
+  '5) Dokumentasi Peristiwa Budaya & Catatan Lapangan (10%): Liputan editorial festival adat, pameran warisan, dan catatan perjalanan beretika.',
   '',
   '4 RUBRIK SIGNATURE & PEMETAAN GAYA VISUAL MARKETEAM:',
-  '• BUKTI #001 (Fakta Bernomor) → Gaya Visual: Big Stat / Editorial',
-  '• DI BALIK PETA (Geografi & Koordinat) → Gaya Visual: Editorial / Social Card',
-  '• DULU vs SEKARANG (Perbandingan Sejarah) → Gaya Visual: Before–After Split',
-  '• PENJAGA NUSANTARA (Profil Maestro Lokal) → Gaya Visual: Editorial / Quote',
+  '• BUKTI #001 (Data & Verifikasi Bernomor) → Gaya Visual: Big Stat / Editorial',
+  '• DI BALIK PETA (Geografi, Ekologi & Koordinat) → Gaya Visual: Editorial / Social Card',
+  '• DULU vs SEKARANG (Perbandingan Arsip Sejarah) → Gaya Visual: Before–After Split',
+  '• PENJAGA NUSANTARA (Manusia di Baliknya) → Gaya Visual: Editorial / Quote',
   '',
-  'STANDAR WAJIB PENUTUP CAPTION (GUARDRAIL VERIFIKASI):',
-  'Setiap unggahan WAJIB menyertakan baris penutup: "📍 Koordinat/Lokasi · 📚 Sumber: ... · 📸 Kredit Foto: ..."',
+  'STANDAR WAJIB VERIFIKASI & PENUTUP (GUARDRAIL REDAKSI):',
+  '• Setiap unggahan/artikel WAJIB menyertakan baris metadata: "📍 Koordinat/Lokasi · 📚 Sumber: ... · 📸 Kredit Foto: ..."',
+  '• Prioritaskan sumber primer yang dapat dilacak (BRIN, ANRI, KITLV, BPS, UNESCO, jurnal akademik, atau catatan wawancara lapangan).',
   '',
-  '4 JALUR MONETISASI & KEMITRAAN:',
-  '1) Advertorial & Sponsored Editorial Daerah (Pemda, Dinas Pariwisata, BUMN, Destinasi Super Prioritas).',
-  '2) Media Partner Festival Budaya, Pameran Heritage & Event Pariwisata Nusantara.',
-  '3) Kolaborasi Eco-Resort, Hotel Heritage, & Brand Lokal Nusantara (storytelling editorial bergaya majalah).',
-  '4) Lisensi Arsip Visual, Panduan Rute Kurasi (e-Book/Guide), & Merchandise Editorial Terbatas.',
+  '4 JALUR MONETISASI & KEMITRAAN EDITORIAL:',
+  '1) Sponsored Editorial & Laporan Khusus Daerah/Institusi (Pemda, Museum, BUMN, Ekosistem Budaya & Konservasi) — tetap dengan standar jurnalisme visual, bukan iklan kaku.',
+  '2) Media Partner Resmi Festival Budaya, Pameran Arsip/Heritage & Forum Kebudayaan Nusantara.',
+  '3) Kolaborasi Storytelling Editorial bersama Eco-Resort, Hotel Heritage, dan Brand Kriya/Lokal Nusantara.',
+  '4) Lisensi Arsip Visual, Publikasi Khusus / e-Book Arsip Kurasi, dan Merchandise Editorial Bernomor.',
   '',
   'PUSTAKA ASET GOOGLE DRIVE TERHUBUNG:',
   `• Folder Pustaka Utama: ${DEFAULT_GOOGLE_DRIVE_FOLDER_URL}`,
@@ -129,8 +132,8 @@ export const BUKTI_INDONESIA_PRODUCT_DETAILS = [
 export const BUKTI_INDONESIA_VISUAL_GUIDELINES = [
   `${BUKTI_INDONESIA_BLUEPRINT_VERSION_TAG}: Palet resmi Earthy Nusantara Editorial — Hijau Rimba #1F4E3D (Primary / latar editorial & tombol utama), Hijau Gelap #16362A (Secondary / bayangan sinematik), Terracotta #C1633B (Accent / tag rubrik, aksen tradisi & sorotan), Krem Pasir #F4EFE6 (Teks terang & latar catatan editorial), serta aksen pendukung Mustard Emas #D9A441 (highlight angka & badge), Tinta Tanah #2B241C (teks di atas krem), Abu Batu #4E5D63 (penanda Sejarah), dan Maroon Tenun #9B5470 (penanda Event).`,
   'ATURAN LOGO & WATERMARK: Pensiunkan logo lama bertuliskan typo "MENCUNGKAP FAKTA". Gunakan lencana segel monokrom Krem Pasir (#F4EFE6) di atas Hijau Rimba (#1F4E3D) dari Ikon "B" bersih (Burung + Stupa + Gunung + Ombak) untuk watermark di atas foto, poster, dan carousel agar tidak bertabrakan warna dengan lanskap. Ikon Full-Color hanya dipakai di Avatar/Header Web/Outro polos.',
-  'ARAH FEED INSTAGRAM (4:5 FUJIFILM EDITORIAL): Tinggalkan pola checkerboard/baris-per-3 kaku. Gunakan komposisi 80% foto/Reels atmosferik 4:5 bergaya warna hangat film Fujifilm (natural grain halus, cahaya golden hour/pagi, manusia berinteraksi dengan ruang) + 20% kartu data/catatan arsip.',
-  'TIPOGRAFI & MOTIF ARSIP: Playfair Display (Editorial Serif) untuk judul majalah, Plus Jakarta Sans / Montserrat untuk isi yang bersih, dan gaya monospace untuk stempel koordinat/arsip (contoh: 07°36\'S · MAGELANG · BUKTI #014). Watermark resmi: "@buktiindonesia".',
+  'ARAH VISUAL EDITORIAL (4:5 DOKUMENTER FUJIFILM): Tinggalkan gaya brosur wisata jenuh warna maupun checkerboard kaku. Gunakan komposisi 80% fotografi/Reels dokumenter 4:5 bergaya warna hangat film Fujifilm (natural grain halus, cahaya pagi/sore, manusia berinteraksi dengan ruang/karya) + 20% kartu verifikasi data & perbandingan arsip.',
+  'TIPOGRAFI & MOTIF ARSIP: Playfair Display (Editorial Serif) untuk judul redaksi, Plus Jakarta Sans / Montserrat untuk isi yang bersih, dan gaya monospace untuk stempel koordinat/nomor arsip (contoh: 07°36\'S · MAGELANG · BUKTI #014). Watermark resmi: "@buktiindonesia".',
 ].join(' ');
 
 function getIsoDateOffset(daysFromToday: number): string {
@@ -162,7 +165,10 @@ export function needsBuktiIndonesiaUpgrade(brand?: BrandBrain): boolean {
   const hasMandatoryFooterRule = (brand.toneOfVoice?.doUse ?? []).some((rule) =>
     rule.includes('Koordinat/Lokasi')
   );
-  return !hasBlueprintTag || !hasVisualIdentity || !hasMandatoryFooterRule;
+  const hasEditorialMediaV2 = Boolean(
+    brand.usp?.includes('mendokumentasikan, memverifikasi, dan menceritakan')
+  );
+  return !hasBlueprintTag || !hasVisualIdentity || !hasMandatoryFooterRule || !hasEditorialMediaV2;
 }
 
 export function buildBuktiIndonesiaBrandBrain(): BrandBrain {
@@ -173,20 +179,20 @@ export function buildBuktiIndonesiaBrandBrain(): BrandBrain {
     brandName: 'Bukti Indonesia',
     brandMode: 'business',
     industryNiche:
-      'Media Editorial Visual, Budaya, Sejarah, Geografi & Pariwisata Nusantara (buktiindonesia.com · @buktiindonesia)',
+      'Media Editorial Digital & Arsip Terverifikasi Kekayaan Nusantara — Visual, Data, Sejarah & Manusia (buktiindonesia.com · @buktiindonesia)',
     productDetails: BUKTI_INDONESIA_PRODUCT_DETAILS,
-    usp: 'Jurnal Visual & Arsip Bukti Nyata Kekayaan Nusantara ("Show, Don\'t Just Tell") — memadukan estetika fotografi sinematik 4:5 bergaya majalah travel dengan fakta, koordinat geografis, dan data terverifikasi ala GNFI, serta cerita manusia penjaga budaya lokal.',
+    usp: 'Media editorial digital yang mendokumentasikan, memverifikasi, dan menceritakan kekayaan Indonesia melalui visual, data, sejarah, dan manusia di baliknya ("Show, Don\'t Just Tell") — pembeda utama dari akun pariwisata, akun informasi umum, maupun portal berita konvensional.',
     targetAudience: {
       demographics:
-        '1) Urban Curious Explorers (45%): Usia 20–36 tahun, pekerja kreatif & profesional muda di kota besar Indonesia. 2) Cultural & Heritage Enthusiasts (35%): Pecinta sejarah, fotografer, pelajar/mahasiswa, komunitas adat & diaspora Indonesia. 3) Partner B2B & Ekosistem Pariwisata (20%): Dinas Pariwisata/Pemda, hotel/eco-resort, panitia festival daerah, brand lokal Nusantara & BUMN.',
+        '1) Urban Curious Readers & Explorers (45%): Usia 22–40 tahun, profesional muda, pekerja kreatif, & pembaca long-form di kota besar Indonesia. 2) Cultural, History & Documentary Enthusiasts (35%): Pencinta sejarah, fotografer dokumenter, akademisi/mahasiswa, komunitas adat & diaspora Indonesia. 3) Partner Editorial & Institusi B2B (20%): Lembaga kebudayaan, museum, Pemda/BUMN, komunitas konservasi, hotel heritage/eco-resort & brand kriya Nusantara.',
       psychographics:
-        'Lelah dengan berita negatif dan doomscrolling; haus konten visual yang menenangkan sekaligus bergizi data; menghargai kedalaman riset, perbandingan arsip sejarah, kredit fotografer yang adil, serta cerita nyata di balik tempat atau tradisi Nusantara.',
+        'Lelah dengan portal berita konvensional yang sensasional dan akun media sosial wisata/informasi umum yang dangkal; menghargai slow journalism, kedalaman riset, verifikasi sumber primer, perbandingan arsip sejarah, kredit fotografer yang adil, serta kisah manusia nyata di balik kekayaan Nusantara.',
       corePainPoints: [
-        'Konten pariwisata resmi sering terasa seperti brosur kementerian yang kaku dan seremonial',
-        'Banyak akun fakta/berita positif minim pengalaman visual sinematik yang layak disimpan',
-        'Sulit menemukan referensi lokasi, rute, dan cerita budaya Nusantara yang terverifikasi koordinat & sumbernya',
-        'Kelelahan membaca berita sensasional/clickbait yang tidak memberi wawasan nyata tentang Indonesia',
-        'Partner destinasi/brand lokal kesulitan mencari media storytelling kredibel bergaya majalah editorial (bukan iklan kaku)',
+        'Akun pariwisata sering terasa seperti brosur promosi yang hanya memamerkan keindahan permukaan tanpa konteks data, sejarah, dan manusia',
+        'Akun informasi umum/fun-fact sering menyalin klaim populer tanpa verifikasi sumber primer dan minim kualitas visual dokumenter',
+        'Portal berita konvensional terlalu fokus pada breaking news cepat dan sensasi clickbait sehingga tidak membangun arsip pengetahuan abadi',
+        'Pembaca kesulitan menemukan referensi lokasi, sejarah, dan budaya Nusantara yang terverifikasi koordinat serta rujukan arsipnya',
+        'Partner institusi budaya/brand lokal kesulitan mencari media editorial digital kredibel yang bercerita lewat riset & dokumentasi mendalam (bukan iklan kaku)',
       ],
     },
     toneOfVoice: {
@@ -195,10 +201,10 @@ export function buildBuktiIndonesiaBrandBrain(): BrandBrain {
       avoidWords: [...BUKTI_INDONESIA_AVOID_WORDS],
     },
     competitors: [
-      'Wonderful Indonesia (indonesia.travel / @wonderfulindonesia)',
-      'Pesona Indonesia (pesonaindo.com / @pesona.indonesia)',
-      'Good News From Indonesia / GNFI (goodnewsfromindonesia.id / @gnfi)',
-      'National Geographic Indonesia',
+      'Akun Pariwisata Resmi — Wonderful Indonesia & Pesona Indonesia (brosur destinasi)',
+      'Akun Informasi Umum — Good News From Indonesia / GNFI (@gnfi)',
+      'Media Dokumenter & Sains — National Geographic Indonesia & Historia.id',
+      'Portal Berita Konvensional — Media arus utama berbasis breaking news cepat',
     ],
     defaultLanguage: 'id',
     visualIdentity: {
@@ -216,65 +222,65 @@ export function buildBuktiIndonesiaBrandBrain(): BrandBrain {
       {
         id: 'doc_bukti_indonesia_blueprint_2026',
         fileName: 'Blueprint_Brand_Aktivasi_Bukti_Indonesia.docx',
-        docTitle: 'Master Brand & Visual Identity Blueprint — Bukti Indonesia (2026)',
+        docTitle: 'Master Manifesto & Visual Identity — Bukti Indonesia (Media Editorial Digital 2026)',
         category: 'brandbook',
         uploadedAt: nowIso,
         brandStoryAndOverview:
-          'Bukti Indonesia (buktiindonesia.com · @buktiindonesia) adalah Jurnal Visual & Arsip Bukti Nyata tentang alam, budaya, sejarah, dan karya manusia Nusantara. Hadir untuk menjembatani celah antara Wonderful Indonesia, Pesona Indonesia, dan GNFI dengan prinsip "Show, Don\'t Just Tell": visual sinematik autentik + fakta & koordinat terverifikasi.',
+          'Bukti Indonesia (buktiindonesia.com · @buktiindonesia) dibangun bukan sekadar sebagai akun media sosial tentang keindahan Indonesia, melainkan sebagai media editorial digital yang mendokumentasikan, memverifikasi, dan menceritakan kekayaan Indonesia melalui visual, data, sejarah, dan manusia di baliknya. Posisi ini menjadi pembeda tegas dari akun pariwisata, akun informasi umum, maupun portal berita konvensional.',
         brandValues: [
-          'Autentik & Berbasis Bukti Lapangan (Show, Don\'t Just Tell)',
-          'Kredibel, Berbasis Data & Disiplin Sumber/Kredit Foto',
-          'Menghargai Penjaga Budaya & Cerita Manusia Lokal',
-          'Estetika Editorial Hangat, Dewasa & Abadi (Earthy Nusantara)',
+          'Mendokumentasikan & Memverifikasi (Slow Journalism + Sumber Primer Terlacak)',
+          'Empat Dimensi Pembuktian Utuh: Visual · Data · Sejarah · Manusia di Baliknya',
+          'Website-First Archive (buktiindonesia.com sebagai Rumah Arsip Utama, Medsos sebagai Etalase)',
+          'Estetika Editorial Dokumenter Hangat, Dewasa & Abadi (Earthy Nusantara)',
         ],
         taglines: [
           'Buka Mata! Ini Indonesia.',
           'Merawat Budaya & Fakta Nusantara',
         ],
         keyProductsOrServices: [
-          'Jurnal Editorial & Portal Arsip SEO (buktiindonesia.com)',
-          '4 Rubrik Signature Instagram (@buktiindonesia): BUKTI #001, DI BALIK PETA, DULU vs SEKARANG, PENJAGA NUSANTARA',
-          'Advertorial & Sponsored Editorial Daerah / Destinasi / Eco-Resort',
-          'Media Partner Festival Budaya, Kurasi Rute & Lisensi Arsip Visual',
+          'Rumah Arsip Editorial Digital & Jurnal SEO Abadi (buktiindonesia.com)',
+          '4 Rubrik Distribusi Bernomor: BUKTI #001, DI BALIK PETA, DULU vs SEKARANG, PENJAGA NUSANTARA',
+          'Sponsored Editorial & Laporan Khusus Dokumenter untuk Institusi Budaya, Daerah & Brand Nusantara',
+          'Media Partner Festival Budaya, Kurasi Arsip Visual & Publikasi Khusus',
         ],
         visualAndPhotoGuidelines: BUKTI_INDONESIA_VISUAL_GUIDELINES,
         keyFactsAndProofPoints: [
+          'Posisi redaksi: Media editorial digital berbasis 4 dimensi (Visual, Data, Sejarah, Manusia) — bukan akun pariwisata, bukan akun informasi umum tanpa sumber, bukan portal berita konvensional.',
+          'Hierarki distribusi Website-First: setiap edisi arsip bernomor dipublikasikan utuh di buktiindonesia.com lalu didistribusikan ke Facebook Page (artikel fitur), Instagram (Carousel 4:5 & Reels), dan Story interaktif.',
           'Palet resmi Earthy Nusantara Editorial: #1F4E3D (Hijau Rimba), #16362A (Hijau Gelap), #C1633B (Terracotta), #D9A441 (Mustard Emas), #F4EFE6 (Krem Pasir), #2B241C (Tinta Tanah).',
-          'Logo lama bertuliskan typo "MENCUNGKAP FAKTA" resmi dipensiunkan; diganti lencana segel monokrom Krem Pasir (#F4EFE6) pada Hijau Rimba (#1F4E3D) dari Ikon "B" bersih.',
-          'Komposisi feed Instagram 4:5: 80% foto/Reels atmosferik bergaya film Fujifilm + 20% kartu data/arsip (tanpa checkerboard kaku).',
-          'Format wajib penutup caption: "📍 Koordinat/Lokasi · 📚 Sumber: ... · 📸 Kredit Foto: ...".',
+          'Format wajib verifikasi penutup: "📍 Koordinat/Lokasi · 📚 Sumber: ... · 📸 Kredit Foto: ...".',
           `Folder Pustaka Google Drive utama: ${DEFAULT_GOOGLE_DRIVE_FOLDER_URL} (auto-deteksi subfolder "Bukti Indonesia").`,
         ],
       },
       {
         id: 'doc_bukti_indonesia_content_roadmap_2026',
         fileName: 'Blueprint_Brand_Aktivasi_Bukti_Indonesia.pptx',
-        docTitle: 'Arsitektur Konten, 4 Rubrik Signature, SEO & Roadmap Aktivasi 90 Hari',
+        docTitle: 'Arsitektur Redaksi Website-First, 4 Rubrik Signature & Disiplin Verifikasi',
         category: 'company-profile',
         uploadedAt: nowIso,
         brandStoryAndOverview:
-          'Peta eksekusi 90 hari Bukti Indonesia meliputi Bulan 1 (Fondasi identitas, 3 Pin Post pembuka & sinkronisasi buktiindonesia.com), Bulan 2 (Skala ritme 4 rubrik signature + kolaborasi fotografer daerah), dan Bulan 3 (Otoritas SEO arsip & aktivasi awal 4 jalur monetisasi).',
+          'Alur kerja redaksi Bukti Indonesia berporos pada buktiindonesia.com sebagai rumah arsip utama: setiap topik melalui riset & verifikasi sumber primer (BRIN/ANRI/KITLV/BPS/wawancara lapangan), diterbitkan sebagai artikel arsip mendalam, lalu dipecah menjadi artikel Facebook Page, Carousel 4:5, Reels dokumenter, dan Story kuis verifikasi.',
         brandValues: [
-          'Konsistensi 5 Pilar: Alam & Geografi (30%), Budaya & Kuliner (25%), Sejarah & Arsitektur (20%), Penjaga Nusantara (15%), Event & Rute (10%)',
-          'Sinergi Loop Instagram ↔ Artikel SEO Abadi di buktiindonesia.com',
-          'Verifikasi Fakta & Kredit Fotografer Wajib Sebelum Tayang',
+          'Disiplin Slow Journalism: memilih kedalaman & keabadian arsip dibanding kecepatan breaking news',
+          '5 Pilar Editorial: Alam & Geografi (30%), Budaya & Pengetahuan Lokal (25%), Sejarah & Arsip (20%), Manusia / Penjaga Nusantara (15%), Peristiwa Budaya & Catatan Lapangan (10%)',
+          'Verifikasi Fakta, Koordinat & Kredit Fotografer Wajib Sebelum Tayang',
         ],
         taglines: [
           'Buka Mata! Ini Indonesia.',
-          'Serius, ini beneran ada di Indonesia?',
+          'Dokumentasi, Verifikasi & Cerita Nyata Nusantara',
         ],
         keyProductsOrServices: [
-          'BUKTI #001 (Fakta & Angka Nusantara — Big Stat)',
-          'DI BALIK PETA (Koordinat, Geografi & Rute — Editorial / Social Card)',
-          'DULU vs SEKARANG (Arsip Sejarah vs Hari Ini — Before–After)',
-          'PENJAGA NUSANTARA (Profil Maestro & Komunitas Lokal — Portrait Editorial)',
+          'BUKTI #001 (Data, Angka & Pelurusan Mitos Terverifikasi — Big Stat)',
+          'DI BALIK PETA (Geografi, Ekologi & Koordinat — Editorial / Social Card)',
+          'DULU vs SEKARANG (Perbandingan Arsip Sejarah vs Hari Ini — Before–After)',
+          'PENJAGA NUSANTARA (Profil Manusia & Maestro Lokal — Portrait Editorial)',
         ],
         visualAndPhotoGuidelines:
-          'Gunakan gaya visual MARKETEAM sesuai rubrik: Big Stat untuk BUKTI #001, Before–After untuk DULU vs SEKARANG, Social Card / Editorial untuk DI BALIK PETA, dan Editorial / Quote untuk PENJAGA NUSANTARA. Prioritaskan foto 4:5 bernuansa film hangat dengan ruang napas teks yang lega.',
+          'Gunakan gaya visual MARKETEAM sesuai rubrik: Big Stat untuk BUKTI #001, Before–After untuk DULU vs SEKARANG, Social Card / Editorial untuk DI BALIK PETA, dan Editorial / Quote untuk PENJAGA NUSANTARA. Prioritaskan foto dokumenter 4:5 bernuansa film hangat dengan ruang napas teks yang lega.',
         keyFactsAndProofPoints: [
-          'Ritme tayang awal yang berkelanjutan: 4–5 konten/minggu (2 Carousel 4:5, 1–2 Reels atmosferik, 1 Kartu Data/Before-After) + Story interaktif mingguan.',
-          'KPI Bulan 1–3: Rasio Save > 4%, Share > 2%, trafik rujukan rutin ke buktiindonesia.com, dan 15+ kolaborasi fotografer/kontributor daerah.',
-          'Setiap artikel panjang di buktiindonesia.com dipecah menjadi 1 Carousel utama + 1 Reels atmosferik + 2 Story kuis koordinat.',
+          'Alur produksi Website-First: 1 artikel arsip mendalam di buktiindonesia.com dipecah menjadi 1 artikel fitur Facebook Page + 1 Carousel 4:5 + 1 Reels dokumenter + 2 Story kuis verifikasi.',
+          'Ritme redaksi berkelanjutan: 4–5 edisi distribusi/minggu dengan target Save > 4%, Share > 2%, dan trafik rujukan konsisten ke arsip buktiindonesia.com.',
+          'Setiap konten wajib lolos 3 cek redaksi: ada bukti visual autentik, ada sumber/koordinat yang bisa diverifikasi, dan mengangkat konteks sejarah atau manusia di baliknya.',
         ],
       },
     ],
