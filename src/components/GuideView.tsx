@@ -58,32 +58,32 @@ const WORKFLOW_STEPS: Array<{
   },
   {
     step: 'Langkah 04',
-    title: 'Studio Video Reels & TikTok + Visual Studio (Cover 9:16 & Carousel)',
+    title: 'Visual Studio: Reels 9:16, Carousel, IG Story & AI Auto-Match Drive',
     accent: 'orange',
     description:
-      'Unggah video Reels/TikTok MP4 hingga 100 MB langsung ke Vercel Blob CDN, pasang Cover 9:16 anti-terpotong, sisipkan CTA komentar pemancing lead, atau desain Carousel 5–7 slide.',
+      'Unggah video Reels/TikTok MP4 hingga 100 MB, desain Cover 9:16, Carousel 5–7 slide, atau buat rangkaian IG Story Harian AI (9:16) lengkap dengan pencocokan foto Google Drive otomatis 1 klik.',
     howTo: [
-      'Di editor Content Queue, buka "Studio Video Reels & TikTok" untuk unggah video MP4/MOV/WebM langsung hingga 100 MB (atau tempel URL HTTPS), pratinjau di player 9:16, lalu klik preset Pemicu Lead Komentar ("INFO", "MAU", "HARGA", "LINK") agar otomatis masuk caption.',
-      'Gunakan "Preset Cover Reels 9:16" di Visual Studio untuk memasang sampul Reels anti-terpotong — otomatis ikut terkirim sebagai coverImageUrl ke Make.com agar grid profil Instagram rapi.',
-      'Buka "Pustaka Foto" → "Google Drive" → "AI Pilih Foto Cocok" untuk rekomendasi foto terbaik ke Cover maupun Slide 1–N Carousel, lalu gandakan ke 4 kanal lewat "Repurpose 4 Kanal".',
-      'Filter "Menunggu Produksi" lalu klik "Brief Produksi" untuk menyalin brief siap kirim WhatsApp, mencetak lembar syuting PDF, atau menandai semua Draft menjadi In Production.',
+      'Di editor Content Queue, buka "Studio Video Reels & TikTok" untuk unggah video MP4/MOV/WebM hingga 100 MB, pasang Cover Reels 9:16 anti-terpotong, dan sisipkan preset CTA komentar pemancing lead.',
+      'Klik "Story Harian AI" di Content Queue (atau klik nama brand di pengingat Fokus Hari Ini) untuk menghasilkan 3–5 frame IG Story 9:16 siap pakai lengkap dengan ide stiker Polling, Quiz, Versus, Q&A, atau Link.',
+      'Di Visual Studio Carousel/Story, klik "AI Auto-Match Drive" agar AI otomatis membaca folder Google Drive milik brand dan memasangkan foto unik ke semua slide (termasuk 2 foto otomatis untuk layout Versus, Before-After, & Torn Paper).',
+      'Filter "Menunggu Produksi" lalu klik "Brief Produksi" untuk menyalin brief WA, mencetak lembar syuting PDF, atau gandakan konten ke 4 kanal lewat "Repurpose 4 Kanal".',
     ],
     actionLabel: 'Buka Content Queue',
     targetTab: 'queue',
   },
   {
     step: 'Langkah 05',
-    title: 'Auto-Publish Multi-Klien (Foto, Carousel, Reels & TikTok) via Make.com',
+    title: 'Auto-Publish Make.com (Feed/Reels) & Upload HP via QR (Story/Manual)',
     accent: 'teal',
     description:
-      'Kirim postingan Foto Tunggal, Carousel Multi-Slide, maupun Video Reels/TikTok berstatus Approved/Scheduled secara otomatis ke akun masing-masing klien sesuai jadwal WIB tanpa risiko terkirim ganda.',
+      'Jadwalkan postingan Feed, Carousel, dan Reels otomatis via Make.com sesuai jam WIB, atau kirim paket visual + stiker IG Story ke HP lewat QR Code untuk upload manual super cepat.',
     howTo: [
-      'Pasang URL Webhook HTTPS Make.com / n8n / Zapier di tab Webhook Auto-Publish (otomatis membawa brandName, isVideo, isCarousel, carouselAttachments[], publishToInstagramReels, videoUrl, coverImageUrl, imageUrl, leadCtaKeyword, userTags, collaborators, serta scheduledAtIso WIB).',
-      'Pisahkan 3 cabang Instagram per akun di Router Make.com: Foto Tunggal (isVideo = false & isCarousel = false), Carousel Multi-Slide (isCarousel = true → Files: 2. carouselAttachments[]), dan Reels (publishToInstagramReels = true & videoUrl Exists, kosongkan Cover Frame).',
-      'Isi Tag Akun di Foto (maks. 20), Undang Kolaborator (maks. 3), lalu aktifkan saklar "Jadwalkan Auto-Publish" dengan tanggal + jam WIB (preset Prime Time 09:00, 12:00, 17:00, 19:30).',
-      'Begitu Webhook berhasil merespons sukses, status konten otomatis berubah menjadi Published beserta tanggal tayangnya.',
+      'Pantau antrean harian lewat panel "Fokus Hari Ini" di atas Content Queue: lihat jadwal hari ini, konten yang masih perlu visual, konten siap upload HP, serta brand yang belum punya IG Story hari ini.',
+      'Untuk IG Story atau upload manual dengan stiker/musik asli Instagram, klik "Buka di HP (QR)" → scan QR dengan kamera HP → simpan semua frame ke galeri → salin teks stiker & caption 1 tap → klik "Tandai Sudah Published" agar sinkron real-time ke laptop.',
+      'Untuk auto-publish Feed, Carousel, & Reels: pasang URL Webhook HTTPS Make.com di tab Webhook Auto-Publish dengan 3 cabang per akun (Foto Tunggal, Carousel, Reels) dan aktifkan jadwal jam WIB.',
+      'Status konten otomatis menjadi Published begitu Webhook sukses atau setelah ditandai Published dari layar HP.',
     ],
-    actionLabel: 'Buka Webhook Auto-Publish',
+    actionLabel: 'Buka Content Queue & Fokus Hari Ini',
     targetTab: 'queue',
   },
   {
@@ -147,7 +147,8 @@ const AGENT_ROLES = [
     code: '02',
     name: 'Content Strategist & Copywriter',
     model: 'gemini-4-hydrogen (Fast)',
-    output: 'Script TikTok, IG, LinkedIn, Email Drip, Kalender 30 Hari, Carousel AI & Repurpose 4 Kanal',
+    output:
+      'Script TikTok, IG, LinkedIn, Email Drip, Kalender 30 Hari, Story Harian AI, Carousel AI, AI Auto-Match Foto Drive & Repurpose 4 Kanal',
   },
   {
     code: '03',
@@ -286,6 +287,58 @@ const MAKE_MULTI_PAGE_CHECKLIST = [
   },
 ];
 
+const DAILY_PRODUCTION_PLAYBOOK: Array<{
+  badge: string;
+  title: string;
+  accent: 'navy' | 'purple' | 'teal';
+  summary: string;
+  steps: string[];
+  tip: string;
+}> = [
+  {
+    badge: '01 · Pusat Kendali',
+    title: 'Panel "Fokus Hari Ini" (Daily Command Center)',
+    accent: 'navy',
+    summary:
+      'Ringkasan eksekutif di bagian paling atas Content Queue agar Anda langsung tahu pekerjaan prioritas hari ini tanpa perlu menyaring tabel manual.',
+    steps: [
+      'Ganti cakupan antara "Semua Brand" (pantau seluruh klien agensi sekaligus) atau "Brand Aktif" saja, dan lipat/buka panel kapan pun.',
+      'Pantau 4 kartu indikator utama: Jadwal Hari Ini (klik untuk langsung menyaring tabel ke hari ini), Perlu Visual (jadwal hari ini s.d. 3 hari ke depan yang belum punya media), Siap Upload HP (visual selesai & siap tayang), dan IG Story Hari Ini.',
+      'Jika ada brand yang belum punya rencana IG Story hari ini, klik nama brand di baris pengingat untuk langsung membuka Generator Story Harian AI dengan brand tersebut sudah terpilih otomatis.',
+      'Eksekusi langsung 5 tugas teratas lewat tombol pintas Visual, QR HP, atau tanda Published dari satu layar.',
+    ],
+    tip: 'Buka tab Content Queue setiap pagi dan cek baris pengingat IG Story agar semua akun klien tetap aktif harian.',
+  },
+  {
+    badge: '02 · Visual Otomatis',
+    title: 'Story Harian AI (9:16) & AI Auto-Match Foto Google Drive',
+    accent: 'purple',
+    summary:
+      'Buat paket IG Story 3–5 frame siap pakai lalu pasangkan foto terbaik dari Google Drive ke seluruh slide Carousel atau Story hanya dengan 1 klik.',
+    steps: [
+      'Klik "Story Harian AI" di Content Queue, pilih brand & 1 dari 6 tema (Kejutan Harian AI, Polling/Versus, Kuis Mitos vs Fakta, Diary BTS, Teaser + Link, atau Q&A), lalu simpan langsung ke Visual Studio.',
+      'Di Visual Studio (mode Carousel atau IG Story 9:16), klik tombol ungu "AI Auto-Match Drive" tepat di samping tombol Pustaka Foto.',
+      'Saat pertama kali dipakai di sesi browser, login Google Drive sekali — sistem otomatis mencari folder aset milik brand aktif (termasuk subfolder di dalamnya).',
+      'AI membaca konteks teks tiap slide lalu memasangkan foto unik ke masing-masing slide, termasuk otomatis memilih 2 foto berbeda untuk layout ganda (Story Versus, Before-After, & Torn Paper).',
+    ],
+    tip: 'Beri nama file atau subfolder Google Drive yang deskriptif (mis. "BTS_Workshop", "Produk_Utama") agar hasil pencocokan AI makin presisi.',
+  },
+  {
+    badge: '03 · Laptop ke HP',
+    title: 'Paket Upload HP via QR Code (Mobile Handoff)',
+    accent: 'teal',
+    summary:
+      'Kirim semua slide visual, caption bersih, dan teks stiker IG Story dari laptop ke HP dalam hitungan detik tanpa perlu kirim file manual lewat chat.',
+    steps: [
+      'Klik tombol "Buka di HP (QR)" dari panel Fokus Hari Ini, Editor Content Queue, atau footer Visual Studio. Jika masih ada slide yang belum tersimpan ke Cloud, klik tombol sinkronkan 1 klik di dalam modal.',
+      'Scan QR Code memakai kamera HP (atau klik Unduh Paket .ZIP jika ingin arsip gambar + file 00_caption_dan_stiker.txt di laptop).',
+      'Di layar khusus HP, tap "Bagikan / Simpan Semua ke Galeri" (atau unduh per frame) lalu tap Salin pada kartu Stiker IG Asli (Polling, Quiz, Question Box, Link) dan Caption.',
+      'Setelah selesai posting di aplikasi Instagram dengan stiker & musik asli, tap "Tandai Sudah Published" di bawah layar HP — status di laptop & seluruh tim langsung ikut ter-update real-time.',
+    ],
+    tip: 'Untuk IG Story, upload manual via QR HP jauh lebih efektif dibanding auto-publish API karena Anda bisa memasang stiker interaktif (Poll/Quiz/Link) dan musik tren asli Instagram.',
+  },
+];
+
 export function GuideView({ onNavigate }: GuideViewProps) {
   return (
     <div className="w-full space-y-6">
@@ -297,7 +350,7 @@ export function GuideView({ onNavigate }: GuideViewProps) {
               Panduan Cara Kerja Marketeam
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 mt-1">
-              Alur kerja lengkap dari Brand Brain, Showcase Vault &amp; Backup Workspace, Kalender, Poster &amp; Carousel 5–7 Slide, Repurpose 4 Kanal, Script + Teleprompter, Brief Produksi Asisten, Webhook Auto-Publish, hingga Closed-Loop Organik Re-Hook.
+              Alur kerja lengkap dari Brand Brain, Fokus Hari Ini, Kalender 30 Hari, Story Harian AI (9:16), Carousel &amp; AI Auto-Match Foto Google Drive, Paket Upload HP via QR Code, Teleprompter, Webhook Auto-Publish, hingga Audit AI Organik &amp; Paid Ads.
             </p>
           </div>
           <button
@@ -405,6 +458,83 @@ export function GuideView({ onNavigate }: GuideViewProps) {
                   <p className="text-xs text-[#475569] leading-relaxed">{stage.meaning}</p>
                 </div>
               ))}
+            </div>
+          </div>
+
+          {/* Daily Production Playbook: Fokus Hari Ini, Story AI, AI Auto-Match Drive & Mobile Handoff QR */}
+          <div className="pt-6 border-t border-[#E6DFD5] space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-[#162A47]">
+                  Panduan Produksi Harian Cepat: Fokus Hari Ini · Auto-Match Drive · Upload HP (QR)
+                </h2>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  Tiga alur kerja praktis untuk mempercepat rutinitas produksi harian dari pantauan jadwal, pemasangan foto Google Drive otomatis, hingga kirim paket upload ke HP.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('queue')}
+                className="text-xs font-semibold text-[#6D28D9] hover:underline self-start sm:self-auto whitespace-nowrap"
+              >
+                Coba di Content Queue →
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+              {DAILY_PRODUCTION_PLAYBOOK.map((guide) => {
+                const borderClass =
+                  guide.accent === 'purple'
+                    ? 'border-[#6D28D9]/40'
+                    : guide.accent === 'teal'
+                      ? 'border-[#1A7A62]/45'
+                      : 'border-[#162A47]/35';
+                const barClass =
+                  guide.accent === 'purple'
+                    ? 'bg-[#6D28D9]'
+                    : guide.accent === 'teal'
+                      ? 'bg-[#1A7A62]'
+                      : 'bg-[#162A47]';
+                const badgeTextClass =
+                  guide.accent === 'purple'
+                    ? 'text-[#6D28D9]'
+                    : guide.accent === 'teal'
+                      ? 'text-[#1A7A62]'
+                      : 'text-[#162A47]';
+
+                return (
+                  <div
+                    key={guide.badge}
+                    className={`bg-white border ${borderClass} rounded-xl p-5 flex flex-col justify-between gap-4`}
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          aria-hidden="true"
+                          className={`block w-8 h-1.5 rounded-full ${barClass}`}
+                        />
+                        <span className={`font-mono text-xs font-semibold ${badgeTextClass}`}>
+                          {guide.badge}
+                        </span>
+                      </div>
+                      <h3 className="text-sm font-bold text-[#162A47] leading-snug">
+                        {guide.title}
+                      </h3>
+                      <p className="text-xs text-[#475569] leading-relaxed">{guide.summary}</p>
+                      <ol className="space-y-1.5 text-xs text-[#162A47] list-decimal pl-4 pt-1">
+                        {guide.steps.map((step, idx) => (
+                          <li key={idx} className="leading-relaxed">
+                            {step}
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                    <div className="p-3 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg text-[11px] text-[#334155] leading-relaxed">
+                      <strong className="text-[#162A47]">Tips Praktis:</strong> {guide.tip}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
