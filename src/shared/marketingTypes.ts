@@ -2573,3 +2573,26 @@ export interface QuickDailyStoryOutput {
   uploadChecklist: string[];
   frames: QuickStoryFrameDraft[];
 }
+
+export interface SlidePhotoAutoMatchSlideInput {
+  index: number;
+  role: string;
+  kicker: string;
+  headline: string;
+  body: string;
+  photoLayout?: CarouselPhotoLayout;
+  needsSecondaryPhoto?: boolean;
+}
+
+export interface SlidePhotoAutoMatchAssignment {
+  slideIndex: number;
+  fileId: string;
+  secondaryFileId?: string;
+  reason: string;
+}
+
+export interface SlidePhotoAutoMatchOutput {
+  strategyNote: string;
+  assignments: SlidePhotoAutoMatchAssignment[];
+}
+

@@ -61,6 +61,8 @@ import type {
   SeoManualOptimizeMode,
   SeoOutputFormat,
   SeoSourceQueueDraft,
+  SlidePhotoAutoMatchOutput,
+  SlidePhotoAutoMatchSlideInput,
   UploadedMediaResult,
   UrlIngestResult,
   VisualIdentityExtractResult,
@@ -993,6 +995,18 @@ export function requestQuickDailyStory(params: {
 }) {
   return postJson<QuickDailyStoryOutput>('/api/agents/quick-daily-story', params);
 }
+
+export function requestAutoMatchSlidePhotos(params: {
+  brand: BrandBrain;
+  contentTitle: string;
+  isStoryMode?: boolean;
+  slides: SlidePhotoAutoMatchSlideInput[];
+  candidates: DrivePhotoCandidate[];
+  language: OutputLanguage;
+}) {
+  return postJson<SlidePhotoAutoMatchOutput>('/api/agents/auto-match-slide-photos', params);
+}
+
 
 
 

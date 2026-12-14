@@ -27,6 +27,7 @@ import {
   MoreVertical,
   Newspaper,
   Plus,
+  QrCode,
   RefreshCw,
   Repeat,
   Search,
@@ -101,7 +102,9 @@ import {
   type BulkTransferBrandOptions,
 } from './BulkTransferBrandModal';
 import { ContentCalendarPanel } from './ContentCalendarPanel';
+import { DailyCommandCenterPanel } from './DailyCommandCenterPanel';
 import { InstagramTagCollabPanel } from './InstagramTagCollabPanel';
+import { MobileHandoffModal } from './MobileHandoffModal';
 import { NewsToContentModal } from './NewsToContentModal';
 import { ProductionBriefModal } from './ProductionBriefModal';
 import { QuickDailyStoryModal } from './QuickDailyStoryModal';
@@ -500,10 +503,27 @@ export function ContentQueueView({
   const [newsModalOpen, setNewsModalOpen] = useState(false);
   const [youtubeModalOpen, setYoutubeModalOpen] = useState(false);
   const [quickStoryModalOpen, setQuickStoryModalOpen] = useState(false);
+  const [quickStoryBrandOverride, setQuickStoryBrandOverride] = useState<string | null>(null);
+  const [handoffModalItemId, setHandoffModalItemId] = useState<string | null>(null);
+  const [handoffHasUnsavedVisuals, setHandoffHasUnsavedVisuals] = useState(false);
+  const [handoffUploadingVisuals, setHandoffUploadingVisuals] = useState(false);
+  const handoffSyncFnRef = useRef<(() => Promise<void>) | undefined>(undefined);
   const [mobileExportOpen, setMobileExportOpen] = useState(false);
   const [mobileEditorActionsOpen, setMobileEditorActionsOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [exportingPdfId, setExportingPdfId] = useState<string | null>(null);
+
+  function openMobileHandoffForItem(
+    item: ContentQueueItem,
+    options?: {
+      hasUnsavedVisualChanges?: boolean;
+      onSyncVisualsToCloud?: () => Promise<void>;
+    }
+  ) {
+    handoffSyncFnRef.current = options?.onSyncVisualsToCloud;
+    setHandoffHasUnsavedVisuals(Boolean(options?.hasUnsavedVisualChanges));
+    setHandoffModalItemId(item.id);
+  }
 
   async function handleExportQueueItemPdf(item: ContentQueueItem) {
     if (exportingPdfId) return;
@@ -1766,6 +1786,7 @@ export function ContentQueueView({
                 type="button"
                 onClick={() => {
                   setSubTab('queue');
+                  setQuickStoryBrandOverride(null);
                   setQuickStoryModalOpen(true);
                 }}
                 className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] border border-[#C4B5FD]/35 rounded-lg whitespace-nowrap shrink-0 shadow-xs"
@@ -1946,6 +1967,29 @@ export function ContentQueueView({
 
         {subTab === 'queue' && (
           <>
+            <DailyCommandCenterPanel
+              brands={brands}
+              activeBrand={activeBrand}
+              items={items}
+              canEdit={canEdit}
+              onOpenVisualStudio={(itemId) => openItemEditor(itemId, true)}
+              onOpenMobileHandoff={(item) => openMobileHandoffForItem(item)}
+              onQuickMarkPublished={(item) => {
+                if (item.status !== 'Published') {
+                  handleTogglePublished(item);
+                }
+              }}
+              onOpenQuickStoryForBrand={(brandName) => {
+                setQuickStoryBrandOverride(brandName ?? null);
+                setQuickStoryModalOpen(true);
+              }}
+              onApplyTodayFilter={() => {
+                setDateHorizon('today');
+                setStatusFilter('All');
+                setQueueDisplayMode('table');
+              }}
+            />
+
         {/* Filter Toolbar */}
         <div className="px-6 py-4 bg-[#FAF6F0] border-b border-[#E6DFD5] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1 p-1 bg-white border border-[#E6DFD5] rounded-lg">
@@ -2726,6 +2770,14 @@ export function ContentQueueView({
                 )}
                 <button
                   type="button"
+                  onClick={() => openMobileHandoffForItem(selectedItem)}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] rounded-lg whitespace-nowrap cursor-pointer"
+                >
+                  <QrCode className="w-3.5 h-3.5 text-[#DDD6FE]" />
+                  <span>Buka di HP (QR)</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     setTeleprompterInitialTab('prompter');
                     setTeleprompterItem(selectedItem);
@@ -3361,6 +3413,7 @@ export function ContentQueueView({
                   updatedAt: new Date().toISOString(),
                 })
               }
+              onOpenMobileHandoff={(opts) => openMobileHandoffForItem(selectedItem, opts)}
               onNotify={onNotify}
             />
           </div>
@@ -4745,8 +4798,9 @@ export function ContentQueueView({
       })()}
 
       {quickStoryModalOpen && canEdit && (() => {
-        const defaultTargetBrand =
-          brandFilter !== 'All' && brandFilter !== ARCHIVED_BRAND_FILTER
+        const defaultTargetBrand = quickStoryBrandOverride
+          ? brands.find((b) => b.brandName === quickStoryBrandOverride) ?? activeBrand
+          : brandFilter !== 'All' && brandFilter !== ARCHIVED_BRAND_FILTER
             ? brands.find((b) => b.brandName === brandFilter) ?? activeBrand
             : activeBrand;
         const recentQueueTitlesByBrand: Record<string, string[]> = {};
@@ -4773,7 +4827,53 @@ export function ContentQueueView({
               }
             }}
             onNotify={onNotify}
-            onClose={() => setQuickStoryModalOpen(false)}
+            onClose={() => {
+              setQuickStoryModalOpen(false);
+              setQuickStoryBrandOverride(null);
+            }}
+          />
+        );
+      })()}
+
+      {handoffModalItemId && (() => {
+        const liveItem = items.find((i) => i.id === handoffModalItemId);
+        if (!liveItem) return null;
+        return (
+          <MobileHandoffModal
+            item={liveItem}
+            workspaceId={cloudWorkspaceId ?? null}
+            hasUnsavedVisualChanges={handoffHasUnsavedVisuals}
+            isUploadingVisuals={handoffUploadingVisuals}
+            onSyncVisualsToCloud={
+              handoffSyncFnRef.current
+                ? async () => {
+                    const syncFn = handoffSyncFnRef.current;
+                    if (!syncFn) return;
+                    setHandoffUploadingVisuals(true);
+                    try {
+                      await syncFn();
+                      setHandoffHasUnsavedVisuals(false);
+                    } finally {
+                      setHandoffUploadingVisuals(false);
+                    }
+                  }
+                : undefined
+            }
+            onMarkPublished={
+              canEdit
+                ? (target) => {
+                    if (target.status !== 'Published') {
+                      handleTogglePublished(target);
+                    }
+                  }
+                : undefined
+            }
+            onNotify={onNotify}
+            onClose={() => {
+              setHandoffModalItemId(null);
+              setHandoffHasUnsavedVisuals(false);
+              handoffSyncFnRef.current = undefined;
+            }}
           />
         );
       })()}

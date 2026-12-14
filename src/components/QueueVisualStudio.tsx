@@ -19,6 +19,7 @@ import {
   Maximize2,
   Palette,
   Plus,
+  QrCode,
   RotateCcw,
   ShieldCheck,
   Smartphone,
@@ -26,16 +27,33 @@ import {
   Trash2,
   Undo2,
   Upload,
+  Wand2,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  requestAutoMatchSlidePhotos,
   requestCarouselSlidesOptimize,
   requestCarouselSlideSubtitles,
   uploadQueueVisualMedia,
 } from '../lib/apiClient';
+import {
+  DriveApiDisabledError,
+  DriveAuthExpiredError,
+  fetchDriveImageAsMediaAsset,
+  findMatchingBrandSubfolder,
+  listDriveFolderContents,
+  listDriveFolderImagesDeep,
+  rememberBrandSubfolder,
+  resolvePreferredBrandDriveTarget,
+} from '../lib/googleDriveAssets';
+import {
+  clearGoogleDriveToken,
+  getGoogleDriveAccessToken,
+  signInGoogleDrive,
+} from '../lib/googleDriveAuth';
 import {
   buildCarouselSlidesFromItem,
   buildIgStorySlidesFromItem,
@@ -109,6 +127,10 @@ interface QueueVisualStudioProps {
     visualDraft?: QueueVisualDraft
   ) => void;
   onRemoveVisual: () => void;
+  onOpenMobileHandoff?: (options?: {
+    hasUnsavedVisualChanges?: boolean;
+    onSyncVisualsToCloud?: () => Promise<void>;
+  }) => void;
   onNotify: (message: string) => void;
 }
 
@@ -292,6 +314,7 @@ export function QueueVisualStudio({
   onAttachVisual,
   onAttachCarousel,
   onRemoveVisual,
+  onOpenMobileHandoff,
   onNotify,
 }: QueueVisualStudioProps) {
   const brandVisual = useMemo(() => getBrandVisualIdentity(activeBrand), [activeBrand]);
@@ -426,6 +449,8 @@ export function QueueVisualStudio({
     total: number;
   } | null>(null);
   const [isOptimizingSlides, setIsOptimizingSlides] = useState(false);
+  const [autoMatchingDrive, setAutoMatchingDrive] = useState(false);
+  const [autoMatchStatus, setAutoMatchStatus] = useState<string | null>(null);
   const [subtitleAiMode, setSubtitleAiMode] = useState<CarouselSubtitleMode>('practitioner');
   const [generatingSubtitleScope, setGeneratingSubtitleScope] = useState<null | 'single' | 'all'>(
     null
@@ -1411,6 +1436,158 @@ export function QueueVisualStudio({
     }
     return dirty;
   }, [carouselSlides, carouselRatio, theme, layoutStyle, fontStyle, activeBrand.brandName, brandVisual]);
+
+  async function handleAutoMatchDrivePhotos() {
+    if (autoMatchingDrive || carouselSlides.length === 0) return;
+    setAutoMatchingDrive(true);
+    setAutoMatchStatus('Menghubungkan Drive...');
+    setError(null);
+
+    try {
+      let token = getGoogleDriveAccessToken();
+      if (!token) {
+        setAutoMatchStatus('Login Google Drive...');
+        const authRes = await signInGoogleDrive();
+        token = authRes.accessToken;
+      }
+
+      const target = resolvePreferredBrandDriveTarget(activeBrand.brandName);
+      setAutoMatchStatus(`Membaca folder ${activeBrand.brandName}...`);
+      let folderContents = await listDriveFolderContents(token, target.folderId);
+
+      if (!target.isBrandSubfolder) {
+        const matchedSub = findMatchingBrandSubfolder(
+          folderContents.subfolders,
+          activeBrand.brandName
+        );
+        if (matchedSub) {
+          rememberBrandSubfolder(target.rootFolderId, activeBrand.brandName, matchedSub);
+          folderContents = await listDriveFolderContents(token, matchedSub.id);
+        }
+      }
+
+      const indexedImages = await listDriveFolderImagesDeep(token, folderContents, 8);
+      if (indexedImages.length === 0) {
+        onNotify(
+          `Belum ada foto di folder Google Drive "${folderContents.folderName}". Buka Pustaka Foto untuk memilih folder aset brand terlebih dahulu.`
+        );
+        return;
+      }
+
+      const candidates = indexedImages.slice(0, 60);
+      const isStoryMode =
+        carouselRatio === '9:16' && carouselSlides.some((s) => isIgStoryPhotoLayout(s.photoLayout));
+
+      setAutoMatchStatus(`AI mencocokkan ${candidates.length} foto...`);
+      const matchRes = await requestAutoMatchSlidePhotos({
+        brand: activeBrand,
+        contentTitle: item.title,
+        isStoryMode,
+        slides: carouselSlides.map((slide, idx) => ({
+          index: idx,
+          role:
+            slide.role ||
+            (idx === 0 ? 'cover' : idx === carouselSlides.length - 1 ? 'cta' : 'content'),
+          kicker: slide.kicker,
+          headline: slide.headline,
+          body: slide.body,
+          photoLayout: slide.photoLayout,
+          needsSecondaryPhoto:
+            slide.photoLayout === 'story-versus' ||
+            slide.photoLayout === 'before-after' ||
+            slide.photoLayout === 'torn-paper',
+        })),
+        candidates: candidates.map((img) => ({
+          id: img.id,
+          name: img.name,
+          folderName: img.folderName,
+          modifiedTime: img.modifiedTime,
+        })),
+        language: activeBrand.defaultLanguage,
+      });
+
+      const byId = new Map(candidates.map((img) => [img.id, img]));
+      const neededFileIds: string[] = [];
+      const pushNeeded = (id?: string) => {
+        if (id && byId.has(id) && !neededFileIds.includes(id)) {
+          neededFileIds.push(id);
+        }
+      };
+
+      for (const assignment of matchRes.data.assignments) {
+        pushNeeded(assignment.fileId);
+        pushNeeded(assignment.secondaryFileId);
+      }
+
+      if (neededFileIds.length === 0) {
+        onNotify('AI tidak menemukan kecocokan foto di folder Drive ini. Coba pilih manual lewat Pustaka Foto.');
+        return;
+      }
+
+      const downloadedByFileId = new Map<string, string>();
+      let fetchedCount = 0;
+      for (const fileId of neededFileIds) {
+        const img = byId.get(fileId);
+        if (!img) continue;
+        fetchedCount += 1;
+        setAutoMatchStatus(`Memasang foto ${fetchedCount}/${neededFileIds.length}...`);
+        const asset = await fetchDriveImageAsMediaAsset(token, img, {
+          brandName: activeBrand.brandName,
+          folderName: img.folderName,
+        });
+        downloadedByFileId.set(fileId, asset.dataUrl);
+      }
+
+      const assignmentByIndex = new Map(
+        matchRes.data.assignments.map((a) => [a.slideIndex, a])
+      );
+      let appliedSlideCount = 0;
+
+      setCarouselSlides((prev) =>
+        prev.map((slide, idx) => {
+          const match = assignmentByIndex.get(idx);
+          if (!match) return slide;
+          const primaryUrl = downloadedByFileId.get(match.fileId);
+          const secondaryUrl = match.secondaryFileId
+            ? downloadedByFileId.get(match.secondaryFileId)
+            : undefined;
+          if (!primaryUrl && !secondaryUrl) return slide;
+          appliedSlideCount += 1;
+          return {
+            ...slide,
+            preservedSavedImageUrl: undefined,
+            ...(primaryUrl ? { photoDataUrl: primaryUrl } : {}),
+            ...(secondaryUrl ? { secondaryPhotoDataUrl: secondaryUrl } : {}),
+          };
+        })
+      );
+
+      onNotify(
+        `AI Auto-Match selesai! ${downloadedByFileId.size} foto dari "${folderContents.folderName}" dipasang ke ${appliedSlideCount} slide.`
+      );
+    } catch (err) {
+      if (err instanceof DriveAuthExpiredError) {
+        clearGoogleDriveToken();
+        setError(err.message);
+        onNotify(err.message);
+      } else if (err instanceof DriveApiDisabledError) {
+        setError(err.message);
+        onNotify(err.message);
+      } else {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Gagal menjalankan AI Auto-Match Foto Google Drive.';
+        if (!/popup-closed-by-user|cancelled-popup-request/i.test(msg)) {
+          setError(msg);
+          onNotify(msg);
+        }
+      }
+    } finally {
+      setAutoMatchingDrive(false);
+      setAutoMatchStatus(null);
+    }
+  }
 
   async function handleSaveCarouselToQueue() {
     if (carouselUploadProgress || carouselSlides.length === 0) return;
@@ -3724,6 +3901,26 @@ export function QueueVisualStudio({
                   <FolderOpen className="w-3.5 h-3.5 shrink-0" />
                   <span>Pustaka Foto</span>
                 </button>
+                <button
+                  type="button"
+                  disabled={autoMatchingDrive || carouselSlides.length === 0}
+                  onClick={handleAutoMatchDrivePhotos}
+                  title="Cocokkan foto folder Google Drive brand ini ke semua slide secara otomatis dengan AI"
+                  className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] rounded-lg disabled:opacity-60 whitespace-nowrap cursor-pointer"
+                >
+                  {autoMatchingDrive ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      <span>{autoMatchStatus || 'Mencocokkan...'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Wand2 className="w-3.5 h-3.5 text-[#DDD6FE] shrink-0" />
+                      <span className="sm:hidden">Auto-Match Drive</span>
+                      <span className="hidden sm:inline">AI Auto-Match Drive</span>
+                    </>
+                  )}
+                </button>
                 <label className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg cursor-pointer whitespace-nowrap">
                   <Camera className="w-3.5 h-3.5 shrink-0" />
                   <span className="sm:hidden">Upload Foto</span>
@@ -5508,6 +5705,24 @@ export function QueueVisualStudio({
                         <Download className="w-3.5 h-3.5" />
                         <span>Unduh Semua ({carouselSlides.length} JPEG)</span>
                       </button>
+                      {onOpenMobileHandoff && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenMobileHandoff({
+                              hasUnsavedVisualChanges:
+                                dirtyCarouselSlideCount > 0 ||
+                                !item.carouselImageUrls ||
+                                item.carouselImageUrls.length === 0,
+                              onSyncVisualsToCloud: handleSaveCarouselToQueue,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#5B21B6] bg-[#F5F3FF] hover:bg-[#EDE9FE] border border-[#DDD6FE] rounded-lg cursor-pointer"
+                        >
+                          <QrCode className="w-3.5 h-3.5 text-[#6D28D9]" />
+                          <span>Buka di HP (QR)</span>
+                        </button>
+                      )}
                     </div>
 
                     <button

@@ -2545,6 +2545,46 @@ export const quickDailyStorySchema: Schema = {
   ],
 };
 
+export const slidePhotoAutoMatchSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    strategyNote: {
+      type: Type.STRING,
+      description:
+        '1 concise sentence explaining the visual progression chosen across all slides/frames.',
+    },
+    assignments: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          slideIndex: {
+            type: Type.INTEGER,
+            description: '0-based slide index matching the input slide list.',
+          },
+          fileId: {
+            type: Type.STRING,
+            description: 'Exact fileId chosen from the provided Google Drive photo candidates list.',
+          },
+          secondaryFileId: {
+            type: Type.STRING,
+            description:
+              'Only if needsSecondaryPhoto is true for this slide: a second distinct fileId from the candidates list. Empty string otherwise.',
+          },
+          reason: {
+            type: Type.STRING,
+            description:
+              'Short 1-sentence reason why this Google Drive photo matches this specific slide headline and role.',
+          },
+        },
+        required: ['slideIndex', 'fileId', 'secondaryFileId', 'reason'],
+      },
+      description: 'Exactly one assignment entry per input slide, ordered from slideIndex 0 upward.',
+    },
+  },
+  required: ['strategyNote', 'assignments'],
+};
+
 export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   orchestrator: orchestratorBriefSchema,
   researcher: marketResearchSchema,

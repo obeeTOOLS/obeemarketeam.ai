@@ -90,6 +90,9 @@ import {
   type SeoManualOptimizeMode,
   type SeoOutputFormat,
   type SeoSourceQueueDraft,
+  type SlidePhotoAutoMatchAssignment,
+  type SlidePhotoAutoMatchOutput,
+  type SlidePhotoAutoMatchSlideInput,
   type UrlIngestResult,
   type UrlVisualAuditReport,
   type VisualFontStyle,
@@ -141,6 +144,7 @@ import {
   quickDailyStorySchema,
   reelsLeadCopySchema,
   seoManualOptimizeSchema,
+  slidePhotoAutoMatchSchema,
   visualIdentityExtractSchema,
   visualIdentityRecommendationsSchema,
   youtubeToContentSchema,
@@ -6444,6 +6448,144 @@ Return strictly valid JSON matching the schema with exactly 4 frames.`;
     frames: normalizedFrames,
   };
 }
+
+export async function runSlidePhotoAutoMatcher(params: {
+  brand: BrandBrain;
+  contentTitle: string;
+  isStoryMode?: boolean;
+  slides: SlidePhotoAutoMatchSlideInput[];
+  candidates: DrivePhotoCandidate[];
+  language: OutputLanguage;
+}): Promise<SlidePhotoAutoMatchOutput> {
+  const safeSlides = params.slides.slice(0, 10);
+  const safeCandidates = params.candidates.slice(0, 60);
+  if (safeSlides.length === 0 || safeCandidates.length === 0) {
+    return {
+      strategyNote: 'Tidak ada slide atau kandidat foto Google Drive yang tersedia.',
+      assignments: [],
+    };
+  }
+
+  const lang = languageLabel(params.language);
+  const candidateMap = new Map<string, DrivePhotoCandidate>();
+  for (const c of safeCandidates) {
+    candidateMap.set(c.id, c);
+  }
+
+  const systemInstruction = `You are a Senior Visual Editor & Photo Curator for ${params.brand.brandName} (${params.brand.industryNiche}).
+Your task is to match the BEST available Google Drive archive photo to EVERY slide/frame in a ${params.isStoryMode ? '9:16 Instagram Story series' : 'multi-slide Carousel'} so the visual narrative flows naturally from cover to CTA.
+
+STRICT CURATION RULES:
+- Respond in concise, natural ${lang}.
+- ONLY use exact "id" values from the provided GOOGLE DRIVE PHOTO CANDIDATES list — NEVER invent or alter any fileId.
+- Maximize visual variety: NEVER assign the same fileId to two different slides (or adjacent slides) as long as there are enough unique candidates.
+- Match semantically using both fileName and folderName against each slide's role (cover/content/cta), kicker, headline, and body:
+  - Cover slide: pick the most iconic, atmospheric, hero-worthy visual.
+  - Content slides: pick photos whose subject/location/activity best illustrates that specific point.
+  - CTA slide: pick an inviting, warm, or clean wide/editorial shot that leaves breathing room for the CTA.
+  - If a slide has needsSecondaryPhoto: true (e.g., Duel 2 Foto / Before-After / Torn Paper), assign TWO distinct fileIds: fileId (photo 1) and secondaryFileId (photo 2). Otherwise set secondaryFileId to "".
+- Output EXACTLY one assignment for every slideIndex from 0 to ${safeSlides.length - 1}.`;
+
+  const slidesPrompt = safeSlides
+    .map(
+      (s, i) =>
+        `Slide ${i} [role=${s.role}${s.photoLayout ? `, layout=${s.photoLayout}` : ''}${s.needsSecondaryPhoto ? ', needsSecondaryPhoto=TRUE' : ''}]: Kicker="${s.kicker}" | Headline="${s.headline}" | Body="${s.body}"`
+    )
+    .join('\n');
+
+  const candidatesPrompt = safeCandidates
+    .map(
+      (c, i) =>
+        `${i + 1}. id="${c.id}" | fileName="${c.name}" | folder="${c.folderName}"`
+    )
+    .join('\n');
+
+  const userPrompt = `CONTENT TITLE: ${params.contentTitle}
+BRAND: ${params.brand.brandName} (${params.brand.industryNiche})
+
+SLIDES TO MATCH (${safeSlides.length} slides):
+${slidesPrompt}
+
+GOOGLE DRIVE PHOTO CANDIDATES (${safeCandidates.length} files):
+${candidatesPrompt}
+
+Return strictly valid JSON with strategyNote and assignments for every slideIndex 0..${safeSlides.length - 1}.`;
+
+  const raw = await generateStructuredJson<SlidePhotoAutoMatchOutput>({
+    agent: 'copywriter',
+    model: 'gemini-4-hydrogen',
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    systemInstruction,
+    userPrompt,
+    schema: slidePhotoAutoMatchSchema,
+    primaryTimeoutMs: 25_000,
+    fallbackTimeoutMs: 20_000,
+    totalBudgetMs: 40_000,
+  });
+
+  const rawByIndex = new Map<number, SlidePhotoAutoMatchAssignment>();
+  if (Array.isArray(raw.assignments)) {
+    for (const a of raw.assignments) {
+      if (typeof a?.slideIndex === 'number' && !rawByIndex.has(a.slideIndex)) {
+        rawByIndex.set(a.slideIndex, a);
+      }
+    }
+  }
+
+  const usedIds = new Set<string>();
+  const pickUnusedFallback = (excludeId?: string): string => {
+    for (const c of safeCandidates) {
+      if (c.id !== excludeId && !usedIds.has(c.id)) {
+        return c.id;
+      }
+    }
+    const alt = safeCandidates.find((c) => c.id !== excludeId);
+    return alt?.id ?? safeCandidates[0].id;
+  };
+
+  const assignments: SlidePhotoAutoMatchAssignment[] = safeSlides.map((slide, idx) => {
+    const matched = rawByIndex.get(idx);
+    let fileId =
+      matched?.fileId && candidateMap.has(matched.fileId)
+        ? matched.fileId
+        : pickUnusedFallback();
+    // Avoid accidental duplicate if plenty of unused photos remain
+    if (usedIds.has(fileId) && usedIds.size < safeCandidates.length) {
+      fileId = pickUnusedFallback();
+    }
+    usedIds.add(fileId);
+
+    let secondaryFileId: string | undefined;
+    if (slide.needsSecondaryPhoto && safeCandidates.length >= 2) {
+      const candidateSec =
+        matched?.secondaryFileId &&
+        matched.secondaryFileId !== fileId &&
+        candidateMap.has(matched.secondaryFileId)
+          ? matched.secondaryFileId
+          : pickUnusedFallback(fileId);
+      secondaryFileId = candidateSec;
+      usedIds.add(candidateSec);
+    }
+
+    return {
+      slideIndex: idx,
+      fileId,
+      ...(secondaryFileId ? { secondaryFileId } : {}),
+      reason: String(matched?.reason || 'Dipilih otomatis sesuai konteks slide.').trim().slice(0, 180),
+    };
+  });
+
+  return {
+    strategyNote: String(
+      raw.strategyNote ||
+        `Foto dari Google Drive dipasangkan otomatis untuk ${assignments.length} slide agar alur visual konsisten.`
+    )
+      .trim()
+      .slice(0, 240),
+    assignments,
+  };
+}
+
 
 
 

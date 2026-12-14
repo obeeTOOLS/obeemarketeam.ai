@@ -48,6 +48,11 @@ const TeleprompterRemoteView = lazy(() =>
     default: m.TeleprompterRemoteView,
   }))
 );
+const MobileHandoffView = lazy(() =>
+  import('./components/MobileHandoffView').then((m) => ({
+    default: m.MobileHandoffView,
+  }))
+);
 
 function WorkspaceTabFallback() {
   return (
@@ -73,6 +78,10 @@ import {
   parseRemoteParamsFromSearch,
   type ParsedRemoteTarget,
 } from './lib/teleprompterRemote';
+import {
+  parseMobileHandoffParams,
+  type ParsedMobileHandoffTarget,
+} from './lib/mobileHandoff';
 import {
   clearKnownCloudTimestamps,
   deleteCloudBrand,
@@ -396,6 +405,13 @@ export default function App() {
       );
     } catch {
       return false;
+    }
+  });
+  const [handoffTarget, setHandoffTarget] = useState<ParsedMobileHandoffTarget | null>(() => {
+    try {
+      return parseMobileHandoffParams(window.location.search);
+    } catch {
+      return null;
     }
   });
 
@@ -3225,6 +3241,33 @@ export default function App() {
 
     notify(
       `Workspace dipulihkan: ${snapshot.brands.length} Brand, ${snapshot.queue.length} Queue, dan ${Object.keys(snapshot.calendarsByBrand).length} Kalender 30 Hari aktif!`
+    );
+  }
+
+  if (handoffTarget) {
+    return (
+      <Suspense fallback={<WorkspaceTabFallback />}>
+        <MobileHandoffView
+          target={handoffTarget}
+          isSignedIn={Boolean(cloudUser)}
+          isVerified={cloudIdentity.isVerified}
+          userEmail={cloudIdentity.email}
+          isAuthBusy={isCloudBusy}
+          onSignIn={() => void handleCloudSignIn()}
+          onSignInRedirect={() => void handleCloudSignInRedirect()}
+          onExitHandoff={() => {
+            setHandoffTarget(null);
+            try {
+              const url = new URL(window.location.href);
+              url.searchParams.delete('handoffWorkspace');
+              url.searchParams.delete('handoffItem');
+              window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+            } catch {
+              // ignore history errors
+            }
+          }}
+        />
+      </Suspense>
     );
   }
 

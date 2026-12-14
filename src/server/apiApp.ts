@@ -56,6 +56,7 @@ import {
   runQuickDailyStoryGenerator,
   runReelsLeadCopyOptimizer,
   runSeoWriter,
+  runSlidePhotoAutoMatcher,
   runTextToAudioVoiceover,
   runVisualIdentityExtractFromImages,
   runVisualIdentityRecommendations,
@@ -97,6 +98,7 @@ import {
   type PosterVisualAuditSegment,
   type QuickStoryTheme,
   type RepurposeTargetChannel,
+  type SlidePhotoAutoMatchSlideInput,
   type VideoPublishTarget,
   type VoiceoverDialogueTurn,
   type VoiceoverMode,
@@ -1596,6 +1598,75 @@ export function createApiApp(): Express {
       res.json({ data, model: 'gemini-4-hydrogen' });
     } catch (err) {
       sendAgentError(res, err, 'Gagal membuat ide paket Instagram Story harian.');
+    }
+  });
+
+  app.post('/api/agents/auto-match-slide-photos', async (req: Request, res: Response) => {
+    try {
+      const { brand, contentTitle, isStoryMode, slides, candidates, language } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Profil Brand Brain aktif diperlukan.' });
+        return;
+      }
+      if (!Array.isArray(slides) || slides.length === 0) {
+        res.status(400).json({ error: 'Daftar slide/frame tidak boleh kosong.' });
+        return;
+      }
+      if (!Array.isArray(candidates) || candidates.length === 0) {
+        res.status(400).json({ error: 'Belum ada foto kandidat dari folder Google Drive.' });
+        return;
+      }
+
+      const safeSlides: SlidePhotoAutoMatchSlideInput[] = slides
+        .slice(0, 10)
+        .map((s: unknown, idx: number) => {
+          const obj = (s && typeof s === 'object' ? s : {}) as Record<string, unknown>;
+          return {
+            index: idx,
+            role: typeof obj.role === 'string' ? obj.role.slice(0, 24) : 'content',
+            kicker: typeof obj.kicker === 'string' ? obj.kicker.trim().slice(0, 60) : '',
+            headline: typeof obj.headline === 'string' ? obj.headline.trim().slice(0, 140) : '',
+            body: typeof obj.body === 'string' ? obj.body.trim().slice(0, 220) : '',
+            photoLayout:
+              typeof obj.photoLayout === 'string'
+                ? (obj.photoLayout.trim().slice(0, 40) as SlidePhotoAutoMatchSlideInput['photoLayout'])
+                : undefined,
+            needsSecondaryPhoto: Boolean(obj.needsSecondaryPhoto),
+          };
+        });
+
+      const safeCandidates: DrivePhotoCandidate[] = candidates
+        .slice(0, 60)
+        .map((c: unknown) => {
+          const obj = (c && typeof c === 'object' ? c : {}) as Record<string, unknown>;
+          return {
+            id: typeof obj.id === 'string' ? obj.id.trim().slice(0, 160) : '',
+            name: typeof obj.name === 'string' ? obj.name.trim().slice(0, 180) : '',
+            folderName: typeof obj.folderName === 'string' ? obj.folderName.trim().slice(0, 120) : '',
+          };
+        })
+        .filter((c) => c.id.length > 0 && c.name.length > 0);
+
+      if (safeCandidates.length === 0) {
+        res.status(400).json({ error: 'Kandidat foto Google Drive tidak valid.' });
+        return;
+      }
+
+      const data = await runSlidePhotoAutoMatcher({
+        brand,
+        contentTitle:
+          typeof contentTitle === 'string' && contentTitle.trim()
+            ? contentTitle.trim().slice(0, 180)
+            : brand.brandName,
+        isStoryMode: Boolean(isStoryMode),
+        slides: safeSlides,
+        candidates: safeCandidates,
+        language: normalizeLanguage(language),
+      });
+
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal memasangkan foto Google Drive otomatis ke slide.');
     }
   });
 
