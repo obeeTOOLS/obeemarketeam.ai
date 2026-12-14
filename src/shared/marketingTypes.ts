@@ -2754,4 +2754,15 @@ export function extractActiveAlgorithmRuleStrings(
     .map((r) => `[${r.platform}] ${r.rule.trim()}`);
 }
 
+export interface FacebookEditorialSummaryOutput {
+  headlineHook: string;
+  postCaption: string;
+  firstCommentText: string;
+  discussionPrompt: string;
+  photoDirections: string[];
+  suggestedBestTime: string;
+  editorialNotes: string;
+}
+
+
 

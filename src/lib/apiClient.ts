@@ -38,6 +38,7 @@ import type {
   DrivePhotoCandidate,
   DrivePhotoContentContext,
   DrivePhotoRecommendOutput,
+  FacebookEditorialSummaryOutput,
   GuardrailCheckOutput,
   ImageAspectRatio,
   MarketResearchOutput,
@@ -1055,6 +1056,19 @@ export function requestAudienceVoiceResearch(params: {
 }) {
   return postJson<AudienceVoiceOutput>('/api/agents/research/audience-voice', params);
 }
+
+export function requestFacebookEditorialSummary(params: {
+  brand: BrandBrain;
+  articleTitle: string;
+  articleMarkdown: string;
+  seedKeyword?: string;
+  articleUrl?: string;
+  urlSlug?: string;
+  language: OutputLanguage;
+}) {
+  return postJson<FacebookEditorialSummaryOutput>('/api/agents/facebook-editorial-summary', params);
+}
+
 
 
 

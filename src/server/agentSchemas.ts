@@ -2843,6 +2843,56 @@ export const audienceVoiceSchema: Schema = {
   required: ['focusTopic', 'executiveSummary', 'risingTopics', 'exactVocabulary', 'voiceItems'],
 };
 
+export const facebookEditorialSummarySchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    headlineHook: {
+      type: Type.STRING,
+      description:
+        'Compelling 1-line opening hook tailored for Facebook Page readers (curiosity + verified substance, zero clickbait).',
+    },
+    postCaption: {
+      type: Type.STRING,
+      description:
+        'Ready-to-publish Facebook Page micro-editorial caption (120 to 210 words). Short breathable paragraphs, 3 to 5 crisp verified bullet highlights drawn strictly from the article, ends with a pointer to the first comment for the full article link and a warm discussion question. MUST NOT contain any external http/https URL inside the caption body.',
+    },
+    firstCommentText: {
+      type: Type.STRING,
+      description:
+        'Ready-to-copy First Comment text for Facebook Page inviting readers to open the full article URL (must include the provided articleUrl or clean website/slug placeholder).',
+    },
+    discussionPrompt: {
+      type: Type.STRING,
+      description:
+        'One crisp open-ended discussion question designed to spark organic Facebook comments.',
+    },
+    photoDirections: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description:
+        '1 to 3 concrete native photo/visual ideas to upload together with this Facebook Page post (never a bare link preview).',
+    },
+    suggestedBestTime: {
+      type: Type.STRING,
+      description: 'Recommended posting time window (e.g. "19:30 WIB" or "08:00 WIB").',
+    },
+    editorialNotes: {
+      type: Type.STRING,
+      description:
+        '1-2 concise sentences explaining why this micro-editorial framing works well for Facebook Page organic reach & website traffic.',
+    },
+  },
+  required: [
+    'headlineHook',
+    'postCaption',
+    'firstCommentText',
+    'discussionPrompt',
+    'photoDirections',
+    'suggestedBestTime',
+    'editorialNotes',
+  ],
+};
+
 export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   orchestrator: orchestratorBriefSchema,
   researcher: marketResearchSchema,
@@ -2851,6 +2901,7 @@ export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   seo: seoContentSchema,
   analyst: campaignAnalysisSchema,
 };
+
 
 
 

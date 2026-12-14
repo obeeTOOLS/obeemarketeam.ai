@@ -64,6 +64,7 @@ import {
   type DrivePhotoContentContext,
   type DrivePhotoRecommendOutput,
   type DrivePhotoRecommendation,
+  type FacebookEditorialSummaryOutput,
   type GroundingSource,
   type GroundingStatus,
   type GuardrailCheckOutput,
@@ -145,6 +146,7 @@ import {
   contentEvidencePackSchema,
   contentRepurposeSchema,
   drivePhotoRecommendSchema,
+  facebookEditorialSummarySchema,
   guardrailCheckSchema,
   instagramCaptionPolishSchema,
   newsToContentSchema,
@@ -6986,6 +6988,90 @@ export async function runAudienceVoiceResearch(params: {
     groundingUsed: grounded.sources.length > 0 || grounded.text.length > 80,
   };
 }
+
+export async function runFacebookEditorialSummary(params: {
+  brand: BrandBrain;
+  articleTitle: string;
+  articleMarkdown: string;
+  seedKeyword?: string;
+  articleUrl?: string;
+  urlSlug?: string;
+  language: OutputLanguage;
+  activeAlgorithmRules?: string[];
+}): Promise<FacebookEditorialSummaryOutput> {
+  const effectiveLang = languageLabel(params.language);
+  const resolvedUrl =
+    params.articleUrl?.trim() ||
+    (params.urlSlug?.trim()
+      ? `https://[website-anda]/${params.urlSlug.trim().replace(/^\/+/, '')}`
+      : 'https://[link-artikel-website-anda]');
+
+  const systemInstruction = [
+    'You are a Senior Editorial Social Media Director specializing in Facebook Page micro-editorial distribution for high-credibility digital publications and brands.',
+    `Write EVERY output strictly in ${effectiveLang}.`,
+    'STRICT FACEBOOK PAGE BEST-PRACTICE RULES:',
+    '1. NEVER copy-paste the full article verbatim. Distill the single sharpest editorial angle + 3 to 5 concrete, verified highlights strictly grounded in the source article.',
+    '2. Keep `postCaption` concise, breathable, and engaging: 120 to 210 words with short 1-3 line paragraphs suited for Facebook Page feed reading.',
+    '3. CRITICAL ALGORITHM RULE: `postCaption` MUST NOT contain any external URL (`http://`, `https://`, or bare `.com` link) inside the caption body — Facebook penalizes reach when external links sit in the main caption of a photo post. Instead, close the caption naturally by directing readers to the First Comment ("Arsip lengkap & daftar sumber tersedia di kolom komentar pertama 👇") plus one warm, open-ended discussion question.',
+    '4. Respect ALL Brand Brain tone rules, mandatory do-use conventions (such as closing metadata line `📍 Koordinat/Lokasi · 📚 Sumber: ... · 📸 Kredit Foto: ...` if specified in the Brand Brain), and strictly avoid every forbidden word/cliché.',
+    '5. `firstCommentText` MUST be ready to copy-paste as the First Comment right after publishing, warmly inviting readers to read the full archive/article and containing the exact article URL provided.',
+    '6. `photoDirections` must suggest 1 to 3 concrete native photo/visual uploads to pair with this Facebook Page post (never a bare link preview).',
+    '7. Do NOT invent facts, coordinates, or citations not present in the source article or Brand Brain.',
+  ].join('\n');
+
+  const userPrompt = [
+    formatBrandBrainContext(params.brand),
+    formatActiveAlgorithmRulesContext(params.activeAlgorithmRules),
+    `ARTICLE TITLE: ${params.articleTitle}`,
+    params.seedKeyword ? `SEED KEYWORD / TOPIC: ${params.seedKeyword}` : '',
+    `ARTICLE URL FOR FIRST COMMENT ONLY (NEVER PUT IN MAIN CAPTION): ${resolvedUrl}`,
+    '',
+    'SOURCE SEO ARTICLE (MARKDOWN):',
+    params.articleMarkdown.slice(0, 12_000),
+    '',
+    'Create the Facebook Page Micro-Editorial Summary package following the JSON schema.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const raw = await generateStructuredJson<FacebookEditorialSummaryOutput>({
+    agent: 'copywriter',
+    model: 'gemini-4-hydrogen',
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    systemInstruction,
+    userPrompt,
+    schema: facebookEditorialSummarySchema,
+    primaryTimeoutMs: 28_000,
+    fallbackTimeoutMs: 20_000,
+    totalBudgetMs: 45_000,
+  });
+
+  // Defensive post-check: strip accidental raw http(s) URLs from main caption body
+  const sanitizedCaption = String(raw.postCaption || '')
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  const rawFirstComment = String(raw.firstCommentText || '').trim();
+  const ensuredFirstComment =
+    resolvedUrl && !rawFirstComment.includes(resolvedUrl)
+      ? `${rawFirstComment}\n${resolvedUrl}`.trim()
+      : rawFirstComment;
+
+  return {
+    headlineHook: String(raw.headlineHook || params.articleTitle).trim(),
+    postCaption: sanitizedCaption,
+    firstCommentText: ensuredFirstComment,
+    discussionPrompt: String(raw.discussionPrompt || '').trim(),
+    photoDirections: (Array.isArray(raw.photoDirections) ? raw.photoDirections : [])
+      .map((item) => String(item).trim())
+      .filter(Boolean)
+      .slice(0, 3),
+    suggestedBestTime: String(raw.suggestedBestTime || '19:30 WIB').trim(),
+    editorialNotes: String(raw.editorialNotes || '').trim(),
+  };
+}
+
 
 
 

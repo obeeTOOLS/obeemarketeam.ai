@@ -3,12 +3,15 @@ import {
   CheckCircle2,
   Clapperboard,
   ClipboardPaste,
+  Code2,
   Copy,
+  Download,
   FileDown,
   FileText,
   Film,
   Inbox,
   Loader2,
+  MessageSquareText,
   MonitorPlay,
   Play,
   PlusCircle,
@@ -24,12 +27,14 @@ import {
   requestSeoArticle,
 } from '../lib/apiClient';
 import { buildQueueItemFromSeo } from '../lib/exporters';
+import { buildSeoArticleBodyHtml, downloadSeoHtmlFile } from '../lib/seoHtmlExporter';
 import type {
   ArticleToReelsOutput,
   BrandBrain,
   CampaignKit,
   ContentEvidenceAngle,
   ContentQueueItem,
+  FacebookEditorialSummaryOutput,
   OutputLanguage,
   SeoContentOutput,
   SeoManualOptimizeMode,
@@ -42,6 +47,7 @@ import {
   ContentSourceGroundingControl,
   parseContentReferenceUrls,
 } from './ContentGroundingPanels';
+import { FacebookEditorialPanel } from './FacebookEditorialPanel';
 import { RefineBar } from './RefineBar';
 import { TeleprompterModal, type TeleprompterStudioTab } from './TeleprompterModal';
 
@@ -229,16 +235,26 @@ export function SeoStudioView({
   const [isRevising, setIsRevising] = useState(false);
   const [revisionError, setRevisionError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copiedHtml, setCopiedHtml] = useState(false);
+  const [articleViewMode, setArticleViewMode] = useState<'markdown' | 'html'>('markdown');
   const [exportingPdf, setExportingPdf] = useState(false);
   const [lastSavedQueueId, setLastSavedQueueId] = useState<string | null>(null);
   const [showReelsConverter, setShowReelsConverter] = useState(false);
   const [convertedReels, setConvertedReels] = useState<ArticleToReelsOutput | null>(null);
+  const [showFbPanel, setShowFbPanel] = useState(false);
+  const [fbSummary, setFbSummary] = useState<FacebookEditorialSummaryOutput | null>(null);
   const [teleprompterTarget, setTeleprompterTarget] = useState<
     | { kind: 'main'; initialTab?: TeleprompterStudioTab }
     | { kind: 'reels-episode'; episodeIndex: number; initialTab?: TeleprompterStudioTab }
     | null
   >(null);
   const reelsConverterRef = useRef<HTMLDivElement | null>(null);
+  const fbPanelRef = useRef<HTMLDivElement | null>(null);
+
+  const articleCleanHtml = useMemo(
+    () => (result ? buildSeoArticleBodyHtml(result) : ''),
+    [result]
+  );
 
   const selectedQueueItem = useMemo(
     () => (selectedQueueId ? queueItems.find((q) => q.id === selectedQueueId) ?? null : null),
@@ -373,6 +389,9 @@ export function SeoStudioView({
         setLastSavedQueueId(null);
         setConvertedReels(null);
         setShowReelsConverter(false);
+        setFbSummary(null);
+        setShowFbPanel(false);
+        setArticleViewMode('markdown');
         setSyncedFromCampaignName(null);
         setRevisionCount(0);
         const modeLabel =
@@ -437,6 +456,9 @@ export function SeoStudioView({
       setLastSavedQueueId(null);
       setConvertedReels(null);
       setShowReelsConverter(false);
+      setFbSummary(null);
+      setShowFbPanel(false);
+      setArticleViewMode('markdown');
       setSyncedFromCampaignName(null);
       setRevisionCount(0);
       const formatLabel =
@@ -1098,24 +1120,42 @@ export function SeoStudioView({
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               {resultFormat === 'blog-article' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowReelsConverter(true);
-                    window.requestAnimationFrame(() => {
-                      reelsConverterRef.current?.scrollIntoView({
-                        behavior: 'smooth',
-                        block: 'nearest',
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowReelsConverter(true);
+                      window.requestAnimationFrame(() => {
+                        reelsConverterRef.current?.scrollIntoView({
+                          behavior: 'smooth',
+                          block: 'nearest',
+                        });
                       });
-                    });
-                  }}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg whitespace-nowrap"
-                >
-                  <Scissors className="w-3.5 h-3.5" />
-                  <span>
-                    {convertedReels ? 'Lihat Script Reels/TikTok' : 'Konversi ke Reels/TikTok'}
-                  </span>
-                </button>
+                    }}
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg whitespace-nowrap"
+                  >
+                    <Scissors className="w-3.5 h-3.5" />
+                    <span>
+                      {convertedReels ? 'Lihat Script Reels/TikTok' : 'Konversi ke Reels/TikTok'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowFbPanel(true);
+                      window.requestAnimationFrame(() => {
+                        fbPanelRef.current?.scrollIntoView({
+                          behavior: 'smooth',
+                          block: 'nearest',
+                        });
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg whitespace-nowrap transition-colors"
+                  >
+                    <MessageSquareText className="w-3.5 h-3.5" />
+                    <span>{fbSummary ? 'Lihat Ringkasan Facebook' : 'Ringkasan Facebook'}</span>
+                  </button>
+                </>
               )}
               {resultFormat !== 'blog-article' && (
                 <button
@@ -1135,6 +1175,42 @@ export function SeoStudioView({
                 <MonitorPlay className="w-3.5 h-3.5 text-[#F59E3F]" />
                 <span>Buka Teleprompter</span>
               </button>
+              {resultFormat === 'blog-article' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(articleCleanHtml);
+                      setCopiedHtml(true);
+                      onNotify('HTML bersih siap tempel ke WordPress/CMS berhasil disalin.');
+                      window.setTimeout(() => setCopiedHtml(false), 1800);
+                    }}
+                    className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#CBD5E1] hover:bg-[#EAF1F8] rounded-lg whitespace-nowrap transition-colors"
+                  >
+                    {copiedHtml ? (
+                      <Check className="w-3.5 h-3.5 text-[#1A7A62]" />
+                    ) : (
+                      <Code2 className="w-3.5 h-3.5 text-[#1A7A62]" />
+                    )}
+                    <span>{copiedHtml ? 'HTML Disalin' : 'Salin HTML'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      downloadSeoHtmlFile({
+                        result,
+                        brandName: activeBrand.brandName,
+                        language,
+                      });
+                      onNotify('File .html lengkap dengan meta tag & JSON-LD berhasil diunduh.');
+                    }}
+                    className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#CBD5E1] hover:bg-[#EAF1F8] rounded-lg whitespace-nowrap transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[#1A7A62]" />
+                    <span>Unduh .HTML</span>
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 disabled={exportingPdf}
@@ -1226,6 +1302,24 @@ export function SeoStudioView({
                 onAddQueueItems={onAddQueueItems}
                 onNotify={onNotify}
                 onClose={convertedReels ? undefined : () => setShowReelsConverter(false)}
+              />
+            </div>
+          )}
+
+          {resultFormat === 'blog-article' && (showFbPanel || fbSummary) && (
+            <div ref={fbPanelRef}>
+              <FacebookEditorialPanel
+                activeBrand={activeBrand}
+                articleTitle={result.metaTags.titleTag || seedKeyword}
+                articleMarkdown={result.fullArticleMarkdown}
+                seedKeyword={result.seedKeyword || seedKeyword}
+                urlSlug={result.metaTags.slug}
+                language={language}
+                summary={fbSummary}
+                onSummaryChange={setFbSummary}
+                onAddQueueItems={onAddQueueItems}
+                onNotify={onNotify}
+                onClose={fbSummary ? undefined : () => setShowFbPanel(false)}
               />
             </div>
           )}
@@ -1393,17 +1487,54 @@ export function SeoStudioView({
           </div>
 
           <div className="pt-5 border-t border-[#E6DFD5]">
-            <h3 className="text-sm font-bold text-[#162A47] mb-3">
-              {resultFormat === 'youtube-script'
-                ? 'Script Video YouTube Lengkap (Siap Baca / Teleprompter)'
-                : resultFormat === 'short-video-script'
-                ? 'Script Talking-Head Reels / TikTok / Shorts'
-                : 'Full-Length SEO Article (Markdown)'}
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h3 className="text-sm font-bold text-[#162A47]">
+                {resultFormat === 'youtube-script'
+                  ? 'Script Video YouTube Lengkap (Siap Baca / Teleprompter)'
+                  : resultFormat === 'short-video-script'
+                  ? 'Script Talking-Head Reels / TikTok / Shorts'
+                  : articleViewMode === 'html'
+                  ? 'Kode HTML Bersih (Siap Tempel ke WordPress / Ghost / Blogger / Webflow)'
+                  : 'Full-Length SEO Article (Markdown)'}
+              </h3>
+
+              {resultFormat === 'blog-article' && (
+                <div className="inline-flex items-center p-0.5 rounded-lg bg-[#FAF6F0] border border-[#DDD4C7]">
+                  <button
+                    type="button"
+                    onClick={() => setArticleViewMode('markdown')}
+                    className={`h-7 px-2.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                      articleViewMode === 'markdown'
+                        ? 'bg-[#162A47] text-white'
+                        : 'text-[#475569] hover:text-[#162A47]'
+                    }`}
+                  >
+                    Markdown
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setArticleViewMode('html')}
+                    className={`h-7 px-2.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                      articleViewMode === 'html'
+                        ? 'bg-[#162A47] text-white'
+                        : 'text-[#475569] hover:text-[#162A47]'
+                    }`}
+                  >
+                    HTML Website
+                  </button>
+                </div>
+              )}
+            </div>
             <div className="p-5 bg-[#FAF6F0]/60 border border-[#E6DFD5] rounded-xl max-h-[540px] overflow-y-auto">
-              <pre className="whitespace-pre-wrap font-sans text-sm text-[#162A47] leading-relaxed">
-                {result.fullArticleMarkdown}
-              </pre>
+              {resultFormat === 'blog-article' && articleViewMode === 'html' ? (
+                <pre className="whitespace-pre-wrap font-mono text-xs text-[#162A47] leading-relaxed">
+                  {articleCleanHtml}
+                </pre>
+              ) : (
+                <pre className="whitespace-pre-wrap font-sans text-sm text-[#162A47] leading-relaxed">
+                  {result.fullArticleMarkdown}
+                </pre>
+              )}
             </div>
           </div>
 

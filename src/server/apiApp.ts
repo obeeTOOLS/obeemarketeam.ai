@@ -44,6 +44,7 @@ import {
   runContentRepurposer,
   runDeepBrandMarketResearch,
   runDrivePhotoRecommender,
+  runFacebookEditorialSummary,
   runGuardrailAudit,
   runInstagramCaptionPolisher,
   runManualArticleSeoOptimizer,
@@ -1271,6 +1272,57 @@ export function createApiApp(): Express {
       res.json({ data, model: 'gemini-4-hydrogen' });
     } catch (err) {
       sendAgentError(res, err, 'Gagal mengonversi Artikel Blog SEO ke Script Reels / TikTok.');
+    }
+  });
+
+  app.post('/api/agents/facebook-editorial-summary', async (req: Request, res: Response) => {
+    try {
+      const {
+        brand,
+        articleTitle,
+        articleMarkdown,
+        seedKeyword,
+        articleUrl,
+        urlSlug,
+        language,
+        activeAlgorithmRules,
+      } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Profil Brand Brain aktif diperlukan.' });
+        return;
+      }
+      if (typeof articleMarkdown !== 'string' || articleMarkdown.trim().length < 80) {
+        res.status(400).json({
+          error: 'Isi Artikel Blog SEO minimal 80 karakter diperlukan untuk membuat Ringkasan Editorial Facebook.',
+        });
+        return;
+      }
+      const safeTitle =
+        typeof articleTitle === 'string' && articleTitle.trim()
+          ? articleTitle.trim().slice(0, 180)
+          : typeof seedKeyword === 'string' && seedKeyword.trim()
+            ? seedKeyword.trim().slice(0, 180)
+            : brand.brandName;
+      const safeArticleUrl =
+        typeof articleUrl === 'string' && /^https?:\/\//i.test(articleUrl.trim())
+          ? articleUrl.trim().slice(0, 400)
+          : undefined;
+      const safeSlug =
+        typeof urlSlug === 'string' && urlSlug.trim() ? urlSlug.trim().slice(0, 140) : undefined;
+
+      const data = await runFacebookEditorialSummary({
+        brand,
+        articleTitle: safeTitle,
+        articleMarkdown: articleMarkdown.trim().slice(0, 16_000),
+        seedKeyword: typeof seedKeyword === 'string' ? seedKeyword.trim().slice(0, 180) : undefined,
+        articleUrl: safeArticleUrl,
+        urlSlug: safeSlug,
+        language: normalizeLanguage(language),
+        activeAlgorithmRules: sanitizeAlgorithmRules(activeAlgorithmRules),
+      });
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal membuat Ringkasan Editorial Facebook Page.');
     }
   });
 

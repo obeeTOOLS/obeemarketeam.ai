@@ -210,7 +210,7 @@ export const AI_CREDIT_WEIGHT_GUIDE: AiCreditTierItem[] = [
   {
     label: 'Tugas Ringan',
     cost: 1,
-    examples: 'Caption IG, Sub Judul Carousel, Optimasi Slide, Audit Guardrail, Prompt Foto/Video',
+    examples: 'Caption IG, Ringkasan Editorial Facebook, Sub Judul Carousel, Optimasi Slide, Audit Guardrail, Prompt Foto/Video',
   },
   {
     label: 'Tugas Menengah',
@@ -256,6 +256,7 @@ export const AI_ENDPOINT_CREDIT_COSTS: Record<string, number> = {
 
   // Light (1 credit)
   '/api/agents/instagram-caption': 1,
+  '/api/agents/facebook-editorial-summary': 1,
   '/api/agents/carousel-subtitles': 1,
   '/api/agents/carousel-slides': 1,
   '/api/agents/guardrail': 1,
