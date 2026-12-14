@@ -154,14 +154,15 @@ export function needsBuktiIndonesiaUpgrade(brand?: BrandBrain): boolean {
   const hasBlueprintTag = (brand.knowledgeDocs ?? []).some(
     (d) => d.id === 'doc_bukti_indonesia_blueprint_2026'
   );
-  const hasCorrectPalette =
-    vi?.primaryColor?.toUpperCase() === '#1F4E3D' &&
-    vi?.accentColor?.toUpperCase() === '#C1633B' &&
-    Boolean(vi?.logoDataUrl);
+  const hasVisualIdentity = hasBlueprintTag
+    ? Boolean(vi?.primaryColor && vi?.secondaryColor && vi?.accentColor && vi?.logoDataUrl)
+    : vi?.primaryColor?.toUpperCase() === '#1F4E3D' &&
+      vi?.accentColor?.toUpperCase() === '#C1633B' &&
+      Boolean(vi?.logoDataUrl);
   const hasMandatoryFooterRule = (brand.toneOfVoice?.doUse ?? []).some((rule) =>
     rule.includes('Koordinat/Lokasi')
   );
-  return !hasBlueprintTag || !hasCorrectPalette || !hasMandatoryFooterRule;
+  return !hasBlueprintTag || !hasVisualIdentity || !hasMandatoryFooterRule;
 }
 
 export function buildBuktiIndonesiaBrandBrain(): BrandBrain {
@@ -293,6 +294,11 @@ export function applyBuktiIndonesiaUpgrade(existing: BrandBrain): BrandBrain {
     ...(fresh.knowledgeDocs ?? []),
   ].slice(0, 10);
 
+  const alreadyHasBlueprint = existingDocs.some(
+    (d) => d.id === 'doc_bukti_indonesia_blueprint_2026'
+  );
+  const existingVi = existing.visualIdentity;
+
   return {
     ...existing,
     brandName: existing.brandName?.trim() || fresh.brandName,
@@ -302,10 +308,20 @@ export function applyBuktiIndonesiaUpgrade(existing: BrandBrain): BrandBrain {
     targetAudience: fresh.targetAudience,
     toneOfVoice: fresh.toneOfVoice,
     competitors: fresh.competitors,
-    visualIdentity: {
-      ...fresh.visualIdentity!,
-      logoDataUrl: existing.visualIdentity?.logoDataUrl || fresh.visualIdentity!.logoDataUrl,
-    },
+    visualIdentity: alreadyHasBlueprint
+      ? {
+          ...fresh.visualIdentity!,
+          ...(existingVi || {}),
+          primaryColor: existingVi?.primaryColor || fresh.visualIdentity!.primaryColor,
+          secondaryColor: existingVi?.secondaryColor || fresh.visualIdentity!.secondaryColor,
+          accentColor: existingVi?.accentColor || fresh.visualIdentity!.accentColor,
+          textColor: existingVi?.textColor || fresh.visualIdentity!.textColor,
+          logoDataUrl: existingVi?.logoDataUrl || fresh.visualIdentity!.logoDataUrl,
+        }
+      : {
+          ...fresh.visualIdentity!,
+          logoDataUrl: existingVi?.logoDataUrl || fresh.visualIdentity!.logoDataUrl,
+        },
     showcaseProjects: fresh.showcaseProjects,
     knowledgeDocs: mergedDocs,
     updatedAt: new Date().toISOString(),

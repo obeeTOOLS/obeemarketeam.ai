@@ -1366,7 +1366,13 @@ export function ContentQueueView({
   const selectedItemBrand = selectedItem
     ? brands.find(
         (b) => b.brandName.trim().toLowerCase() === selectedItem.brandName.trim().toLowerCase()
-      ) ?? activeBrand
+      ) ??
+      brands.find((b) => {
+        const a = b.brandName.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+        const c = selectedItem.brandName.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+        return a.length >= 3 && a === c;
+      }) ??
+      activeBrand
     : activeBrand;
   const selectedGuardrail = selectedItem ? guardrailResults[selectedItem.id] : undefined;
 

@@ -124,7 +124,7 @@ driveAuthProvider.addScope('profile');
 for (const scope of GOOGLE_DRIVE_SCOPES) {
   driveAuthProvider.addScope(scope);
 }
-driveAuthProvider.setCustomParameters({ prompt: 'select_account' });
+driveAuthProvider.setCustomParameters({ prompt: 'consent select_account' });
 
 let isSigningIn = false;
 // Strictly in-memory OAuth access token cache (never stored in localStorage/sessionStorage)

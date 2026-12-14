@@ -499,6 +499,9 @@ export function MediaVaultModal({
     setFolderPath([]);
     setAutoMatchedSubfolderName(null);
     autoEnteredRootRef.current = null;
+    setError(null);
+    setDriveApiEnableUrl(null);
+    setUnauthorizedDomain(null);
     setNeedsAuth(true);
     onNotify('Koneksi Google Drive diputus dari sesi ini.');
   }

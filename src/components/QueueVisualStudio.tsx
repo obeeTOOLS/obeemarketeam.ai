@@ -490,6 +490,8 @@ export function QueueVisualStudio({
   const hydratedItemIdRef = useRef<string | null>(null);
   const isHydratingRef = useRef<boolean>(true);
   const lastSavedAtRef = useRef<string | undefined>(item.visualDraft?.savedAt);
+  const ownSavedAtSetRef = useRef<Set<string>>(new Set());
+  const hasPendingLocalEditRef = useRef<boolean>(false);
   const lastPersistedSignatureRef = useRef<string>('');
   const hostedAssetCacheRef = useRef<Map<string, string>>(new Map());
   const cloudDraftSyncTimerRef = useRef<number | null>(null);
@@ -552,7 +554,10 @@ export function QueueVisualStudio({
     };
   }
 
-  function applyDraftToEditorState(draft: QueueVisualDraft) {
+  function applyDraftToEditorState(
+    draft: QueueVisualDraft,
+    options?: { preserveSlideIndex?: boolean }
+  ) {
     setMode(draft.mode === 'carousel' ? 'carousel' : 'studio');
     if (draft.theme) setTheme(draft.theme);
     if (draft.layoutStyle) setLayoutStyle(draft.layoutStyle);
@@ -579,14 +584,20 @@ export function QueueVisualStudio({
       setBgOverlayOpacity(draft.single.bgOverlayOpacity ?? 65);
       setBgTextTone(draft.single.bgTextTone ?? 'auto');
     }
+    let nextSlideCount = carouselSlides.length;
     if (draft.carousel && Array.isArray(draft.carousel.slides) && draft.carousel.slides.length >= 3) {
       const normalizedDraft = backfillSavedRenderHashes(draft, item, activeBrand, brandVisual);
       const nextSlides = normalizedDraft.carousel?.slides ?? draft.carousel.slides;
+      nextSlideCount = nextSlides.length;
       setCarouselRatio(draft.carousel.aspectRatio || '4:5');
       setCarouselSlideCount(nextSlides.length);
       setCarouselSlides(nextSlides);
     }
-    setActiveSlideIndex(0);
+    if (options?.preserveSlideIndex) {
+      setActiveSlideIndex((prev) => Math.max(0, Math.min(prev, Math.max(0, nextSlideCount - 1))));
+    } else {
+      setActiveSlideIndex(0);
+    }
   }
 
   // Keyboard shortcuts while Carousel Zoom Lightbox is open
@@ -702,15 +713,25 @@ export function QueueVisualStudio({
     let cancelled = false;
     const isNewItem = hydratedItemIdRef.current !== item.id;
     const remoteSavedAt = item.visualDraft?.savedAt;
+    const isOwnEcho = Boolean(remoteSavedAt && ownSavedAtSetRef.current.has(remoteSavedAt));
+    const isActivelyEditingLocally =
+      hasPendingLocalEditRef.current || cloudDraftSyncTimerRef.current !== null;
     const hasNewerRemoteDraft =
       !isNewItem &&
       Boolean(remoteSavedAt) &&
+      !isOwnEcho &&
+      !isActivelyEditingLocally &&
       remoteSavedAt !== lastSavedAtRef.current &&
       (!lastSavedAtRef.current || Date.parse(remoteSavedAt!) > Date.parse(lastSavedAtRef.current));
 
     if (!isNewItem && !hasNewerRemoteDraft) {
       setManualUrl(item.imageUrl || '');
       return;
+    }
+
+    if (isNewItem) {
+      ownSavedAtSetRef.current.clear();
+      hasPendingLocalEditRef.current = false;
     }
 
     isHydratingRef.current = true;
@@ -721,7 +742,7 @@ export function QueueVisualStudio({
 
     const cloudDraft = item.visualDraft;
     if (hasNewerRemoteDraft && cloudDraft) {
-      applyDraftToEditorState(cloudDraft);
+      applyDraftToEditorState(cloudDraft, { preserveSlideIndex: true });
       lastSavedAtRef.current = cloudDraft.savedAt;
       lastPersistedSignatureRef.current = JSON.stringify({
         mode: cloudDraft.mode,
@@ -737,7 +758,7 @@ export function QueueVisualStudio({
 
     // Immediate synchronous baseline before checking IndexedDB
     if (cloudDraft) {
-      applyDraftToEditorState(cloudDraft);
+      applyDraftToEditorState(cloudDraft, { preserveSlideIndex: !isNewItem });
       lastSavedAtRef.current = cloudDraft.savedAt;
     } else {
       const nextCopy = extractCreativeCopy(item, activeBrand);
@@ -801,7 +822,7 @@ export function QueueVisualStudio({
       );
 
       if (shouldUseLocalDraft && localDraft) {
-        applyDraftToEditorState(localDraft);
+        applyDraftToEditorState(localDraft, { preserveSlideIndex: true });
         lastSavedAtRef.current = localDraft.savedAt;
         lastPersistedSignatureRef.current = JSON.stringify({
           mode: localDraft.mode,
@@ -876,11 +897,21 @@ export function QueueVisualStudio({
     }
     if (signature === lastPersistedSignatureRef.current) return;
 
+    hasPendingLocalEditRef.current = true;
     const timer = window.setTimeout(() => {
-      if (isHydratingRef.current || hydratedItemIdRef.current !== item.id) return;
+      if (isHydratingRef.current || hydratedItemIdRef.current !== item.id) {
+        hasPendingLocalEditRef.current = false;
+        return;
+      }
       const nowIso = new Date().toISOString();
       lastPersistedSignatureRef.current = signature;
       lastSavedAtRef.current = nowIso;
+      ownSavedAtSetRef.current.add(nowIso);
+      if (ownSavedAtSetRef.current.size > 40) {
+        const oldest = ownSavedAtSetRef.current.values().next().value;
+        if (oldest) ownSavedAtSetRef.current.delete(oldest);
+      }
+      hasPendingLocalEditRef.current = false;
       const draftPayload: QueueVisualDraft = {
         ...draftCore,
         savedAt: nowIso,
@@ -1707,6 +1738,8 @@ export function QueueVisualStudio({
       const nowIso = new Date().toISOString();
       const fullDraft = buildDraftSnapshot('carousel', hostedSlides, bgPhotoSrc, nowIso);
       lastSavedAtRef.current = nowIso;
+      ownSavedAtSetRef.current.add(nowIso);
+      hasPendingLocalEditRef.current = false;
       lastPersistedSignatureRef.current = JSON.stringify({
         mode: fullDraft.mode,
         theme: fullDraft.theme,
@@ -2169,7 +2202,9 @@ export function QueueVisualStudio({
             fontScale: prev[idx]?.fontScale,
           }))
         );
-        setActiveSlideIndex(0);
+        setActiveSlideIndex((prev) =>
+          Math.max(0, Math.min(prev, Math.max(0, res.data.slides.length - 1)))
+        );
         onNotify(
           `Teks ${res.data.slides.length} slide Carousel berhasil dirapikan AI (foto tiap slide tetap terjaga).`
         );

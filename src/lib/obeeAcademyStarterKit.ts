@@ -401,15 +401,29 @@ function sanitizeObeePublicCopy(text: string): string {
 export function needsObeeAcademyVisualUpgrade(brand: BrandBrain | undefined): boolean {
   if (!isObeeAcademyBrand(brand) || !brand) return false;
   const vi = brand.visualIdentity;
-  const hasHighContrastB2CPalette =
-    vi?.primaryColor?.toUpperCase() === '#FFF7EC' &&
-    vi?.secondaryColor?.toUpperCase() === '#F5EBDC' &&
-    vi?.accentColor?.toUpperCase() === '#F28C28' &&
-    vi?.textColor?.toUpperCase() === '#1F3A5F' &&
-    vi?.fontStyle === 'modern-sans' &&
-    vi?.layoutStyle === 'bold-split' &&
-    vi?.watermarkHandle?.trim() === '@obeeacademy' &&
-    Boolean(vi?.logoDataUrl);
+  const hasUpdatedGuidelines = Boolean(
+    brand.knowledgeDocs?.some((d) =>
+      (d.visualAndPhotoGuidelines || '').includes(OBEE_ACADEMY_VISUAL_SYSTEM_VERSION_TAG)
+    )
+  );
+  // Once upgraded to the current visual system, respect any user-customized colors, fonts, or layout
+  const hasCompleteVisualIdentity = Boolean(
+    vi?.primaryColor &&
+      vi?.secondaryColor &&
+      vi?.accentColor &&
+      vi?.textColor &&
+      vi?.logoDataUrl
+  );
+  const hasHighContrastB2CPalette = hasUpdatedGuidelines
+    ? hasCompleteVisualIdentity
+    : vi?.primaryColor?.toUpperCase() === '#FFF7EC' &&
+      vi?.secondaryColor?.toUpperCase() === '#F5EBDC' &&
+      vi?.accentColor?.toUpperCase() === '#F28C28' &&
+      vi?.textColor?.toUpperCase() === '#1F3A5F' &&
+      vi?.fontStyle === 'modern-sans' &&
+      vi?.layoutStyle === 'bold-split' &&
+      vi?.watermarkHandle?.trim() === '@obeeacademy' &&
+      Boolean(vi?.logoDataUrl);
 
   const hasNewBio = brand.productDetails.includes('🎓 Akademi Praktik Visual, Branding & Jualan UMKM');
   const hasSensitiveInternalPhrases =
@@ -421,7 +435,9 @@ export function needsObeeAcademyVisualUpgrade(brand: BrandBrain | undefined): bo
       )
     );
 
-  const hasExactToneStyle = brand.toneOfVoice.style.trim() === OBEE_ACADEMY_TONE_STYLE;
+  const hasValidToneStyle = hasUpdatedGuidelines
+    ? Boolean(brand.toneOfVoice.style.trim()) && !/feedkreatif/i.test(brand.toneOfVoice.style)
+    : brand.toneOfVoice.style.trim() === OBEE_ACADEMY_TONE_STYLE;
   const hasAntiRebrandRule = brand.toneOfVoice.doUse.some((rule) =>
     /dilarang membuat narasi rebrand/i.test(rule)
   );
@@ -433,17 +449,11 @@ export function needsObeeAcademyVisualUpgrade(brand: BrandBrain | undefined): bo
   const hasGarvinoes = showcaseNames.some((n) => n.includes('garvinoes'));
   const hasAlbariqi = showcaseNames.some((n) => n.includes('albariqi'));
 
-  const hasUpdatedGuidelines = Boolean(
-    brand.knowledgeDocs?.some((d) =>
-      (d.visualAndPhotoGuidelines || '').includes(OBEE_ACADEMY_VISUAL_SYSTEM_VERSION_TAG)
-    )
-  );
-
   return (
     !hasHighContrastB2CPalette ||
     !hasNewBio ||
     hasSensitiveInternalPhrases ||
-    !hasExactToneStyle ||
+    !hasValidToneStyle ||
     !hasAntiRebrandRule ||
     !hasMentorRespectRule ||
     !hasGarvinoes ||
@@ -533,26 +543,49 @@ export function applyObeeAcademyVisualUpgrade(existing: BrandBrain): BrandBrain 
       }
     : undefined;
 
+  const alreadyHasVisualSystem = Boolean(
+    existing.knowledgeDocs?.some((d) =>
+      (d.visualAndPhotoGuidelines || '').includes(OBEE_ACADEMY_VISUAL_SYSTEM_VERSION_TAG)
+    )
+  );
+  const existingVi = existing.visualIdentity;
+
   return {
     ...existing,
     industryNiche: fresh.industryNiche,
     productDetails: OBEE_ACADEMY_PRODUCT_DETAILS,
     usp: /feedkreatif/i.test(existing.usp || '') ? fresh.usp : existing.usp,
     toneOfVoice: {
-      style: OBEE_ACADEMY_TONE_STYLE,
+      style:
+        alreadyHasVisualSystem &&
+        existing.toneOfVoice?.style?.trim() &&
+        !/feedkreatif/i.test(existing.toneOfVoice.style)
+          ? existing.toneOfVoice.style
+          : OBEE_ACADEMY_TONE_STYLE,
       doUse: mergedDoUse,
       avoidWords: mergedAvoidWords,
     },
-    visualIdentity: {
-      primaryColor: '#FFF7EC',
-      secondaryColor: '#F5EBDC',
-      accentColor: '#F28C28',
-      textColor: '#1F3A5F',
-      fontStyle: 'modern-sans',
-      layoutStyle: 'bold-split',
-      logoDataUrl: officialLogo,
-      watermarkHandle: '@obeeacademy',
-    },
+    visualIdentity: alreadyHasVisualSystem
+      ? {
+          primaryColor: existingVi?.primaryColor || '#FFF7EC',
+          secondaryColor: existingVi?.secondaryColor || '#F5EBDC',
+          accentColor: existingVi?.accentColor || '#F28C28',
+          textColor: existingVi?.textColor || '#1F3A5F',
+          fontStyle: existingVi?.fontStyle || 'modern-sans',
+          layoutStyle: existingVi?.layoutStyle || 'bold-split',
+          logoDataUrl: officialLogo,
+          watermarkHandle: existingVi?.watermarkHandle || '@obeeacademy',
+        }
+      : {
+          primaryColor: '#FFF7EC',
+          secondaryColor: '#F5EBDC',
+          accentColor: '#F28C28',
+          textColor: '#1F3A5F',
+          fontStyle: 'modern-sans',
+          layoutStyle: 'bold-split',
+          logoDataUrl: officialLogo,
+          watermarkHandle: '@obeeacademy',
+        },
     showcaseProjects: mergedShowcases,
     knowledgeDocs: nextDocs,
     ...(nextVpa ? { valuePropositionArchitecture: nextVpa } : {}),
