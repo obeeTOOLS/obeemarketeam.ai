@@ -187,6 +187,43 @@ service cloud.firestore {
     }
 
     // --- Entity Validation Blueprints ---
+    function isValidAlgorithmPlaybook(playbook) {
+      return playbook is map
+        && playbook.keys().hasAll(['enabled', 'updatedAt', 'rules'])
+        && playbook.keys().hasOnly(['enabled', 'updatedAt', 'rules'])
+        && playbook.enabled is bool
+        && playbook.updatedAt is string
+        && playbook.updatedAt.size() <= 64
+        && playbook.rules is list
+        && playbook.rules.size() <= 20;
+    }
+
+    function isValidResearchReport(data, userId, reportId) {
+      return data.keys().hasAll(['id', 'ownerId', 'kind', 'scopeKey', 'payload', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'kind',
+          'scopeKey',
+          'brandId',
+          'payload',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == reportId
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.kind in ['algorithm', 'competitor_gap', 'audience_voice']
+        && data.scopeKey is string
+        && data.scopeKey.size() >= 1
+        && data.scopeKey.size() <= 128
+        && isOptionalBoundedString(data, 'brandId', 128)
+        && data.payload is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidWorkspaceMeta(data, userId) {
       return data.keys().hasAll(['ownerId', 'activeBrandId', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
@@ -196,6 +233,7 @@ service cloud.firestore {
           'driveFolderId',
           'webhookProfiles',
           'webhookLogs',
+          'algorithmPlaybook',
           'isSuperAdminWorkspace',
           'createdAt',
           'updatedAt'
@@ -207,6 +245,7 @@ service cloud.firestore {
         && isOptionalBoundedString(data, 'driveFolderId', 128)
         && isOptionalMap(data, 'webhookProfiles')
         && isOptionalBoundedList(data, 'webhookLogs', 40)
+        && (!('algorithmPlaybook' in data) || isValidAlgorithmPlaybook(data.algorithmPlaybook))
         && (!('isSuperAdminWorkspace' in data) || data.isSuperAdminWorkspace is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -1292,22 +1331,27 @@ service cloud.firestore {
         && (!('isSuperAdminWorkspace' in incoming()) || (isSuperAdmin() && incoming().isSuperAdminWorkspace == true))
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerifiedOwner(userId)
+      allow update: if canEditWorkspace(userId)
         && isValidWorkspaceMeta(request.resource.data, userId)
         && (!('ownerId' in resource.data) || request.resource.data.ownerId == resource.data.ownerId)
         && (!('createdAt' in resource.data) || !(resource.data.createdAt is timestamp) || request.resource.data.createdAt == resource.data.createdAt)
         && request.resource.data.updatedAt == request.time
         && (
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'activeBrandId',
-            'workspaceName',
-            'driveFolderId',
-            'webhookProfiles',
-            'webhookLogs',
-            'updatedAt'
-          ]) ||
           (
-            (!('createdAt' in resource.data) || !(resource.data.createdAt is timestamp))
+            isVerifiedOwner(userId)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'activeBrandId',
+              'workspaceName',
+              'driveFolderId',
+              'webhookProfiles',
+              'webhookLogs',
+              'algorithmPlaybook',
+              'updatedAt'
+            ])
+          ) ||
+          (
+            isVerifiedOwner(userId)
+            && (!('createdAt' in resource.data) || !(resource.data.createdAt is timestamp))
             && request.resource.data.createdAt == request.time
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'ownerId',
@@ -1316,12 +1360,14 @@ service cloud.firestore {
               'driveFolderId',
               'webhookProfiles',
               'webhookLogs',
+              'algorithmPlaybook',
               'createdAt',
               'updatedAt'
             ])
           ) ||
           (
-            isSuperAdmin()
+            isVerifiedOwner(userId)
+            && isSuperAdmin()
             && request.resource.data.get('isSuperAdminWorkspace', false) == true
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'activeBrandId',
@@ -1329,7 +1375,15 @@ service cloud.firestore {
               'driveFolderId',
               'webhookProfiles',
               'webhookLogs',
+              'algorithmPlaybook',
               'isSuperAdminWorkspace',
+              'updatedAt'
+            ])
+          ) ||
+          (
+            hasActiveWorkspaceEntitlement(userId)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'algorithmPlaybook',
               'updatedAt'
             ])
           )
@@ -1766,6 +1820,40 @@ service cloud.firestore {
         allow delete: if canEditWorkspace(userId)
           && hasActiveWorkspaceEntitlement(userId)
           && isValidId(assetId)
+          && existing().ownerId == userId
+          && workspaceExists(userId);
+      }
+
+      // --- Subcollection: Riset & Radar Intelligence Reports ---
+      match /researchReports/{reportId} {
+        allow get: if canReadWorkspace(userId) && isValidId(reportId) && (resource == null || existing().ownerId == userId);
+        allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
+        allow create: if canEditWorkspace(userId)
+          && hasActiveWorkspaceEntitlement(userId)
+          && isValidId(reportId)
+          && isValidResearchReport(incoming(), userId, reportId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && workspaceExistsOrCreated(userId);
+        allow update: if canEditWorkspace(userId)
+          && hasActiveWorkspaceEntitlement(userId)
+          && isValidId(reportId)
+          && isValidResearchReport(incoming(), userId, reportId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && workspaceExists(userId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'kind',
+            'scopeKey',
+            'brandId',
+            'payload',
+            'updatedAt'
+          ]);
+        allow delete: if canEditWorkspace(userId)
+          && hasActiveWorkspaceEntitlement(userId)
+          && isValidId(reportId)
           && existing().ownerId == userId
           && workspaceExists(userId);
       }

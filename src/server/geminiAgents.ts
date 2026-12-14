@@ -17,10 +17,17 @@ import {
   type AbTestRecommendation,
   type AdObjective,
   type AgentKey,
+  type AlgorithmChangeStatus,
+  type AlgorithmRadarOutput,
+  type AlgorithmRadarPlatform,
+  type AlgorithmSignalDirection,
   type ArticleToReelsDuration,
   type ArticleToReelsEpisode,
   type ArticleToReelsMode,
   type ArticleToReelsOutput,
+  type AudienceIntentType,
+  type AudienceRecommendedFormat,
+  type AudienceVoiceOutput,
   type BRollAspectRatio,
   type BRollDirectorOutput,
   type BRollInputMode,
@@ -46,6 +53,7 @@ import {
   type CarouselSlideSubtitlesOutput,
   type CarouselSubtitleMode,
   type CharacterDnaExtractResult,
+  type CompetitorGapOutput,
   type ContentCalendarOutput,
   type ContentEvidenceAngle,
   type ContentEvidencePack,
@@ -121,7 +129,9 @@ import {
 } from './agentPrompts.ts';
 import {
   AGENT_RESPONSE_SCHEMAS,
+  algorithmRadarSchema,
   articleToReelsSchema,
+  audienceVoiceSchema,
   bRollDirectorSchema,
   brandBrainIngestSchema,
   brandConsistencyAuditSchema,
@@ -130,6 +140,7 @@ import {
   carouselSlidesSchema,
   carouselSlideSubtitlesSchema,
   characterDnaExtractSchema,
+  competitorGapSchema,
   contentCalendarSchema,
   contentEvidencePackSchema,
   contentRepurposeSchema,
@@ -751,6 +762,21 @@ function formatPerformanceMemoryContext(snippets?: PerformanceMemorySnippet[]): 
   return lines.filter(Boolean).join('\n');
 }
 
+function formatActiveAlgorithmRulesContext(rules?: string[]): string {
+  if (!Array.isArray(rules) || rules.length === 0) return '';
+  const clean = rules
+    .filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
+    .map((r) => r.trim().slice(0, 240))
+    .slice(0, 15);
+  if (clean.length === 0) return '';
+  return [
+    '=== ACTIVE WORKSPACE ALGORITHM RULES (FOLLOW STRICTLY FOR ORGANIC REACH & DISTRIBUTION) ===',
+    'The user approved these latest platform algorithm signals in Riset & Radar. Naturally apply every relevant rule to hooks, pacing, structure, CTAs, and format choices without mentioning "algorithm" to the audience:',
+    ...clean.map((r, idx) => `${idx + 1}. ${r}`),
+    '=== END ACTIVE ALGORITHM RULES ===',
+  ].join('\n');
+}
+
 function formatChannelMixBriefHint(mix?: CampaignChannelMix): string {
   if (!mix) return '';
   const m = sanitizeCampaignChannelMix(mix);
@@ -777,15 +803,18 @@ export async function runOrchestratorBrief(params: {
   marketRegion?: string;
   performanceMemory?: PerformanceMemorySnippet[];
   channelMix?: CampaignChannelMix;
+  activeAlgorithmRules?: string[];
 }): Promise<OrchestratorBrief> {
   const systemInstruction = buildSystemInstruction('orchestrator', params.brand, params.language);
   const temporalContext = buildTemporalContext(params.language, params.marketRegion);
   const perfMemory = formatPerformanceMemoryContext(params.performanceMemory);
+  const algorithmRulesBlock = formatActiveAlgorithmRulesContext(params.activeAlgorithmRules);
   const channelFocusContext = formatChannelMixBriefHint(params.channelMix);
 
   const userPrompt = [
     temporalContext,
     perfMemory,
+    algorithmRulesBlock,
     channelFocusContext,
     `CAMPAIGN GOAL: ${params.goal}`,
     `PRIMARY AD OBJECTIVE: ${params.adObjective}`,
@@ -1313,6 +1342,7 @@ export async function runContentCopywriter(params: {
   marketRegion?: string;
   language: OutputLanguage;
   channelMix?: CampaignChannelMix;
+  activeAlgorithmRules?: string[];
 }): Promise<ContentStrategyOutput> {
   const evidencePack = await buildContentEvidencePack({
     brand: params.brand,
@@ -1369,6 +1399,7 @@ export async function runContentCopywriter(params: {
     : '- User disabled Landing Page copy: set landingPage.heroHeadline, heroSubheadline, socialProofPrompt, primaryCta to "" and valueBullets, faqItems to [].';
 
   const systemInstruction = buildSystemInstruction('copywriter', params.brand, params.language);
+  const algorithmRulesBlock = formatActiveAlgorithmRulesContext(params.activeAlgorithmRules);
   const userPrompt = [
     `CAMPAIGN GOAL: ${params.goal}`,
     params.orchestratorBrief
@@ -1377,6 +1408,7 @@ export async function runContentCopywriter(params: {
     params.marketResearch
       ? `MARKET RESEARCH INSIGHTS:\n${JSON.stringify(params.marketResearch, null, 2)}`
       : '',
+    algorithmRulesBlock,
     formatEvidencePackForPrompt(evidencePack),
     '',
     'EXECUTION ALIGNMENT RULES:',
@@ -2782,12 +2814,15 @@ export async function runGuardrailAudit(params: {
   channel: string;
   body: string;
   language: OutputLanguage;
+  activeAlgorithmRules?: string[];
 }): Promise<GuardrailCheckOutput> {
   const personalMode = isPersonalBrand(params.brand);
   const communityMode = isCommunityBrand(params.brand);
+  const algorithmRulesBlock = formatActiveAlgorithmRulesContext(params.activeAlgorithmRules);
   const systemInstruction = [
     'You are a Brand Compliance & Paid Ad Policy Guardrail Auditor (Meta Ads Policy, Google Ads Policy, Indonesian BPOM/consumer claim ethics, and Brand Voice enforcement).',
     formatBrandBrainContext(params.brand),
+    algorithmRulesBlock,
     '',
     'AUDIT CRITERIA:',
     '1. Taboo Words: Flag ANY appearance or close synonym of the Brand Brain Forbidden/Taboo Words.',
@@ -2798,9 +2833,11 @@ export async function runGuardrailAudit(params: {
         ? '3. Community / Organization Authenticity: Flag pushy commercial hard-selling ("beli sekarang", "diskon terbatas", retail promo tone) that clashes with a collaborative community/organization voice; ensure safeRewrite sounds warm, inclusive, and participation-oriented.'
         : '3. Brand Voice & Clarity: Ensure tone strictly matches Brand Brain style and guidelines.',
     '4. Verdict: "Pass" if zero High/Medium issues, "Warning" if Medium/Low issues exist, "Fail" if any Forbidden Word or High Ad Policy violation exists.',
-    '5. Always provide a complete, natural, persuasive safeRewrite preserving the conversion power while resolving every single flagged issue.',
+    '5. Always provide a complete, natural, persuasive safeRewrite preserving the conversion power while resolving every single flagged issue and aligning with any Active Workspace Algorithm Rules.',
     `Write all explanations and safeRewrite in ${languageLabel(params.language)}.`,
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   const userPrompt = [
     `CHANNEL: ${params.channel}`,
@@ -2899,6 +2936,7 @@ export async function runContentCalendarGenerator(params: {
   evidenceAngle?: ContentEvidenceAngle;
   marketRegion?: string;
   language: OutputLanguage;
+  activeAlgorithmRules?: string[];
 }): Promise<ContentCalendarOutput> {
   const safeSlots = Math.max(8, Math.min(30, Math.round(params.totalSlots || 15)));
   const safeChannels =
@@ -2918,6 +2956,7 @@ export async function runContentCalendarGenerator(params: {
     language: params.language,
   });
   const evidencePromptBlock = formatEvidencePackForPrompt(evidencePack);
+  const algorithmRulesBlock = formatActiveAlgorithmRulesContext(params.activeAlgorithmRules);
 
   const enrichedPlan = datePlan.map((row, idx) => ({
     ...row,
@@ -2932,6 +2971,7 @@ export async function runContentCalendarGenerator(params: {
         ? 'You are a Senior Community & Ecosystem Content Director orchestrating a 30-day collaborative Organization / Community multi-channel content calendar.'
         : 'You are a Senior Social Media & Content Calendar Director orchestrating a 30-day autonomous multi-channel marketing calendar.',
     formatBrandBrainContext(params.brand),
+    algorithmRulesBlock,
     '',
     'CALENDAR RULES:',
     personalMode
@@ -2947,7 +2987,9 @@ export async function runContentCalendarGenerator(params: {
     '3. Every slot must have a sharp, non-generic hook, a ready-to-publish captionBody (crisp 2-3 punchy paragraphs, ~60-100 words, zero fluff), a clear CTA, and a practical visualCue.',
     '4. Strictly obey all Brand Brain tone rules and NEVER use any Forbidden / Taboo words.',
     `5. Write all natural-language fields in ${languageLabel(params.language)}.`,
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   // Split 12-30 slot calendars into 3-4 parallel batches so generation finishes rapidly without hitting rate limits or timeouts
   const maxChunkSize = safeSlots <= 18 ? 5 : 8;
@@ -3443,9 +3485,11 @@ export async function runInstagramCaptionPolisher(params: {
   currentBody: string;
   isCarousel: boolean;
   language: OutputLanguage;
+  activeAlgorithmRules?: string[];
 }): Promise<{ caption: string }> {
   const personalMode = isPersonalBrand(params.brand);
   const communityMode = isCommunityBrand(params.brand);
+  const algorithmRulesBlock = formatActiveAlgorithmRulesContext(params.activeAlgorithmRules);
   const modePromptLabel = personalMode
     ? 'Personal Brand — authentic first-person practitioner/creator voice'
     : communityMode
@@ -3504,13 +3548,16 @@ export async function runInstagramCaptionPolisher(params: {
     .join('\n');
 
   const userPrompt = [
+    algorithmRulesBlock,
     `ACCOUNT / BRAND BRAIN: ${params.brand.brandName} (${personalMode ? 'Personal Brand' : communityMode ? 'Community / Organization Brand' : 'Business Brand'})${accountHandle ? ` · ${accountHandle}` : ''}`,
     `CONTENT TITLE: ${params.title}`,
     `CHANNEL: ${params.channel}`,
     `FORMAT: ${params.isCarousel ? 'Instagram Carousel Multi-Slide' : 'Instagram Post / Reels'}`,
     `SOURCE DRAFT / SCRIPT:\n${params.currentBody.slice(0, 3800)}`,
     'Return ONLY the brand-aligned, growth-ready Instagram caption in JSON.',
-  ].join('\n\n');
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 
   const raw = await generateStructuredJson<{ caption: string }>({
     agent: 'copywriter',
@@ -6310,9 +6357,11 @@ export async function runQuickDailyStoryGenerator(params: {
   recentQueueTitles?: string[];
   variationSeed?: string;
   language: OutputLanguage;
+  activeAlgorithmRules?: string[];
 }): Promise<QuickDailyStoryOutput> {
   const lang = languageLabel(params.language);
   const brandContext = formatBrandBrainContext(params.brand);
+  const algorithmRulesBlock = formatActiveAlgorithmRulesContext(params.activeAlgorithmRules);
   const communityBrand = isCommunityBrand(params.brand);
   const personalBrand = isPersonalBrand(params.brand);
   const themeInstruction =
@@ -6342,6 +6391,7 @@ STRICT STORY DESIGN RULES:
   const userPrompt = `BRAND BRAIN CONTEXT:
 ${brandContext}
 
+${algorithmRulesBlock ? `${algorithmRulesBlock}\n` : ''}
 REQUESTED DAILY STORY ANGLE:
 ${params.storyTheme} — ${themeInstruction}
 
@@ -6585,6 +6635,358 @@ Return strictly valid JSON with strategyNote and assignments for every slideInde
     assignments,
   };
 }
+
+// --- Riset & Radar Live-Search Agents ---
+
+export async function runAlgorithmRadar(params: {
+  brand: BrandBrain;
+  platform: AlgorithmRadarPlatform;
+  focusNote?: string;
+  language: OutputLanguage;
+}): Promise<AlgorithmRadarOutput> {
+  const lang = languageLabel(params.language);
+  const nowYear = new Date().getFullYear();
+  const prevYear = nowYear - 1;
+  const temporalContext = buildTemporalContext(params.language, 'Indonesia');
+
+  const searchPrompt = [
+    `Search the live web for the latest ${prevYear} and ${nowYear} ${params.platform} algorithm updates, ranking signal changes, official announcements (e.g., platform head statements, creator blogs, newsroom posts), and reputable social media research studies (e.g., Buffer, Hootsuite, Sprout Social, Social Media Today, Later).`,
+    params.focusNote?.trim()
+      ? `Special user focus area: "${params.focusNote.trim()}".`
+      : '',
+    `Specifically distinguish between: (1) Official confirmed changes from ${params.platform}, (2) Observed practitioner/creator distribution trends, and (3) Popular myths recently debunked.`,
+    `Include concrete ranking signals going UP (e.g., sends/DM shares, watch time, saves, original content, search SEO, trial reels, replies) and tactics going DOWN (e.g., watermarks, engagement bait, aggregator reposts, hashtag stuffing).`,
+    `Return factual, detailed bullet points with approximate dates/periods and source names in ${lang}.`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const grounded = await invokeGroundedGeneration({
+    contents: searchPrompt,
+    tool: 'googleSearch',
+    totalBudgetMs: 14_500,
+  });
+
+  const systemInstruction = [
+    'You are a Senior Social Media Algorithm Intelligence Analyst & Organic Growth Strategist.',
+    'Your job is to separate verified platform algorithm updates from creator rumors/myths, and translate them into clear, actionable rules for the active Brand Brain.',
+    'STRICT ACCURACY RULES:',
+    '- Prioritize factual evidence from the LIVE WEB SEARCH BRIEF below. Do NOT fabricate fake official announcements or fake dates.',
+    '- Clearly label each change status as "official" (explicitly announced by the platform/leadership), "observation" (consistent creator/study pattern), or "myth_debunked" (common misconception proven wrong).',
+    '- Make every "actionRule" and "suggestedActiveRules" entry concrete, concise, and immediately usable as an instruction for AI copywriters and content producers (e.g., "Buka 2 detik pertama dengan visual kontras dan hindari watermark aplikasi lain").',
+    '- Tailor brandImpact and brandSpecificAdjustments specifically to the active Brand Brain niche, mode, and audience.',
+    `Write all output in clear, natural ${lang}.`,
+  ].join('\n');
+
+  const userPrompt = [
+    temporalContext,
+    formatBrandBrainContext(params.brand),
+    `TARGET PLATFORM: ${params.platform}`,
+    params.focusNote?.trim() ? `USER FOCUS QUESTION: ${params.focusNote.trim()}` : '',
+    grounded.text
+      ? `=== LIVE GOOGLE SEARCH INTELLIGENCE (${grounded.sources.length} SOURCES) ===\n${grounded.text}\n=== END LIVE SEARCH ===`
+      : 'NOTE: Live search returned limited snippets. Synthesize only well-established, verified platform ranking fundamentals and clearly distinguish official principles vs practitioner observations.',
+    `Produce the structured Algorithm Radar report for ${params.platform} tailored to "${params.brand.brandName}".`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const raw = await generateStructuredJson<
+    Omit<AlgorithmRadarOutput, 'platform' | 'scannedAt' | 'sources' | 'groundingUsed'>
+  >({
+    agent: 'researcher',
+    model: 'gemini-4-hydrogen',
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    systemInstruction,
+    userPrompt,
+    schema: algorithmRadarSchema,
+    primaryTimeoutMs: 32_000,
+    fallbackTimeoutMs: 24_000,
+    totalBudgetMs: 52_000,
+  });
+
+  const normalizeStatus = (val: string): AlgorithmChangeStatus => {
+    if (val === 'official' || val === 'observation' || val === 'myth_debunked') return val;
+    return 'observation';
+  };
+  const normalizeDirection = (val: string): AlgorithmSignalDirection => {
+    if (val === 'boosted' || val === 'reduced' || val === 'shifted') return val;
+    return 'shifted';
+  };
+
+  const changes = (Array.isArray(raw.changes) ? raw.changes : []).slice(0, 8).map((c) => ({
+    title: String(c.title || 'Perubahan Sinyal Platform').trim(),
+    status: normalizeStatus(String(c.status || '')),
+    signalDirection: normalizeDirection(String(c.signalDirection || '')),
+    effectivePeriod: String(c.effectivePeriod || `${nowYear}`).trim(),
+    summary: String(c.summary || '').trim(),
+    brandImpact: String(c.brandImpact || '').trim(),
+    actionRule: String(c.actionRule || '').trim().slice(0, 220),
+    sourceLabel: String(c.sourceLabel || '').trim() || undefined,
+  }));
+
+  return {
+    platform: params.platform,
+    scannedAt: new Date().toISOString(),
+    timeframeLabel: String(raw.timeframeLabel || `Update ${prevYear}–${nowYear}`).trim(),
+    executiveSummary: String(raw.executiveSummary || '').trim(),
+    boostedSignals: (Array.isArray(raw.boostedSignals) ? raw.boostedSignals : [])
+      .map((s) => String(s).trim())
+      .filter(Boolean)
+      .slice(0, 8),
+    decliningSignals: (Array.isArray(raw.decliningSignals) ? raw.decliningSignals : [])
+      .map((s) => String(s).trim())
+      .filter(Boolean)
+      .slice(0, 8),
+    changes,
+    brandSpecificAdjustments: (Array.isArray(raw.brandSpecificAdjustments)
+      ? raw.brandSpecificAdjustments
+      : []
+    )
+      .map((s) => String(s).trim())
+      .filter(Boolean)
+      .slice(0, 6),
+    suggestedActiveRules: (Array.isArray(raw.suggestedActiveRules) ? raw.suggestedActiveRules : [])
+      .map((s) => String(s).trim().slice(0, 220))
+      .filter(Boolean)
+      .slice(0, 8),
+    sources: grounded.sources.slice(0, 8),
+    groundingUsed: grounded.sources.length > 0 || grounded.text.length > 80,
+  };
+}
+
+export async function runCompetitorGapResearch(params: {
+  brand: BrandBrain;
+  customCompetitors?: string[];
+  focusNote?: string;
+  language: OutputLanguage;
+  activeAlgorithmRules?: string[];
+}): Promise<CompetitorGapOutput> {
+  const lang = languageLabel(params.language);
+  const nowYear = new Date().getFullYear();
+  const temporalContext = buildTemporalContext(params.language, 'Indonesia');
+  const algorithmRulesBlock = formatActiveAlgorithmRulesContext(params.activeAlgorithmRules);
+
+  const mergedCompetitors = Array.from(
+    new Set([
+      ...(params.customCompetitors ?? []).map((c) => c.trim()).filter(Boolean),
+      ...(params.brand.competitors ?? []).map((c) => c.trim()).filter(Boolean),
+    ])
+  ).slice(0, 6);
+
+  const competitorQueryTarget =
+    mergedCompetitors.length > 0
+      ? mergedCompetitors.join(', ')
+      : `top Indonesian brands/creators in "${params.brand.industryNiche}"`;
+
+  const searchPrompt = [
+    `Search the live web (${nowYear}) for content marketing themes, social media messaging angles, product/program positioning, and audience feedback around these competitors in Indonesia: ${competitorQueryTarget}.`,
+    `Context niche: "${params.brand.industryNiche}". Our brand: "${params.brand.brandName}" with USP: "${params.brand.usp}".`,
+    params.focusNote?.trim() ? `Extra research angle: "${params.focusNote.trim()}".` : '',
+    `Identify: (1) What formats and topics competitors repeat heavily, (2) Obvious clichés, blindspots, or unanswered customer needs they miss, and (3) Concrete white-space content opportunities for "${params.brand.brandName}".`,
+    `Return concise, factual bullet points in ${lang}.`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const grounded = await invokeGroundedGeneration({
+    contents: searchPrompt,
+    tool: 'googleSearch',
+    totalBudgetMs: 14_500,
+  });
+
+  const systemInstruction = [
+    'You are a Senior Competitive Intelligence & Content Differentiation Strategist.',
+    'Your goal is to expose what competitors in the niche over-repeat and uncover high-converting, untapped Content Gaps tailored strictly to the active Brand Brain.',
+    'STRICT RULES:',
+    '- Every Content Gap idea must be immediately producible: sharp title, concrete channel/contentType, non-generic hook, 4-6 outline points, and a natural brand-aligned CTA.',
+    '- Respect the Brand Brain mode (Business vs Personal vs Community) and NEVER use avoidWords.',
+    '- If Active Algorithm Rules are provided, align recommended formats, hooks, and CTAs with them naturally.',
+    `Write all output in crisp, natural ${lang}.`,
+  ].join('\n');
+
+  const userPrompt = [
+    temporalContext,
+    formatBrandBrainContext(params.brand),
+    algorithmRulesBlock,
+    `COMPETITORS / BENCHMARKS TO ANALYZE: ${competitorQueryTarget}`,
+    params.focusNote?.trim() ? `USER FOCUS NOTE: ${params.focusNote.trim()}` : '',
+    grounded.text
+      ? `=== LIVE GOOGLE SEARCH COMPETITOR INTELLIGENCE (${grounded.sources.length} SOURCES) ===\n${grounded.text}\n=== END LIVE SEARCH ===`
+      : 'NOTE: Live search returned limited snippets. Synthesize strategic competitor patterns & content gaps from Brand Brain, industry knowledge, and USP contrast.',
+    `Generate the structured Competitor & Content Gap report for "${params.brand.brandName}".`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const raw = await generateStructuredJson<
+    Omit<CompetitorGapOutput, 'brandName' | 'scannedAt' | 'sources' | 'groundingUsed'>
+  >({
+    agent: 'researcher',
+    model: 'gemini-4-hydrogen',
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    systemInstruction,
+    userPrompt,
+    schema: competitorGapSchema,
+    primaryTimeoutMs: 32_000,
+    fallbackTimeoutMs: 24_000,
+    totalBudgetMs: 52_000,
+  });
+
+  return {
+    brandName: params.brand.brandName,
+    scannedAt: new Date().toISOString(),
+    competitorsAnalyzed:
+      Array.isArray(raw.competitorsAnalyzed) && raw.competitorsAnalyzed.length > 0
+        ? raw.competitorsAnalyzed.map((c) => String(c).trim()).filter(Boolean).slice(0, 8)
+        : mergedCompetitors,
+    marketOverview: String(raw.marketOverview || '').trim(),
+    competitorPatterns: (Array.isArray(raw.competitorPatterns) ? raw.competitorPatterns : [])
+      .slice(0, 6)
+      .map((p) => ({
+        competitor: String(p.competitor || 'Kompetitor').trim(),
+        dominantFormats: (Array.isArray(p.dominantFormats) ? p.dominantFormats : [])
+          .map((f) => String(f).trim())
+          .filter(Boolean)
+          .slice(0, 5),
+        mainAngles: (Array.isArray(p.mainAngles) ? p.mainAngles : [])
+          .map((a) => String(a).trim())
+          .filter(Boolean)
+          .slice(0, 5),
+        weaknessOrBlindspot: String(p.weaknessOrBlindspot || '').trim(),
+      })),
+    contentGaps: (Array.isArray(raw.contentGaps) ? raw.contentGaps : []).slice(0, 8).map((g) => ({
+      title: String(g.title || 'Ide Celah Konten').trim(),
+      channel: String(g.channel || 'Instagram').trim(),
+      contentType: String(g.contentType || 'Instagram Carousel (4:5)').trim(),
+      angle: String(g.angle || '').trim(),
+      whyCompetitorsMissIt: String(g.whyCompetitorsMissIt || '').trim(),
+      hook: String(g.hook || '').trim(),
+      outlinePoints: (Array.isArray(g.outlinePoints) ? g.outlinePoints : [])
+        .map((pt) => String(pt).trim())
+        .filter(Boolean)
+        .slice(0, 7),
+      cta: String(g.cta || '').trim(),
+    })),
+    sources: grounded.sources.slice(0, 8),
+    groundingUsed: grounded.sources.length > 0 || grounded.text.length > 80,
+  };
+}
+
+export async function runAudienceVoiceResearch(params: {
+  brand: BrandBrain;
+  focusTopic?: string;
+  language: OutputLanguage;
+  activeAlgorithmRules?: string[];
+}): Promise<AudienceVoiceOutput> {
+  const lang = languageLabel(params.language);
+  const nowYear = new Date().getFullYear();
+  const temporalContext = buildTemporalContext(params.language, 'Indonesia');
+  const algorithmRulesBlock = formatActiveAlgorithmRulesContext(params.activeAlgorithmRules);
+  const effectiveTopic = params.focusTopic?.trim() || params.brand.industryNiche;
+
+  const searchPrompt = [
+    `Search the live web (${nowYear}) for real Indonesian audience questions, frustrations, search queries, Reddit/Quora/forum/TikTok/Instagram comment debates, and emerging curiosity around "${effectiveTopic}" (Brand context: ${params.brand.brandName} — ${params.brand.productDetails}).`,
+    `Capture: (1) Rising topics and search queries people are actively looking up right now, (2) Exact colloquial Indonesian words/phrases real people use when asking or complaining (not formal marketing jargon), and (3) Common objections, comparisons, and "how-to" confusion.`,
+    `Return detailed, grounded bullet points in ${lang}.`,
+  ].join('\n');
+
+  const grounded = await invokeGroundedGeneration({
+    contents: searchPrompt,
+    tool: 'googleSearch',
+    totalBudgetMs: 14_500,
+  });
+
+  const systemInstruction = [
+    'You are a Senior Voice-of-Customer (VoC) & Search Intent Researcher for Indonesian digital audiences.',
+    'Your job is to surface authentic, unpolished audience questions, worries, and exact daily phrases, then turn each one into a high-resonance content idea for the active Brand Brain.',
+    'STRICT RULES:',
+    '- rawAudiencePhrase MUST sound like a real human commenting on Instagram/TikTok or typing into Google (natural, relatable, zero corporate stiffness).',
+    '- Distribute recommendedFormat thoughtfully across "Carousel", "Reels / TikTok", "IG Story Q&A", and "Artikel SEO".',
+    '- Strictly follow Brand Brain tone, mode, and avoidWords. Apply any Active Algorithm Rules naturally.',
+    `Write all output in natural ${lang}.`,
+  ].join('\n');
+
+  const userPrompt = [
+    temporalContext,
+    formatBrandBrainContext(params.brand),
+    algorithmRulesBlock,
+    `RESEARCH FOCUS TOPIC: ${effectiveTopic}`,
+    grounded.text
+      ? `=== LIVE GOOGLE SEARCH AUDIENCE VOICE INTELLIGENCE (${grounded.sources.length} SOURCES) ===\n${grounded.text}\n=== END LIVE SEARCH ===`
+      : 'NOTE: Live search returned limited snippets. Synthesize high-precision Indonesian audience questions, search intent, and vernacular vocabulary directly from Brand Brain target audience and pain points.',
+    `Produce the structured Audience Voice & Search Intent report for "${params.brand.brandName}".`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const raw = await generateStructuredJson<
+    Omit<AudienceVoiceOutput, 'brandName' | 'scannedAt' | 'sources' | 'groundingUsed'>
+  >({
+    agent: 'researcher',
+    model: 'gemini-4-hydrogen',
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    systemInstruction,
+    userPrompt,
+    schema: audienceVoiceSchema,
+    primaryTimeoutMs: 32_000,
+    fallbackTimeoutMs: 24_000,
+    totalBudgetMs: 52_000,
+  });
+
+  const normalizeIntent = (val: string): AudienceIntentType => {
+    if (
+      val === 'Problem' ||
+      val === 'Comparison' ||
+      val === 'How-To' ||
+      val === 'Objection' ||
+      val === 'Trend'
+    ) {
+      return val;
+    }
+    return 'Problem';
+  };
+
+  const normalizeFormat = (val: string): AudienceRecommendedFormat => {
+    if (
+      val === 'Carousel' ||
+      val === 'Reels / TikTok' ||
+      val === 'IG Story Q&A' ||
+      val === 'Artikel SEO'
+    ) {
+      return val;
+    }
+    return 'Carousel';
+  };
+
+  return {
+    brandName: params.brand.brandName,
+    scannedAt: new Date().toISOString(),
+    focusTopic: String(raw.focusTopic || effectiveTopic).trim(),
+    executiveSummary: String(raw.executiveSummary || '').trim(),
+    risingTopics: (Array.isArray(raw.risingTopics) ? raw.risingTopics : [])
+      .map((s) => String(s).trim())
+      .filter(Boolean)
+      .slice(0, 8),
+    exactVocabulary: (Array.isArray(raw.exactVocabulary) ? raw.exactVocabulary : [])
+      .map((s) => String(s).trim())
+      .filter(Boolean)
+      .slice(0, 12),
+    voiceItems: (Array.isArray(raw.voiceItems) ? raw.voiceItems : []).slice(0, 10).map((item) => ({
+      questionOrPain: String(item.questionOrPain || '').trim(),
+      rawAudiencePhrase: String(item.rawAudiencePhrase || '').trim(),
+      intentType: normalizeIntent(String(item.intentType || '')),
+      recommendedFormat: normalizeFormat(String(item.recommendedFormat || '')),
+      title: String(item.title || 'Ide Konten Suara Audiens').trim(),
+      suggestedHook: String(item.suggestedHook || '').trim(),
+      contentAngle: String(item.contentAngle || '').trim(),
+      cta: String(item.cta || '').trim(),
+    })),
+    sources: grounded.sources.slice(0, 8),
+    groundingUsed: grounded.sources.length > 0 || grounded.text.length > 80,
+  };
+}
+
 
 
 

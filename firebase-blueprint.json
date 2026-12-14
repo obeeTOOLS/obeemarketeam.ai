@@ -37,6 +37,10 @@
           "type": "array",
           "description": "Recent webhook dispatch logs (bounded to 40 entries)."
         },
+        "algorithmPlaybook": {
+          "type": "object",
+          "description": "Active workspace platform algorithm rules playbook (enabled flag, updatedAt, and bounded rules list up to 20 entries)."
+        },
         "isSuperAdminWorkspace": {
           "type": "boolean",
           "description": "True only on workspaces owned by the Super Admin so invited assistants inherit unlimited workspace access."
@@ -1136,6 +1140,58 @@
         "githubUrl",
         "updatedAt"
       ]
+    },
+    "ResearchReportDoc": {
+      "title": "ResearchReportDoc",
+      "description": "Cloud-synced Riset & Radar report snapshot (Algorithm Radar per platform, Competitor & Content Gap per brand, or Audience Voice per brand).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["algorithm", "competitor_gap", "audience_voice"]
+        },
+        "scopeKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "brandId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "payload": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "kind",
+        "scopeKey",
+        "payload",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1166,6 +1222,10 @@
     "/workspaces/{userId}/performanceReports/{reportId}": {
       "schema": { "$ref": "#/entities/PerformanceReportDoc" },
       "description": "Cloud-synced Post-Publish Lab and Paid Ads audit reports owned by userId and collaborated on by active editors."
+    },
+    "/workspaces/{userId}/researchReports/{reportId}": {
+      "schema": { "$ref": "#/entities/ResearchReportDoc" },
+      "description": "Cloud-synced Riset & Radar snapshots (Algorithm Radar, Competitor Gap, Audience Voice) owned by userId and collaborated on by active editors."
     },
     "/workspaces/{userId}/teleprompterRemotes/{sessionId}": {
       "schema": { "$ref": "#/entities/TeleprompterRemoteSessionDoc" },

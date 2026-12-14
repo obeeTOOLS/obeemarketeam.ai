@@ -2585,6 +2585,264 @@ export const slidePhotoAutoMatchSchema: Schema = {
   required: ['strategyNote', 'assignments'],
 };
 
+export const algorithmRadarSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    timeframeLabel: {
+      type: Type.STRING,
+      description: 'Short label for the timeframe covered (e.g. "Update 2025–2026 Terbaru").',
+    },
+    executiveSummary: {
+      type: Type.STRING,
+      description:
+        '3-4 sharp, practical sentences summarizing the current algorithmic landscape of this platform and what matters most for creators/brands right now.',
+    },
+    boostedSignals: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: '4 to 6 concrete ranking/distribution signals that are currently rewarded by the platform algorithm.',
+    },
+    decliningSignals: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: '3 to 5 tactics or signals that are currently penalized, losing reach, or no longer effective.',
+    },
+    changes: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          title: {
+            type: Type.STRING,
+            description: 'Concise, clear title of the algorithm update, shift, or debunked myth.',
+          },
+          status: {
+            type: Type.STRING,
+            description:
+              'Strictly one of: "official" (confirmed by platform leadership/official blog), "observation" (strong practitioner/creator data pattern), or "myth_debunked" (common belief explicitly refuted).',
+          },
+          signalDirection: {
+            type: Type.STRING,
+            description: 'Strictly one of: "boosted", "reduced", or "shifted".',
+          },
+          effectivePeriod: {
+            type: Type.STRING,
+            description: 'Approximate month/quarter/year when this update or trend took effect.',
+          },
+          summary: {
+            type: Type.STRING,
+            description: '2-3 clear sentences explaining what changed and how the platform evaluates it.',
+          },
+          brandImpact: {
+            type: Type.STRING,
+            description: 'Specific implication for the active Brand Brain (niche, target audience, formats).',
+          },
+          actionRule: {
+            type: Type.STRING,
+            description:
+              '1 crisp, imperative, AI-injectable content rule (max 180 chars) that copywriters/creators should obey when making content for this platform.',
+          },
+          sourceLabel: {
+            type: Type.STRING,
+            description: 'Short source attribution label (e.g. "Instagram Creators / Adam Mosseri", "TikTok Newsroom", "Studi Buffer/Hootsuite").',
+          },
+        },
+        required: [
+          'title',
+          'status',
+          'signalDirection',
+          'effectivePeriod',
+          'summary',
+          'brandImpact',
+          'actionRule',
+          'sourceLabel',
+        ],
+      },
+      description: '4 to 6 high-impact verified updates, creator observations, and debunked myths.',
+    },
+    brandSpecificAdjustments: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: '3 to 5 tailored practical adjustments specifically for the active Brand Brain.',
+    },
+    suggestedActiveRules: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description:
+        '4 to 6 short, crisp, imperative rules (each max 170 chars) ready to be saved into the Active Workspace Algorithm Playbook and automatically followed by AI content generators.',
+    },
+  },
+  required: [
+    'timeframeLabel',
+    'executiveSummary',
+    'boostedSignals',
+    'decliningSignals',
+    'changes',
+    'brandSpecificAdjustments',
+    'suggestedActiveRules',
+  ],
+};
+
+export const competitorGapSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    competitorsAnalyzed: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: 'Exact list of competitors or category benchmarks analyzed.',
+    },
+    marketOverview: {
+      type: Type.STRING,
+      description:
+        '3-4 sharp sentences summarizing what competitors in this niche are currently flooding feeds with and where the clearest white space is.',
+    },
+    competitorPatterns: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          competitor: { type: Type.STRING, description: 'Competitor or benchmark name.' },
+          dominantFormats: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description: '2 to 4 dominant content formats they rely on.',
+          },
+          mainAngles: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description: '2 to 4 main messaging angles or recurring promises they push.',
+          },
+          weaknessOrBlindspot: {
+            type: Type.STRING,
+            description: 'Concrete blindspot, overused cliché, or audience need they fail to address.',
+          },
+        },
+        required: ['competitor', 'dominantFormats', 'mainAngles', 'weaknessOrBlindspot'],
+      },
+      description: '2 to 5 competitor pattern breakdowns.',
+    },
+    contentGaps: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          title: { type: Type.STRING, description: 'Ready-to-use punchy content title for Content Queue.' },
+          channel: {
+            type: Type.STRING,
+            description: 'Recommended channel (e.g. "Instagram", "TikTok", "LinkedIn", "SEO Blog").',
+          },
+          contentType: {
+            type: Type.STRING,
+            description: 'Concrete format (e.g. "Instagram Carousel (4:5)", "Reels / TikTok Video (30-45s)", "Instagram Story Series (9:16)", "Artikel SEO").',
+          },
+          angle: { type: Type.STRING, description: 'Distinctive differentiation angle tailored to the active Brand Brain.' },
+          whyCompetitorsMissIt: {
+            type: Type.STRING,
+            description: 'Clear 1-2 sentence rationale explaining why competitors overlook this angle and why the audience cares.',
+          },
+          hook: { type: Type.STRING, description: 'Thumb-stopping opening hook line in the Brand Brain tone.' },
+          outlinePoints: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description: '4 to 6 concrete slide/section outline points ready to turn into a full post.',
+          },
+          cta: { type: Type.STRING, description: 'Clear, natural CTA aligned with the brand mode.' },
+        },
+        required: [
+          'title',
+          'channel',
+          'contentType',
+          'angle',
+          'whyCompetitorsMissIt',
+          'hook',
+          'outlinePoints',
+          'cta',
+        ],
+      },
+      description: '5 to 6 untapped Content Gap ideas ready for 1-click export to Content Queue.',
+    },
+  },
+  required: ['competitorsAnalyzed', 'marketOverview', 'competitorPatterns', 'contentGaps'],
+};
+
+export const audienceVoiceSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    focusTopic: {
+      type: Type.STRING,
+      description: 'Short label summarizing the niche/topic researched.',
+    },
+    executiveSummary: {
+      type: Type.STRING,
+      description:
+        '3-4 sharp sentences summarizing what the target audience is actively searching for, confused about, or debating right now.',
+    },
+    risingTopics: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: '5 to 7 rising search topics, queries, or trending discussions in this niche.',
+    },
+    exactVocabulary: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description:
+        '6 to 10 exact natural Indonesian/target-language words, slang, or phrases real audiences actually type or say (NOT corporate jargon).',
+    },
+    voiceItems: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          questionOrPain: {
+            type: Type.STRING,
+            description: 'Real recurring audience question, doubt, or frustration.',
+          },
+          rawAudiencePhrase: {
+            type: Type.STRING,
+            description: 'Authentic verbatim-style quote of how the audience would ask or complain about this in comments/search/forums.',
+          },
+          intentType: {
+            type: Type.STRING,
+            description: 'Strictly one of: "Problem", "Comparison", "How-To", "Objection", or "Trend".',
+          },
+          recommendedFormat: {
+            type: Type.STRING,
+            description: 'Strictly one of: "Carousel", "Reels / TikTok", "IG Story Q&A", or "Artikel SEO".',
+          },
+          title: {
+            type: Type.STRING,
+            description: 'Ready-to-publish content title answering this exact audience voice.',
+          },
+          suggestedHook: {
+            type: Type.STRING,
+            description: 'Immediate hook mirroring the audience language.',
+          },
+          contentAngle: {
+            type: Type.STRING,
+            description: '2-3 crisp sentences outlining how the active Brand Brain should answer this uniquely and helpfully.',
+          },
+          cta: {
+            type: Type.STRING,
+            description: 'Natural, low-friction CTA tailored to the brand.',
+          },
+        },
+        required: [
+          'questionOrPain',
+          'rawAudiencePhrase',
+          'intentType',
+          'recommendedFormat',
+          'title',
+          'suggestedHook',
+          'contentAngle',
+          'cta',
+        ],
+      },
+      description: '6 to 8 high-intent audience voice findings ready for 1-click Content Queue conversion.',
+    },
+  },
+  required: ['focusTopic', 'executiveSummary', 'risingTopics', 'exactVocabulary', 'voiceItems'],
+};
+
 export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   orchestrator: orchestratorBriefSchema,
   researcher: marketResearchSchema,

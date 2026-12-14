@@ -3,9 +3,12 @@ import type {
   AbTestRecommendation,
   AdObjective,
   AgentKey,
+  AlgorithmRadarOutput,
+  AlgorithmRadarPlatform,
   ArticleToReelsDuration,
   ArticleToReelsMode,
   ArticleToReelsOutput,
+  AudienceVoiceOutput,
   BRollAspectRatio,
   BRollDirectorOutput,
   BRollInputMode,
@@ -26,6 +29,7 @@ import type {
   CarouselSlideSubtitlesOutput,
   CarouselSubtitleMode,
   CharacterDnaExtractResult,
+  CompetitorGapOutput,
   ContentCalendarOutput,
   ContentEvidenceAngle,
   ContentQueueItem,
@@ -135,9 +139,19 @@ type SubscriptionLimitListener = (event: SubscriptionLimitEvent) => void;
 
 const subscriptionLimitListeners = new Set<SubscriptionLimitListener>();
 let activeBillingWorkspaceId: string | null = null;
+let activeAlgorithmRulesForApi: string[] = [];
 
 export function setActiveBillingWorkspaceId(uid: string | null): void {
   activeBillingWorkspaceId = uid && uid.trim() ? uid.trim() : null;
+}
+
+export function setActiveAlgorithmRulesForApi(rules: string[]): void {
+  activeAlgorithmRulesForApi = Array.isArray(rules)
+    ? rules
+        .filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
+        .map((r) => r.trim().slice(0, 240))
+        .slice(0, 15)
+    : [];
 }
 
 export function subscribeSubscriptionLimitEvents(
@@ -251,7 +265,16 @@ function computeClientRetryDelayMs(
 }
 
 async function postJson<T>(url: string, body: unknown): Promise<{ data: T; model: string }> {
-  const serializedBody = JSON.stringify(body);
+  const effectiveBody =
+    isAutoRetryableEndpoint(url) &&
+    activeAlgorithmRulesForApi.length > 0 &&
+    body &&
+    typeof body === 'object' &&
+    !Array.isArray(body) &&
+    !('activeAlgorithmRules' in (body as Record<string, unknown>))
+      ? { ...(body as Record<string, unknown>), activeAlgorithmRules: activeAlgorithmRulesForApi }
+      : body;
+  const serializedBody = JSON.stringify(effectiveBody);
   // Deduplicate simultaneous identical clicks while an AI call is already in flight
   const canCoalesce = isAutoRetryableEndpoint(url) && serializedBody.length <= 120_000;
   const inFlightKey = canCoalesce ? `${url}::${serializedBody}` : null;
@@ -1006,6 +1029,33 @@ export function requestAutoMatchSlidePhotos(params: {
 }) {
   return postJson<SlidePhotoAutoMatchOutput>('/api/agents/auto-match-slide-photos', params);
 }
+
+export function requestAlgorithmRadar(params: {
+  brand: BrandBrain;
+  platform: AlgorithmRadarPlatform;
+  focusNote?: string;
+  language: OutputLanguage;
+}) {
+  return postJson<AlgorithmRadarOutput>('/api/agents/research/algorithm-radar', params);
+}
+
+export function requestCompetitorGapResearch(params: {
+  brand: BrandBrain;
+  customCompetitors?: string[];
+  focusNote?: string;
+  language: OutputLanguage;
+}) {
+  return postJson<CompetitorGapOutput>('/api/agents/research/competitor-gap', params);
+}
+
+export function requestAudienceVoiceResearch(params: {
+  brand: BrandBrain;
+  focusTopic?: string;
+  language: OutputLanguage;
+}) {
+  return postJson<AudienceVoiceOutput>('/api/agents/research/audience-voice', params);
+}
+
 
 
 

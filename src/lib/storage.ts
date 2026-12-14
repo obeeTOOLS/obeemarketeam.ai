@@ -1,11 +1,13 @@
 import {
   BRAND_BRAIN_PRESETS,
+  createDefaultResearchRadarStore,
   type BrandBrain,
   type BrandWebhookOverride,
   type CampaignKit,
   type ContentCalendarOutput,
   type ContentQueueItem,
   type PerformanceReportRecord,
+  type ResearchRadarStore,
   type WebhookConfig,
   type WebhookDispatchLog,
   type WebhookProfilesStore,
@@ -18,6 +20,7 @@ const STORAGE_KEYS = {
   queue: 'marketeam_ai_queue_v1',
   calendars: 'marketeam_ai_calendars_v1',
   performanceReports: 'marketeam_ai_performance_reports_v1',
+  researchRadar: 'marketeam_ai_research_radar_v1',
   webhookConfig: 'marketeam_ai_webhook_config_v1',
   webhookProfiles: 'marketeam_ai_webhook_profiles_v2',
   webhookLogs: 'marketeam_ai_webhook_logs_v1',
@@ -112,6 +115,38 @@ export function loadPerformanceReports(): PerformanceReportRecord[] {
 
 export function savePerformanceReports(reports: PerformanceReportRecord[]): void {
   safeWrite(STORAGE_KEYS.performanceReports, reports.slice(0, 60));
+}
+
+export function loadResearchRadarStore(): ResearchRadarStore {
+  const fallback = createDefaultResearchRadarStore();
+  const stored = safeRead<Partial<ResearchRadarStore> | null>(STORAGE_KEYS.researchRadar, null);
+  if (!stored || typeof stored !== 'object') return fallback;
+  return {
+    playbook:
+      stored.playbook && typeof stored.playbook === 'object'
+        ? {
+            enabled: typeof stored.playbook.enabled === 'boolean' ? stored.playbook.enabled : true,
+            updatedAt: typeof stored.playbook.updatedAt === 'string' ? stored.playbook.updatedAt : '',
+            rules: Array.isArray(stored.playbook.rules) ? stored.playbook.rules.slice(0, 20) : [],
+          }
+        : fallback.playbook,
+    algorithmByPlatform:
+      stored.algorithmByPlatform && typeof stored.algorithmByPlatform === 'object'
+        ? stored.algorithmByPlatform
+        : {},
+    competitorGapByBrand:
+      stored.competitorGapByBrand && typeof stored.competitorGapByBrand === 'object'
+        ? stored.competitorGapByBrand
+        : {},
+    audienceVoiceByBrand:
+      stored.audienceVoiceByBrand && typeof stored.audienceVoiceByBrand === 'object'
+        ? stored.audienceVoiceByBrand
+        : {},
+  };
+}
+
+export function saveResearchRadarStore(store: ResearchRadarStore): void {
+  safeWrite(STORAGE_KEYS.researchRadar, store);
 }
 
 function sanitizeStoredWebhookConfig(raw: Partial<WebhookConfig> | undefined): WebhookConfig {

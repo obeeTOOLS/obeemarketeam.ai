@@ -24,6 +24,9 @@ const ContentQueueView = lazy(() =>
 const GuideView = lazy(() =>
   import('./components/GuideView').then((m) => ({ default: m.GuideView }))
 );
+const ResearchRadarView = lazy(() =>
+  import('./components/ResearchRadarView').then((m) => ({ default: m.ResearchRadarView }))
+);
 const SaasAdminView = lazy(() =>
   import('./components/SaasAdminView').then((m) => ({ default: m.SaasAdminView }))
 );
@@ -64,6 +67,7 @@ function WorkspaceTabFallback() {
 }
 import {
   requestCancelCloudWebhookSchedule,
+  setActiveAlgorithmRulesForApi,
   setActiveBillingWorkspaceId,
   subscribeApiRetryStatus,
   subscribeSubscriptionLimitEvents,
@@ -91,6 +95,7 @@ import {
   ensureCloudWorkspaceInitialized,
   patchCloudQueueVisualDraft,
   runCloudSyncSelfVerification,
+  saveCloudAlgorithmPlaybook,
   saveCloudDriveFolderId,
   saveCloudWorkspaceMeta,
   submitCloudQueueItemReview,
@@ -104,6 +109,7 @@ import {
   upsertCloudPerformanceReport,
   upsertCloudQueueItem,
   upsertCloudQueueItems,
+  upsertCloudResearchReport,
   type CloudSyncVerificationReport,
   type LocalWorkspaceBundle,
 } from './lib/cloudSync';
@@ -184,6 +190,7 @@ import {
   loadCampaigns,
   loadPerformanceReports,
   loadQueue,
+  loadResearchRadarStore,
   loadWebhookLogs,
   loadWebhookProfiles,
   loadWorkspaceActiveBrandId,
@@ -194,21 +201,29 @@ import {
   saveCampaigns,
   savePerformanceReports,
   saveQueue,
+  saveResearchRadarStore,
   saveWebhookLogs,
   saveWebhookProfiles,
   saveWorkspaceActiveBrandId,
   type WorkspaceBackupSnapshot,
 } from './lib/storage';
-import type {
-  ApprovalState,
-  BrandBrain,
-  CampaignKit,
-  ContentCalendarOutput,
-  ContentQueueItem,
-  PerformanceReportRecord,
-  QueueVisualDraft,
-  WebhookDispatchLog,
-  WebhookProfilesStore,
+import {
+  extractActiveAlgorithmRuleStrings,
+  type ActiveAlgorithmPlaybook,
+  type AlgorithmRadarOutput,
+  type AlgorithmRadarPlatform,
+  type ApprovalState,
+  type AudienceVoiceOutput,
+  type BrandBrain,
+  type CampaignKit,
+  type CompetitorGapOutput,
+  type ContentCalendarOutput,
+  type ContentQueueItem,
+  type PerformanceReportRecord,
+  type QueueVisualDraft,
+  type ResearchRadarStore,
+  type WebhookDispatchLog,
+  type WebhookProfilesStore,
 } from './shared/marketingTypes';
 import {
   DEFAULT_SAAS_BILLING_CONFIG,
@@ -283,6 +298,9 @@ export default function App() {
   );
   const [performanceReports, setPerformanceReports] = useState<PerformanceReportRecord[]>(() =>
     loadPerformanceReports()
+  );
+  const [researchRadarStore, setResearchRadarStore] = useState<ResearchRadarStore>(() =>
+    loadResearchRadarStore()
   );
   const [webhookProfiles, setWebhookProfiles] = useState<WebhookProfilesStore>(() =>
     loadWebhookProfiles()
@@ -615,6 +633,19 @@ export default function App() {
   useEffect(() => {
     if (isOwnWorkspace) savePerformanceReports(performanceReports);
   }, [performanceReports, isOwnWorkspace]);
+
+  const activeAlgorithmRuleStrings = useMemo(
+    () => extractActiveAlgorithmRuleStrings(researchRadarStore.playbook),
+    [researchRadarStore.playbook]
+  );
+
+  useEffect(() => {
+    setActiveAlgorithmRulesForApi(activeAlgorithmRuleStrings);
+  }, [activeAlgorithmRuleStrings]);
+
+  useEffect(() => {
+    if (isOwnWorkspace) saveResearchRadarStore(researchRadarStore);
+  }, [researchRadarStore, isOwnWorkspace]);
 
   useEffect(() => {
     if (isOwnWorkspace) saveWebhookProfiles(webhookProfiles);
@@ -1216,6 +1247,12 @@ export default function App() {
             if (meta.webhookLogs) {
               setWebhookLogs(meta.webhookLogs);
             }
+            if (meta.algorithmPlaybook) {
+              setResearchRadarStore((prev) => ({
+                ...prev,
+                playbook: meta.algorithmPlaybook!,
+              }));
+            }
             // Never hijack another user's currently selected brand on real-time meta updates.
             // Store meta.activeBrandId strictly as a cold-start fallback if this device has none.
             if (meta.activeBrandId && !fallbackMetaBrandId) {
@@ -1297,6 +1334,26 @@ export default function App() {
           onPerformanceReports: (cloudReports) => {
             if (cancelled) return;
             setPerformanceReports(cloudReports);
+            setCloudStatus('synced');
+            setCloudError(null);
+          },
+          onResearchReports: (cloudResearch) => {
+            if (cancelled) return;
+            setResearchRadarStore((prev) => ({
+              ...prev,
+              algorithmByPlatform: {
+                ...prev.algorithmByPlatform,
+                ...cloudResearch.algorithmByPlatform,
+              },
+              competitorGapByBrand: {
+                ...prev.competitorGapByBrand,
+                ...cloudResearch.competitorGapByBrand,
+              },
+              audienceVoiceByBrand: {
+                ...prev.audienceVoiceByBrand,
+                ...cloudResearch.audienceVoiceByBrand,
+              },
+            }));
             setCloudStatus('synced');
             setCloudError(null);
           },
@@ -2624,6 +2681,106 @@ export default function App() {
     });
   }
 
+  function handleUpdateAlgorithmPlaybook(nextPlaybook: ActiveAlgorithmPlaybook) {
+    if (!guardCanEdit(false)) return;
+    setResearchRadarStore((prev) => ({
+      ...prev,
+      playbook: nextPlaybook,
+    }));
+    if (cloudUser && cloudIdentity.isVerified && effectiveWorkspaceId) {
+      const targetWs = effectiveWorkspaceId;
+      void saveCloudAlgorithmPlaybook(targetWs, nextPlaybook)
+        .then(() => {
+          setCloudStatus('synced');
+          setCloudError(null);
+        })
+        .catch((err) => {
+          console.error('Cloud sync algorithm playbook error:', err);
+        });
+    }
+  }
+
+  function handleSaveAlgorithmReport(
+    platform: AlgorithmRadarPlatform,
+    report: AlgorithmRadarOutput
+  ) {
+    setResearchRadarStore((prev) => ({
+      ...prev,
+      algorithmByPlatform: {
+        ...prev.algorithmByPlatform,
+        [platform]: report,
+      },
+    }));
+    if (
+      cloudUser &&
+      cloudIdentity.isVerified &&
+      effectiveWorkspaceId &&
+      effectiveWorkspaceRole !== 'viewer' &&
+      !isSubscriptionLocked
+    ) {
+      void upsertCloudResearchReport(effectiveWorkspaceId, {
+        kind: 'algorithm',
+        scopeKey: platform,
+        brandId: activeBrand.id,
+        payload: report,
+      }).catch((err) => {
+        console.error('Cloud sync algorithm report error:', err);
+      });
+    }
+  }
+
+  function handleSaveCompetitorReport(brandId: string, report: CompetitorGapOutput) {
+    setResearchRadarStore((prev) => ({
+      ...prev,
+      competitorGapByBrand: {
+        ...prev.competitorGapByBrand,
+        [brandId]: report,
+      },
+    }));
+    if (
+      cloudUser &&
+      cloudIdentity.isVerified &&
+      effectiveWorkspaceId &&
+      effectiveWorkspaceRole !== 'viewer' &&
+      !isSubscriptionLocked
+    ) {
+      void upsertCloudResearchReport(effectiveWorkspaceId, {
+        kind: 'competitor_gap',
+        scopeKey: brandId,
+        brandId,
+        payload: report,
+      }).catch((err) => {
+        console.error('Cloud sync competitor report error:', err);
+      });
+    }
+  }
+
+  function handleSaveAudienceReport(brandId: string, report: AudienceVoiceOutput) {
+    setResearchRadarStore((prev) => ({
+      ...prev,
+      audienceVoiceByBrand: {
+        ...prev.audienceVoiceByBrand,
+        [brandId]: report,
+      },
+    }));
+    if (
+      cloudUser &&
+      cloudIdentity.isVerified &&
+      effectiveWorkspaceId &&
+      effectiveWorkspaceRole !== 'viewer' &&
+      !isSubscriptionLocked
+    ) {
+      void upsertCloudResearchReport(effectiveWorkspaceId, {
+        kind: 'audience_voice',
+        scopeKey: brandId,
+        brandId,
+        payload: report,
+      }).catch((err) => {
+        console.error('Cloud sync audience voice report error:', err);
+      });
+    }
+  }
+
   function handleDeleteQueueItem(id: string) {
     if (!guardCanEdit(false)) return;
     const target = queueItems.find((item) => item.id === id);
@@ -3310,6 +3467,7 @@ export default function App() {
         activeBrand={activeBrand}
         onSelectBrand={(id) => handleSelectBrand(id, true)}
         queueCount={visibleQueueItems.length}
+        activeAlgorithmRulesCount={activeAlgorithmRuleStrings.length}
         mobileOpen={mobileMenuOpen}
         onOpenMobile={() => setMobileMenuOpen(true)}
         onCloseMobile={() => setMobileMenuOpen(false)}
@@ -3742,6 +3900,21 @@ export default function App() {
               setPendingAnalystLabMode('brand-consistency');
               setActiveTab('analyst');
             }}
+            onNotify={notify}
+          />
+        )}
+
+        {activeTab === 'research' && (
+          <ResearchRadarView
+            activeBrand={activeBrand}
+            store={researchRadarStore}
+            canEdit={effectiveWorkspaceRole !== 'viewer'}
+            onUpdatePlaybook={handleUpdateAlgorithmPlaybook}
+            onSaveAlgorithmReport={handleSaveAlgorithmReport}
+            onSaveCompetitorReport={handleSaveCompetitorReport}
+            onSaveAudienceReport={handleSaveAudienceReport}
+            onAddQueueItem={(item) => handleAddQueueItems([item])}
+            onJumpToQueue={() => setActiveTab('queue')}
             onNotify={notify}
           />
         )}

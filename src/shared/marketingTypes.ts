@@ -2596,3 +2596,162 @@ export interface SlidePhotoAutoMatchOutput {
   assignments: SlidePhotoAutoMatchAssignment[];
 }
 
+// --- Riset & Radar (Algorithm Radar, Competitor Gap, Audience Voice & Closed-Loop Playbook) ---
+
+export type AlgorithmRadarPlatform =
+  | 'Instagram'
+  | 'TikTok'
+  | 'YouTube Shorts'
+  | 'LinkedIn'
+  | 'Threads';
+
+export const ALGORITHM_RADAR_PLATFORMS: AlgorithmRadarPlatform[] = [
+  'Instagram',
+  'TikTok',
+  'YouTube Shorts',
+  'LinkedIn',
+  'Threads',
+];
+
+export type AlgorithmChangeStatus = 'official' | 'observation' | 'myth_debunked';
+export type AlgorithmSignalDirection = 'boosted' | 'reduced' | 'shifted';
+
+export interface AlgorithmRadarChangeItem {
+  title: string;
+  status: AlgorithmChangeStatus;
+  signalDirection: AlgorithmSignalDirection;
+  effectivePeriod: string;
+  summary: string;
+  brandImpact: string;
+  actionRule: string;
+  sourceLabel?: string;
+}
+
+export interface AlgorithmRadarOutput {
+  platform: AlgorithmRadarPlatform;
+  scannedAt: string;
+  timeframeLabel: string;
+  executiveSummary: string;
+  boostedSignals: string[];
+  decliningSignals: string[];
+  changes: AlgorithmRadarChangeItem[];
+  brandSpecificAdjustments: string[];
+  suggestedActiveRules: string[];
+  sources: GroundingSource[];
+  groundingUsed: boolean;
+}
+
+export interface AlgorithmRuleEntry {
+  id: string;
+  platform: AlgorithmRadarPlatform | 'Semua Platform';
+  rule: string;
+  sourceDate?: string;
+  active: boolean;
+}
+
+export interface ActiveAlgorithmPlaybook {
+  enabled: boolean;
+  updatedAt: string;
+  rules: AlgorithmRuleEntry[];
+}
+
+export interface CompetitorPatternItem {
+  competitor: string;
+  dominantFormats: string[];
+  mainAngles: string[];
+  weaknessOrBlindspot: string;
+}
+
+export interface CompetitorGapIdea {
+  title: string;
+  channel: string;
+  contentType: string;
+  angle: string;
+  whyCompetitorsMissIt: string;
+  hook: string;
+  outlinePoints: string[];
+  cta: string;
+}
+
+export interface CompetitorGapOutput {
+  brandName: string;
+  scannedAt: string;
+  competitorsAnalyzed: string[];
+  marketOverview: string;
+  competitorPatterns: CompetitorPatternItem[];
+  contentGaps: CompetitorGapIdea[];
+  sources: GroundingSource[];
+  groundingUsed: boolean;
+}
+
+export type AudienceIntentType =
+  | 'Problem'
+  | 'Comparison'
+  | 'How-To'
+  | 'Objection'
+  | 'Trend';
+
+export type AudienceRecommendedFormat =
+  | 'Carousel'
+  | 'Reels / TikTok'
+  | 'IG Story Q&A'
+  | 'Artikel SEO';
+
+export interface AudienceVoiceItem {
+  questionOrPain: string;
+  rawAudiencePhrase: string;
+  intentType: AudienceIntentType;
+  recommendedFormat: AudienceRecommendedFormat;
+  title: string;
+  suggestedHook: string;
+  contentAngle: string;
+  cta: string;
+}
+
+export interface AudienceVoiceOutput {
+  brandName: string;
+  scannedAt: string;
+  focusTopic: string;
+  executiveSummary: string;
+  risingTopics: string[];
+  exactVocabulary: string[];
+  voiceItems: AudienceVoiceItem[];
+  sources: GroundingSource[];
+  groundingUsed: boolean;
+}
+
+export interface ResearchRadarStore {
+  playbook: ActiveAlgorithmPlaybook;
+  algorithmByPlatform: Partial<Record<AlgorithmRadarPlatform, AlgorithmRadarOutput>>;
+  competitorGapByBrand: Record<string, CompetitorGapOutput>;
+  audienceVoiceByBrand: Record<string, AudienceVoiceOutput>;
+}
+
+export function createDefaultAlgorithmPlaybook(): ActiveAlgorithmPlaybook {
+  return {
+    enabled: true,
+    updatedAt: '',
+    rules: [],
+  };
+}
+
+export function createDefaultResearchRadarStore(): ResearchRadarStore {
+  return {
+    playbook: createDefaultAlgorithmPlaybook(),
+    algorithmByPlatform: {},
+    competitorGapByBrand: {},
+    audienceVoiceByBrand: {},
+  };
+}
+
+export function extractActiveAlgorithmRuleStrings(
+  playbook?: ActiveAlgorithmPlaybook | null
+): string[] {
+  if (!playbook || !playbook.enabled || !Array.isArray(playbook.rules)) return [];
+  return playbook.rules
+    .filter((r) => r && r.active && typeof r.rule === 'string' && r.rule.trim().length > 0)
+    .slice(0, 15)
+    .map((r) => `[${r.platform}] ${r.rule.trim()}`);
+}
+
+

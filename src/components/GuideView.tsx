@@ -290,7 +290,7 @@ const MAKE_MULTI_PAGE_CHECKLIST = [
 const DAILY_PRODUCTION_PLAYBOOK: Array<{
   badge: string;
   title: string;
-  accent: 'navy' | 'purple' | 'teal';
+  accent: 'navy' | 'purple' | 'teal' | 'orange';
   summary: string;
   steps: string[];
   tip: string;
@@ -337,6 +337,20 @@ const DAILY_PRODUCTION_PLAYBOOK: Array<{
     ],
     tip: 'Untuk IG Story, upload manual via QR HP jauh lebih efektif dibanding auto-publish API karena Anda bisa memasang stiker interaktif (Poll/Quiz/Link) dan musik tren asli Instagram.',
   },
+  {
+    badge: '04 · Riset & Radar',
+    title: 'Radar Algoritma, Kompetitor & Suara Audiens (Closed-Loop)',
+    accent: 'orange',
+    summary:
+      'Pusat riset live berbasis pencarian web real-time untuk memantau perubahan algoritma media sosial, menemukan celah konten kompetitor, dan menggali pertanyaan asli audiens Indonesia — lalu menyalurkan aturan algoritma aktif otomatis ke semua agen AI.',
+    steps: [
+      'Buka tab "Riset & Radar" lalu jalankan "Radar Algoritma" pada Instagram, TikTok, YouTube Shorts, LinkedIn, atau Threads. Setiap temuan otomatis dipisah menjadi Resmi Platform, Observasi Kreator, atau Mitos Lama.',
+      'Klik "Aktifkan Jadi Aturan AI" pada strategi yang cocok (atau tambah aturan manual). Aturan aktif otomatis ikut terbaca di latar belakang saat Anda membuat Campaign, Copywriter, Kalender 30 Hari, Story Harian AI, Rapikan Caption IG, dan Audit Guardrail.',
+      'Gunakan "Kompetitor & Celah" untuk memindai pola kompetitor dari Brand Brain dan melahirkan 5–6 sudut konten yang belum digarap lawan — klik 1 tombol untuk mengirimnya ke Content Queue.',
+      'Gunakan "Tren & Suara Audiens" untuk menangkap pertanyaan, keluhan, dan frasa asli audiens Indonesia, lalu ubah langsung menjadi draf Feed, Carousel, Reels, atau IG Story Q&A 9:16 di Content Queue.',
+    ],
+    tip: 'Cukup lakukan scan Radar Algoritma 1–2 minggu sekali; jika suatu saat ingin membuat konten tanpa panduan algoritma, cukup nonaktifkan toggle utama di panel kanan tanpa menghapus daftar aturan Anda.',
+  },
 ];
 
 export function GuideView({ onNavigate }: GuideViewProps) {
@@ -350,7 +364,7 @@ export function GuideView({ onNavigate }: GuideViewProps) {
               Panduan Cara Kerja Marketeam
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 mt-1">
-              Alur kerja lengkap dari Brand Brain, Fokus Hari Ini, Kalender 30 Hari, Story Harian AI (9:16), Carousel &amp; AI Auto-Match Foto Google Drive, Paket Upload HP via QR Code, Teleprompter, Webhook Auto-Publish, hingga Audit AI Organik &amp; Paid Ads.
+              Alur kerja lengkap dari Brand Brain, Riset &amp; Radar (Algoritma, Kompetitor &amp; Suara Audiens), Fokus Hari Ini, Kalender 30 Hari, Story Harian AI (9:16), Carousel &amp; AI Auto-Match Foto Google Drive, Paket Upload HP via QR Code, Teleprompter, Webhook Auto-Publish, hingga Audit AI Organik &amp; Paid Ads.
             </p>
           </div>
           <button
@@ -466,41 +480,56 @@ export function GuideView({ onNavigate }: GuideViewProps) {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold text-[#162A47]">
-                  Panduan Produksi Harian Cepat: Fokus Hari Ini · Auto-Match Drive · Upload HP (QR)
+                  Panduan Produksi &amp; Riset Cepat: Fokus Hari Ini · Auto-Match Drive · Upload HP (QR) · Riset &amp; Radar
                 </h2>
                 <p className="text-xs text-[#64748B] mt-0.5">
-                  Tiga alur kerja praktis untuk mempercepat rutinitas produksi harian dari pantauan jadwal, pemasangan foto Google Drive otomatis, hingga kirim paket upload ke HP.
+                  Empat alur kerja praktis untuk mempercepat rutinitas riset algoritma, pantauan jadwal harian, pemasangan foto Google Drive otomatis, hingga kirim paket upload ke HP.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('queue')}
-                className="text-xs font-semibold text-[#6D28D9] hover:underline self-start sm:self-auto whitespace-nowrap"
-              >
-                Coba di Content Queue →
-              </button>
+              <div className="flex items-center gap-3 self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('research')}
+                  className="text-xs font-semibold text-[#D26D14] hover:underline whitespace-nowrap"
+                >
+                  Buka Riset &amp; Radar →
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('queue')}
+                  className="text-xs font-semibold text-[#6D28D9] hover:underline whitespace-nowrap"
+                >
+                  Buka Content Queue →
+                </button>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
               {DAILY_PRODUCTION_PLAYBOOK.map((guide) => {
                 const borderClass =
                   guide.accent === 'purple'
                     ? 'border-[#6D28D9]/40'
                     : guide.accent === 'teal'
                       ? 'border-[#1A7A62]/45'
-                      : 'border-[#162A47]/35';
+                      : guide.accent === 'orange'
+                        ? 'border-[#E87D1E]/55'
+                        : 'border-[#162A47]/35';
                 const barClass =
                   guide.accent === 'purple'
                     ? 'bg-[#6D28D9]'
                     : guide.accent === 'teal'
                       ? 'bg-[#1A7A62]'
-                      : 'bg-[#162A47]';
+                      : guide.accent === 'orange'
+                        ? 'bg-[#E87D1E]'
+                        : 'bg-[#162A47]';
                 const badgeTextClass =
                   guide.accent === 'purple'
                     ? 'text-[#6D28D9]'
                     : guide.accent === 'teal'
                       ? 'text-[#1A7A62]'
-                      : 'text-[#162A47]';
+                      : guide.accent === 'orange'
+                        ? 'text-[#D26D14]'
+                        : 'text-[#162A47]';
 
                 return (
                   <div

@@ -28,6 +28,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 export type WorkspaceTab =
   | 'campaign'
   | 'brand'
+  | 'research'
   | 'seo'
   | 'analyst'
   | 'queue'
@@ -83,6 +84,7 @@ interface TopNavProps {
   activeBrand: BrandBrain;
   onSelectBrand: (id: string) => void;
   queueCount: number;
+  activeAlgorithmRulesCount?: number;
   mobileOpen: boolean;
   onOpenMobile: () => void;
   onCloseMobile: () => void;
@@ -95,6 +97,7 @@ interface TopNavProps {
 const PRIMARY_NAV_ITEMS: Array<{ id: WorkspaceTab; label: string }> = [
   { id: 'campaign', label: 'Campaign Studio' },
   { id: 'brand', label: 'Brand Brain' },
+  { id: 'research', label: 'Riset & Radar' },
   { id: 'seo', label: 'SEO Studio' },
   { id: 'analyst', label: 'Campaign Analyst' },
   { id: 'queue', label: 'Content Queue' },
@@ -130,6 +133,7 @@ export function TopNav({
   activeBrand,
   onSelectBrand,
   queueCount,
+  activeAlgorithmRulesCount = 0,
   mobileOpen,
   onOpenMobile,
   onCloseMobile,
@@ -219,6 +223,14 @@ export function TopNav({
                     {item.id === 'queue' && queueCount > 0 && (
                       <span className="font-mono text-[11px] xl:text-xs tabular-nums text-[#5EEAD4]">
                         ({queueCount})
+                      </span>
+                    )}
+                    {item.id === 'research' && activeAlgorithmRulesCount > 0 && (
+                      <span
+                        title={`${activeAlgorithmRulesCount} aturan algoritma aktif diterapkan otomatis ke agen AI`}
+                        className="font-mono text-[11px] xl:text-xs tabular-nums text-[#5EEAD4]"
+                      >
+                        ({activeAlgorithmRulesCount})
                       </span>
                     )}
                     {isActive && (
@@ -857,6 +869,11 @@ export function TopNav({
                     <span>{item.label}</span>
                     {item.id === 'queue' && queueCount > 0 && (
                       <span className="font-mono text-xs tabular-nums">{queueCount}</span>
+                    )}
+                    {item.id === 'research' && activeAlgorithmRulesCount > 0 && (
+                      <span className="font-mono text-xs tabular-nums text-[#5EEAD4]">
+                        {activeAlgorithmRulesCount}
+                      </span>
                     )}
                   </button>
                 );

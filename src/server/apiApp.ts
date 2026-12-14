@@ -27,7 +27,9 @@ import {
   GeminiApiError,
   runAdsFromAnalysis,
   runAgentRevision,
+  runAlgorithmRadar,
   runArticleToReelsConverter,
+  runAudienceVoiceResearch,
   runBRollDirector,
   runBrandBrainUrlIngest,
   runBrandConsistencyAudit,
@@ -36,6 +38,7 @@ import {
   runCarouselCopyOptimizer,
   runCarouselSubtitleGenerator,
   runCharacterDnaExtract,
+  runCompetitorGapResearch,
   runContentCalendarGenerator,
   runContentCopywriter,
   runContentRepurposer,
@@ -63,6 +66,7 @@ import {
   runYoutubeToContentAgent,
 } from './geminiAgents.ts';
 import {
+  ALGORITHM_RADAR_PLATFORMS,
   BRAND_BRAIN_PRESETS,
   parseCanonicalYoutubeUrl,
   resolveVideoPublishTargets,
@@ -70,6 +74,7 @@ import {
   type AbTestRecommendation,
   type AdObjective,
   type AgentKey,
+  type AlgorithmRadarPlatform,
   type ArticleToReelsDuration,
   type ArticleToReelsMode,
   type BRollAspectRatio,
@@ -915,10 +920,27 @@ export function createApiApp(): Express {
     });
   });
 
+  const sanitizeAlgorithmRules = (raw: unknown): string[] | undefined => {
+    if (!Array.isArray(raw)) return undefined;
+    const clean = raw
+      .filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
+      .map((r) => r.trim().slice(0, 240))
+      .slice(0, 15);
+    return clean.length > 0 ? clean : undefined;
+  };
+
   app.post('/api/orchestrator/brief', async (req: Request, res: Response) => {
     try {
-      const { brand, goal, adObjective, language, marketRegion, performanceMemory, channelMix } =
-        req.body ?? {};
+      const {
+        brand,
+        goal,
+        adObjective,
+        language,
+        marketRegion,
+        performanceMemory,
+        channelMix,
+        activeAlgorithmRules,
+      } = req.body ?? {};
       if (!isValidBrand(brand)) {
         res.status(400).json({ error: 'Brand Brain configuration with brandName is required.' });
         return;
@@ -935,6 +957,7 @@ export function createApiApp(): Express {
         marketRegion: sanitizeMarketRegion(marketRegion),
         performanceMemory: sanitizePerformanceMemory(performanceMemory),
         channelMix: channelMix ? sanitizeCampaignChannelMix(channelMix) : undefined,
+        activeAlgorithmRules: sanitizeAlgorithmRules(activeAlgorithmRules),
       });
       res.json({ data, model: AGENT_MODELS.orchestrator });
     } catch (err) {
@@ -1009,6 +1032,7 @@ export function createApiApp(): Express {
         marketRegion,
         language,
         channelMix,
+        activeAlgorithmRules,
       } = req.body ?? {};
       if (!isValidBrand(brand)) {
         res.status(400).json({ error: 'Brand Brain configuration is required.' });
@@ -1032,6 +1056,7 @@ export function createApiApp(): Express {
             : undefined,
         language: normalizeLanguage(language),
         channelMix: channelMix ? sanitizeCampaignChannelMix(channelMix) : undefined,
+        activeAlgorithmRules: sanitizeAlgorithmRules(activeAlgorithmRules),
       });
       res.json({ data, model: AGENT_MODELS.copywriter });
     } catch (err) {
@@ -1553,8 +1578,15 @@ export function createApiApp(): Express {
 
   app.post('/api/agents/quick-daily-story', async (req: Request, res: Response) => {
     try {
-      const { brand, storyTheme, topicHint, recentQueueTitles, variationSeed, language } =
-        req.body ?? {};
+      const {
+        brand,
+        storyTheme,
+        topicHint,
+        recentQueueTitles,
+        variationSeed,
+        language,
+        activeAlgorithmRules,
+      } = req.body ?? {};
       if (!isValidBrand(brand)) {
         res.status(400).json({ error: 'Profil Brand Brain aktif diperlukan.' });
         return;
@@ -1593,11 +1625,90 @@ export function createApiApp(): Express {
         recentQueueTitles: safeRecentTitles,
         variationSeed: safeVariationSeed,
         language: normalizeLanguage(language),
+        activeAlgorithmRules: sanitizeAlgorithmRules(activeAlgorithmRules),
       });
 
       res.json({ data, model: 'gemini-4-hydrogen' });
     } catch (err) {
       sendAgentError(res, err, 'Gagal membuat ide paket Instagram Story harian.');
+    }
+  });
+
+  app.post('/api/agents/research/algorithm-radar', async (req: Request, res: Response) => {
+    try {
+      const { brand, platform, focusNote, language } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Profil Brand Brain aktif diperlukan untuk Radar Algoritma.' });
+        return;
+      }
+      const allowedPlatforms = new Set<AlgorithmRadarPlatform>(ALGORITHM_RADAR_PLATFORMS);
+      const safePlatform: AlgorithmRadarPlatform = allowedPlatforms.has(platform)
+        ? platform
+        : 'Instagram';
+      const data = await runAlgorithmRadar({
+        brand,
+        platform: safePlatform,
+        focusNote:
+          typeof focusNote === 'string' && focusNote.trim()
+            ? focusNote.trim().slice(0, 280)
+            : undefined,
+        language: normalizeLanguage(language),
+      });
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal memindai pembaruan algoritma platform.');
+    }
+  });
+
+  app.post('/api/agents/research/competitor-gap', async (req: Request, res: Response) => {
+    try {
+      const { brand, customCompetitors, focusNote, language, activeAlgorithmRules } =
+        req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Profil Brand Brain aktif diperlukan untuk Radar Kompetitor.' });
+        return;
+      }
+      const safeCustomCompetitors = Array.isArray(customCompetitors)
+        ? customCompetitors
+            .filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+            .map((c) => c.trim().slice(0, 100))
+            .slice(0, 6)
+        : undefined;
+      const data = await runCompetitorGapResearch({
+        brand,
+        customCompetitors: safeCustomCompetitors,
+        focusNote:
+          typeof focusNote === 'string' && focusNote.trim()
+            ? focusNote.trim().slice(0, 280)
+            : undefined,
+        language: normalizeLanguage(language),
+        activeAlgorithmRules: sanitizeAlgorithmRules(activeAlgorithmRules),
+      });
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal memindai pola kompetitor & celah konten.');
+    }
+  });
+
+  app.post('/api/agents/research/audience-voice', async (req: Request, res: Response) => {
+    try {
+      const { brand, focusTopic, language, activeAlgorithmRules } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Profil Brand Brain aktif diperlukan untuk Riset Suara Audiens.' });
+        return;
+      }
+      const data = await runAudienceVoiceResearch({
+        brand,
+        focusTopic:
+          typeof focusTopic === 'string' && focusTopic.trim()
+            ? focusTopic.trim().slice(0, 200)
+            : undefined,
+        language: normalizeLanguage(language),
+        activeAlgorithmRules: sanitizeAlgorithmRules(activeAlgorithmRules),
+      });
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal memindai tren & pertanyaan nyata audiens.');
     }
   });
 
@@ -2376,7 +2487,8 @@ export function createApiApp(): Express {
 
   app.post('/api/agents/instagram-caption', async (req: Request, res: Response) => {
     try {
-      const { brand, title, channel, currentBody, isCarousel, language } = req.body ?? {};
+      const { brand, title, channel, currentBody, isCarousel, language, activeAlgorithmRules } =
+        req.body ?? {};
       if (!isValidBrand(brand)) {
         res.status(400).json({ error: 'Brand Brain configuration is required.' });
         return;
@@ -2392,6 +2504,7 @@ export function createApiApp(): Express {
         currentBody: currentBody.trim(),
         isCarousel: Boolean(isCarousel),
         language: normalizeLanguage(language),
+        activeAlgorithmRules: sanitizeAlgorithmRules(activeAlgorithmRules),
       });
       res.json({ data, model: AGENT_MODELS.copywriter });
     } catch (err) {
@@ -2540,7 +2653,7 @@ export function createApiApp(): Express {
 
   app.post('/api/agents/guardrail', async (req: Request, res: Response) => {
     try {
-      const { brand, title, channel, body, language } = req.body ?? {};
+      const { brand, title, channel, body, language, activeAlgorithmRules } = req.body ?? {};
       if (!isValidBrand(brand)) {
         res.status(400).json({ error: 'Brand Brain configuration is required.' });
         return;
@@ -2555,6 +2668,7 @@ export function createApiApp(): Express {
         channel: typeof channel === 'string' ? channel : 'Social Media',
         body: body.trim(),
         language: normalizeLanguage(language),
+        activeAlgorithmRules: sanitizeAlgorithmRules(activeAlgorithmRules),
       });
       res.json({ data, model: AGENT_MODELS.analyst });
     } catch (err) {
@@ -2576,6 +2690,7 @@ export function createApiApp(): Express {
         evidenceAngle,
         marketRegion,
         language,
+        activeAlgorithmRules,
       } = req.body ?? {};
       if (!isValidBrand(brand)) {
         res.status(400).json({ error: 'Brand Brain configuration is required.' });
@@ -2604,6 +2719,7 @@ export function createApiApp(): Express {
             ? marketRegion.trim().slice(0, 80)
             : undefined,
         language: normalizeLanguage(language),
+        activeAlgorithmRules: sanitizeAlgorithmRules(activeAlgorithmRules),
       });
       res.json({ data, model: AGENT_MODELS.copywriter });
     } catch (err) {

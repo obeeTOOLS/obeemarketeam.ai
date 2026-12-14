@@ -19,14 +19,20 @@ import {
 } from 'firebase/firestore';
 import {
   BRAND_BRAIN_PRESETS,
+  type ActiveAlgorithmPlaybook,
+  type AlgorithmRadarOutput,
+  type AlgorithmRadarPlatform,
   type ApprovalState,
+  type AudienceVoiceOutput,
   type BrandBrain,
   type BrandCharacterAsset,
   type CampaignKit,
+  type CompetitorGapOutput,
   type ContentCalendarOutput,
   type ContentQueueItem,
   type PerformanceReportRecord,
   type QueueVisualDraft,
+  type ResearchRadarStore,
   type WebhookDispatchLog,
   type WebhookProfilesStore,
 } from '../shared/marketingTypes';
@@ -748,6 +754,7 @@ export interface WorkspaceMetaCloudData {
   driveFolderId?: string;
   webhookProfiles?: WebhookProfilesStore;
   webhookLogs?: WebhookDispatchLog[];
+  algorithmPlaybook?: ActiveAlgorithmPlaybook;
   isSuperAdminWorkspace?: boolean;
 }
 
@@ -1121,9 +1128,10 @@ export async function saveCloudWorkspaceMeta(
   const rootPath = `workspaces/${uid}`;
   const rootRef = doc(db, 'workspaces', uid);
   let createdTs = knownCreatedAt.get(rootPath);
+  let existingAlgorithmPlaybook: ActiveAlgorithmPlaybook | undefined = meta.algorithmPlaybook;
   let fetchedFresh = false;
 
-  if (!createdTs || !knownSuperAdminWorkspaceUids.has(uid)) {
+  if (!createdTs || !knownSuperAdminWorkspaceUids.has(uid) || !existingAlgorithmPlaybook) {
     fetchedFresh = true;
     try {
       const snap = await getDoc(rootRef);
@@ -1135,6 +1143,9 @@ export async function saveCloudWorkspaceMeta(
         }
         if (d?.isSuperAdminWorkspace === true) {
           knownSuperAdminWorkspaceUids.add(uid);
+        }
+        if (!existingAlgorithmPlaybook && d?.algorithmPlaybook && typeof d.algorithmPlaybook === 'object') {
+          existingAlgorithmPlaybook = d.algorithmPlaybook as ActiveAlgorithmPlaybook;
         }
       }
     } catch (err) {
@@ -1164,6 +1175,9 @@ export async function saveCloudWorkspaceMeta(
     if (meta.webhookLogs) {
       payload.webhookLogs = stripUndefinedDeep(meta.webhookLogs.slice(0, 40));
     }
+    if (existingAlgorithmPlaybook) {
+      payload.algorithmPlaybook = sanitizeAlgorithmPlaybookForCloud(existingAlgorithmPlaybook);
+    }
     if (meta.isSuperAdminWorkspace || knownSuperAdminWorkspaceUids.has(uid)) {
       payload.isSuperAdminWorkspace = true;
     }
@@ -1182,6 +1196,9 @@ export async function saveCloudWorkspaceMeta(
           const freshCreated = d?.createdAt instanceof Timestamp ? (d.createdAt as Timestamp) : createdTs;
           if (freshCreated) knownCreatedAt.set(rootPath, freshCreated);
           if (d?.isSuperAdminWorkspace === true) knownSuperAdminWorkspaceUids.add(uid);
+          if (!existingAlgorithmPlaybook && d?.algorithmPlaybook && typeof d.algorithmPlaybook === 'object') {
+            existingAlgorithmPlaybook = d.algorithmPlaybook as ActiveAlgorithmPlaybook;
+          }
           await setDoc(rootRef, buildRootPayload(freshCreated));
           return;
         }
@@ -1190,6 +1207,86 @@ export async function saveCloudWorkspaceMeta(
       }
     }
     handleFirestoreError(err, createdTs ? OperationType.UPDATE : OperationType.CREATE, rootPath);
+  }
+}
+
+function sanitizeAlgorithmPlaybookForCloud(
+  playbook: ActiveAlgorithmPlaybook
+): ActiveAlgorithmPlaybook {
+  return {
+    enabled: Boolean(playbook.enabled),
+    updatedAt: clampString(playbook.updatedAt || new Date().toISOString(), 64),
+    rules: (Array.isArray(playbook.rules) ? playbook.rules : []).slice(0, 20).map((r, idx) => ({
+      id: clampString(r.id || `rule_${idx + 1}`, 64),
+      platform: r.platform || 'Semua Platform',
+      rule: clampString(r.rule || '', 240),
+      sourceDate: r.sourceDate ? clampString(r.sourceDate, 40) : '',
+      active: Boolean(r.active),
+    })),
+  };
+}
+
+export async function saveCloudAlgorithmPlaybook(
+  uid: string,
+  playbook: ActiveAlgorithmPlaybook
+): Promise<void> {
+  const rootPath = `workspaces/${uid}`;
+  const rootRef = doc(db, 'workspaces', uid);
+  const cleanPlaybook = sanitizeAlgorithmPlaybookForCloud(playbook);
+  try {
+    await updateDoc(rootRef, {
+      algorithmPlaybook: cleanPlaybook,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, rootPath);
+  }
+}
+
+export async function upsertCloudResearchReport(
+  uid: string,
+  params: {
+    kind: 'algorithm' | 'competitor_gap' | 'audience_voice';
+    scopeKey: string;
+    brandId?: string;
+    payload: AlgorithmRadarOutput | CompetitorGapOutput | AudienceVoiceOutput;
+  }
+): Promise<void> {
+  const safeScope = params.scopeKey.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+  const reportId = sanitizeFirestoreId(`${params.kind}_${safeScope || 'default'}`, 'res');
+  const docPath = `workspaces/${uid}/researchReports/${reportId}`;
+  const docRef = doc(db, 'workspaces', uid, 'researchReports', reportId);
+
+  let existingCreated = knownCreatedAt.get(docPath);
+  if (!existingCreated) {
+    try {
+      const snap = await getDoc(docRef);
+      if (snap.exists() && snap.data()?.createdAt instanceof Timestamp) {
+        existingCreated = snap.data().createdAt as Timestamp;
+        knownCreatedAt.set(docPath, existingCreated);
+      }
+    } catch {
+      // ignore pre-read miss on create
+    }
+  }
+
+  const docPayload: Record<string, unknown> = {
+    id: reportId,
+    ownerId: uid,
+    kind: params.kind,
+    scopeKey: clampString(params.scopeKey, 128),
+    payload: stripUndefinedDeep(params.payload),
+    createdAt: existingCreated ?? serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (params.brandId?.trim()) {
+    docPayload.brandId = clampString(params.brandId.trim(), 128);
+  }
+
+  try {
+    await setDoc(docRef, docPayload);
+  } catch (err) {
+    handleFirestoreError(err, existingCreated ? OperationType.UPDATE : OperationType.CREATE, docPath);
   }
 }
 
@@ -2227,6 +2324,7 @@ export interface CloudWorkspaceListeners {
   onCampaigns: (campaigns: CampaignKit[]) => void;
   onCalendars: (calendarsByBrand: Record<string, ContentCalendarOutput>) => void;
   onPerformanceReports?: (reports: PerformanceReportRecord[]) => void;
+  onResearchReports?: (reports: Omit<ResearchRadarStore, 'playbook'>) => void;
   onError: (err: Error) => void;
 }
 
@@ -2275,6 +2373,10 @@ export function subscribeCloudWorkspace(
           webhookLogs: Array.isArray(data?.webhookLogs)
             ? (data.webhookLogs as WebhookDispatchLog[])
             : undefined,
+          algorithmPlaybook:
+            data?.algorithmPlaybook && typeof data.algorithmPlaybook === 'object'
+              ? (data.algorithmPlaybook as ActiveAlgorithmPlaybook)
+              : undefined,
           isSuperAdminWorkspace: isSuperAdminWs,
         });
       },
@@ -2568,6 +2670,48 @@ export function subscribeCloudWorkspace(
       (err) => handleErr(err, OperationType.LIST, reportsPath)
     )
   );
+
+  // 7. Riset & Radar Intelligence Reports subcollection
+  if (callbacks.onResearchReports) {
+    const researchPath = `workspaces/${uid}/researchReports`;
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'workspaces', uid, 'researchReports'), where('ownerId', '==', uid)),
+        (snap) => {
+          const algorithmByPlatform: Partial<Record<AlgorithmRadarPlatform, AlgorithmRadarOutput>> = {};
+          const competitorGapByBrand: Record<string, CompetitorGapOutput> = {};
+          const audienceVoiceByBrand: Record<string, AudienceVoiceOutput> = {};
+
+          snap.forEach((docSnap) => {
+            const d = docSnap.data();
+            if (d?.createdAt instanceof Timestamp) {
+              knownCreatedAt.set(`${researchPath}/${docSnap.id}`, d.createdAt);
+            }
+            if (!d?.payload || typeof d.payload !== 'object') return;
+            const scopeKey = String(d.scopeKey || '');
+            if (d.kind === 'algorithm' && scopeKey) {
+              algorithmByPlatform[scopeKey as AlgorithmRadarPlatform] =
+                d.payload as AlgorithmRadarOutput;
+            } else if (d.kind === 'competitor_gap' && scopeKey) {
+              competitorGapByBrand[scopeKey] = d.payload as CompetitorGapOutput;
+            } else if (d.kind === 'audience_voice' && scopeKey) {
+              audienceVoiceByBrand[scopeKey] = d.payload as AudienceVoiceOutput;
+            }
+          });
+
+          callbacks.onResearchReports?.({
+            algorithmByPlatform,
+            competitorGapByBrand,
+            audienceVoiceByBrand,
+          });
+        },
+        (err) => {
+          // Non-fatal if rules are mid-deploy; log quietly
+          console.warn('Research reports listener warning:', err);
+        }
+      )
+    );
+  }
 
   return () => {
     for (const unsub of unsubs) {
