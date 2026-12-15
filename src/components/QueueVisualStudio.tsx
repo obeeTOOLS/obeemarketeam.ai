@@ -4070,6 +4070,74 @@ export function QueueVisualStudio({
               })}
             </div>
 
+            {/* Quick Export, QR & Save Toolbar directly beneath the Slide Strip */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 bg-white border border-[#E6DFD5] rounded-xl shadow-2xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleDownloadCarouselSlide(safeIdx)}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg whitespace-nowrap transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Unduh Slide 0{safeIdx + 1}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadAllCarouselSlides}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg whitespace-nowrap transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Unduh Semua ({carouselSlides.length} JPEG)</span>
+                </button>
+                {onOpenMobileHandoff && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenMobileHandoff({
+                        hasUnsavedVisualChanges:
+                          dirtyCarouselSlideCount > 0 ||
+                          !item.carouselImageUrls ||
+                          item.carouselImageUrls.length === 0,
+                        onSyncVisualsToCloud: handleSaveCarouselToQueue,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#5B21B6] bg-[#F5F3FF] hover:bg-[#EDE9FE] border border-[#DDD6FE] rounded-lg whitespace-nowrap cursor-pointer transition-colors"
+                  >
+                    <QrCode className="w-3.5 h-3.5 text-[#6D28D9]" />
+                    <span>Buka di HP (QR)</span>
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={Boolean(carouselUploadProgress)}
+                onClick={handleSaveCarouselToQueue}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-60 whitespace-nowrap transition-colors"
+              >
+                {carouselUploadProgress ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>
+                      Menyimpan {carouselUploadProgress.done}/{carouselUploadProgress.total} slide...
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <ImagePlus className="w-3.5 h-3.5" />
+                    <span>
+                      {item.carouselImageUrls &&
+                      item.carouselImageUrls.length > 1 &&
+                      dirtyCarouselSlideCount > 0 &&
+                      dirtyCarouselSlideCount < carouselSlides.length
+                        ? `Simpan ${dirtyCarouselSlideCount} Slide Berubah ke Queue`
+                        : 'Simpan Cover & Semua Slide ke Queue'}
+                    </span>
+                  </>
+                )}
+              </button>
+            </div>
+
             {/* Selected Slide Editor + Large Preview */}
             {selectedSlide && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
