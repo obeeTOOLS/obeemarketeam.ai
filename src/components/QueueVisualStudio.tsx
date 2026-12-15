@@ -5644,89 +5644,151 @@ export function QueueVisualStudio({
                     </div>
                   </div>
 
-                  {/* Interactive Zoomable & Draggable Slide Preview Frame */}
-                  <div className="w-full max-w-[360px] bg-white p-2 border border-[#E6DFD5] rounded-xl shadow-xs">
-                    <div
-                      ref={inlinePreviewScrollRef}
-                      onMouseDown={(e) => handleStartPreviewPan('inline', e)}
-                      onMouseMove={handleMovePreviewPan}
-                      onMouseUp={handleEndPreviewPan}
-                      onMouseLeave={handleEndPreviewPan}
-                      onDoubleClick={() => {
-                        if (!carouselPreviewUrls[safeIdx]) return;
-                        setCarouselLightboxZoom(100);
-                        setCarouselLightboxOpen(true);
-                      }}
-                      className={`w-full rounded-lg overflow-auto max-h-[540px] bg-[#FAF6F0]/60 select-none ${
-                        carouselPreviewZoom > 100
-                          ? isPanningPreview
-                            ? 'cursor-grabbing'
-                            : 'cursor-grab'
-                          : 'cursor-zoom-in'
-                      }`}
+                  {/* Interactive Zoomable & Draggable Slide Preview Frame with Responsive Prev/Next Arrows */}
+                  <div className="w-full flex items-center justify-center gap-2.5 sm:gap-3">
+                    <button
+                      type="button"
+                      disabled={safeIdx <= 0}
+                      onClick={() => setActiveSlideIndex((prev) => Math.max(0, prev - 1))}
+                      title="Lihat Slide sebelumnya"
+                      aria-label="Slide sebelumnya"
+                      className="hidden sm:inline-flex items-center justify-center w-10 h-10 rounded-full bg-white hover:bg-[#FAF6F0] text-[#162A47] border border-[#DDD4C7] shadow-xs disabled:opacity-35 disabled:cursor-not-allowed transition-colors shrink-0 cursor-pointer"
                     >
-                      {carouselPreviewUrls[safeIdx] ? (
-                        <div
-                          className={
-                            carouselPreviewZoom <= 100
-                              ? 'w-full flex justify-center'
-                              : 'inline-block min-w-full'
-                          }
-                        >
+                      <ChevronLeft className="w-5 h-5" />
+                    </button>
+
+                    <div className="w-full max-w-[360px] bg-white p-2 border border-[#E6DFD5] rounded-xl shadow-xs">
+                      <div
+                        ref={inlinePreviewScrollRef}
+                        onMouseDown={(e) => handleStartPreviewPan('inline', e)}
+                        onMouseMove={handleMovePreviewPan}
+                        onMouseUp={handleEndPreviewPan}
+                        onMouseLeave={handleEndPreviewPan}
+                        onDoubleClick={() => {
+                          if (!carouselPreviewUrls[safeIdx]) return;
+                          setCarouselLightboxZoom(100);
+                          setCarouselLightboxOpen(true);
+                        }}
+                        className={`w-full rounded-lg overflow-auto max-h-[540px] bg-[#FAF6F0]/60 select-none ${
+                          carouselPreviewZoom > 100
+                            ? isPanningPreview
+                              ? 'cursor-grabbing'
+                              : 'cursor-grab'
+                            : 'cursor-zoom-in'
+                        }`}
+                      >
+                        {carouselPreviewUrls[safeIdx] ? (
                           <div
-                            className={`relative ${INLINE_ZOOM_WIDTH_CLASS[carouselPreviewZoom] ?? 'w-full'} max-w-none transition-[width] duration-150`}
+                            className={
+                              carouselPreviewZoom <= 100
+                                ? 'w-full flex justify-center'
+                                : 'inline-block min-w-full'
+                            }
                           >
-                            <img
-                              src={carouselPreviewUrls[safeIdx]}
-                              alt={`Pratinjau Slide ${safeIdx + 1}`}
-                              draggable={false}
-                              className="w-full h-auto rounded-lg block"
-                            />
-                            {/* Non-Destructive IG Story 9:16 Safe-Zone & Native Sticker Slot Guide (never exported) */}
-                            {carouselRatio === '9:16' && showStorySafeZone && (
-                              <div className="pointer-events-none absolute inset-0 rounded-lg overflow-hidden">
-                                {/* Top 14%: Profile & Story Progress Bar Hazard */}
-                                <div className="absolute top-0 inset-x-0 h-[14%] bg-[#0F172A]/45 border-b border-dashed border-[#F87171]/90 flex items-end justify-center pb-1">
-                                  <span className="text-[9px] font-mono font-bold text-white bg-[#0F172A]/75 px-1.5 py-0.5 rounded">
-                                    Area Profil &amp; Bar Story (14%)
-                                  </span>
-                                </div>
-
-                                {/* Native IG Sticker Slot Guide */}
-                                {(selectedSlide.photoLayout === 'story-poll-quiz' ||
-                                  selectedSlide.photoLayout === 'story-teaser-link' ||
-                                  selectedSlide.photoLayout === 'story-qa' ||
-                                  selectedSlide.photoLayout === 'story-versus') && (
-                                  <div
-                                    className={`absolute inset-x-[9%] border-2 border-dashed border-[#34D399] bg-[#10B981]/15 rounded-xl flex flex-col items-center justify-center p-2 text-center ${
-                                      selectedSlide.photoLayout === 'story-versus'
-                                        ? 'top-[47%] bottom-[38%]'
-                                        : 'top-[58%] bottom-[21%]'
-                                    }`}
-                                  >
-                                    <span className="text-[9px] font-mono font-bold uppercase tracking-wide text-white bg-[#065F46]/90 px-2 py-0.5 rounded">
-                                      Zona Stiker Native IG
+                            <div
+                              className={`relative ${INLINE_ZOOM_WIDTH_CLASS[carouselPreviewZoom] ?? 'w-full'} max-w-none transition-[width] duration-150`}
+                            >
+                              <img
+                                src={carouselPreviewUrls[safeIdx]}
+                                alt={`Pratinjau Slide ${safeIdx + 1}`}
+                                draggable={false}
+                                className="w-full h-auto rounded-lg block"
+                              />
+                              {/* Non-Destructive IG Story 9:16 Safe-Zone & Native Sticker Slot Guide (never exported) */}
+                              {carouselRatio === '9:16' && showStorySafeZone && (
+                                <div className="pointer-events-none absolute inset-0 rounded-lg overflow-hidden">
+                                  {/* Top 14%: Profile & Story Progress Bar Hazard */}
+                                  <div className="absolute top-0 inset-x-0 h-[14%] bg-[#0F172A]/45 border-b border-dashed border-[#F87171]/90 flex items-end justify-center pb-1">
+                                    <span className="text-[9px] font-mono font-bold text-white bg-[#0F172A]/75 px-1.5 py-0.5 rounded">
+                                      Area Profil &amp; Bar Story (14%)
                                     </span>
-                                    {selectedSlide.storyStickerHint && (
-                                      <span className="mt-1 text-[10px] font-semibold text-white bg-[#0B1526]/75 px-2 py-0.5 rounded leading-tight line-clamp-2">
-                                        {selectedSlide.storyStickerHint}
-                                      </span>
-                                    )}
                                   </div>
-                                )}
 
-                                {/* Bottom 16.5%: Reply Bar & Icons Hazard */}
-                                <div className="absolute bottom-0 inset-x-0 h-[16.5%] bg-[#0F172A]/45 border-t border-dashed border-[#F87171]/90 flex items-start justify-center pt-1">
-                                  <span className="text-[9px] font-mono font-bold text-white bg-[#0F172A]/75 px-1.5 py-0.5 rounded">
-                                    Area Kirim Pesan &amp; Balas (16.5%)
-                                  </span>
+                                  {/* Native IG Sticker Slot Guide */}
+                                  {(selectedSlide.photoLayout === 'story-poll-quiz' ||
+                                    selectedSlide.photoLayout === 'story-teaser-link' ||
+                                    selectedSlide.photoLayout === 'story-qa' ||
+                                    selectedSlide.photoLayout === 'story-versus') && (
+                                    <div
+                                      className={`absolute inset-x-[9%] border-2 border-dashed border-[#34D399] bg-[#10B981]/15 rounded-xl flex flex-col items-center justify-center p-2 text-center ${
+                                        selectedSlide.photoLayout === 'story-versus'
+                                          ? 'top-[47%] bottom-[38%]'
+                                          : 'top-[58%] bottom-[21%]'
+                                      }`}
+                                    >
+                                      <span className="text-[9px] font-mono font-bold uppercase tracking-wide text-white bg-[#065F46]/90 px-2 py-0.5 rounded">
+                                        Zona Stiker Native IG
+                                      </span>
+                                      {selectedSlide.storyStickerHint && (
+                                        <span className="mt-1 text-[10px] font-semibold text-white bg-[#0B1526]/75 px-2 py-0.5 rounded leading-tight line-clamp-2">
+                                          {selectedSlide.storyStickerHint}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {/* Bottom 16.5%: Reply Bar & Icons Hazard */}
+                                  <div className="absolute bottom-0 inset-x-0 h-[16.5%] bg-[#0F172A]/45 border-t border-dashed border-[#F87171]/90 flex items-start justify-center pt-1">
+                                    <span className="text-[9px] font-mono font-bold text-white bg-[#0F172A]/75 px-1.5 py-0.5 rounded">
+                                      Area Kirim Pesan &amp; Balas (16.5%)
+                                    </span>
+                                  </div>
                                 </div>
-                              </div>
-                            )}
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      ) : null}
+                        ) : null}
+                      </div>
                     </div>
+
+                    <button
+                      type="button"
+                      disabled={safeIdx >= carouselSlides.length - 1}
+                      onClick={() =>
+                        setActiveSlideIndex((prev) =>
+                          Math.min(Math.max(0, carouselSlides.length - 1), prev + 1)
+                        )
+                      }
+                      title="Lihat Slide berikutnya"
+                      aria-label="Slide berikutnya"
+                      className="hidden sm:inline-flex items-center justify-center w-10 h-10 rounded-full bg-white hover:bg-[#FAF6F0] text-[#162A47] border border-[#DDD4C7] shadow-xs disabled:opacity-35 disabled:cursor-not-allowed transition-colors shrink-0 cursor-pointer"
+                    >
+                      <ChevronRight className="w-5 h-5" />
+                    </button>
+                  </div>
+
+                  {/* Mobile Compact Prev / Next Slide Switcher Bar */}
+                  <div className="sm:hidden w-full max-w-[360px] mt-2 flex items-center justify-between gap-2 px-2 py-1.5 bg-white border border-[#E6DFD5] rounded-xl shadow-2xs">
+                    <button
+                      type="button"
+                      disabled={safeIdx <= 0}
+                      onClick={() => setActiveSlideIndex((prev) => Math.max(0, prev - 1))}
+                      aria-label="Slide sebelumnya"
+                      className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#FAF6F0] hover:bg-[#F2EAE0] text-[#162A47] border border-[#DDD4C7] disabled:opacity-35 disabled:cursor-not-allowed transition-colors shrink-0"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <span className="font-mono text-xs font-bold text-[#162A47] text-center truncate">
+                      Slide 0{safeIdx + 1} / 0{carouselSlides.length} ·{' '}
+                      {selectedSlide.role === 'cover'
+                        ? 'Cover'
+                        : selectedSlide.role === 'cta'
+                        ? 'CTA'
+                        : `Poin ${safeIdx}`}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safeIdx >= carouselSlides.length - 1}
+                      onClick={() =>
+                        setActiveSlideIndex((prev) =>
+                          Math.min(Math.max(0, carouselSlides.length - 1), prev + 1)
+                        )
+                      }
+                      aria-label="Slide berikutnya"
+                      className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#FAF6F0] hover:bg-[#F2EAE0] text-[#162A47] border border-[#DDD4C7] disabled:opacity-35 disabled:cursor-not-allowed transition-colors shrink-0"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
                   </div>
 
                   <span className="font-mono text-[11px] text-[#64748B] mt-2 text-center">
@@ -5737,7 +5799,7 @@ export function QueueVisualStudio({
                   <span className="text-[11px] text-[#94A3B8] mt-0.5 text-center">
                     {carouselPreviewZoom > 100
                       ? 'Seret foto untuk menggeser area · Klik % untuk reset 100%'
-                      : 'Klik + / − untuk zoom detail · Klik ganda untuk layar penuh'}
+                      : 'Klik ◀ / ▶ untuk pindah slide · Klik ganda untuk layar penuh'}
                   </span>
                   </div>
 
@@ -6523,43 +6585,71 @@ export function QueueVisualStudio({
               </div>
             </div>
 
-            {/* Draggable & Zoomable Fullscreen Canvas Area */}
-            <div
-              ref={lightboxScrollRef}
-              onMouseDown={(e) => handleStartPreviewPan('lightbox', e)}
-              onMouseMove={handleMovePreviewPan}
-              onMouseUp={handleEndPreviewPan}
-              onMouseLeave={handleEndPreviewPan}
-              onWheel={(e) => {
-                if (e.ctrlKey || e.metaKey) {
-                  e.preventDefault();
-                  setCarouselLightboxZoom((z) =>
-                    e.deltaY < 0 ? Math.min(300, z + 25) : Math.max(75, z - 25)
-                  );
+            {/* Draggable & Zoomable Fullscreen Canvas Area with Side Prev/Next Arrows */}
+            <div className="relative flex-1 min-h-0 flex">
+              <button
+                type="button"
+                disabled={safeIdx <= 0}
+                onClick={() => setActiveSlideIndex((prev) => Math.max(0, prev - 1))}
+                title="Slide sebelumnya (Panah Kiri)"
+                aria-label="Slide sebelumnya"
+                className="hidden sm:inline-flex items-center justify-center absolute left-4 top-1/2 -translate-y-1/2 z-10 w-11 h-11 rounded-full bg-[#162A47]/85 hover:bg-[#1E385D] text-white border border-white/20 shadow-lg disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              >
+                <ChevronLeft className="w-6 h-6" />
+              </button>
+
+              <div
+                ref={lightboxScrollRef}
+                onMouseDown={(e) => handleStartPreviewPan('lightbox', e)}
+                onMouseMove={handleMovePreviewPan}
+                onMouseUp={handleEndPreviewPan}
+                onMouseLeave={handleEndPreviewPan}
+                onWheel={(e) => {
+                  if (e.ctrlKey || e.metaKey) {
+                    e.preventDefault();
+                    setCarouselLightboxZoom((z) =>
+                      e.deltaY < 0 ? Math.min(300, z + 25) : Math.max(75, z - 25)
+                    );
+                  }
+                }}
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) {
+                    setCarouselLightboxOpen(false);
+                  }
+                }}
+                className={`flex-1 overflow-auto p-6 sm:p-10 flex items-start select-none ${
+                  carouselLightboxZoom > 100
+                    ? isPanningPreview
+                      ? 'justify-start cursor-grabbing'
+                      : 'justify-start cursor-grab'
+                    : 'justify-center cursor-zoom-in'
+                }`}
+              >
+                <img
+                  src={imgUrl}
+                  alt={`Inspeksi Zoom Slide ${safeIdx + 1}`}
+                  draggable={false}
+                  onDoubleClick={() =>
+                    setCarouselLightboxZoom((z) => (z === 100 ? 200 : 100))
+                  }
+                  className={`${LIGHTBOX_ZOOM_WIDTH_CLASS[carouselLightboxZoom] ?? 'w-[420px] sm:w-[540px]'} max-w-none h-auto rounded-xl shadow-2xl border border-white/15 block transition-[width] duration-150 my-auto`}
+                />
+              </div>
+
+              <button
+                type="button"
+                disabled={safeIdx >= carouselSlides.length - 1}
+                onClick={() =>
+                  setActiveSlideIndex((prev) =>
+                    Math.min(Math.max(0, carouselSlides.length - 1), prev + 1)
+                  )
                 }
-              }}
-              onClick={(e) => {
-                if (e.target === e.currentTarget) {
-                  setCarouselLightboxOpen(false);
-                }
-              }}
-              className={`flex-1 overflow-auto p-6 sm:p-10 flex items-start select-none ${
-                carouselLightboxZoom > 100
-                  ? isPanningPreview
-                    ? 'justify-start cursor-grabbing'
-                    : 'justify-start cursor-grab'
-                  : 'justify-center cursor-zoom-in'
-              }`}
-            >
-              <img
-                src={imgUrl}
-                alt={`Inspeksi Zoom Slide ${safeIdx + 1}`}
-                draggable={false}
-                onDoubleClick={() =>
-                  setCarouselLightboxZoom((z) => (z === 100 ? 200 : 100))
-                }
-                className={`${LIGHTBOX_ZOOM_WIDTH_CLASS[carouselLightboxZoom] ?? 'w-[420px] sm:w-[540px]'} max-w-none h-auto rounded-xl shadow-2xl border border-white/15 block transition-[width] duration-150 my-auto`}
-              />
+                title="Slide berikutnya (Panah Kanan)"
+                aria-label="Slide berikutnya"
+                className="hidden sm:inline-flex items-center justify-center absolute right-4 top-1/2 -translate-y-1/2 z-10 w-11 h-11 rounded-full bg-[#162A47]/85 hover:bg-[#1E385D] text-white border border-white/20 shadow-lg disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              >
+                <ChevronRight className="w-6 h-6" />
+              </button>
             </div>
 
             <div className="px-4 py-2 bg-[#0F1E36] border-t border-white/10 text-center text-[11px] text-white/70 shrink-0">
