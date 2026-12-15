@@ -4141,7 +4141,7 @@ export function QueueVisualStudio({
             {/* Selected Slide Editor + Large Preview */}
             {selectedSlide && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
-                <div className="lg:col-span-7 p-3 sm:p-4 bg-white border border-[#E6DFD5] rounded-xl space-y-3">
+                <div className="lg:col-span-6 p-3 sm:p-4 bg-white border border-[#E6DFD5] rounded-xl space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="text-xs font-bold text-[#162A47]">
                       Edit Slide 0{safeIdx + 1} dari 0{carouselSlides.length} (
@@ -5457,341 +5457,10 @@ export function QueueVisualStudio({
                       })()}
                     </div>
                   </div>
-
-                  {/* Per-Slide Text Position, Alignment & Proportional Font Scale Controls */}
-                  {selectedSlide.photoLayout !== 'photo-only' && (
-                  <div className="p-3 bg-[#FAF6F0]/70 border border-[#E6DFD5] rounded-lg space-y-2.5 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2.5">
-                      <div className="flex flex-wrap items-center gap-3">
-                        <div className="flex items-center gap-1">
-                          <span className="text-[#475569] font-semibold">Posisi Teks:</span>
-                          {(
-                            [
-                              { id: 'top', label: 'Atas' },
-                              { id: 'center', label: 'Tengah' },
-                              { id: 'bottom', label: 'Bawah' },
-                            ] as Array<{ id: CarouselTextPosition; label: string }>
-                          ).map((pos) => {
-                            const slideLayoutForPos = selectedSlide.photoLayout ?? 'split-top';
-                            const defaultPos: CarouselTextPosition =
-                              slideLayoutForPos === 'headline-highlight' ||
-                              slideLayoutForPos === 'before-after'
-                                ? 'bottom'
-                                : slideLayoutForPos === 'editorial-fade'
-                                  ? 'top'
-                                  : 'center';
-                            const active = (selectedSlide.textPosition ?? defaultPos) === pos.id;
-                            return (
-                              <button
-                                key={pos.id}
-                                type="button"
-                                onClick={() =>
-                                  handleUpdateCarouselSlide(safeIdx, { textPosition: pos.id })
-                                }
-                                className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
-                                  active
-                                    ? 'bg-[#162A47] text-white border-[#162A47]'
-                                    : 'bg-white text-[#475569] border-[#DDD4C7] hover:text-[#162A47]'
-                                }`}
-                              >
-                                {pos.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-
-                        <div className="flex items-center gap-1">
-                          <span className="text-[#475569] font-semibold">Rata:</span>
-                          {(
-                            [
-                              { id: 'left', label: 'Kiri' },
-                              { id: 'center', label: 'Tengah' },
-                            ] as Array<{ id: CarouselTextAlign; label: string }>
-                          ).map((al) => {
-                            const slideLayout = selectedSlide.photoLayout ?? 'split-top';
-                            const defaultAlign: CarouselTextAlign =
-                              slideLayout === 'before-after'
-                                ? 'center'
-                                : slideLayout === 'headline-highlight' ||
-                                    slideLayout === 'editorial-fade' ||
-                                    slideLayout === 'social-card' ||
-                                    slideLayout === 'big-stat'
-                                  ? 'left'
-                                  : layoutStyle === 'minimal-frame' || selectedSlide.role === 'cta'
-                                    ? 'center'
-                                    : 'left';
-                            const active = (selectedSlide.textAlign ?? defaultAlign) === al.id;
-                            return (
-                              <button
-                                key={al.id}
-                                type="button"
-                                onClick={() =>
-                                  handleUpdateCarouselSlide(safeIdx, { textAlign: al.id })
-                                }
-                                className={`h-7 px-2 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
-                                  active
-                                    ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
-                                    : 'bg-white text-[#475569] border-[#DDD4C7] hover:text-[#162A47]'
-                                }`}
-                              >
-                                {al.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={handleAutoVarySlideTextPositions}
-                        className="h-7 px-2.5 text-[11px] font-semibold text-[#B45309] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/40 rounded-md whitespace-nowrap shrink-0"
-                      >
-                        Variasi Otomatis Semua Slide
-                      </button>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E6DFD5]/80">
-                      <div className="flex flex-wrap items-center gap-1">
-                        <span className="text-[#475569] font-semibold mr-0.5">Ukuran Teks:</span>
-                        {(
-                          [
-                            { id: 'compact', label: 'Ringkas' },
-                            { id: 'normal', label: 'Standar' },
-                            { id: 'large', label: 'Besar' },
-                            { id: 'xlarge', label: 'Ekstra' },
-                          ] as Array<{ id: CarouselFontScale; label: string }>
-                        ).map((sz) => {
-                          const currentScale: CarouselFontScale = selectedSlide.fontScale ?? 'normal';
-                          const active = currentScale === sz.id;
-                          return (
-                            <button
-                              key={sz.id}
-                              type="button"
-                              onClick={() =>
-                                handleUpdateCarouselSlide(safeIdx, { fontScale: sz.id })
-                              }
-                              className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
-                                active
-                                  ? 'bg-[#162A47] text-white border-[#162A47]'
-                                  : 'bg-white text-[#475569] border-[#DDD4C7] hover:text-[#162A47]'
-                              }`}
-                            >
-                              {sz.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleApplyFontScaleToAllSlides(selectedSlide.fontScale ?? 'normal')
-                        }
-                        className="h-7 px-2.5 text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-md whitespace-nowrap shrink-0"
-                      >
-                        Terapkan Ukuran ke Semua Slide
-                      </button>
-                    </div>
-                  </div>
-                  )}
-
-                  <div>
-                    <label
-                      htmlFor="car-kicker"
-                      className="block text-xs font-semibold text-[#475569] mb-1"
-                    >
-                      Label Atas (Kicker)
-                    </label>
-                    <input
-                      id="car-kicker"
-                      type="text"
-                      value={selectedSlide.kicker}
-                      onChange={(e) =>
-                        handleUpdateCarouselSlide(safeIdx, { kicker: e.target.value })
-                      }
-                      className="w-full h-9 px-3 text-xs font-mono text-[#162A47] bg-[#FAF6F0]/50 border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="car-headline"
-                      className="block text-xs font-semibold text-[#475569] mb-1"
-                    >
-                      Judul Utama Slide
-                    </label>
-                    <input
-                      id="car-headline"
-                      type="text"
-                      value={selectedSlide.headline}
-                      onChange={(e) =>
-                        handleUpdateCarouselSlide(safeIdx, { headline: e.target.value })
-                      }
-                      className="w-full h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <label
-                          htmlFor="car-body"
-                          className="text-xs font-semibold text-[#475569]"
-                        >
-                          Teks Penjelasan Slide (Sub Judul)
-                        </label>
-                        {!selectedSlide.body.trim() ? (
-                          <span className="px-1.5 py-0.5 text-[10px] font-semibold text-[#B45309] bg-[#FFF7ED] border border-[#FED7AA] rounded">
-                            Kosong
-                          </span>
-                        ) : selectedSlide.body.trim().toLowerCase() ===
-                          selectedSlide.headline.trim().toLowerCase() ? (
-                          <span className="px-1.5 py-0.5 text-[10px] font-semibold text-[#B45309] bg-[#FFF7ED] border border-[#FED7AA] rounded">
-                            Duplikat Judul
-                          </span>
-                        ) : null}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {/* Mode Switcher: Riset Fakta vs Opini Praktisi */}
-                        <div
-                          className="inline-flex items-center p-0.5 bg-[#FAF6F0] border border-[#DDD4C7] rounded-md"
-                          role="group"
-                          aria-label="Mode Generate Sub Judul"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => setSubtitleAiMode('research')}
-                            title="Berbasis Riset & Fakta aktual (Google Search Grounding + tampilkan sumber verifikasi)"
-                            className={`inline-flex items-center gap-1 h-6 px-2 text-[11px] font-semibold rounded transition-colors whitespace-nowrap ${
-                              subtitleAiMode === 'research'
-                                ? 'bg-[#162A47] text-white'
-                                : 'text-[#475569] hover:text-[#162A47]'
-                            }`}
-                          >
-                            <Globe className="w-3 h-3" />
-                            <span>Riset Fakta</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setSubtitleAiMode('practitioner')}
-                            title="Berbasis Opini Praktisi lapangan & Knowledge Base Brand Brain"
-                            className={`inline-flex items-center gap-1 h-6 px-2 text-[11px] font-semibold rounded transition-colors whitespace-nowrap ${
-                              subtitleAiMode === 'practitioner'
-                                ? 'bg-[#162A47] text-white'
-                                : 'text-[#475569] hover:text-[#162A47]'
-                            }`}
-                          >
-                            <Briefcase className="w-3 h-3" />
-                            <span>Opini Praktisi</span>
-                          </button>
-                        </div>
-
-                        <button
-                          type="button"
-                          disabled={
-                            generatingSubtitleScope !== null ||
-                            isOptimizingSlides ||
-                            !selectedSlide.headline.trim()
-                          }
-                          onClick={() =>
-                            void handleGenerateCarouselSubtitles('single', safeIdx)
-                          }
-                          title="Buat atau perbarui sub judul khusus slide ini tanpa mengubah Judul Utama"
-                          className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md transition-colors disabled:opacity-55 whitespace-nowrap"
-                        >
-                          {generatingSubtitleScope === 'single' ? (
-                            <>
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                              <span>Menyusun...</span>
-                            </>
-                          ) : (
-                            <>
-                              <Sparkles className="w-3 h-3 text-[#5EEAD4]" />
-                              <span>Buat Sub Judul AI</span>
-                            </>
-                          )}
-                        </button>
-
-                        {previousSubtitleBySlideId[selectedSlide.id] !== undefined && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleUndoSlideSubtitle(safeIdx, selectedSlide.id)
-                            }
-                            title="Kembalikan ke teks sub judul sebelumnya"
-                            className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold text-[#475569] hover:text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-md transition-colors whitespace-nowrap"
-                          >
-                            <Undo2 className="w-3 h-3" />
-                            <span>Undo</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    <textarea
-                      id="car-body"
-                      rows={3}
-                      value={selectedSlide.body}
-                      onChange={(e) =>
-                        handleUpdateCarouselSlide(safeIdx, { body: e.target.value })
-                      }
-                      placeholder="Tulis sub judul penjelas di sini, atau klik Buat Sub Judul AI di atas..."
-                      className="w-full px-3 py-2 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none leading-relaxed"
-                    />
-
-                    {/* Editor-only Trust Verification Note & Research Sources (never rendered onto poster) */}
-                    {subtitleEvidenceBySlideId[selectedSlide.id] && (() => {
-                      const ev = subtitleEvidenceBySlideId[selectedSlide.id];
-                      return (
-                        <div className="p-2.5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg space-y-1.5 text-[11px]">
-                          <div className="flex flex-wrap items-center justify-between gap-1.5">
-                            <span className="inline-flex items-center gap-1 font-bold text-[#162A47]">
-                              <ShieldCheck className="w-3.5 h-3.5 text-[#1A7A62] shrink-0" />
-                              <span>
-                                {ev.mode === 'research'
-                                  ? ev.groundingUsed
-                                    ? 'Verifikasi Riset Fakta (Web Grounding)'
-                                    : 'Verifikasi Fakta & Brand Brain'
-                                  : 'Dasar Opini Praktisi (Brand Brain)'}
-                              </span>
-                            </span>
-                            <span className="text-[10px] text-[#64748B]">
-                              Hanya di editor · tidak tercetak di poster
-                            </span>
-                          </div>
-                          {ev.basisNote && (
-                            <p className="text-[#475569] leading-relaxed">{ev.basisNote}</p>
-                          )}
-                          {ev.sources.length > 0 && (
-                            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                              <span className="text-[10px] font-semibold text-[#64748B]">
-                                Rujukan:
-                              </span>
-                              {ev.sources.slice(0, 4).map((src, sIdx) => (
-                                <a
-                                  key={`${src.uri}-${sIdx}`}
-                                  href={src.uri}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white hover:bg-[#EEF7F4] border border-[#DDD4C7] text-[10px] font-medium text-[#162A47] hover:text-[#14634F] max-w-[220px] truncate transition-colors"
-                                  title={src.title || src.uri}
-                                >
-                                  <ExternalLink className="w-2.5 h-2.5 shrink-0 text-[#1A7A62]" />
-                                  <span className="truncate">
-                                    {src.title || src.uri.replace(/^https?:\/\//, '')}
-                                  </span>
-                                </a>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })()}
-                  </div>
                 </div>
 
-                <div className="lg:col-span-5 lg:sticky lg:top-4 self-start flex flex-col items-center w-full">
+                <div className="lg:col-span-6 self-start flex flex-col items-center w-full space-y-4">
+                  <div className="w-full flex flex-col items-center">
                   {/* Zoom In / Zoom Out & Fullscreen Lightbox Toolbar */}
                   <div className="w-full max-w-[360px] flex items-center justify-between gap-2 mb-2 px-2.5 py-1.5 bg-white border border-[#E6DFD5] rounded-xl shadow-2xs">
                     <div className="flex items-center gap-1">
@@ -5956,6 +5625,341 @@ export function QueueVisualStudio({
                       ? 'Seret foto untuk menggeser area · Klik % untuk reset 100%'
                       : 'Klik + / − untuk zoom detail · Klik ganda untuk layar penuh'}
                   </span>
+                  </div>
+
+                  {/* Per-Slide Text Position, Alignment, Font Scale & Text Content Editor directly beneath Preview */}
+                  <div className="w-full p-3.5 sm:p-4 bg-white border border-[#E6DFD5] rounded-xl space-y-3 shadow-2xs">
+                    {selectedSlide.photoLayout !== 'photo-only' && (
+                      <div className="p-3 bg-[#FAF6F0]/70 border border-[#E6DFD5] rounded-lg space-y-2.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2.5">
+                          <div className="flex flex-wrap items-center gap-3">
+                            <div className="flex items-center gap-1">
+                              <span className="text-[#475569] font-semibold">Posisi Teks:</span>
+                              {(
+                                [
+                                  { id: 'top', label: 'Atas' },
+                                  { id: 'center', label: 'Tengah' },
+                                  { id: 'bottom', label: 'Bawah' },
+                                ] as Array<{ id: CarouselTextPosition; label: string }>
+                              ).map((pos) => {
+                                const slideLayoutForPos = selectedSlide.photoLayout ?? 'split-top';
+                                const defaultPos: CarouselTextPosition =
+                                  slideLayoutForPos === 'headline-highlight' ||
+                                  slideLayoutForPos === 'before-after'
+                                    ? 'bottom'
+                                    : slideLayoutForPos === 'editorial-fade'
+                                      ? 'top'
+                                      : 'center';
+                                const active = (selectedSlide.textPosition ?? defaultPos) === pos.id;
+                                return (
+                                  <button
+                                    key={pos.id}
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateCarouselSlide(safeIdx, { textPosition: pos.id })
+                                    }
+                                    className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                                      active
+                                        ? 'bg-[#162A47] text-white border-[#162A47]'
+                                        : 'bg-white text-[#475569] border-[#DDD4C7] hover:text-[#162A47]'
+                                    }`}
+                                  >
+                                    {pos.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <div className="flex items-center gap-1">
+                              <span className="text-[#475569] font-semibold">Rata:</span>
+                              {(
+                                [
+                                  { id: 'left', label: 'Kiri' },
+                                  { id: 'center', label: 'Tengah' },
+                                ] as Array<{ id: CarouselTextAlign; label: string }>
+                              ).map((al) => {
+                                const slideLayout = selectedSlide.photoLayout ?? 'split-top';
+                                const defaultAlign: CarouselTextAlign =
+                                  slideLayout === 'before-after'
+                                    ? 'center'
+                                    : slideLayout === 'headline-highlight' ||
+                                        slideLayout === 'editorial-fade' ||
+                                        slideLayout === 'social-card' ||
+                                        slideLayout === 'big-stat'
+                                      ? 'left'
+                                      : layoutStyle === 'minimal-frame' || selectedSlide.role === 'cta'
+                                        ? 'center'
+                                        : 'left';
+                                const active = (selectedSlide.textAlign ?? defaultAlign) === al.id;
+                                return (
+                                  <button
+                                    key={al.id}
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateCarouselSlide(safeIdx, { textAlign: al.id })
+                                    }
+                                    className={`h-7 px-2 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                                      active
+                                        ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
+                                        : 'bg-white text-[#475569] border-[#DDD4C7] hover:text-[#162A47]'
+                                    }`}
+                                  >
+                                    {al.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={handleAutoVarySlideTextPositions}
+                            className="h-7 px-2.5 text-[11px] font-semibold text-[#B45309] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/40 rounded-md whitespace-nowrap shrink-0"
+                          >
+                            Variasi Otomatis Semua Slide
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E6DFD5]/80">
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className="text-[#475569] font-semibold mr-0.5">Ukuran Teks:</span>
+                            {(
+                              [
+                                { id: 'compact', label: 'Ringkas' },
+                                { id: 'normal', label: 'Standar' },
+                                { id: 'large', label: 'Besar' },
+                                { id: 'xlarge', label: 'Ekstra' },
+                              ] as Array<{ id: CarouselFontScale; label: string }>
+                            ).map((sz) => {
+                              const currentScale: CarouselFontScale = selectedSlide.fontScale ?? 'normal';
+                              const active = currentScale === sz.id;
+                              return (
+                                <button
+                                  key={sz.id}
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateCarouselSlide(safeIdx, { fontScale: sz.id })
+                                  }
+                                  className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                                    active
+                                      ? 'bg-[#162A47] text-white border-[#162A47]'
+                                      : 'bg-white text-[#475569] border-[#DDD4C7] hover:text-[#162A47]'
+                                  }`}
+                                >
+                                  {sz.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleApplyFontScaleToAllSlides(selectedSlide.fontScale ?? 'normal')
+                            }
+                            className="h-7 px-2.5 text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-md whitespace-nowrap shrink-0"
+                          >
+                            Terapkan Ukuran ke Semua Slide
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div>
+                      <label
+                        htmlFor="car-kicker"
+                        className="block text-xs font-semibold text-[#475569] mb-1"
+                      >
+                        Label Atas (Kicker)
+                      </label>
+                      <input
+                        id="car-kicker"
+                        type="text"
+                        value={selectedSlide.kicker}
+                        onChange={(e) =>
+                          handleUpdateCarouselSlide(safeIdx, { kicker: e.target.value })
+                        }
+                        className="w-full h-9 px-3 text-xs font-mono text-[#162A47] bg-[#FAF6F0]/50 border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="car-headline"
+                        className="block text-xs font-semibold text-[#475569] mb-1"
+                      >
+                        Judul Utama Slide
+                      </label>
+                      <input
+                        id="car-headline"
+                        type="text"
+                        value={selectedSlide.headline}
+                        onChange={(e) =>
+                          handleUpdateCarouselSlide(safeIdx, { headline: e.target.value })
+                        }
+                        className="w-full h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <label
+                            htmlFor="car-body"
+                            className="text-xs font-semibold text-[#475569]"
+                          >
+                            Teks Penjelasan Slide (Sub Judul)
+                          </label>
+                          {!selectedSlide.body.trim() ? (
+                            <span className="px-1.5 py-0.5 text-[10px] font-semibold text-[#B45309] bg-[#FFF7ED] border border-[#FED7AA] rounded">
+                              Kosong
+                            </span>
+                          ) : selectedSlide.body.trim().toLowerCase() ===
+                            selectedSlide.headline.trim().toLowerCase() ? (
+                            <span className="px-1.5 py-0.5 text-[10px] font-semibold text-[#B45309] bg-[#FFF7ED] border border-[#FED7AA] rounded">
+                              Duplikat Judul
+                            </span>
+                          ) : null}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {/* Mode Switcher: Riset Fakta vs Opini Praktisi */}
+                          <div
+                            className="inline-flex items-center p-0.5 bg-[#FAF6F0] border border-[#DDD4C7] rounded-md"
+                            role="group"
+                            aria-label="Mode Generate Sub Judul"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setSubtitleAiMode('research')}
+                              title="Berbasis Riset & Fakta aktual (Google Search Grounding + tampilkan sumber verifikasi)"
+                              className={`inline-flex items-center gap-1 h-6 px-2 text-[11px] font-semibold rounded transition-colors whitespace-nowrap ${
+                                subtitleAiMode === 'research'
+                                  ? 'bg-[#162A47] text-white'
+                                  : 'text-[#475569] hover:text-[#162A47]'
+                              }`}
+                            >
+                              <Globe className="w-3 h-3" />
+                              <span>Riset Fakta</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSubtitleAiMode('practitioner')}
+                              title="Berbasis Opini Praktisi lapangan & Knowledge Base Brand Brain"
+                              className={`inline-flex items-center gap-1 h-6 px-2 text-[11px] font-semibold rounded transition-colors whitespace-nowrap ${
+                                subtitleAiMode === 'practitioner'
+                                  ? 'bg-[#162A47] text-white'
+                                  : 'text-[#475569] hover:text-[#162A47]'
+                              }`}
+                            >
+                              <Briefcase className="w-3 h-3" />
+                              <span>Opini Praktisi</span>
+                            </button>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={
+                              generatingSubtitleScope !== null ||
+                              isOptimizingSlides ||
+                              !selectedSlide.headline.trim()
+                            }
+                            onClick={() =>
+                              void handleGenerateCarouselSubtitles('single', safeIdx)
+                            }
+                            title="Buat atau perbarui sub judul khusus slide ini tanpa mengubah Judul Utama"
+                            className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md transition-colors disabled:opacity-55 whitespace-nowrap"
+                          >
+                            {generatingSubtitleScope === 'single' ? (
+                              <>
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                                <span>Menyusun...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Sparkles className="w-3 h-3 text-[#5EEAD4]" />
+                                <span>Buat Sub Judul AI</span>
+                              </>
+                            )}
+                          </button>
+
+                          {previousSubtitleBySlideId[selectedSlide.id] !== undefined && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUndoSlideSubtitle(safeIdx, selectedSlide.id)
+                              }
+                              title="Kembalikan ke teks sub judul sebelumnya"
+                              className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold text-[#475569] hover:text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-md transition-colors whitespace-nowrap"
+                            >
+                              <Undo2 className="w-3 h-3" />
+                              <span>Undo</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <textarea
+                        id="car-body"
+                        rows={3}
+                        value={selectedSlide.body}
+                        onChange={(e) =>
+                          handleUpdateCarouselSlide(safeIdx, { body: e.target.value })
+                        }
+                        placeholder="Tulis sub judul penjelas di sini, atau klik Buat Sub Judul AI di atas..."
+                        className="w-full px-3 py-2 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none leading-relaxed"
+                      />
+
+                      {/* Editor-only Trust Verification Note & Research Sources (never rendered onto poster) */}
+                      {subtitleEvidenceBySlideId[selectedSlide.id] && (() => {
+                        const ev = subtitleEvidenceBySlideId[selectedSlide.id];
+                        return (
+                          <div className="p-2.5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg space-y-1.5 text-[11px]">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <span className="inline-flex items-center gap-1 font-bold text-[#162A47]">
+                                <ShieldCheck className="w-3.5 h-3.5 text-[#1A7A62] shrink-0" />
+                                <span>
+                                  {ev.mode === 'research'
+                                    ? ev.groundingUsed
+                                      ? 'Verifikasi Riset Fakta (Web Grounding)'
+                                      : 'Verifikasi Fakta & Brand Brain'
+                                    : 'Dasar Opini Praktisi (Brand Brain)'}
+                                </span>
+                              </span>
+                              <span className="text-[10px] text-[#64748B]">
+                                Hanya di editor · tidak tercetak di poster
+                              </span>
+                            </div>
+                            {ev.basisNote && (
+                              <p className="text-[#475569] leading-relaxed">{ev.basisNote}</p>
+                            )}
+                            {ev.sources.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                <span className="text-[10px] font-semibold text-[#64748B]">
+                                  Rujukan:
+                                </span>
+                                {ev.sources.slice(0, 4).map((src, sIdx) => (
+                                  <a
+                                    key={`${src.uri}-${sIdx}`}
+                                    href={src.uri}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white hover:bg-[#EEF7F4] border border-[#DDD4C7] text-[10px] font-medium text-[#162A47] hover:text-[#14634F] max-w-[220px] truncate transition-colors"
+                                    title={src.title || src.uri}
+                                  >
+                                    <ExternalLink className="w-2.5 h-2.5 shrink-0 text-[#1A7A62]" />
+                                    <span className="truncate">
+                                      {src.title || src.uri.replace(/^https?:\/\//, '')}
+                                    </span>
+                                  </a>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
