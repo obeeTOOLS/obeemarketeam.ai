@@ -2581,7 +2581,7 @@ export function QueueVisualStudio({
   return (
     <div
       id="queue-visual-studio"
-      className="p-3 sm:p-5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl space-y-3.5 sm:space-y-4 scroll-mt-24"
+      className="p-2.5 sm:p-5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl space-y-3 sm:space-y-4 scroll-mt-24"
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="flex items-start gap-2">
@@ -3763,7 +3763,7 @@ export function QueueVisualStudio({
         return (
           <div className="space-y-4">
             {/* Top Controls Bar */}
-            <div className="p-3 sm:p-3.5 bg-white border border-[#E6DFD5] rounded-xl flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
+            <div className="p-2.5 sm:p-3.5 bg-white border border-[#E6DFD5] rounded-xl flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5">
                 <div className="flex items-center gap-1.5">
                   <span className="text-xs font-semibold text-[#475569] whitespace-nowrap">
@@ -3819,7 +3819,7 @@ export function QueueVisualStudio({
                     type="button"
                     onClick={handleConvertToIgStorySeries}
                     title="Otomatis ubah naskah & foto konten ini menjadi paket 4 Frame Instagram Story 9:16 siap unduh"
-                    className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-[#B45309] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/45 rounded-md whitespace-nowrap transition-colors"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 h-8 sm:h-7 px-2.5 text-[11px] font-semibold text-[#B45309] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/45 rounded-md whitespace-nowrap transition-colors"
                   >
                     <Smartphone className="w-3.5 h-3.5 text-[#E87D1E]" />
                     <span>Turunkan ke Paket IG Story (4 Frame)</span>
@@ -3828,7 +3828,7 @@ export function QueueVisualStudio({
                   <button
                     type="button"
                     onClick={handleRestorePreStorySnapshot}
-                    className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] border border-[#1A7A62]/35 rounded-md whitespace-nowrap transition-colors"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 h-8 sm:h-7 px-2.5 text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] border border-[#1A7A62]/35 rounded-md whitespace-nowrap transition-colors"
                   >
                     <Undo2 className="w-3.5 h-3.5" />
                     <span>Kembalikan Draft Carousel</span>
@@ -4005,7 +4005,7 @@ export function QueueVisualStudio({
                   type="button"
                   disabled={carouselSlides.length >= 8}
                   onClick={handleAddContentSlide}
-                  className="inline-flex items-center justify-center gap-1 h-8 px-2.5 text-[11px] sm:text-xs font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-lg disabled:opacity-40 whitespace-nowrap"
+                  className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1 h-8 px-2.5 text-[11px] sm:text-xs font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] border border-[#1A7A62]/20 sm:border-transparent rounded-lg disabled:opacity-40 whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5 shrink-0" />
                   <span>Tambah Slide</span>
@@ -4014,7 +4014,7 @@ export function QueueVisualStudio({
             </div>
 
             {/* Horizontal Slide Thumbnail Strip */}
-            <div className="flex gap-3 overflow-x-auto pb-2">
+            <div className="flex gap-2.5 sm:gap-3 overflow-x-auto pb-2 snap-x">
               {carouselSlides.map((slide, idx) => {
                 const isSelected = idx === safeIdx;
                 const previewSrc = carouselPreviewUrls[idx];
@@ -4029,7 +4029,7 @@ export function QueueVisualStudio({
                     key={slide.id}
                     type="button"
                     onClick={() => setActiveSlideIndex(idx)}
-                    className={`group shrink-0 w-36 text-left rounded-xl p-1.5 border-2 transition-all bg-white ${
+                    className={`group shrink-0 snap-start w-[124px] sm:w-36 text-left rounded-xl p-1.5 border-2 transition-all bg-white ${
                       isSelected
                         ? 'border-[#E87D1E] shadow-sm'
                         : 'border-[#E6DFD5] hover:border-[#162A47]/40'
@@ -4071,61 +4071,73 @@ export function QueueVisualStudio({
             </div>
 
             {/* Quick Export, QR & Save Toolbar directly beneath the Slide Strip */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 bg-white border border-[#E6DFD5] rounded-xl shadow-2xs">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2 p-2.5 sm:p-3 bg-white border border-[#E6DFD5] rounded-xl shadow-2xs">
+              <button
+                type="button"
+                onClick={() => handleDownloadCarouselSlide(safeIdx)}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg whitespace-nowrap transition-colors"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>Unduh Slide 0{safeIdx + 1}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadAllCarouselSlides}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg whitespace-nowrap transition-colors"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span className="sm:hidden">Unduh Semua ({carouselSlides.length})</span>
+                <span className="hidden sm:inline">Unduh Semua ({carouselSlides.length} JPEG)</span>
+              </button>
+              {onOpenMobileHandoff && (
                 <button
                   type="button"
-                  onClick={() => handleDownloadCarouselSlide(safeIdx)}
-                  className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg whitespace-nowrap transition-colors"
+                  onClick={() =>
+                    onOpenMobileHandoff({
+                      hasUnsavedVisualChanges:
+                        dirtyCarouselSlideCount > 0 ||
+                        !item.carouselImageUrls ||
+                        item.carouselImageUrls.length === 0,
+                      onSyncVisualsToCloud: handleSaveCarouselToQueue,
+                    })
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-[#5B21B6] bg-[#F5F3FF] hover:bg-[#EDE9FE] border border-[#DDD6FE] rounded-lg whitespace-nowrap cursor-pointer transition-colors"
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Unduh Slide 0{safeIdx + 1}</span>
+                  <QrCode className="w-3.5 h-3.5 text-[#6D28D9] shrink-0" />
+                  <span>Buka di HP (QR)</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadAllCarouselSlides}
-                  className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg whitespace-nowrap transition-colors"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Unduh Semua ({carouselSlides.length} JPEG)</span>
-                </button>
-                {onOpenMobileHandoff && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onOpenMobileHandoff({
-                        hasUnsavedVisualChanges:
-                          dirtyCarouselSlideCount > 0 ||
-                          !item.carouselImageUrls ||
-                          item.carouselImageUrls.length === 0,
-                        onSyncVisualsToCloud: handleSaveCarouselToQueue,
-                      })
-                    }
-                    className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#5B21B6] bg-[#F5F3FF] hover:bg-[#EDE9FE] border border-[#DDD6FE] rounded-lg whitespace-nowrap cursor-pointer transition-colors"
-                  >
-                    <QrCode className="w-3.5 h-3.5 text-[#6D28D9]" />
-                    <span>Buka di HP (QR)</span>
-                  </button>
-                )}
-              </div>
+              )}
 
               <button
                 type="button"
                 disabled={Boolean(carouselUploadProgress)}
                 onClick={handleSaveCarouselToQueue}
-                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-60 whitespace-nowrap transition-colors"
+                className={`${
+                  onOpenMobileHandoff ? '' : 'col-span-2'
+                } sm:ml-auto inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3.5 text-[11px] sm:text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-60 whitespace-nowrap transition-colors`}
               >
                 {carouselUploadProgress ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    <span className="sm:hidden">
+                      Simpan {carouselUploadProgress.done}/{carouselUploadProgress.total}...
+                    </span>
+                    <span className="hidden sm:inline">
                       Menyimpan {carouselUploadProgress.done}/{carouselUploadProgress.total} slide...
                     </span>
                   </>
                 ) : (
                   <>
-                    <ImagePlus className="w-3.5 h-3.5" />
-                    <span>
+                    <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+                    <span className="sm:hidden">
+                      {item.carouselImageUrls &&
+                      item.carouselImageUrls.length > 1 &&
+                      dirtyCarouselSlideCount > 0 &&
+                      dirtyCarouselSlideCount < carouselSlides.length
+                        ? `Simpan ${dirtyCarouselSlideCount} Slide`
+                        : 'Simpan ke Queue'}
+                    </span>
+                    <span className="hidden sm:inline">
                       {item.carouselImageUrls &&
                       item.carouselImageUrls.length > 1 &&
                       dirtyCarouselSlideCount > 0 &&
@@ -4140,8 +4152,8 @@ export function QueueVisualStudio({
 
             {/* Selected Slide Editor + Large Preview */}
             {selectedSlide && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
-                <div className="lg:col-span-6 p-3 sm:p-4 bg-white border border-[#E6DFD5] rounded-xl space-y-3">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-5 items-start">
+                <div className="lg:col-span-6 p-2.5 sm:p-4 bg-white border border-[#E6DFD5] rounded-xl space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="text-xs font-bold text-[#162A47]">
                       Edit Slide 0{safeIdx + 1} dari 0{carouselSlides.length} (
@@ -4230,15 +4242,15 @@ export function QueueVisualStudio({
                   )}
 
                   {/* Per-Slide Real Photography Controls */}
-                  <div className="p-3 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="p-2.5 sm:p-3 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg space-y-2.5">
+                    <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 text-xs font-bold text-[#162A47]">
-                        <Camera className="w-3.5 h-3.5 text-[#E87D1E]" />
+                        <Camera className="w-3.5 h-3.5 text-[#E87D1E] shrink-0" />
                         <span>Foto Aset Slide 0{safeIdx + 1} (Mengajar / Produksi / BTS)</span>
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <label className="inline-flex items-center gap-1.5 h-7 px-2.5 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-md cursor-pointer">
-                          <Upload className="w-3 h-3" />
+                      <div className="w-full sm:w-auto grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5">
+                        <label className="inline-flex items-center justify-center gap-1.5 h-8 sm:h-7 px-2 sm:px-2.5 text-[11px] sm:text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-md cursor-pointer whitespace-nowrap">
+                          <Upload className="w-3 h-3 shrink-0" />
                           <span>
                             {selectedSlide.photoLayout === 'before-after'
                               ? selectedSlide.photoDataUrl
@@ -4258,25 +4270,25 @@ export function QueueVisualStudio({
                         <button
                           type="button"
                           onClick={() => setVaultTarget('carousel')}
-                          className="inline-flex items-center gap-1 h-7 px-2.5 text-xs font-semibold text-[#1A7A62] bg-white hover:bg-[#E6F4F0] border border-[#1A7A62]/40 rounded-md whitespace-nowrap shrink-0"
+                          className="inline-flex items-center justify-center gap-1 h-8 sm:h-7 px-2 sm:px-2.5 text-[11px] sm:text-xs font-semibold text-[#1A7A62] bg-white hover:bg-[#E6F4F0] border border-[#1A7A62]/40 rounded-md whitespace-nowrap shrink-0"
                         >
-                          <FolderOpen className="w-3 h-3" />
+                          <FolderOpen className="w-3 h-3 shrink-0" />
                           <span>Dari Pustaka</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => setPromptDirectorTarget('carousel')}
-                          className="inline-flex items-center gap-1 h-7 px-2.5 text-xs font-semibold text-[#B45309] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/45 rounded-md whitespace-nowrap shrink-0"
+                          className="inline-flex items-center justify-center gap-1 h-8 sm:h-7 px-2 sm:px-2.5 text-[11px] sm:text-xs font-semibold text-[#B45309] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/45 rounded-md whitespace-nowrap shrink-0"
                         >
-                          <Sparkles className="w-3 h-3 text-[#E87D1E]" />
+                          <Sparkles className="w-3 h-3 text-[#E87D1E] shrink-0" />
                           <span>Prompt Foto AI</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => setPhotoToVideoTarget('carousel')}
-                          className="inline-flex items-center gap-1 h-7 px-2.5 text-xs font-semibold text-[#162A47] bg-[#F2EAE0] hover:bg-[#E7DCCC] border border-[#162A47]/25 rounded-md whitespace-nowrap shrink-0"
+                          className="inline-flex items-center justify-center gap-1 h-8 sm:h-7 px-2 sm:px-2.5 text-[11px] sm:text-xs font-semibold text-[#162A47] bg-[#F2EAE0] hover:bg-[#E7DCCC] border border-[#162A47]/25 rounded-md whitespace-nowrap shrink-0"
                         >
-                          <Film className="w-3 h-3 text-[#1A7A62]" />
+                          <Film className="w-3 h-3 text-[#1A7A62] shrink-0" />
                           <span>Foto → Video Flow</span>
                         </button>
                         {selectedSlide.photoDataUrl && (
@@ -4284,7 +4296,7 @@ export function QueueVisualStudio({
                             <button
                               type="button"
                               onClick={() => handleApplyPhotoToAllSlides(selectedSlide)}
-                              className="h-7 px-2.5 text-xs font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-md"
+                              className="inline-flex items-center justify-center h-8 sm:h-7 px-2 sm:px-2.5 text-[11px] sm:text-xs font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-md whitespace-nowrap"
                             >
                               Pakai di Semua Slide
                             </button>
@@ -4293,7 +4305,7 @@ export function QueueVisualStudio({
                               onClick={() =>
                                 handleUpdateCarouselSlide(safeIdx, { photoDataUrl: undefined })
                               }
-                              className="h-7 px-2 text-xs font-semibold text-[#DF5B42] hover:underline"
+                              className="inline-flex items-center justify-center h-8 sm:h-7 px-2 text-[11px] sm:text-xs font-semibold text-[#DF5B42] bg-white sm:bg-transparent border border-[#DF5B42]/30 sm:border-transparent rounded-md hover:underline whitespace-nowrap"
                             >
                               Hapus Foto
                             </button>
@@ -4393,8 +4405,8 @@ export function QueueVisualStudio({
 
                         return (
                           <div className="space-y-2">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex flex-wrap items-center gap-1.5">
+                            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center justify-between sm:justify-start gap-1.5">
                                 <label
                                   htmlFor="car-layout-select"
                                   className="text-[#475569] font-semibold"
@@ -4405,7 +4417,7 @@ export function QueueVisualStudio({
                                   className={`px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums font-semibold border ${
                                     isStoryLayout
                                       ? 'bg-[#FFF7ED] text-[#9A3412] border-[#E87D1E]/40'
-                                      : 'bg-[#FAF6F0] text-[#162A47] border-[#E6DFD5]'
+                                      : 'bg-white sm:bg-[#FAF6F0] text-[#162A47] border-[#E6DFD5]'
                                   }`}
                                 >
                                   {activePoolIdx + 1}/{activePool.length} · {activeGroupMeta.shortGroup}
@@ -4414,10 +4426,10 @@ export function QueueVisualStudio({
                               <button
                                 type="button"
                                 onClick={handleAutoVarySlidePhotoLayouts}
-                                className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-[#B45309] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/45 rounded-md transition-colors whitespace-nowrap"
+                                className="w-full sm:w-auto inline-flex items-center justify-center gap-1 h-8 sm:h-7 px-2.5 text-[11px] font-semibold text-[#B45309] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/45 rounded-md transition-colors whitespace-nowrap"
                                 title="Terapkan ritme gaya layout berbeda secara otomatis dari Cover sampai CTA"
                               >
-                                <Sparkles className="w-3 h-3 text-[#E87D1E]" />
+                                <Sparkles className="w-3 h-3 text-[#E87D1E] shrink-0" />
                                 <span>Variasi Gaya Otomatis</span>
                               </button>
                             </div>
@@ -5512,20 +5524,20 @@ export function QueueVisualStudio({
                                 })}
                               </div>
 
-                              <div className="flex flex-wrap items-center gap-1.5">
+                              <div className="w-full sm:w-auto grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-1.5">
                                 <button
                                   type="button"
                                   onClick={handleAutoVarySlideColors}
                                   title="Buat variasi warna latar selang-seling otomatis (Brand · Putih · Brand Terang · Hitam) agar slide tidak monoton"
-                                  className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-[#C8660E] bg-[#FFF4E8] hover:bg-[#FDE6CE] border border-[#E87D1E]/35 rounded-md whitespace-nowrap"
+                                  className="inline-flex items-center justify-center gap-1 h-8 sm:h-7 px-2.5 text-[11px] font-semibold text-[#C8660E] bg-[#FFF4E8] hover:bg-[#FDE6CE] border border-[#E87D1E]/35 rounded-md whitespace-nowrap"
                                 >
-                                  <Palette className="w-3 h-3" />
+                                  <Palette className="w-3 h-3 shrink-0" />
                                   <span>Variasi Warna Selang-Seling</span>
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleApplyOverlayToAllSlides(selectedSlide)}
-                                  className="h-7 px-2.5 text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-md whitespace-nowrap"
+                                  className="inline-flex items-center justify-center h-8 sm:h-7 px-2.5 text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-md whitespace-nowrap"
                                 >
                                   Terapkan Warna ke Semua Slide
                                 </button>
@@ -5707,9 +5719,9 @@ export function QueueVisualStudio({
                   </div>
 
                   {/* Per-Slide Text Position, Alignment, Font Scale & Text Content Editor directly beneath Preview */}
-                  <div className="w-full p-3.5 sm:p-4 bg-white border border-[#E6DFD5] rounded-xl space-y-3 shadow-2xs">
+                  <div className="w-full p-2.5 sm:p-4 bg-white border border-[#E6DFD5] rounded-xl space-y-3 shadow-2xs">
                     {selectedSlide.photoLayout !== 'photo-only' && (
-                      <div className="p-3 bg-[#FAF6F0]/70 border border-[#E6DFD5] rounded-lg space-y-2.5 text-xs">
+                      <div className="p-2.5 sm:p-3 bg-[#FAF6F0]/70 border border-[#E6DFD5] rounded-lg space-y-2.5 text-xs">
                         <div className="flex flex-wrap items-center justify-between gap-2.5">
                           <div className="flex flex-wrap items-center gap-3">
                             <div className="flex items-center gap-1">
@@ -5793,7 +5805,7 @@ export function QueueVisualStudio({
                           <button
                             type="button"
                             onClick={handleAutoVarySlideTextPositions}
-                            className="h-7 px-2.5 text-[11px] font-semibold text-[#B45309] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/40 rounded-md whitespace-nowrap shrink-0"
+                            className="w-full sm:w-auto inline-flex items-center justify-center h-8 sm:h-7 px-2.5 text-[11px] font-semibold text-[#B45309] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/40 rounded-md whitespace-nowrap shrink-0"
                           >
                             Variasi Otomatis Semua Slide
                           </button>
@@ -5836,7 +5848,7 @@ export function QueueVisualStudio({
                             onClick={() =>
                               handleApplyFontScaleToAllSlides(selectedSlide.fontScale ?? 'normal')
                             }
-                            className="h-7 px-2.5 text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-md whitespace-nowrap shrink-0"
+                            className="w-full sm:w-auto inline-flex items-center justify-center h-8 sm:h-7 px-2.5 text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-md whitespace-nowrap shrink-0"
                           >
                             Terapkan Ukuran ke Semua Slide
                           </button>
@@ -5901,10 +5913,10 @@ export function QueueVisualStudio({
                           ) : null}
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="w-full sm:w-auto flex flex-wrap items-center gap-1.5">
                           {/* Mode Switcher: Riset Fakta vs Opini Praktisi */}
                           <div
-                            className="inline-flex items-center p-0.5 bg-[#FAF6F0] border border-[#DDD4C7] rounded-md"
+                            className="flex-1 sm:flex-initial grid grid-cols-2 sm:inline-flex items-center p-0.5 bg-[#FAF6F0] border border-[#DDD4C7] rounded-md"
                             role="group"
                             aria-label="Mode Generate Sub Judul"
                           >
@@ -5912,26 +5924,26 @@ export function QueueVisualStudio({
                               type="button"
                               onClick={() => setSubtitleAiMode('research')}
                               title="Berbasis Riset & Fakta aktual (Google Search Grounding + tampilkan sumber verifikasi)"
-                              className={`inline-flex items-center gap-1 h-6 px-2 text-[11px] font-semibold rounded transition-colors whitespace-nowrap ${
+                              className={`inline-flex items-center justify-center gap-1 h-7 sm:h-6 px-2 text-[11px] font-semibold rounded transition-colors whitespace-nowrap ${
                                 subtitleAiMode === 'research'
                                   ? 'bg-[#162A47] text-white'
                                   : 'text-[#475569] hover:text-[#162A47]'
                               }`}
                             >
-                              <Globe className="w-3 h-3" />
+                              <Globe className="w-3 h-3 shrink-0" />
                               <span>Riset Fakta</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => setSubtitleAiMode('practitioner')}
                               title="Berbasis Opini Praktisi lapangan & Knowledge Base Brand Brain"
-                              className={`inline-flex items-center gap-1 h-6 px-2 text-[11px] font-semibold rounded transition-colors whitespace-nowrap ${
+                              className={`inline-flex items-center justify-center gap-1 h-7 sm:h-6 px-2 text-[11px] font-semibold rounded transition-colors whitespace-nowrap ${
                                 subtitleAiMode === 'practitioner'
                                   ? 'bg-[#162A47] text-white'
                                   : 'text-[#475569] hover:text-[#162A47]'
                               }`}
                             >
-                              <Briefcase className="w-3 h-3" />
+                              <Briefcase className="w-3 h-3 shrink-0" />
                               <span>Opini Praktisi</span>
                             </button>
                           </div>
@@ -5947,16 +5959,16 @@ export function QueueVisualStudio({
                               void handleGenerateCarouselSubtitles('single', safeIdx)
                             }
                             title="Buat atau perbarui sub judul khusus slide ini tanpa mengubah Judul Utama"
-                            className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md transition-colors disabled:opacity-55 whitespace-nowrap"
+                            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 h-8 sm:h-7 px-2.5 text-[11px] font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md transition-colors disabled:opacity-55 whitespace-nowrap"
                           >
                             {generatingSubtitleScope === 'single' ? (
                               <>
-                                <Loader2 className="w-3 h-3 animate-spin" />
+                                <Loader2 className="w-3 h-3 animate-spin shrink-0" />
                                 <span>Menyusun...</span>
                               </>
                             ) : (
                               <>
-                                <Sparkles className="w-3 h-3 text-[#5EEAD4]" />
+                                <Sparkles className="w-3 h-3 text-[#5EEAD4] shrink-0" />
                                 <span>Buat Sub Judul AI</span>
                               </>
                             )}
