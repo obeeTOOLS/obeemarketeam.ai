@@ -1,7 +1,9 @@
 import {
   Archive,
+  BookOpen,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clapperboard,
   ClipboardPaste,
   Code2,
@@ -250,6 +252,7 @@ export function SeoStudioView({
   const [convertedReels, setConvertedReels] = useState<ArticleToReelsOutput | null>(null);
   const [showFbPanel, setShowFbPanel] = useState(false);
   const [fbSummary, setFbSummary] = useState<FacebookEditorialSummaryOutput | null>(null);
+  const [showPublishGuide, setShowPublishGuide] = useState(false);
   const [teleprompterTarget, setTeleprompterTarget] = useState<
     | { kind: 'main'; initialTab?: TeleprompterStudioTab }
     | { kind: 'reels-episode'; episodeIndex: number; initialTab?: TeleprompterStudioTab }
@@ -1514,8 +1517,173 @@ export function SeoStudioView({
                   )}
                   <span>{matchedExistingQueueItem ? 'Simpan Pembaruan' : 'Simpan ke Queue'}</span>
                 </button>
+                {resultFormat === 'blog-article' && (
+                  <button
+                    type="button"
+                    onClick={() => setShowPublishGuide((prev) => !prev)}
+                    aria-expanded={showPublishGuide}
+                    className={`inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                      showPublishGuide
+                        ? 'bg-[#162A47] text-white border-[#162A47]'
+                        : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
+                    }`}
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-[#E87D1E]" />
+                    <span>Panduan Tayang WP &amp; FB</span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform ${
+                        showPublishGuide ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                )}
               </div>
             </div>
+
+            {resultFormat === 'blog-article' && showPublishGuide && (
+              <div className="p-4 bg-[#FAF6F0] border border-[#DDD4C7] rounded-xl space-y-3.5 text-xs text-[#334155]">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#E6DFD5]">
+                  <div className="flex items-center gap-1.5 font-bold text-[#162A47]">
+                    <BookOpen className="w-3.5 h-3.5 text-[#E87D1E]" />
+                    <span>Panduan Praktis Tayang: Website (WordPress) &amp; Facebook Page</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowPublishGuide(false)}
+                    className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-[#64748B] hover:text-[#162A47] hover:bg-[#EFE7DC] rounded-md transition-colors"
+                    aria-label="Ciutkan panduan tayang WordPress dan Facebook"
+                  >
+                    <span>Ciutkan</span>
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+                  {/* Column 1: WordPress Publishing */}
+                  <div className="p-3.5 bg-white border border-[#E6DFD5] rounded-xl space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#162A47]">
+                        1. Tayang ke Website via Dashboard WordPress
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[#F0FBF7] border border-[#1A7A62]/30 text-[10px] font-mono font-semibold text-[#1A7A62] whitespace-nowrap">
+                        Pakai Salin HTML
+                      </span>
+                    </div>
+                    <ol className="space-y-2 leading-relaxed">
+                      <li className="flex items-start gap-2">
+                        <span className="font-mono text-[11px] font-bold text-[#1A7A62] shrink-0">
+                          01
+                        </span>
+                        <span>
+                          Di WordPress buka <strong>Posts → Add New Post</strong>, lalu isi judul
+                          artikel di kolom <strong>Add title</strong>.
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <span className="font-mono text-[11px] font-bold text-[#1A7A62] shrink-0">
+                          02
+                        </span>
+                        <span>
+                          <strong>Block Editor (Gutenberg):</strong> Klik ikon{' '}
+                          <strong>⋮ (pojok kanan atas) → Code editor</strong> → klik{' '}
+                          <strong>Salin HTML</strong> di SEO Studio → tempel (
+                          <span className="font-mono">Ctrl+V</span>) → kembalikan ke{' '}
+                          <strong>Visual editor</strong>.{' '}
+                          <span className="text-[#64748B]">
+                            (Jika pakai Classic Editor, pindah ke tab Text, tempel, lalu balik ke
+                            Visual.)
+                          </span>
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <span className="font-mono text-[11px] font-bold text-[#1A7A62] shrink-0">
+                          03
+                        </span>
+                        <span>
+                          Hapus baris <span className="font-mono">&lt;h1&gt;...&lt;/h1&gt;</span>{' '}
+                          paling atas jika judul sudah ditulis di kolom <strong>Add title</strong>{' '}
+                          agar judul tidak ganda.
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <span className="font-mono text-[11px] font-bold text-[#1A7A62] shrink-0">
+                          04
+                        </span>
+                        <span>
+                          Pasang <strong>Featured Image</strong> + 1–2 foto pendukung, salin{' '}
+                          <strong>Slug</strong> (
+                          <span className="font-mono text-[#162A47]">/{result.metaTags.slug}</span>
+                          ) &amp; <strong>Meta Description</strong> ke Yoast/Rank Math, lalu klik{' '}
+                          <strong>Publish</strong>.
+                        </span>
+                      </li>
+                    </ol>
+                    <p className="pt-2 border-t border-[#F1ECE4] text-[11px] text-[#64748B]">
+                      <strong>Catatan:</strong> Tombol <strong>Unduh .HTML</strong> dipakai untuk
+                      arsip offline, pratinjau langsung di browser, atau unggah ke website HTML
+                      statis non-WordPress.
+                    </p>
+                  </div>
+
+                  {/* Column 2: Facebook Page Distribution */}
+                  <div className="p-3.5 bg-white border border-[#E6DFD5] rounded-xl space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#162A47]">
+                        2. Sebarkan ke Facebook Page (Ramah Algoritma)
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[#EFF6FF] border border-[#BFDBFE] text-[10px] font-mono font-semibold text-[#1D4ED8] whitespace-nowrap">
+                        Link di Komentar 1
+                      </span>
+                    </div>
+                    <ol className="space-y-2 leading-relaxed">
+                      <li className="flex items-start gap-2">
+                        <span className="font-mono text-[11px] font-bold text-[#1D4ED8] shrink-0">
+                          01
+                        </span>
+                        <span>
+                          Setelah artikel terbit di website, salin URL artikelnya lalu klik tombol{' '}
+                          <strong>Ringkasan Facebook</strong> di baris atas.
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <span className="font-mono text-[11px] font-bold text-[#1D4ED8] shrink-0">
+                          02
+                        </span>
+                        <span>
+                          Tempel URL website pada kotak <strong>URL Artikel Website</strong>, lalu
+                          klik <strong>Buat Ringkasan Facebook (1 Kredit)</strong>.
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <span className="font-mono text-[11px] font-bold text-[#1D4ED8] shrink-0">
+                          03
+                        </span>
+                        <span>
+                          Unggah <strong>1–3 foto asli</strong> di Facebook Page bersama{' '}
+                          <strong>Caption Facebook Page</strong> (<em>tanpa tautan luar di badan
+                          teks</em> agar jangkauan organik tetap optimal), lalu terbitkan.
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <span className="font-mono text-[11px] font-bold text-[#1D4ED8] shrink-0">
+                          04
+                        </span>
+                        <span>
+                          Tepat setelah postingan tayang, salin &amp; tempel{' '}
+                          <strong>Komentar Pertama</strong> (yang sudah memuat tautan artikel
+                          lengkap) di kolom komentar postingan tersebut.
+                        </span>
+                      </li>
+                    </ol>
+                    <p className="pt-2 border-t border-[#F1ECE4] text-[11px] text-[#64748B]">
+                      <strong>Tips:</strong> Anda juga bisa klik{' '}
+                      <strong>Simpan ke Content Queue (Facebook Page)</strong> di panel ringkasan
+                      jika ingin menabung jadwal tayang lebih dulu.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           {resultFormat === 'blog-article' && (showReelsConverter || convertedReels) && (
