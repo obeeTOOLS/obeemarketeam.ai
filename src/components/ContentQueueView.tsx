@@ -1628,12 +1628,12 @@ export function ContentQueueView({
   return (
     <div className="w-full space-y-6">
       <section className="bg-white border border-[#E6DFD5] rounded-2xl overflow-hidden shadow-[0_2px_12px_rgba(22,42,71,0.05)]">
-        <div className="bg-[#162A47] px-3.5 py-4 sm:px-6 sm:py-5 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
-          <div>
+        <div className="bg-[#162A47] px-3.5 py-4 sm:px-6 sm:py-5 flex flex-col gap-3.5 sm:gap-4">
+          <div className="w-full">
             <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-white leading-snug">
               24/7 Content Queue, Kalender 30 Hari &amp; Auto-Publish
             </h1>
-            <p className="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed max-w-4xl">
               Lacak status <strong>Draft → In Production → Approved → Scheduled → Published</strong>, susun <strong>Kalender 30 Hari AI</strong>, audit <strong>Guardrail</strong>, lalu ekspor atau kirim otomatis via <strong>Webhook</strong>.
             </p>
           </div>
@@ -1760,103 +1760,108 @@ export function ContentQueueView({
           </div>
 
           {/* Desktop Action Toolbar */}
-          <div className="hidden sm:flex flex-wrap items-center gap-2 shrink-0">
-            {canEdit && (
+          <div className="hidden sm:flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-white/10">
+            <div className="flex flex-wrap items-center gap-2">
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubTab('queue');
+                    setNewsModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#0F766E] hover:bg-[#115E59] border border-[#2DD4BF]/35 rounded-lg whitespace-nowrap shadow-xs"
+                >
+                  <Newspaper className="w-3.5 h-3.5 text-[#99F6E4]" />
+                  <span>Buat dari Berita</span>
+                </button>
+              )}
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubTab('queue');
+                    setYoutubeModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] border border-[#FCA5A5]/35 rounded-lg whitespace-nowrap shadow-xs"
+                >
+                  <Youtube className="w-3.5 h-3.5 text-[#FECACA]" />
+                  <span>Buat dari YouTube</span>
+                </button>
+              )}
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubTab('queue');
+                    setQuickStoryBrandOverride(null);
+                    setQuickStoryModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] border border-[#C4B5FD]/35 rounded-lg whitespace-nowrap shadow-xs"
+                >
+                  <Smartphone className="w-3.5 h-3.5 text-[#DDD6FE]" />
+                  <span>Story Harian AI</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
                   setSubTab('queue');
-                  setNewsModalOpen(true);
+                  handleAddManualItem();
                 }}
-                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#0F766E] hover:bg-[#115E59] border border-[#2DD4BF]/35 rounded-lg whitespace-nowrap shrink-0 shadow-xs"
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap"
               >
-                <Newspaper className="w-3.5 h-3.5 text-[#99F6E4]" />
-                <span>Buat dari Berita</span>
+                <Plus className="w-3.5 h-3.5" />
+                <span>Entri Baru</span>
               </button>
-            )}
-            {canEdit && (
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  setSubTab('queue');
-                  setYoutubeModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] border border-[#FCA5A5]/35 rounded-lg whitespace-nowrap shrink-0 shadow-xs"
+                disabled={items.length === 0}
+                onClick={() => setBriefModalOpen(true)}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#233D63] hover:bg-[#2C4B78] border border-[#355582] rounded-lg disabled:opacity-40 whitespace-nowrap"
               >
-                <Youtube className="w-3.5 h-3.5 text-[#FECACA]" />
-                <span>Buat dari YouTube</span>
+                <ClipboardList className="w-3.5 h-3.5 text-[#5EEAD4]" />
+                <span>Brief Produksi</span>
               </button>
-            )}
-            {canEdit && (
               <button
                 type="button"
+                disabled={filteredItems.length === 0}
                 onClick={() => {
-                  setSubTab('queue');
-                  setQuickStoryBrandOverride(null);
-                  setQuickStoryModalOpen(true);
+                  exportQueueToCsv(filteredItems);
+                  onNotify(`${filteredItems.length} item diekspor ke CSV.`);
                 }}
-                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] border border-[#C4B5FD]/35 rounded-lg whitespace-nowrap shrink-0 shadow-xs"
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg disabled:opacity-40 whitespace-nowrap"
               >
-                <Smartphone className="w-3.5 h-3.5 text-[#DDD6FE]" />
-                <span>Story Harian AI</span>
+                <Download className="w-3.5 h-3.5" />
+                <span>Unduh CSV</span>
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                setSubTab('queue');
-                handleAddManualItem();
-              }}
-              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Entri Baru</span>
-            </button>
-            <button
-              type="button"
-              disabled={items.length === 0}
-              onClick={() => setBriefModalOpen(true)}
-              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#233D63] hover:bg-[#2C4B78] border border-[#355582] rounded-lg disabled:opacity-40 whitespace-nowrap shrink-0"
-            >
-              <ClipboardList className="w-3.5 h-3.5 text-[#5EEAD4]" />
-              <span>Brief Produksi</span>
-            </button>
-            <button
-              type="button"
-              disabled={filteredItems.length === 0}
-              onClick={() => {
-                exportQueueToCsv(filteredItems);
-                onNotify(`${filteredItems.length} item diekspor ke CSV.`);
-              }}
-              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg disabled:opacity-40 whitespace-nowrap shrink-0"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Unduh CSV</span>
-            </button>
-            <button
-              type="button"
-              disabled={filteredItems.length === 0}
-              onClick={() => {
-                exportQueueToMarkdown(filteredItems);
-                onNotify(`${filteredItems.length} item diekspor ke Markdown.`);
-              }}
-              className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-white bg-[#233D63] hover:bg-[#2C4B78] border border-[#355582] rounded-lg disabled:opacity-40 whitespace-nowrap shrink-0"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Markdown</span>
-            </button>
-            <button
-              type="button"
-              disabled={filteredItems.length === 0}
-              onClick={() => {
-                exportJsonFile(filteredItems, 'content-queue.json');
-                onNotify(`${filteredItems.length} item diekspor ke JSON.`);
-              }}
-              className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#DF5B42] hover:bg-[#C94B33] rounded-lg disabled:opacity-40 whitespace-nowrap shrink-0"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>JSON</span>
-            </button>
+              <button
+                type="button"
+                disabled={filteredItems.length === 0}
+                onClick={() => {
+                  exportQueueToMarkdown(filteredItems);
+                  onNotify(`${filteredItems.length} item diekspor ke Markdown.`);
+                }}
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-white bg-[#233D63] hover:bg-[#2C4B78] border border-[#355582] rounded-lg disabled:opacity-40 whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Markdown</span>
+              </button>
+              <button
+                type="button"
+                disabled={filteredItems.length === 0}
+                onClick={() => {
+                  exportJsonFile(filteredItems, 'content-queue.json');
+                  onNotify(`${filteredItems.length} item diekspor ke JSON.`);
+                }}
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#DF5B42] hover:bg-[#C94B33] rounded-lg disabled:opacity-40 whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>JSON</span>
+              </button>
+            </div>
           </div>
         </div>
 
