@@ -1333,22 +1333,22 @@ export function SeoStudioView({
             </div>
           )}
 
-          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-[#E6DFD5]">
-            <div className="space-y-1 max-w-2xl">
-              <div className="text-xs font-mono text-[#1A7A62]">
+          <div className="flex flex-col gap-4 pb-5 border-b border-[#E6DFD5]">
+            <div className="space-y-1.5 w-full">
+              <div className="text-xs font-mono text-[#1A7A62] break-all">
                 {resultFormat === 'youtube-script'
                   ? `YOUTUBE LONG-FORM SCRIPT · ~${estimatedMinutes} MENIT BICARA`
                   : resultFormat === 'short-video-script'
                   ? 'SHORT VIDEO SCRIPT (REELS / TIKTOK / SHORTS · 60–90 DETIK)'
                   : `https://${activeBrand.brandName.toLowerCase().replace(/[^a-z0-9]/g, '')}.com/blog/${result.metaTags.slug}`}
               </div>
-              <h2 className="text-lg font-bold text-[#162A47] leading-snug">
+              <h2 className="text-lg sm:text-xl font-bold text-[#162A47] leading-snug">
                 {result.metaTags.titleTag}
               </h2>
-              <p className="text-sm text-[#475569] leading-relaxed">
+              <p className="text-sm text-[#475569] leading-relaxed max-w-4xl">
                 {result.metaTags.metaDescription}
               </p>
-              <div className="flex items-center gap-2 text-xs text-[#64748B] font-mono tabular-nums pt-1">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#64748B] font-mono tabular-nums pt-0.5">
                 <span>Judul: {result.metaTags.titleTag.length} char</span>
                 <span aria-hidden="true">·</span>
                 <span>Deskripsi: {result.metaTags.metaDescription.length} char</span>
@@ -1357,159 +1357,164 @@ export function SeoStudioView({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {resultFormat === 'blog-article' && (
-                <>
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-[#F1ECE4]">
+              <div className="flex flex-wrap items-center gap-2">
+                {resultFormat === 'blog-article' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowReelsConverter(true);
+                        window.requestAnimationFrame(() => {
+                          reelsConverterRef.current?.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'nearest',
+                          });
+                        });
+                      }}
+                      className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg whitespace-nowrap"
+                    >
+                      <Scissors className="w-3.5 h-3.5" />
+                      <span>
+                        {convertedReels ? 'Lihat Script Reels/TikTok' : 'Konversi ke Reels/TikTok'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowFbPanel(true);
+                        window.requestAnimationFrame(() => {
+                          fbPanelRef.current?.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'nearest',
+                          });
+                        });
+                      }}
+                      className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg whitespace-nowrap transition-colors"
+                    >
+                      <MessageSquareText className="w-3.5 h-3.5" />
+                      <span>{fbSummary ? 'Lihat Ringkasan Facebook' : 'Ringkasan Facebook'}</span>
+                    </button>
+                  </>
+                )}
+                {resultFormat !== 'blog-article' && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowReelsConverter(true);
-                      window.requestAnimationFrame(() => {
-                        reelsConverterRef.current?.scrollIntoView({
-                          behavior: 'smooth',
-                          block: 'nearest',
-                        });
-                      });
-                    }}
+                    onClick={() => setTeleprompterTarget({ kind: 'main', initialTab: 'broll' })}
                     className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg whitespace-nowrap"
                   >
-                    <Scissors className="w-3.5 h-3.5" />
-                    <span>
-                      {convertedReels ? 'Lihat Script Reels/TikTok' : 'Konversi ke Reels/TikTok'}
-                    </span>
+                    <Clapperboard className="w-3.5 h-3.5" />
+                    <span>B-Roll Flow</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowFbPanel(true);
-                      window.requestAnimationFrame(() => {
-                        fbPanelRef.current?.scrollIntoView({
-                          behavior: 'smooth',
-                          block: 'nearest',
-                        });
-                      });
-                    }}
-                    className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg whitespace-nowrap transition-colors"
-                  >
-                    <MessageSquareText className="w-3.5 h-3.5" />
-                    <span>{fbSummary ? 'Lihat Ringkasan Facebook' : 'Ringkasan Facebook'}</span>
-                  </button>
-                </>
-              )}
-              {resultFormat !== 'blog-article' && (
+                )}
                 <button
                   type="button"
-                  onClick={() => setTeleprompterTarget({ kind: 'main', initialTab: 'broll' })}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg whitespace-nowrap"
+                  onClick={() => setTeleprompterTarget({ kind: 'main', initialTab: 'prompter' })}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E3A63] rounded-lg whitespace-nowrap"
                 >
-                  <Clapperboard className="w-3.5 h-3.5" />
-                  <span>B-Roll Flow</span>
+                  <MonitorPlay className="w-3.5 h-3.5 text-[#F59E3F]" />
+                  <span>Buka Teleprompter</span>
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setTeleprompterTarget({ kind: 'main', initialTab: 'prompter' })}
-                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E3A63] rounded-lg whitespace-nowrap"
-              >
-                <MonitorPlay className="w-3.5 h-3.5 text-[#F59E3F]" />
-                <span>Buka Teleprompter</span>
-              </button>
-              {resultFormat === 'blog-article' && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(articleCleanHtml);
-                      setCopiedHtml(true);
-                      onNotify('HTML bersih siap tempel ke WordPress/CMS berhasil disalin.');
-                      window.setTimeout(() => setCopiedHtml(false), 1800);
-                    }}
-                    className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#CBD5E1] hover:bg-[#EAF1F8] rounded-lg whitespace-nowrap transition-colors"
-                  >
-                    {copiedHtml ? (
-                      <Check className="w-3.5 h-3.5 text-[#1A7A62]" />
-                    ) : (
-                      <Code2 className="w-3.5 h-3.5 text-[#1A7A62]" />
-                    )}
-                    <span>{copiedHtml ? 'HTML Disalin' : 'Salin HTML'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      downloadSeoHtmlFile({
-                        result,
-                        brandName: activeBrand.brandName,
-                        language,
-                      });
-                      onNotify('File .html lengkap dengan meta tag & JSON-LD berhasil diunduh.');
-                    }}
-                    className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#CBD5E1] hover:bg-[#EAF1F8] rounded-lg whitespace-nowrap transition-colors"
-                  >
-                    <Download className="w-3.5 h-3.5 text-[#1A7A62]" />
-                    <span>Unduh .HTML</span>
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                disabled={exportingPdf}
-                onClick={handleExportPdf}
-                className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#CBD5E1] hover:bg-[#EAF1F8] disabled:opacity-60 rounded-lg whitespace-nowrap transition-colors"
-              >
-                {exportingPdf ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1A7A62]" />
-                ) : (
-                  <FileDown className="w-3.5 h-3.5 text-[#1A7A62]" />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {resultFormat === 'blog-article' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(articleCleanHtml);
+                        setCopiedHtml(true);
+                        onNotify('HTML bersih siap tempel ke WordPress/CMS berhasil disalin.');
+                        window.setTimeout(() => setCopiedHtml(false), 1800);
+                      }}
+                      className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#CBD5E1] hover:bg-[#EAF1F8] rounded-lg whitespace-nowrap transition-colors"
+                    >
+                      {copiedHtml ? (
+                        <Check className="w-3.5 h-3.5 text-[#1A7A62]" />
+                      ) : (
+                        <Code2 className="w-3.5 h-3.5 text-[#1A7A62]" />
+                      )}
+                      <span>{copiedHtml ? 'HTML Disalin' : 'Salin HTML'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        downloadSeoHtmlFile({
+                          result,
+                          brandName: activeBrand.brandName,
+                          language,
+                        });
+                        onNotify('File .html lengkap dengan meta tag & JSON-LD berhasil diunduh.');
+                      }}
+                      className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#CBD5E1] hover:bg-[#EAF1F8] rounded-lg whitespace-nowrap transition-colors"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#1A7A62]" />
+                      <span>Unduh .HTML</span>
+                    </button>
+                  </>
                 )}
-                <span>{exportingPdf ? 'Menyusun PDF...' : 'Export .PDF'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard?.writeText(result.fullArticleMarkdown);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 1600);
-                }}
-                className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] hover:bg-[#F2EAE0] rounded-lg whitespace-nowrap"
-              >
-                {copied ? <Check className="w-3.5 h-3.5 text-[#1A7A62]" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copied ? 'Disalin' : 'Salin Naskah'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const built = buildQueueItemFromSeo(result, {
-                    brandName: activeBrand.brandName,
-                    revisionCount,
-                  });
-                  const itemToSave = matchedExistingQueueItem
-                    ? { ...built, id: matchedExistingQueueItem.id }
-                    : built;
-                  onAddQueueItems([itemToSave]);
-                  setLastSavedQueueId(itemToSave.id);
-                  if (!matchedExistingQueueItem) {
-                    onNotify(
-                      resultFormat === 'youtube-script'
-                        ? 'Script YouTube ditambahkan ke Content Queue.'
-                        : resultFormat === 'short-video-script'
-                        ? 'Script Reels / Shorts ditambahkan ke Content Queue.'
-                        : 'Artikel SEO ditambahkan ke Content Queue.'
-                    );
-                  }
-                }}
-                className={`inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white rounded-lg whitespace-nowrap ${
-                  matchedExistingQueueItem
-                    ? 'bg-[#0F766E] hover:bg-[#115E59]'
-                    : 'bg-[#1A7A62] hover:bg-[#14634F]'
-                }`}
-              >
-                {matchedExistingQueueItem ? (
-                  <Check className="w-3.5 h-3.5" />
-                ) : (
-                  <PlusCircle className="w-3.5 h-3.5" />
-                )}
-                <span>{matchedExistingQueueItem ? 'Simpan Pembaruan' : 'Simpan ke Queue'}</span>
-              </button>
+                <button
+                  type="button"
+                  disabled={exportingPdf}
+                  onClick={handleExportPdf}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#CBD5E1] hover:bg-[#EAF1F8] disabled:opacity-60 rounded-lg whitespace-nowrap transition-colors"
+                >
+                  {exportingPdf ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1A7A62]" />
+                  ) : (
+                    <FileDown className="w-3.5 h-3.5 text-[#1A7A62]" />
+                  )}
+                  <span>{exportingPdf ? 'Menyusun PDF...' : 'Export .PDF'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(result.fullArticleMarkdown);
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1600);
+                  }}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] hover:bg-[#F2EAE0] rounded-lg whitespace-nowrap"
+                >
+                  {copied ? <Check className="w-3.5 h-3.5 text-[#1A7A62]" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copied ? 'Disalin' : 'Salin Naskah'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const built = buildQueueItemFromSeo(result, {
+                      brandName: activeBrand.brandName,
+                      revisionCount,
+                    });
+                    const itemToSave = matchedExistingQueueItem
+                      ? { ...built, id: matchedExistingQueueItem.id }
+                      : built;
+                    onAddQueueItems([itemToSave]);
+                    setLastSavedQueueId(itemToSave.id);
+                    if (!matchedExistingQueueItem) {
+                      onNotify(
+                        resultFormat === 'youtube-script'
+                          ? 'Script YouTube ditambahkan ke Content Queue.'
+                          : resultFormat === 'short-video-script'
+                          ? 'Script Reels / Shorts ditambahkan ke Content Queue.'
+                          : 'Artikel SEO ditambahkan ke Content Queue.'
+                      );
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white rounded-lg whitespace-nowrap ${
+                    matchedExistingQueueItem
+                      ? 'bg-[#0F766E] hover:bg-[#115E59]'
+                      : 'bg-[#1A7A62] hover:bg-[#14634F]'
+                  }`}
+                >
+                  {matchedExistingQueueItem ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <PlusCircle className="w-3.5 h-3.5" />
+                  )}
+                  <span>{matchedExistingQueueItem ? 'Simpan Pembaruan' : 'Simpan ke Queue'}</span>
+                </button>
+              </div>
             </div>
           </div>
 
