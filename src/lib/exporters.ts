@@ -301,6 +301,167 @@ export function buildQueueItemFromSocial(
   };
 }
 
+export function isSavedSeoQueueItem(item: ContentQueueItem): boolean {
+  const channelLower = (item.channel || '').toLowerCase();
+  const typeLower = (item.contentType || '').toLowerCase();
+  const bodyLen = (item.body || '').trim().length;
+
+  // Never treat Facebook Editorial summary posts as full SEO articles
+  if (channelLower.includes('facebook') || typeLower.includes('editorial micro-post')) {
+    return false;
+  }
+
+  if (item.agentSource === 'seo' && bodyLen >= 80) {
+    return true;
+  }
+
+  if (
+    (channelLower.includes('blog') ||
+      channelLower.includes('seo') ||
+      typeLower.includes('seo article') ||
+      typeLower.includes('artikel')) &&
+    bodyLen >= 160
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+export function parseSeoContentFromQueueItem(
+  item: ContentQueueItem,
+  matchedCampaignSeo?: SeoContentOutput | null
+): SeoContentOutput {
+  const rawBody = (item.body || '').replace(/\r\n/g, '\n').trim();
+  const lines = rawBody.split('\n');
+
+  let parsedTitle = '';
+  let parsedMeta = '';
+  let parsedSlug = '';
+  let parsedSeed = '';
+  let parsedIntent = '';
+  let bodyStartIdx = 0;
+
+  for (let i = 0; i < Math.min(lines.length, 8); i += 1) {
+    const trimmed = lines[i].trim();
+    if (!trimmed) {
+      if (parsedTitle || parsedMeta || parsedSlug || parsedSeed) {
+        bodyStartIdx = i + 1;
+        break;
+      }
+      continue;
+    }
+    const titleMatch = trimmed.match(/^JUDUL\s*\/\s*TITLE:\s*(.+)$/i);
+    if (titleMatch) {
+      parsedTitle = titleMatch[1].trim();
+      bodyStartIdx = i + 1;
+      continue;
+    }
+    const metaMatch = trimmed.match(/^DESKRIPSI\s*\/\s*META:\s*(.+)$/i);
+    if (metaMatch) {
+      parsedMeta = metaMatch[1].trim();
+      bodyStartIdx = i + 1;
+      continue;
+    }
+    const slugMatch = trimmed.match(/^SLUG:\s*\/?(.+)$/i);
+    if (slugMatch) {
+      parsedSlug = slugMatch[1].trim();
+      bodyStartIdx = i + 1;
+      continue;
+    }
+    const formatMatch = trimmed.match(/^FORMAT:\s*(.+)$/i);
+    if (formatMatch) {
+      bodyStartIdx = i + 1;
+      continue;
+    }
+    const topicMatch = trimmed.match(/^TOPIK:\s*(.+)$/i);
+    if (topicMatch) {
+      const topicVal = topicMatch[1].trim();
+      const parenMatch = topicVal.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+      if (parenMatch) {
+        parsedSeed = parenMatch[1].trim();
+        parsedIntent = parenMatch[2].trim();
+      } else {
+        parsedSeed = topicVal;
+      }
+      bodyStartIdx = i + 1;
+      continue;
+    }
+    break;
+  }
+
+  const pureMarkdown = lines.slice(bodyStartIdx).join('\n').trim() || rawBody;
+
+  const channelLower = (item.channel || '').toLowerCase();
+  const typeLower = (item.contentType || '').toLowerCase();
+  const inferredFormat: SeoContentOutput['outputFormat'] =
+    channelLower.includes('youtube') || typeLower.includes('youtube')
+      ? 'youtube-script'
+      : channelLower.includes('reel') ||
+        channelLower.includes('short') ||
+        channelLower.includes('tiktok') ||
+        typeLower.includes('video pendek')
+      ? 'short-video-script'
+      : 'blog-article';
+
+  const titleTag = parsedTitle || item.title.trim() || 'Artikel SEO';
+  const slugFromMetaSummary =
+    item.metadataSummary?.match(/\/([a-z0-9-]+)/i)?.[1] || '';
+  const fallbackSlug = titleTag
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .trim()
+    .replace(/\s+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .slice(0, 64);
+
+  const extractedOutline = pureMarkdown
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => /^#{1,3}\s+/.test(line))
+    .map((line) => line.replace(/^#{1,3}\s+/, '').trim())
+    .slice(0, 18);
+
+  const firstParagraph =
+    pureMarkdown
+      .split(/\n{2,}/)
+      .map((block) => block.trim())
+      .find((block) => block && !block.startsWith('#') && !block.startsWith('|'))
+      ?.replace(/[*_`>#]/g, '')
+      .replace(/\s+/g, ' ')
+      .slice(0, 158) || titleTag;
+
+  if (matchedCampaignSeo) {
+    return {
+      ...matchedCampaignSeo,
+      outputFormat: matchedCampaignSeo.outputFormat ?? inferredFormat,
+      metaTags: {
+        titleTag: parsedTitle || matchedCampaignSeo.metaTags.titleTag || titleTag,
+        metaDescription:
+          parsedMeta || matchedCampaignSeo.metaTags.metaDescription || firstParagraph,
+        slug: parsedSlug || matchedCampaignSeo.metaTags.slug || slugFromMetaSummary || fallbackSlug,
+      },
+      outline:
+        extractedOutline.length > 0 ? extractedOutline : matchedCampaignSeo.outline,
+      fullArticleMarkdown: pureMarkdown || matchedCampaignSeo.fullArticleMarkdown,
+    };
+  }
+
+  return {
+    seedKeyword: parsedSeed || titleTag,
+    searchIntent: parsedIntent || 'Informational (Edukasi & Panduan)',
+    outputFormat: inferredFormat,
+    keywordClusters: [],
+    metaTags: {
+      titleTag,
+      metaDescription: parsedMeta || firstParagraph,
+      slug: parsedSlug || slugFromMetaSummary || fallbackSlug || 'artikel-seo',
+    },
+    outline: extractedOutline.length > 0 ? extractedOutline : [titleTag],
+    fullArticleMarkdown: pureMarkdown,
+  };
+}
+
 export function buildQueueItemFromEmail(
   email: EmailSequenceItem,
   meta: { campaignId?: string; brandName: string; revisionCount?: number }

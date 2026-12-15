@@ -1,4 +1,5 @@
 import {
+  Archive,
   Check,
   CheckCircle2,
   Clapperboard,
@@ -9,6 +10,7 @@ import {
   FileDown,
   FileText,
   Film,
+  FolderOpen,
   Inbox,
   Loader2,
   MessageSquareText,
@@ -20,13 +22,17 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   requestAgentRevision,
   requestManualArticleSeoOptimize,
   requestSeoArticle,
 } from '../lib/apiClient';
-import { buildQueueItemFromSeo } from '../lib/exporters';
+import {
+  buildQueueItemFromSeo,
+  isSavedSeoQueueItem,
+  parseSeoContentFromQueueItem,
+} from '../lib/exporters';
 import { buildSeoArticleBodyHtml, downloadSeoHtmlFile } from '../lib/seoHtmlExporter';
 import type {
   ArticleToReelsOutput,
@@ -239,6 +245,7 @@ export function SeoStudioView({
   const [articleViewMode, setArticleViewMode] = useState<'markdown' | 'html'>('markdown');
   const [exportingPdf, setExportingPdf] = useState(false);
   const [lastSavedQueueId, setLastSavedQueueId] = useState<string | null>(null);
+  const [loadedFromQueueItem, setLoadedFromQueueItem] = useState<ContentQueueItem | null>(null);
   const [showReelsConverter, setShowReelsConverter] = useState(false);
   const [convertedReels, setConvertedReels] = useState<ArticleToReelsOutput | null>(null);
   const [showFbPanel, setShowFbPanel] = useState(false);
@@ -250,6 +257,27 @@ export function SeoStudioView({
   >(null);
   const reelsConverterRef = useRef<HTMLDivElement | null>(null);
   const fbPanelRef = useRef<HTMLDivElement | null>(null);
+  const resultSectionRef = useRef<HTMLDivElement | null>(null);
+
+  const savedSeoQueueItems = useMemo(() => {
+    const activeBrandLower = activeBrand.brandName.toLowerCase();
+    return queueItems
+      .filter((item) => isSavedSeoQueueItem(item))
+      .sort((a, b) => {
+        const aIsActive = a.brandName.toLowerCase() === activeBrandLower ? 1 : 0;
+        const bIsActive = b.brandName.toLowerCase() === activeBrandLower ? 1 : 0;
+        if (aIsActive !== bIsActive) return bIsActive - aIsActive;
+        return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+      });
+  }, [queueItems, activeBrand.brandName]);
+
+  const activeBrandSavedSeoItems = useMemo(
+    () =>
+      savedSeoQueueItems.filter(
+        (item) => item.brandName.toLowerCase() === activeBrand.brandName.toLowerCase()
+      ),
+    [savedSeoQueueItems, activeBrand.brandName]
+  );
 
   const articleCleanHtml = useMemo(
     () => (result ? buildSeoArticleBodyHtml(result) : ''),
@@ -295,40 +323,116 @@ export function SeoStudioView({
     );
   }, [result, lastSavedQueueId, queueItems, outputFormat, selectedQueueItem, activeBrand.brandName]);
 
-  // Consume deep-link handoff from Content Queue ("Buat Script / Artikel")
+  const openSavedQueueArticle = useCallback(
+    (
+      item: ContentQueueItem,
+      options?: { silent?: boolean; scrollToResult?: boolean }
+    ) => {
+      const normalizedItemTitle = item.title
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, ' ')
+        .trim();
+
+      const matchedCampaignSeo =
+        campaigns.find(
+          (c) =>
+            c.seoContent &&
+            ((item.campaignId && c.id === item.campaignId) ||
+              c.seoContent.metaTags.titleTag
+                .toLowerCase()
+                .replace(/[^\p{L}\p{N}]+/gu, ' ')
+                .trim() === normalizedItemTitle)
+        )?.seoContent ?? null;
+
+      const hydrated = parseSeoContentFromQueueItem(item, matchedCampaignSeo);
+      setResult(hydrated);
+      setOutputFormat(hydrated.outputFormat ?? 'blog-article');
+      setSeedKeyword(hydrated.seedKeyword || cleanTopicFromQueueTitle(item.title) || item.title);
+      setLastSavedQueueId(item.id);
+      setLoadedFromQueueItem(item);
+      setSelectedQueueId('');
+      setSyncedFromCampaignName(null);
+      setConvertedReels(null);
+      setShowReelsConverter(false);
+      setFbSummary(null);
+      setShowFbPanel(false);
+      setArticleViewMode('markdown');
+      setRevisionCount(item.revisionCount ?? 0);
+      setError(null);
+      setRevisionError(null);
+
+      if (!options?.silent) {
+        onNotify(
+          `Artikel "${hydrated.metaTags.titleTag}" dibuka langsung dari Content Queue (0 kredit AI).`
+        );
+      }
+
+      if (options?.scrollToResult !== false) {
+        window.requestAnimationFrame(() => {
+          resultSectionRef.current?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'start',
+          });
+        });
+      }
+    },
+    [campaigns, onNotify]
+  );
+
+  // Consume deep-link handoff from Content Queue ("Buka di SEO Studio")
   useEffect(() => {
     if (!initialQueueItemId) return;
     const found = queueItems.find((q) => q.id === initialQueueItemId);
     if (found) {
-      setStudioMode('generate');
-      setSelectedQueueId(found.id);
-      setSeedKeyword(cleanTopicFromQueueTitle(found.title) || found.title);
-      setError(null);
+      if (isSavedSeoQueueItem(found)) {
+        openSavedQueueArticle(found, { scrollToResult: true });
+      } else {
+        setStudioMode('generate');
+        setSelectedQueueId(found.id);
+        setSeedKeyword(cleanTopicFromQueueTitle(found.title) || found.title);
+        setError(null);
+      }
     }
     onConsumeInitialQueueItem?.();
-  }, [initialQueueItemId, queueItems, onConsumeInitialQueueItem]);
+  }, [initialQueueItemId, queueItems, onConsumeInitialQueueItem, openSavedQueueArticle]);
 
-  // Auto-sync seed keyword, language, and existing Campaign Studio SEO article whenever activeBrand updates (unless locked to a queue handoff)
+  // Auto-sync seed keyword, language, and existing SEO article whenever activeBrand updates (unless locked to a queue handoff)
   useEffect(() => {
-    const sourceCampaign = latestCampaignWithSeo ?? latestCampaign;
-    if (!initialQueueItemId) {
-      setSelectedQueueId('');
-      setSeedKeyword(deriveDefaultSeedKeyword(activeBrand, sourceCampaign));
-    }
     setLanguage(activeBrand.defaultLanguage);
     setMarketRegion(activeBrand.defaultLanguage === 'en' ? 'Global' : 'Indonesia');
+
+    // Never overwrite a deep-link handoff coming from Content Queue on mount
+    if (initialQueueItemId) {
+      return;
+    }
+
+    const sourceCampaign = latestCampaignWithSeo ?? latestCampaign;
+    setSelectedQueueId('');
+    setSeedKeyword(deriveDefaultSeedKeyword(activeBrand, sourceCampaign));
     setError(null);
     setRevisionError(null);
     setRevisionCount(0);
     setLastSavedQueueId(null);
+    setLoadedFromQueueItem(null);
     setConvertedReels(null);
     setShowReelsConverter(false);
+    setFbSummary(null);
+    setShowFbPanel(false);
+    setArticleViewMode('markdown');
 
     if (latestCampaignWithSeo?.seoContent) {
       setResult(latestCampaignWithSeo.seoContent);
       setSyncedFromCampaignName(
         latestCampaignWithSeo.orchestratorBrief?.campaignName || latestCampaignWithSeo.goal
       );
+    } else if (activeBrandSavedSeoItems.length > 0) {
+      const latestSaved = activeBrandSavedSeoItems[0];
+      const hydrated = parseSeoContentFromQueueItem(latestSaved, null);
+      setResult(hydrated);
+      setOutputFormat(hydrated.outputFormat ?? 'blog-article');
+      setLastSavedQueueId(latestSaved.id);
+      setLoadedFromQueueItem(latestSaved);
+      setSyncedFromCampaignName(null);
     } else {
       setResult(null);
       setSyncedFromCampaignName(null);
@@ -387,6 +491,7 @@ export function SeoStudioView({
           setSeedKeyword(res.data.seedKeyword);
         }
         setLastSavedQueueId(null);
+        setLoadedFromQueueItem(null);
         setConvertedReels(null);
         setShowReelsConverter(false);
         setFbSummary(null);
@@ -454,6 +559,7 @@ export function SeoStudioView({
       });
       setResult(res.data);
       setLastSavedQueueId(null);
+      setLoadedFromQueueItem(null);
       setConvertedReels(null);
       setShowReelsConverter(false);
       setFbSummary(null);
@@ -668,7 +774,7 @@ export function SeoStudioView({
             </select>
 
             {selectedQueueItem && (
-              <div className="p-3 bg-white border border-[#1A7A62]/35 rounded-lg space-y-1">
+              <div className="p-3 bg-white border border-[#1A7A62]/35 rounded-lg space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <span className="font-bold text-[#1A7A62]">
                     Sumber Aktif: {selectedQueueItem.channel} · {selectedQueueItem.contentType}
@@ -680,6 +786,21 @@ export function SeoStudioView({
                 <p className="text-xs text-[#334155] line-clamp-2 leading-relaxed">
                   {selectedQueueItem.body}
                 </p>
+                {isSavedSeoQueueItem(selectedQueueItem) && (
+                  <div className="pt-1 flex flex-wrap items-center justify-between gap-2 border-t border-[#E6DFD5]">
+                    <span className="text-[11px] text-[#475569]">
+                      Item ini sudah berupa artikel/script lengkap. Tidak perlu generate ulang.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openSavedQueueArticle(selectedQueueItem, { scrollToResult: true })}
+                      className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap transition-colors"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5" />
+                      <span>Buka Langsung (0 Kredit)</span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1092,8 +1213,126 @@ export function SeoStudioView({
         </form>
       </section>
 
+      {savedSeoQueueItems.length > 0 && (
+        <section className="bg-white border border-[#E6DFD5] rounded-2xl p-5 space-y-3.5 shadow-[0_2px_10px_rgba(22,42,71,0.04)]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#F0FBF7] border border-[#1A7A62]/25 text-[#1A7A62] shrink-0 mt-0.5">
+                <Archive className="w-4 h-4" />
+              </span>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-sm font-bold text-[#162A47]">
+                    Arsip Artikel &amp; Script Tersimpan (Content Queue)
+                  </h2>
+                  <span className="px-2 py-0.5 text-[11px] font-mono tabular-nums font-semibold rounded-md bg-[#FAF6F0] border border-[#E6DFD5] text-[#162A47]">
+                    {activeBrandSavedSeoItems.length} {activeBrand.brandName}
+                    {savedSeoQueueItems.length > activeBrandSavedSeoItems.length
+                      ? ` · ${savedSeoQueueItems.length} total`
+                      : ''}
+                  </span>
+                </div>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  Buka langsung artikel yang sudah jadi tanpa generate ulang (<strong>0 kredit AI</strong>) untuk langsung Salin HTML, Unduh .HTML, atau buat Ringkasan Facebook.
+                </p>
+              </div>
+            </div>
+
+            {savedSeoQueueItems.length > 4 && (
+              <select
+                aria-label="Pilih artikel tersimpan dari Content Queue"
+                value={loadedFromQueueItem?.id ?? ''}
+                onChange={(e) => {
+                  const chosen = savedSeoQueueItems.find((q) => q.id === e.target.value);
+                  if (chosen) openSavedQueueArticle(chosen, { scrollToResult: true });
+                }}
+                className="h-9 px-3 text-xs font-medium text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none max-w-xs"
+              >
+                <option value="">— Pilih dari semua arsip ({savedSeoQueueItems.length}) —</option>
+                {savedSeoQueueItems.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    [{item.brandName}] {item.title}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+            {savedSeoQueueItems.slice(0, 4).map((item) => {
+              const isCurrentlyLoaded = loadedFromQueueItem?.id === item.id;
+              const itemWords = (item.body || '').trim().split(/\s+/).filter(Boolean).length;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => openSavedQueueArticle(item, { scrollToResult: true })}
+                  className={`text-left p-3.5 rounded-xl border transition-colors flex flex-col justify-between gap-2.5 ${
+                    isCurrentlyLoaded
+                      ? 'bg-[#F0FBF7] border-[#1A7A62] ring-1 ring-[#1A7A62]/30'
+                      : 'bg-[#FAF6F0]/60 border-[#E6DFD5] hover:bg-white hover:border-[#1A7A62]/55'
+                  }`}
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                      <span className="font-semibold text-[#1A7A62] truncate">
+                        {item.channel}
+                      </span>
+                      <span className="text-[#64748B] tabular-nums shrink-0">
+                        {itemWords} kata
+                      </span>
+                    </div>
+                    <div className="text-xs font-bold text-[#162A47] line-clamp-2 leading-snug">
+                      {item.title}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E6DFD5]/80 text-[11px]">
+                    <span className="text-[#64748B] truncate">{item.status}</span>
+                    <span
+                      className={`inline-flex items-center gap-1 font-semibold whitespace-nowrap ${
+                        isCurrentlyLoaded ? 'text-[#1A7A62]' : 'text-[#162A47]'
+                      }`}
+                    >
+                      {isCurrentlyLoaded ? (
+                        <>
+                          <Check className="w-3 h-3" />
+                          <span>Sedang Dibuka</span>
+                        </>
+                      ) : (
+                        <>
+                          <FolderOpen className="w-3 h-3 text-[#1A7A62]" />
+                          <span>Buka (0 Kredit)</span>
+                        </>
+                      )}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {result && (
-        <div className="bg-white border border-[#E6DFD5] rounded-2xl p-6 space-y-6 shadow-[0_2px_12px_rgba(22,42,71,0.05)]">
+        <div
+          ref={resultSectionRef}
+          className="bg-white border border-[#E6DFD5] rounded-2xl p-6 space-y-6 shadow-[0_2px_12px_rgba(22,42,71,0.05)]"
+        >
+          {loadedFromQueueItem && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#F0FBF7] border border-[#1A7A62]/30 text-xs text-[#14532D]">
+              <div className="flex items-center gap-2">
+                <FolderOpen className="w-4 h-4 text-[#1A7A62] shrink-0" />
+                <span>
+                  Dibuka langsung dari arsip <strong>Content Queue</strong> ({loadedFromQueueItem.channel} · status <strong>{loadedFromQueueItem.status}</strong>) tanpa generate ulang.
+                </span>
+              </div>
+              <span className="font-mono text-[11px] font-semibold text-[#1A7A62]">
+                0 Kredit AI
+              </span>
+            </div>
+          )}
+
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-[#E6DFD5]">
             <div className="space-y-1 max-w-2xl">
               <div className="text-xs font-mono text-[#1A7A62]">
@@ -1444,31 +1683,37 @@ export function SeoStudioView({
             </div>
           )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div>
-              <h3 className="text-sm font-bold text-[#162A47] mb-3">
-                {resultFormat === 'blog-article'
-                  ? 'Topical Keyword Clusters'
-                  : 'Klaster Tags & Kata Kunci Pencarian'}
-              </h3>
-              <div className="space-y-3">
-                {result.keywordClusters.map((cluster, idx) => (
-                  <div
-                    key={idx}
-                    className={`p-3.5 bg-white border rounded-xl ${
-                      idx % 2 === 0 ? 'border-[#1A7A62]/45' : 'border-[#E87D1E]/55'
-                    }`}
-                  >
-                    <div className="text-xs font-bold text-[#162A47] mb-1">
-                      {cluster.clusterName}
+          <div
+            className={`grid grid-cols-1 gap-6 ${
+              result.keywordClusters.length > 0 ? 'lg:grid-cols-2' : ''
+            }`}
+          >
+            {result.keywordClusters.length > 0 && (
+              <div>
+                <h3 className="text-sm font-bold text-[#162A47] mb-3">
+                  {resultFormat === 'blog-article'
+                    ? 'Topical Keyword Clusters'
+                    : 'Klaster Tags & Kata Kunci Pencarian'}
+                </h3>
+                <div className="space-y-3">
+                  {result.keywordClusters.map((cluster, idx) => (
+                    <div
+                      key={idx}
+                      className={`p-3.5 bg-white border rounded-xl ${
+                        idx % 2 === 0 ? 'border-[#1A7A62]/45' : 'border-[#E87D1E]/55'
+                      }`}
+                    >
+                      <div className="text-xs font-bold text-[#162A47] mb-1">
+                        {cluster.clusterName}
+                      </div>
+                      <div className="text-xs font-mono text-[#475569] leading-relaxed">
+                        {cluster.keywords.join(' · ')}
+                      </div>
                     </div>
-                    <div className="text-xs font-mono text-[#475569] leading-relaxed">
-                      {cluster.keywords.join(' · ')}
-                    </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
             <div>
               <h3 className="text-sm font-bold text-[#162A47] mb-3">
