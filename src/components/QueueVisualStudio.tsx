@@ -4013,6 +4013,212 @@ export function QueueVisualStudio({
               </div>
             </div>
 
+            {/* Active Slide Layout Bar (Categorized Dropdown + Quick Prev/Next Stepper) directly above Slide Strip */}
+            {selectedSlide && (() => {
+              const layoutGroups: Array<{
+                groupLabel: string;
+                shortGroup: string;
+                isStory?: boolean;
+                options: Array<{ id: CarouselPhotoLayout; label: string }>;
+              }> = [
+                {
+                  groupLabel: 'Editorial & Berita (6 Gaya)',
+                  shortGroup: 'Editorial',
+                  options: [
+                    { id: 'editorial-fade', label: 'Editorial Fade Bawah' },
+                    { id: 'headline-highlight', label: 'Headline Stabilo' },
+                    { id: 'news-card', label: 'Kartu Berita' },
+                    { id: 'gallery-frame', label: 'Bingkai Galeri' },
+                    { id: 'bright-vignette', label: 'Vignette Cerah' },
+                    { id: 'quote-speaker', label: 'Kutipan Narasumber' },
+                  ],
+                },
+                {
+                  groupLabel: 'Fokus Foto & 2 Foto (7 Gaya)',
+                  shortGroup: 'Fokus Foto',
+                  options: [
+                    { id: 'split-top', label: 'Split Atas' },
+                    { id: 'split-bottom', label: 'Teks Atas · Foto Bawah' },
+                    { id: 'split-side', label: 'Split Samping' },
+                    { id: 'full-bg', label: 'Latar Penuh' },
+                    { id: 'photo-only', label: 'Foto Penuh (Tanpa Teks)' },
+                    { id: 'torn-paper', label: 'Sobekan Kertas (2 Foto)' },
+                    { id: 'before-after', label: 'Before / After (2 Foto)' },
+                  ],
+                },
+                {
+                  groupLabel: 'Data & Kartu Sosial (3 Gaya)',
+                  shortGroup: 'Data & Sosial',
+                  options: [
+                    { id: 'big-stat', label: 'Big Stat (Angka Hero)' },
+                    { id: 'social-card', label: 'Social Post / Notes' },
+                    { id: 'directory-grid', label: 'Grid Kartu 2×2' },
+                  ],
+                },
+                {
+                  groupLabel: 'Template IG Story 9:16 (6 Gaya · Safe-Zone Stiker)',
+                  shortGroup: 'IG Story 9:16',
+                  isStory: true,
+                  options: [
+                    { id: 'story-poll-quiz', label: 'Story: Tebak / Poll' },
+                    { id: 'story-versus', label: 'Story: Duel 2 Foto (A vs B)' },
+                    { id: 'story-teaser-link', label: 'Story: Teaser & Link' },
+                    { id: 'story-qa', label: 'Story: Tanya Jawab (Q&A)' },
+                    { id: 'story-fact-quote', label: 'Story: Fakta Cepat' },
+                    { id: 'story-diary', label: 'Story: Diary / BTS' },
+                  ],
+                },
+              ];
+
+              const activeLayout: CarouselPhotoLayout =
+                selectedSlide.photoLayout ?? 'split-top';
+              const isStoryLayout = activeLayout.startsWith('story-');
+
+              const feedCycleIds = layoutGroups
+                .filter((g) => !g.isStory)
+                .flatMap((g) => g.options.map((o) => o.id));
+              const storyCycleIds = layoutGroups
+                .filter((g) => g.isStory)
+                .flatMap((g) => g.options.map((o) => o.id));
+              const activePool = isStoryLayout ? storyCycleIds : feedCycleIds;
+              const activePoolIdx = Math.max(0, activePool.indexOf(activeLayout));
+              const activeGroupMeta =
+                layoutGroups.find((g) =>
+                  g.options.some((o) => o.id === activeLayout)
+                ) ?? layoutGroups[0];
+
+              const activeRoleLabel =
+                selectedSlide.role === 'cover'
+                  ? 'Cover'
+                  : selectedSlide.role === 'cta'
+                  ? 'CTA'
+                  : `Poin ${safeIdx}`;
+
+              const applySlideLayout = (nextLayout: CarouselPhotoLayout) => {
+                handleUpdateCarouselSlide(safeIdx, { photoLayout: nextLayout });
+                if (nextLayout.startsWith('story-') && carouselRatio !== '9:16') {
+                  setCarouselRatio('9:16');
+                  setShowStorySafeZone(true);
+                }
+              };
+
+              const stepSlideLayout = (delta: -1 | 1) => {
+                const nextIdx =
+                  (activePoolIdx + delta + activePool.length) % activePool.length;
+                applySlideLayout(activePool[nextIdx]);
+              };
+
+              return (
+                <div className="p-2.5 sm:px-3.5 sm:py-2.5 bg-white border border-[#E6DFD5] rounded-xl shadow-2xs space-y-2">
+                  <div className="flex flex-col md:flex-row md:items-center gap-2 md:gap-3">
+                    <div className="flex items-center justify-between md:justify-start gap-2 shrink-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <label
+                          htmlFor="car-layout-select"
+                          className="text-xs font-bold text-[#162A47] whitespace-nowrap"
+                        >
+                          Gaya Slide 0{safeIdx + 1}{' '}
+                          <span className="font-semibold text-[#64748B]">({activeRoleLabel})</span>
+                        </label>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums font-semibold border whitespace-nowrap ${
+                            isStoryLayout
+                              ? 'bg-[#FFF7ED] text-[#9A3412] border-[#E87D1E]/40'
+                              : 'bg-[#FAF6F0] text-[#162A47] border-[#E6DFD5]'
+                          }`}
+                        >
+                          {activePoolIdx + 1}/{activePool.length}
+                          <span className="hidden sm:inline"> · {activeGroupMeta.shortGroup}</span>
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleAutoVarySlidePhotoLayouts}
+                        className="md:hidden inline-flex items-center justify-center gap-1 h-7 px-2 text-[11px] font-semibold text-[#B45309] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/45 rounded-md transition-colors whitespace-nowrap shrink-0"
+                        title="Terapkan ritme gaya layout berbeda secara otomatis dari Cover sampai CTA"
+                      >
+                        <Sparkles className="w-3 h-3 text-[#E87D1E] shrink-0" />
+                        <span>Variasi Semua</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 flex-1 min-w-0 md:max-w-md">
+                      <button
+                        type="button"
+                        onClick={() => stepSlideLayout(-1)}
+                        title={
+                          isStoryLayout
+                            ? 'Gaya IG Story sebelumnya'
+                            : 'Gaya Feed / Carousel sebelumnya'
+                        }
+                        aria-label="Gaya layout sebelumnya"
+                        className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] shrink-0 transition-colors cursor-pointer"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+
+                      <select
+                        id="car-layout-select"
+                        value={activeLayout}
+                        onChange={(e) =>
+                          applySlideLayout(e.target.value as CarouselPhotoLayout)
+                        }
+                        className={`flex-1 min-w-0 h-9 px-3 text-xs font-semibold rounded-lg border focus:outline-none transition-colors cursor-pointer ${
+                          isStoryLayout
+                            ? 'bg-[#FFF9F2] text-[#9A3412] border-[#E87D1E]/55 focus:border-[#E87D1E]'
+                            : 'bg-white text-[#162A47] border-[#DDD4C7] focus:border-[#1A7A62]'
+                        }`}
+                      >
+                        {layoutGroups.map((group) => (
+                          <optgroup key={group.groupLabel} label={group.groupLabel}>
+                            {group.options.map((opt) => (
+                              <option key={opt.id} value={opt.id}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+
+                      <button
+                        type="button"
+                        onClick={() => stepSlideLayout(1)}
+                        title={
+                          isStoryLayout
+                            ? 'Gaya IG Story berikutnya'
+                            : 'Gaya Feed / Carousel berikutnya'
+                        }
+                        aria-label="Gaya layout berikutnya"
+                        className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] shrink-0 transition-colors cursor-pointer"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleAutoVarySlidePhotoLayouts}
+                      className="hidden md:inline-flex md:ml-auto items-center justify-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#B45309] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/45 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                      title="Terapkan ritme gaya layout berbeda secara otomatis dari Cover sampai CTA"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-[#E87D1E] shrink-0" />
+                      <span>Variasi Gaya Otomatis</span>
+                    </button>
+                  </div>
+
+                  {isStoryLayout && (
+                    <div className="flex items-center gap-1.5 text-[11px] text-[#9A3412]">
+                      <Smartphone className="w-3.5 h-3.5 text-[#E87D1E] shrink-0" />
+                      <span>
+                        Mode <strong>IG Story 9:16 Safe-Zone</strong> aktif — klik ◀ / ▶ untuk gonta-ganti 6 gaya Story.
+                      </span>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* Horizontal Slide Thumbnail Strip */}
             <div className="flex gap-2.5 sm:gap-3 overflow-x-auto pb-2 snap-x">
               {carouselSlides.map((slide, idx) => {
@@ -4314,191 +4520,8 @@ export function QueueVisualStudio({
                       </div>
                     </div>
 
-                    {/* ALWAYS ACTIVE: Categorized Slide Layout Dropdown (16 Feed + 6 IG Story) + Quick Prev/Next Stepper */}
+                    {/* Contextual Per-Slide Photo & Layout Details */}
                     <div className="space-y-2.5 pt-2 border-t border-[#E6DFD5] text-xs">
-                      {(() => {
-                        const layoutGroups: Array<{
-                          groupLabel: string;
-                          shortGroup: string;
-                          isStory?: boolean;
-                          options: Array<{ id: CarouselPhotoLayout; label: string }>;
-                        }> = [
-                          {
-                            groupLabel: 'Editorial & Berita (6 Gaya)',
-                            shortGroup: 'Editorial',
-                            options: [
-                              { id: 'editorial-fade', label: 'Editorial Fade Bawah' },
-                              { id: 'headline-highlight', label: 'Headline Stabilo' },
-                              { id: 'news-card', label: 'Kartu Berita' },
-                              { id: 'gallery-frame', label: 'Bingkai Galeri' },
-                              { id: 'bright-vignette', label: 'Vignette Cerah' },
-                              { id: 'quote-speaker', label: 'Kutipan Narasumber' },
-                            ],
-                          },
-                          {
-                            groupLabel: 'Fokus Foto & 2 Foto (7 Gaya)',
-                            shortGroup: 'Fokus Foto',
-                            options: [
-                              { id: 'split-top', label: 'Split Atas' },
-                              { id: 'split-bottom', label: 'Teks Atas · Foto Bawah' },
-                              { id: 'split-side', label: 'Split Samping' },
-                              { id: 'full-bg', label: 'Latar Penuh' },
-                              { id: 'photo-only', label: 'Foto Penuh (Tanpa Teks)' },
-                              { id: 'torn-paper', label: 'Sobekan Kertas (2 Foto)' },
-                              { id: 'before-after', label: 'Before / After (2 Foto)' },
-                            ],
-                          },
-                          {
-                            groupLabel: 'Data & Kartu Sosial (3 Gaya)',
-                            shortGroup: 'Data & Sosial',
-                            options: [
-                              { id: 'big-stat', label: 'Big Stat (Angka Hero)' },
-                              { id: 'social-card', label: 'Social Post / Notes' },
-                              { id: 'directory-grid', label: 'Grid Kartu 2×2' },
-                            ],
-                          },
-                          {
-                            groupLabel: 'Template IG Story 9:16 (6 Gaya · Safe-Zone Stiker)',
-                            shortGroup: 'IG Story 9:16',
-                            isStory: true,
-                            options: [
-                              { id: 'story-poll-quiz', label: 'Story: Tebak / Poll' },
-                              { id: 'story-versus', label: 'Story: Duel 2 Foto (A vs B)' },
-                              { id: 'story-teaser-link', label: 'Story: Teaser & Link' },
-                              { id: 'story-qa', label: 'Story: Tanya Jawab (Q&A)' },
-                              { id: 'story-fact-quote', label: 'Story: Fakta Cepat' },
-                              { id: 'story-diary', label: 'Story: Diary / BTS' },
-                            ],
-                          },
-                        ];
-
-                        const activeLayout: CarouselPhotoLayout =
-                          selectedSlide.photoLayout ?? 'split-top';
-                        const isStoryLayout = activeLayout.startsWith('story-');
-
-                        const feedCycleIds = layoutGroups
-                          .filter((g) => !g.isStory)
-                          .flatMap((g) => g.options.map((o) => o.id));
-                        const storyCycleIds = layoutGroups
-                          .filter((g) => g.isStory)
-                          .flatMap((g) => g.options.map((o) => o.id));
-                        const activePool = isStoryLayout ? storyCycleIds : feedCycleIds;
-                        const activePoolIdx = Math.max(0, activePool.indexOf(activeLayout));
-                        const activeGroupMeta =
-                          layoutGroups.find((g) =>
-                            g.options.some((o) => o.id === activeLayout)
-                          ) ?? layoutGroups[0];
-
-                        const applySlideLayout = (nextLayout: CarouselPhotoLayout) => {
-                          handleUpdateCarouselSlide(safeIdx, { photoLayout: nextLayout });
-                          if (nextLayout.startsWith('story-') && carouselRatio !== '9:16') {
-                            setCarouselRatio('9:16');
-                            setShowStorySafeZone(true);
-                          }
-                        };
-
-                        const stepSlideLayout = (delta: -1 | 1) => {
-                          const nextIdx =
-                            (activePoolIdx + delta + activePool.length) % activePool.length;
-                          applySlideLayout(activePool[nextIdx]);
-                        };
-
-                        return (
-                          <div className="space-y-2">
-                            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2">
-                              <div className="flex flex-wrap items-center justify-between sm:justify-start gap-1.5">
-                                <label
-                                  htmlFor="car-layout-select"
-                                  className="text-[#475569] font-semibold"
-                                >
-                                  Gaya Layout Slide:
-                                </label>
-                                <span
-                                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums font-semibold border ${
-                                    isStoryLayout
-                                      ? 'bg-[#FFF7ED] text-[#9A3412] border-[#E87D1E]/40'
-                                      : 'bg-white sm:bg-[#FAF6F0] text-[#162A47] border-[#E6DFD5]'
-                                  }`}
-                                >
-                                  {activePoolIdx + 1}/{activePool.length} · {activeGroupMeta.shortGroup}
-                                </span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={handleAutoVarySlidePhotoLayouts}
-                                className="w-full sm:w-auto inline-flex items-center justify-center gap-1 h-8 sm:h-7 px-2.5 text-[11px] font-semibold text-[#B45309] bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#E87D1E]/45 rounded-md transition-colors whitespace-nowrap"
-                                title="Terapkan ritme gaya layout berbeda secara otomatis dari Cover sampai CTA"
-                              >
-                                <Sparkles className="w-3 h-3 text-[#E87D1E] shrink-0" />
-                                <span>Variasi Gaya Otomatis</span>
-                              </button>
-                            </div>
-
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => stepSlideLayout(-1)}
-                                title={
-                                  isStoryLayout
-                                    ? 'Gaya IG Story sebelumnya'
-                                    : 'Gaya Feed / Carousel sebelumnya'
-                                }
-                                aria-label="Gaya layout sebelumnya"
-                                className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] shrink-0 transition-colors cursor-pointer"
-                              >
-                                <ChevronLeft className="w-4 h-4" />
-                              </button>
-
-                              <select
-                                id="car-layout-select"
-                                value={activeLayout}
-                                onChange={(e) =>
-                                  applySlideLayout(e.target.value as CarouselPhotoLayout)
-                                }
-                                className={`flex-1 min-w-0 h-9 px-3 text-xs font-semibold rounded-lg border focus:outline-none transition-colors cursor-pointer ${
-                                  isStoryLayout
-                                    ? 'bg-[#FFF9F2] text-[#9A3412] border-[#E87D1E]/55 focus:border-[#E87D1E]'
-                                    : 'bg-white text-[#162A47] border-[#DDD4C7] focus:border-[#1A7A62]'
-                                }`}
-                              >
-                                {layoutGroups.map((group) => (
-                                  <optgroup key={group.groupLabel} label={group.groupLabel}>
-                                    {group.options.map((opt) => (
-                                      <option key={opt.id} value={opt.id}>
-                                        {opt.label}
-                                      </option>
-                                    ))}
-                                  </optgroup>
-                                ))}
-                              </select>
-
-                              <button
-                                type="button"
-                                onClick={() => stepSlideLayout(1)}
-                                title={
-                                  isStoryLayout
-                                    ? 'Gaya IG Story berikutnya'
-                                    : 'Gaya Feed / Carousel berikutnya'
-                                }
-                                aria-label="Gaya layout berikutnya"
-                                className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] shrink-0 transition-colors cursor-pointer"
-                              >
-                                <ChevronRight className="w-4 h-4" />
-                              </button>
-                            </div>
-
-                            {isStoryLayout && (
-                              <div className="flex items-center gap-1.5 text-[11px] text-[#9A3412]">
-                                <Smartphone className="w-3.5 h-3.5 text-[#E87D1E] shrink-0" />
-                                <span>
-                                  Mode <strong>IG Story 9:16 Safe-Zone</strong> aktif — klik ◀ / ▶ untuk gonta-ganti 6 gaya Story.
-                                </span>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })()}
-
                       <div className="space-y-2">
 
                         {!selectedSlide.photoDataUrl && (
