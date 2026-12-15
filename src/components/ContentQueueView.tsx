@@ -3152,6 +3152,69 @@ export function ContentQueueView({
               );
             })()}
 
+            {/* Visual Studio & Public imageUrl Attachment (Also acts as Cover Reels 9:16) */}
+            <QueueVisualStudio
+              activeBrand={selectedItemBrand}
+              allowedBrandNames={allowedBrandNames}
+              item={selectedItem}
+              cloudWorkspaceId={cloudWorkspaceId}
+              onSyncVisualDraft={
+                onSyncVisualDraft && !isViewer
+                  ? (draft) => onSyncVisualDraft(selectedItem.id, draft)
+                  : undefined
+              }
+              onSyncDriveFolderId={onSyncDriveFolderId}
+              onUpdateBrandFontStyle={
+                onSaveBrand && !isViewer
+                  ? (nextFontStyle) => {
+                      const currentVisual = getBrandVisualIdentity(selectedItemBrand);
+                      onSaveBrand({
+                        ...selectedItemBrand,
+                        visualIdentity: {
+                          ...currentVisual,
+                          fontStyle: nextFontStyle,
+                        },
+                        updatedAt: new Date().toISOString(),
+                      });
+                    }
+                  : undefined
+              }
+              onAttachVisual={(imageUrl, imageAspectRatio, visualDraft) =>
+                onUpdateItem({
+                  ...selectedItem,
+                  imageUrl,
+                  imageAspectRatio,
+                  ...(visualDraft ? { visualDraft } : {}),
+                  mediaType: selectedItem.videoUrl ? 'video' : 'image',
+                  updatedAt: new Date().toISOString(),
+                })
+              }
+              onAttachCarousel={(coverUrl, carouselImageUrls, imageAspectRatio, visualDraft) =>
+                onUpdateItem({
+                  ...selectedItem,
+                  imageUrl: coverUrl,
+                  carouselImageUrls,
+                  imageAspectRatio,
+                  ...(visualDraft ? { visualDraft } : {}),
+                  mediaType: selectedItem.videoUrl ? 'video' : 'carousel',
+                  updatedAt: new Date().toISOString(),
+                })
+              }
+              onRemoveVisual={() =>
+                onUpdateItem({
+                  ...selectedItem,
+                  imageUrl: undefined,
+                  carouselImageUrls: undefined,
+                  imageAspectRatio: undefined,
+                  visualDraft: undefined,
+                  mediaType: selectedItem.videoUrl ? 'video' : 'image',
+                  updatedAt: new Date().toISOString(),
+                })
+              }
+              onOpenMobileHandoff={(opts) => openMobileHandoffForItem(selectedItem, opts)}
+              onNotify={onNotify}
+            />
+
             {(() => {
               const hasSlideDraftMarkers =
                 /(?:^|\n)\s*(?:slide\s*\d+|poin\s*\d+|\[(?:hook|body|cta|b-roll|visual))/i.test(
@@ -3241,7 +3304,7 @@ export function ContentQueueView({
                       {hasSlideDraftMarkers
                         ? hasSavedCarousel
                           ? 'Gambar slide carousel sudah tersimpan. Klik "Rapikan jadi Caption IG" agar caption bersih & sesuai Brand Brain akun ini.'
-                          : 'Tip: Simpan & buat URL gambar slide carousel dulu di Studio Visual di bawah, lalu klik "Rapikan jadi Caption IG".'
+                          : 'Tip: Simpan & buat URL gambar slide carousel dulu di Studio Visual di atas, lalu klik "Rapikan jadi Caption IG".'
                         : `Gaya bahasa, CTA interaksi, & SEO hashtag otomatis mengacu ke Brand Brain ${selectedItemBrand.brandName}.`}
                     </span>
                     <span
@@ -3362,69 +3425,6 @@ export function ContentQueueView({
                   `Caption Instagram Reels & TikTok diterapkan sekaligus (keyword "${result.recommendedKeyword}")!`
                 );
               }}
-              onNotify={onNotify}
-            />
-
-            {/* Visual Studio & Public imageUrl Attachment (Also acts as Cover Reels 9:16) */}
-            <QueueVisualStudio
-              activeBrand={selectedItemBrand}
-              allowedBrandNames={allowedBrandNames}
-              item={selectedItem}
-              cloudWorkspaceId={cloudWorkspaceId}
-              onSyncVisualDraft={
-                onSyncVisualDraft && !isViewer
-                  ? (draft) => onSyncVisualDraft(selectedItem.id, draft)
-                  : undefined
-              }
-              onSyncDriveFolderId={onSyncDriveFolderId}
-              onUpdateBrandFontStyle={
-                onSaveBrand && !isViewer
-                  ? (nextFontStyle) => {
-                      const currentVisual = getBrandVisualIdentity(selectedItemBrand);
-                      onSaveBrand({
-                        ...selectedItemBrand,
-                        visualIdentity: {
-                          ...currentVisual,
-                          fontStyle: nextFontStyle,
-                        },
-                        updatedAt: new Date().toISOString(),
-                      });
-                    }
-                  : undefined
-              }
-              onAttachVisual={(imageUrl, imageAspectRatio, visualDraft) =>
-                onUpdateItem({
-                  ...selectedItem,
-                  imageUrl,
-                  imageAspectRatio,
-                  ...(visualDraft ? { visualDraft } : {}),
-                  mediaType: selectedItem.videoUrl ? 'video' : 'image',
-                  updatedAt: new Date().toISOString(),
-                })
-              }
-              onAttachCarousel={(coverUrl, carouselImageUrls, imageAspectRatio, visualDraft) =>
-                onUpdateItem({
-                  ...selectedItem,
-                  imageUrl: coverUrl,
-                  carouselImageUrls,
-                  imageAspectRatio,
-                  ...(visualDraft ? { visualDraft } : {}),
-                  mediaType: selectedItem.videoUrl ? 'video' : 'carousel',
-                  updatedAt: new Date().toISOString(),
-                })
-              }
-              onRemoveVisual={() =>
-                onUpdateItem({
-                  ...selectedItem,
-                  imageUrl: undefined,
-                  carouselImageUrls: undefined,
-                  imageAspectRatio: undefined,
-                  visualDraft: undefined,
-                  mediaType: selectedItem.videoUrl ? 'video' : 'image',
-                  updatedAt: new Date().toISOString(),
-                })
-              }
-              onOpenMobileHandoff={(opts) => openMobileHandoffForItem(selectedItem, opts)}
               onNotify={onNotify}
             />
           </div>
