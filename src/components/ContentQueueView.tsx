@@ -1283,6 +1283,27 @@ export function ContentQueueView({
     });
   }, [items, statusFilter, channelFilter, brandFilter, searchQuery, activeBrandLookup]);
 
+  const calendarItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return items.filter((item) => {
+      if (channelFilter !== 'All' && item.channel !== channelFilter) return false;
+      if (brandFilter === ARCHIVED_BRAND_FILTER) {
+        if (resolveCanonicalActiveBrandName(item.brandName) !== null) return false;
+      } else if (brandFilter !== 'All') {
+        if (resolveCanonicalActiveBrandName(item.brandName) !== brandFilter) return false;
+      }
+      if (
+        q &&
+        !item.title.toLowerCase().includes(q) &&
+        !item.body.toLowerCase().includes(q) &&
+        !item.brandName.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [items, channelFilter, brandFilter, searchQuery, activeBrandLookup]);
+
   const horizonCounts = useMemo(() => {
     let todayCount = 0;
     let weekCount = 0;
@@ -2091,82 +2112,90 @@ export function ContentQueueView({
           </div>
         )}
 
-        {/* Display Mode Switcher (Tabel vs Kalender Bulanan) & Quick Date Horizon Bar */}
-        <div className="px-6 py-2.5 bg-white border-b border-[#E6DFD5] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { id: 'all', label: 'Semua Tanggal', count: horizonCounts.all },
-                { id: 'today', label: 'Hari Ini', count: horizonCounts.today },
-                { id: 'week', label: '7 Hari Ke Depan', count: horizonCounts.week },
-                { id: 'unscheduled', label: 'Belum Dijadwalkan', count: horizonCounts.unscheduled },
-              ] as Array<{ id: DateHorizonOption; label: string; count: number }>
-            ).map((opt) => {
-              const active = dateHorizon === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setDateHorizon(opt.id)}
-                  className={`h-7 px-2.5 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap ${
-                    active
-                      ? 'bg-[#FFF5EA] text-[#C65F0E] border-[#E87D1E]/50'
-                      : 'bg-[#FAF6F0] text-[#475569] border-[#E6DFD5] hover:text-[#162A47]'
-                  }`}
-                >
-                  {opt.label}{' '}
-                  <span className="font-mono tabular-nums ml-0.5">({opt.count})</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-1.5 h-8 px-2.5 bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg">
-              <ArrowUpDown
-                className={`w-3.5 h-3.5 shrink-0 ${
-                  scheduleSort !== 'updated-desc' ? 'text-[#E87D1E]' : 'text-[#64748B]'
-                }`}
-              />
-              <label htmlFor="queue-schedule-sort" className="sr-only">
-                Urutkan antrean konten
-              </label>
-              <select
-                id="queue-schedule-sort"
-                value={scheduleSort}
-                onChange={(e) => setScheduleSort(e.target.value as ScheduleSortOption)}
-                className="text-xs font-semibold text-[#162A47] bg-transparent focus:outline-none cursor-pointer"
-              >
-                <option value="updated-desc">Urut: Terakhir Diubah</option>
-                <option value="schedule-asc">Jadwal: Terdekat → Terjauh</option>
-                <option value="schedule-desc">Jadwal: Terbaru → Terlama</option>
-              </select>
+        {/* Display Mode Switcher (Tabel vs Kalender Pantau) & Quick Date Horizon Bar */}
+        <div className="px-4 sm:px-6 py-2.5 bg-white border-b border-[#E6DFD5] flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3">
+          {queueDisplayMode === 'table' ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'all', label: 'Semua Tanggal', count: horizonCounts.all },
+                  { id: 'today', label: 'Hari Ini', count: horizonCounts.today },
+                  { id: 'week', label: '7 Hari Ke Depan', count: horizonCounts.week },
+                  { id: 'unscheduled', label: 'Belum Dijadwalkan', count: horizonCounts.unscheduled },
+                ] as Array<{ id: DateHorizonOption; label: string; count: number }>
+              ).map((opt) => {
+                const active = dateHorizon === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setDateHorizon(opt.id)}
+                    className={`h-7 px-2.5 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-[#FFF5EA] text-[#C65F0E] border-[#E87D1E]/50'
+                        : 'bg-[#FAF6F0] text-[#475569] border-[#E6DFD5] hover:text-[#162A47]'
+                    }`}
+                  >
+                    {opt.label}{' '}
+                    <span className="font-mono tabular-nums ml-0.5">({opt.count})</span>
+                  </button>
+                );
+              })}
             </div>
+          ) : (
+            <div className="text-xs font-semibold text-[#475569]">
+              Mode <strong className="text-[#162A47]">Kalender Pantau</strong> — klik status di bawah untuk menyaring <em>Scheduled</em>, <em>Published</em>, atau <em>Lewat Jadwal</em>.
+            </div>
+          )}
 
-            <div className="inline-flex items-center p-0.5 bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg">
+          <div className="w-full sm:w-auto flex flex-wrap items-center gap-2">
+            {queueDisplayMode === 'table' && (
+              <div className="inline-flex items-center gap-1.5 h-8 px-2.5 bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg">
+                <ArrowUpDown
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    scheduleSort !== 'updated-desc' ? 'text-[#E87D1E]' : 'text-[#64748B]'
+                  }`}
+                />
+                <label htmlFor="queue-schedule-sort" className="sr-only">
+                  Urutkan antrean konten
+                </label>
+                <select
+                  id="queue-schedule-sort"
+                  value={scheduleSort}
+                  onChange={(e) => setScheduleSort(e.target.value as ScheduleSortOption)}
+                  className="text-xs font-semibold text-[#162A47] bg-transparent focus:outline-none cursor-pointer"
+                >
+                  <option value="updated-desc">Urut: Terakhir Diubah</option>
+                  <option value="schedule-asc">Jadwal: Terdekat → Terjauh</option>
+                  <option value="schedule-desc">Jadwal: Terbaru → Terlama</option>
+                </select>
+              </div>
+            )}
+
+            <div className="w-full sm:w-auto grid grid-cols-2 sm:inline-flex items-center p-0.5 bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg">
               <button
                 type="button"
                 onClick={() => setQueueDisplayMode('table')}
-                className={`inline-flex items-center gap-1.5 h-7 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center justify-center gap-1.5 h-8 sm:h-7 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   queueDisplayMode === 'table'
                     ? 'bg-[#162A47] text-white'
                     : 'text-[#475569] hover:text-[#162A47]'
                 }`}
               >
-                <Table2 className="w-3.5 h-3.5" />
+                <Table2 className="w-3.5 h-3.5 shrink-0" />
                 <span>Tabel</span>
               </button>
               <button
                 type="button"
                 onClick={() => setQueueDisplayMode('calendar')}
-                className={`inline-flex items-center gap-1.5 h-7 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center justify-center gap-1.5 h-8 sm:h-7 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   queueDisplayMode === 'calendar'
                     ? 'bg-[#162A47] text-white'
                     : 'text-[#475569] hover:text-[#162A47]'
                 }`}
               >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span>Kalender Bulanan</span>
+                <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+                <span>Kalender Pantau</span>
               </button>
             </div>
           </div>
@@ -3433,13 +3462,25 @@ export function ContentQueueView({
         {/* Monthly Editorial Calendar Grid OR Queue Data Table */}
         {queueDisplayMode === 'calendar' ? (
           <QueueCalendarGrid
-            items={filteredItems}
+            items={calendarItems}
             brands={brands}
             activeBrand={activeBrand}
             selectedId={selectedId}
+            canEdit={canEdit}
+            brandFilter={brandFilter}
+            brandOptions={queueBrandOptions}
+            onBrandFilterChange={setBrandFilter}
             onSelectItem={(itemId) => openItemEditor(itemId, false)}
             onRescheduleItem={handleRescheduleItem}
             onAddForDate={(dateYmd) => handleAddManualItem(dateYmd)}
+            onMarkPublished={(targetItem) => {
+              onUpdateItem({
+                ...targetItem,
+                status: 'Published',
+                updatedAt: new Date().toISOString(),
+              });
+              onNotify(`"${targetItem.title}" ditandai sebagai Published.`);
+            }}
           />
         ) : items.length === 0 ? (
           <div className="p-12 text-center space-y-2">

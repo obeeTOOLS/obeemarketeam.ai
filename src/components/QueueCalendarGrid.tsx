@@ -1,8 +1,11 @@
 import {
+  AlertTriangle,
   CalendarDays,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Filter,
   Image as ImageIcon,
   Layers,
   MoveRight,
@@ -16,17 +19,44 @@ import {
   type QueueStatus,
 } from '../shared/marketingTypes';
 
+export interface CalendarBrandOption {
+  value: string;
+  label: string;
+}
+
 interface QueueCalendarGridProps {
   items: ContentQueueItem[];
   brands: BrandBrain[];
   activeBrand: BrandBrain;
   selectedId: string | null;
+  canEdit?: boolean;
+  brandFilter?: string;
+  brandOptions?: CalendarBrandOption[];
+  onBrandFilterChange?: (nextBrand: string) => void;
   onSelectItem: (itemId: string) => void;
   onRescheduleItem: (item: ContentQueueItem, newDateYmd: string) => void;
   onAddForDate: (dateYmd: string) => void;
+  onMarkPublished?: (item: ContentQueueItem) => void;
 }
 
-const WEEKDAY_LABELS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+type CalendarStatusFocus =
+  | 'all'
+  | 'live_focus'
+  | 'scheduled'
+  | 'published'
+  | 'draft_wip'
+  | 'overdue';
+
+const WEEKDAY_LABELS = ['MIN', 'SEN', 'SEL', 'RAB', 'KAM', 'JUM', 'SAB'];
+const WEEKDAY_FULL_ID = [
+  'Minggu',
+  'Senin',
+  'Selasa',
+  'Rabu',
+  'Kamis',
+  'Jumat',
+  'Sabtu',
+];
 const MONTH_NAMES_ID = [
   'Januari',
   'Februari',
@@ -62,34 +92,73 @@ function extractScheduledTime(scheduledFor?: string): string {
   return match ? match[1] : '10:00';
 }
 
-function statusAccentBar(status: QueueStatus): string {
-  if (status === 'Published') return 'border-[#1A7A62]/45 bg-[#EEF7F4]';
-  if (status === 'Scheduled') return 'border-[#162A47]/35 bg-[#F1F5F9]';
-  if (status === 'Approved') return 'border-[#0F766E]/40 bg-[#F0FDFA]';
-  if (status === 'In Production') return 'border-[#D97706]/45 bg-[#FFFBEB]';
+function isSafeThumbUrl(url?: string): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  return /^https?:\/\//i.test(trimmed) || /^data:image\//i.test(trimmed);
+}
+
+function isItemOverdue(item: ContentQueueItem, nowMs: number): boolean {
+  if (item.status !== 'Scheduled') return false;
+  const ymd = extractScheduledYmd(item.scheduledFor);
+  if (!ymd) return false;
+  const time = extractScheduledTime(item.scheduledFor);
+  const parsed = Date.parse(`${ymd}T${time}:00`);
+  if (Number.isNaN(parsed)) return false;
+  return parsed < nowMs;
+}
+
+function isDraftOrWip(status: QueueStatus): boolean {
+  return status === 'Draft' || status === 'In Production' || status === 'Approved';
+}
+
+function formatReadableDateId(ymd: string): string {
+  const m = ymd.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return ymd;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return `${WEEKDAY_FULL_ID[d.getDay()]}, ${d.getDate()} ${MONTH_NAMES_ID[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+function statusCardStyle(status: QueueStatus, overdue: boolean): string {
+  if (overdue) return 'border-[#DC2626]/55 bg-[#FEF2F2]';
+  if (status === 'Published') return 'border-[#16A34A]/45 bg-[#ECFDF5]';
+  if (status === 'Scheduled') return 'border-[#2563EB]/45 bg-[#EFF6FF]';
   return 'border-[#E87D1E]/40 bg-[#FFF7ED]';
 }
 
-function statusLabelColor(status: QueueStatus): string {
-  if (status === 'Published') return 'text-[#14634F]';
-  if (status === 'Scheduled') return 'text-[#162A47]';
-  if (status === 'Approved') return 'text-[#0F766E]';
-  if (status === 'In Production') return 'text-[#B45309]';
-  return 'text-[#C65F0E]';
+function statusPillStyle(status: QueueStatus, overdue: boolean): string {
+  if (overdue) return 'bg-[#FEE2E2] text-[#B91C1C] border-[#FECACA]';
+  if (status === 'Published') return 'bg-[#DCFCE7] text-[#15803D] border-[#BBF7D0]';
+  if (status === 'Scheduled') return 'bg-[#DBEAFE] text-[#1D4ED8] border-[#BFDBFE]';
+  if (status === 'Approved') return 'bg-[#CCFBF1] text-[#0F766E] border-[#99F6E4]';
+  return 'bg-[#FFEDD5] text-[#C2410C] border-[#FED7AA]';
+}
+
+function statusDotColor(status: QueueStatus, overdue: boolean): string {
+  if (overdue) return 'bg-[#DC2626]';
+  if (status === 'Published') return 'bg-[#16A34A]';
+  if (status === 'Scheduled') return 'bg-[#2563EB]';
+  return 'bg-[#E87D1E]';
 }
 
 function buildMonthCells(year: number, monthIndex: number): Array<{
   date: Date;
   ymd: string;
   inCurrentMonth: boolean;
+  isSunday: boolean;
 }> {
   const firstOfMonth = new Date(year, monthIndex, 1);
-  // Convert JS Sunday=0..Saturday=6 into Monday=0..Sunday=6
-  const startOffset = (firstOfMonth.getDay() + 6) % 7;
+  // Sunday-first Indonesian wall calendar: MIN=0 .. SAB=6
+  const startOffset = firstOfMonth.getDay();
   const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
   const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
 
-  const cells: Array<{ date: Date; ymd: string; inCurrentMonth: boolean }> = [];
+  const cells: Array<{
+    date: Date;
+    ymd: string;
+    inCurrentMonth: boolean;
+    isSunday: boolean;
+  }> = [];
   for (let i = 0; i < totalCells; i += 1) {
     const dayNum = i - startOffset + 1;
     const d = new Date(year, monthIndex, dayNum);
@@ -97,6 +166,7 @@ function buildMonthCells(year: number, monthIndex: number): Array<{
       date: d,
       ymd: toYmd(d),
       inCurrentMonth: d.getMonth() === monthIndex,
+      isSunday: d.getDay() === 0,
     });
   }
   return cells;
@@ -107,16 +177,23 @@ export function QueueCalendarGrid({
   brands,
   activeBrand,
   selectedId,
+  canEdit = true,
+  brandFilter,
+  brandOptions,
+  onBrandFilterChange,
   onSelectItem,
   onRescheduleItem,
   onAddForDate,
+  onMarkPublished,
 }: QueueCalendarGridProps) {
   const today = useMemo(() => new Date(), []);
   const todayYmd = useMemo(() => toYmd(today), [today]);
+  const nowMs = today.getTime();
 
   const [viewYear, setViewYear] = useState(today.getFullYear());
   const [viewMonth, setViewMonth] = useState(today.getMonth());
   const [focusedDateYmd, setFocusedDateYmd] = useState<string>(todayYmd);
+  const [statusFocus, setStatusFocus] = useState<CalendarStatusFocus>('all');
   const [draggingItemId, setDraggingItemId] = useState<string | null>(null);
   const [dragOverYmd, setDragOverYmd] = useState<string | null>(null);
   const [movingItemId, setMovingItemId] = useState<string | null>(null);
@@ -130,11 +207,55 @@ export function QueueCalendarGrid({
     return map;
   }, [brands]);
 
+  const statusCounts = useMemo(() => {
+    let scheduled = 0;
+    let published = 0;
+    let draftWip = 0;
+    let overdue = 0;
+
+    for (const item of items) {
+      if (item.status === 'Published') {
+        published += 1;
+      } else if (item.status === 'Scheduled') {
+        scheduled += 1;
+        if (isItemOverdue(item, nowMs)) overdue += 1;
+      } else {
+        draftWip += 1;
+      }
+    }
+
+    return {
+      all: items.length,
+      liveFocus: scheduled + published,
+      scheduled,
+      published,
+      draftWip,
+      overdue,
+    };
+  }, [items, nowMs]);
+
+  const visibleCalendarItems = useMemo(() => {
+    if (statusFocus === 'all') return items;
+    if (statusFocus === 'live_focus') {
+      return items.filter((i) => i.status === 'Scheduled' || i.status === 'Published');
+    }
+    if (statusFocus === 'scheduled') {
+      return items.filter((i) => i.status === 'Scheduled');
+    }
+    if (statusFocus === 'published') {
+      return items.filter((i) => i.status === 'Published');
+    }
+    if (statusFocus === 'overdue') {
+      return items.filter((i) => isItemOverdue(i, nowMs));
+    }
+    return items.filter((i) => isDraftOrWip(i.status));
+  }, [items, statusFocus, nowMs]);
+
   const { itemsByDate, unscheduledItems } = useMemo(() => {
     const map = new Map<string, ContentQueueItem[]>();
     const unscheduled: ContentQueueItem[] = [];
 
-    for (const item of items) {
+    for (const item of visibleCalendarItems) {
       const ymd = extractScheduledYmd(item.scheduledFor);
       if (!ymd) {
         unscheduled.push(item);
@@ -146,33 +267,48 @@ export function QueueCalendarGrid({
     }
 
     for (const list of map.values()) {
-      list.sort((a, b) => extractScheduledTime(a.scheduledFor).localeCompare(extractScheduledTime(b.scheduledFor)));
+      list.sort((a, b) =>
+        extractScheduledTime(a.scheduledFor).localeCompare(extractScheduledTime(b.scheduledFor))
+      );
     }
 
     return { itemsByDate: map, unscheduledItems: unscheduled };
-  }, [items]);
+  }, [visibleCalendarItems]);
 
   const monthCells = useMemo(() => buildMonthCells(viewYear, viewMonth), [viewYear, viewMonth]);
 
   const monthStats = useMemo(() => {
     const prefix = `${viewYear}-${pad2(viewMonth + 1)}-`;
-    let totalItems = 0;
+    let scheduledCount = 0;
+    let publishedCount = 0;
+    let draftCount = 0;
+    let overdueCount = 0;
     let filledDays = 0;
     const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
 
     for (const [ymd, list] of itemsByDate.entries()) {
-      if (ymd.startsWith(prefix)) {
-        totalItems += list.length;
-        if (list.length > 0) filledDays += 1;
+      if (!ymd.startsWith(prefix)) continue;
+      if (list.length > 0) filledDays += 1;
+      for (const item of list) {
+        if (item.status === 'Published') publishedCount += 1;
+        else if (item.status === 'Scheduled') {
+          scheduledCount += 1;
+          if (isItemOverdue(item, nowMs)) overdueCount += 1;
+        } else {
+          draftCount += 1;
+        }
       }
     }
 
     return {
-      totalItems,
+      scheduledCount,
+      publishedCount,
+      draftCount,
+      overdueCount,
       filledDays,
       emptyDays: Math.max(0, daysInMonth - filledDays),
     };
-  }, [itemsByDate, viewYear, viewMonth]);
+  }, [itemsByDate, viewYear, viewMonth, nowMs]);
 
   const movingItem = movingItemId ? items.find((i) => i.id === movingItemId) ?? null : null;
   const focusedDayItems = itemsByDate.get(focusedDateYmd) ?? [];
@@ -203,7 +339,7 @@ export function QueueCalendarGrid({
 
   function handleDropOnDate(targetYmd: string) {
     setDragOverYmd(null);
-    if (!draggingItemId) return;
+    if (!canEdit || !draggingItemId) return;
     const item = items.find((i) => i.id === draggingItemId);
     setDraggingItemId(null);
     if (!item) return;
@@ -213,7 +349,7 @@ export function QueueCalendarGrid({
   }
 
   function handleConfirmMoveToDate(targetYmd: string) {
-    if (!movingItem) return;
+    if (!canEdit || !movingItem) return;
     onRescheduleItem(movingItem, targetYmd);
     setMovingItemId(null);
     setFocusedDateYmd(targetYmd);
@@ -221,68 +357,219 @@ export function QueueCalendarGrid({
 
   return (
     <div className="bg-white">
-      {/* Month Control & Live Density Strip */}
-      <div className="px-6 py-4 bg-white border-b border-[#E6DFD5] flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex items-center border border-[#DDD4C7] rounded-lg overflow-hidden bg-[#FAF6F0]">
+      {/* Monitoring Focus Legend + Client Filter Header */}
+      <div className="px-3.5 sm:px-6 py-3.5 bg-[#FAF6F0]/70 border-b border-[#E6DFD5] space-y-3">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+          {/* Interactive Status Filter Legend */}
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              onClick={goPrevMonth}
-              aria-label="Bulan sebelumnya"
-              className="h-8 w-8 flex items-center justify-center text-[#162A47] hover:bg-[#EFE7DC] transition-colors"
+              onClick={() => setStatusFocus('all')}
+              className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                statusFocus === 'all'
+                  ? 'bg-[#162A47] text-white border-[#162A47]'
+                  : 'bg-white text-[#475569] border-[#DDD4C7] hover:text-[#162A47]'
+              }`}
             >
-              <ChevronLeft className="w-4 h-4" />
+              <span>Semua</span>
+              <span className="font-mono text-[11px] opacity-80">{statusCounts.all}</span>
             </button>
-            <div className="px-3.5 text-xs font-bold text-[#162A47] min-w-[140px] text-center">
-              {MONTH_NAMES_ID[viewMonth]} {viewYear}
-            </div>
+
             <button
               type="button"
-              onClick={goNextMonth}
-              aria-label="Bulan berikutnya"
-              className="h-8 w-8 flex items-center justify-center text-[#162A47] hover:bg-[#EFE7DC] transition-colors"
+              onClick={() =>
+                setStatusFocus((prev) => (prev === 'live_focus' ? 'all' : 'live_focus'))
+              }
+              title="Tampilkan khusus konten Scheduled & Published saja"
+              className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                statusFocus === 'live_focus'
+                  ? 'bg-[#162A47] text-white border-[#162A47]'
+                  : 'bg-white text-[#162A47] border-[#DDD4C7] hover:bg-[#FAF6F0]'
+              }`}
             >
-              <ChevronRight className="w-4 h-4" />
+              <span className="inline-flex items-center -space-x-0.5" aria-hidden="true">
+                <span className="w-2 h-2 rounded-full bg-[#2563EB] ring-1 ring-white" />
+                <span className="w-2 h-2 rounded-full bg-[#16A34A] ring-1 ring-white" />
+              </span>
+              <span>Fokus Tayang</span>
+              <span className="font-mono text-[11px] opacity-80">{statusCounts.liveFocus}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setStatusFocus((prev) => (prev === 'scheduled' ? 'all' : 'scheduled'))
+              }
+              className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                statusFocus === 'scheduled'
+                  ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                  : 'bg-white text-[#1D4ED8] border-[#BFDBFE] hover:bg-[#EFF6FF]'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  statusFocus === 'scheduled' ? 'bg-white' : 'bg-[#2563EB]'
+                }`}
+              />
+              <span>Scheduled</span>
+              <span className="font-mono text-[11px] opacity-85">{statusCounts.scheduled}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setStatusFocus((prev) => (prev === 'published' ? 'all' : 'published'))
+              }
+              className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                statusFocus === 'published'
+                  ? 'bg-[#16A34A] text-white border-[#16A34A]'
+                  : 'bg-white text-[#15803D] border-[#BBF7D0] hover:bg-[#ECFDF5]'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  statusFocus === 'published' ? 'bg-white' : 'bg-[#16A34A]'
+                }`}
+              />
+              <span>Published</span>
+              <span className="font-mono text-[11px] opacity-85">{statusCounts.published}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setStatusFocus((prev) => (prev === 'draft_wip' ? 'all' : 'draft_wip'))
+              }
+              className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                statusFocus === 'draft_wip'
+                  ? 'bg-[#E87D1E] text-white border-[#E87D1E]'
+                  : 'bg-white text-[#C2410C] border-[#FED7AA] hover:bg-[#FFF7ED]'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  statusFocus === 'draft_wip' ? 'bg-white' : 'bg-[#E87D1E]'
+                }`}
+              />
+              <span>Draft/Proses</span>
+              <span className="font-mono text-[11px] opacity-85">{statusCounts.draftWip}</span>
+            </button>
+
+            {statusCounts.overdue > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setStatusFocus((prev) => (prev === 'overdue' ? 'all' : 'overdue'))
+                }
+                title="Konten Scheduled yang sudah melewati jadwal tayang namun belum Published"
+                className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                  statusFocus === 'overdue'
+                    ? 'bg-[#DC2626] text-white border-[#DC2626]'
+                    : 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA] hover:bg-[#FEE2E2]'
+                }`}
+              >
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>Lewat Jadwal</span>
+                <span className="font-mono text-[11px] font-bold">{statusCounts.overdue}</span>
+              </button>
+            )}
+          </div>
+
+          {/* Inline Client Filter Dropdown */}
+          {brandOptions && brandOptions.length > 0 && onBrandFilterChange && (
+            <div className="flex items-center gap-2 w-full md:w-auto shrink-0">
+              <label
+                htmlFor="calendar-client-filter"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#475569] whitespace-nowrap"
+              >
+                <Filter className="w-3.5 h-3.5 text-[#64748B]" />
+                <span>Filter Klien:</span>
+              </label>
+              <select
+                id="calendar-client-filter"
+                value={brandFilter ?? 'All'}
+                onChange={(e) => onBrandFilterChange(e.target.value)}
+                className="flex-1 md:flex-initial min-w-[170px] h-8 px-2.5 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none cursor-pointer"
+              >
+                {brandOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+
+        {/* Month Navigation & Live Monthly Density Summary */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-[#E6DFD5]">
+          <div className="flex items-center justify-between sm:justify-start gap-2">
+            <div className="inline-flex items-center border border-[#DDD4C7] rounded-lg overflow-hidden bg-white">
+              <button
+                type="button"
+                onClick={goPrevMonth}
+                aria-label="Bulan sebelumnya"
+                className="h-8 w-8 flex items-center justify-center text-[#162A47] hover:bg-[#FAF6F0] transition-colors cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <div className="px-3 text-xs font-bold text-[#162A47] min-w-[132px] text-center">
+                {MONTH_NAMES_ID[viewMonth]} {viewYear}
+              </div>
+              <button
+                type="button"
+                onClick={goNextMonth}
+                aria-label="Bulan berikutnya"
+                className="h-8 w-8 flex items-center justify-center text-[#162A47] hover:bg-[#FAF6F0] transition-colors cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={goToday}
+              className="h-8 px-3 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Hari Ini
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={goToday}
-            className="h-8 px-3 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg transition-colors"
-          >
-            Hari Ini
-          </button>
-
-          <span className="text-xs text-[#64748B] font-mono tabular-nums">
-            <strong className="text-[#162A47]">{monthStats.totalItems}</strong> konten ·{' '}
-            <strong className="text-[#1A7A62]">{monthStats.filledDays}</strong> hari terisi ·{' '}
-            <strong className="text-[#C65F0E]">{monthStats.emptyDays}</strong> hari kosong
-          </span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-medium text-[#64748B]">
-          <span className="inline-flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-[#E87D1E]" /> Draft
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-[#D97706]" /> In Production
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-[#0F766E]" /> Approved
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-[#162A47]" /> Scheduled
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-[#1A7A62]" /> Published
-          </span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono tabular-nums text-[#64748B]">
+            <span>
+              <strong className="text-[#2563EB]">{monthStats.scheduledCount}</strong> scheduled
+            </span>
+            <span>·</span>
+            <span>
+              <strong className="text-[#16A34A]">{monthStats.publishedCount}</strong> published
+            </span>
+            {monthStats.draftCount > 0 && (
+              <>
+                <span>·</span>
+                <span>
+                  <strong className="text-[#E87D1E]">{monthStats.draftCount}</strong> draft
+                </span>
+              </>
+            )}
+            <span>·</span>
+            <span>
+              <strong className="text-[#162A47]">{monthStats.emptyDays}</strong> hari kosong
+            </span>
+            {monthStats.overdueCount > 0 && (
+              <>
+                <span>·</span>
+                <span className="text-[#DC2626] font-bold">
+                  {monthStats.overdueCount} lewat jadwal
+                </span>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
       {/* Active Move Mode Banner (works cleanly on Mobile, Tablet & Desktop) */}
       {movingItem && (
-        <div className="px-6 py-3 bg-[#FFF7ED] border-b border-[#F59E3F]/50 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="px-4 sm:px-6 py-3 bg-[#FFF7ED] border-b border-[#F59E3F]/50 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 text-[#9A3412]">
             <MoveRight className="w-4 h-4 shrink-0" />
             <span>
@@ -293,7 +580,7 @@ export function QueueCalendarGrid({
           <button
             type="button"
             onClick={() => setMovingItemId(null)}
-            className="h-7 px-2.5 text-xs font-semibold text-[#9A3412] bg-white border border-[#FED7AA] hover:bg-[#FFEDD5] rounded-md"
+            className="h-7 px-2.5 text-xs font-semibold text-[#9A3412] bg-white border border-[#FED7AA] hover:bg-[#FFEDD5] rounded-md cursor-pointer"
           >
             Batal Pindah
           </button>
@@ -303,10 +590,12 @@ export function QueueCalendarGrid({
       {/* Desktop 7-Column Calendar Grid */}
       <div className="hidden lg:block p-4 bg-[#FAF6F0]/40">
         <div className="grid grid-cols-7 border-t border-l border-[#E6DFD5] rounded-xl overflow-hidden bg-white">
-          {WEEKDAY_LABELS.map((day) => (
+          {WEEKDAY_LABELS.map((day, idx) => (
             <div
               key={day}
-              className="px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-[#64748B] bg-[#FAF6F0] border-r border-b border-[#E6DFD5]"
+              className={`px-3 py-2 text-[11px] font-bold uppercase tracking-wider bg-[#FAF6F0] border-r border-b border-[#E6DFD5] ${
+                idx === 0 ? 'text-[#DC2626]' : 'text-[#64748B]'
+              }`}
             >
               {day}
             </div>
@@ -322,6 +611,7 @@ export function QueueCalendarGrid({
               <div
                 key={cell.ymd}
                 onDragOver={(e) => {
+                  if (!canEdit) return;
                   e.preventDefault();
                   if (dragOverYmd !== cell.ymd) setDragOverYmd(cell.ymd);
                 }}
@@ -329,6 +619,7 @@ export function QueueCalendarGrid({
                   if (dragOverYmd === cell.ymd) setDragOverYmd(null);
                 }}
                 onDrop={(e) => {
+                  if (!canEdit) return;
                   e.preventDefault();
                   handleDropOnDate(cell.ymd);
                 }}
@@ -339,8 +630,8 @@ export function QueueCalendarGrid({
                     setFocusedDateYmd(cell.ymd);
                   }
                 }}
-                className={`group min-h-[126px] p-2 border-r border-b border-[#E6DFD5] flex flex-col gap-1.5 transition-colors ${
-                  !cell.inCurrentMonth ? 'bg-[#FAF6F0]/60 opacity-65' : 'bg-white'
+                className={`group min-h-[128px] p-2 border-r border-b border-[#E6DFD5] flex flex-col gap-1.5 transition-colors ${
+                  !cell.inCurrentMonth ? 'bg-[#FAF6F0]/60 opacity-60' : 'bg-white'
                 } ${isDragTarget ? 'bg-[#FFF5EA] ring-2 ring-inset ring-[#E87D1E]' : ''} ${
                   isMoveMode ? 'cursor-pointer hover:bg-[#FFF7ED]' : ''
                 }`}
@@ -351,9 +642,11 @@ export function QueueCalendarGrid({
                       className={`inline-flex items-center justify-center w-6 h-6 text-xs font-mono font-bold rounded-md tabular-nums ${
                         isToday
                           ? 'bg-[#E87D1E] text-white'
-                          : cell.inCurrentMonth
-                            ? 'text-[#162A47]'
-                            : 'text-[#94A3B8]'
+                          : !cell.inCurrentMonth
+                            ? 'text-[#94A3B8]'
+                            : cell.isSunday
+                              ? 'text-[#DC2626]'
+                              : 'text-[#162A47]'
                       }`}
                     >
                       {cell.date.getDate()}
@@ -363,9 +656,14 @@ export function QueueCalendarGrid({
                         Hari Ini
                       </span>
                     )}
+                    {!isToday && dayItems.length > 0 && (
+                      <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold rounded bg-[#FAF6F0] text-[#475569] border border-[#E6DFD5]">
+                        {dayItems.length}
+                      </span>
+                    )}
                   </div>
 
-                  {!isMoveMode && (
+                  {canEdit && !isMoveMode && (
                     <button
                       type="button"
                       onClick={(e) => {
@@ -373,24 +671,26 @@ export function QueueCalendarGrid({
                         onAddForDate(cell.ymd);
                       }}
                       title={`Tambah konten ${activeBrand.brandName} di tanggal ${cell.ymd}`}
-                      className="opacity-0 group-hover:opacity-100 focus:opacity-100 w-6 h-6 rounded-md bg-[#FAF6F0] hover:bg-[#162A47] text-[#64748B] hover:text-white flex items-center justify-center transition-all"
+                      className="opacity-0 group-hover:opacity-100 focus:opacity-100 w-6 h-6 rounded-md bg-[#FAF6F0] hover:bg-[#162A47] text-[#64748B] hover:text-white flex items-center justify-center transition-all cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                     </button>
                   )}
                 </div>
 
-                <div className="flex-1 space-y-1">
+                <div className="flex-1 space-y-1.5">
                   {dayItems.map((item) => {
                     const isSelected = selectedId === item.id;
+                    const overdue = isItemOverdue(item, nowMs);
                     const brandColor =
                       brandColorMap.get(item.brandName.toLowerCase()) ?? '#162A47';
                     const hasCarousel = Boolean(item.carouselImageUrls?.length);
                     return (
                       <div
                         key={item.id}
-                        draggable
+                        draggable={canEdit}
                         onDragStart={(e) => {
+                          if (!canEdit) return;
                           e.stopPropagation();
                           setDraggingItemId(item.id);
                           e.dataTransfer.effectAllowed = 'move';
@@ -407,10 +707,10 @@ export function QueueCalendarGrid({
                           }
                           onSelectItem(item.id);
                         }}
-                        title={`${item.brandName} · ${item.channel} · ${item.status}\n${item.title}\n(Tarik ke tanggal lain untuk menjadwal ulang)`}
-                        className={`w-full text-left px-2 py-1.5 rounded-lg border text-[11px] cursor-grab active:cursor-grabbing transition-all ${statusAccentBar(
-                          item.status
-                        )} ${
+                        title={`${item.brandName} · ${item.channel} · ${overdue ? 'Lewat Jadwal' : item.status}\n${item.title}${canEdit ? '\n(Tarik ke tanggal lain untuk menjadwal ulang)' : ''}`}
+                        className={`w-full text-left px-2 py-1.5 rounded-lg border text-[11px] ${
+                          canEdit ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                        } transition-all ${statusCardStyle(item.status, overdue)} ${
                           isSelected
                             ? 'ring-2 ring-[#162A47] shadow-xs'
                             : 'hover:border-[#162A47]/60'
@@ -431,9 +731,22 @@ export function QueueCalendarGrid({
                         <div className="font-semibold text-[#162A47] line-clamp-1 leading-snug">
                           {item.title}
                         </div>
-                        <div className="mt-0.5 flex items-center justify-between gap-1 text-[10px]">
-                          <span className={`font-semibold truncate ${statusLabelColor(item.status)}`}>
-                            {item.channel} · {item.status}
+                        <div className="mt-1 flex items-center justify-between gap-1 text-[10px]">
+                          <span
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-semibold truncate ${statusPillStyle(
+                              item.status,
+                              overdue
+                            )}`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotColor(
+                                item.status,
+                                overdue
+                              )}`}
+                            />
+                            <span className="truncate">
+                              {overdue ? 'Lewat Jadwal' : item.status}
+                            </span>
                           </span>
                           <span className="inline-flex items-center gap-1 text-[#64748B] shrink-0">
                             {hasCarousel ? (
@@ -441,17 +754,34 @@ export function QueueCalendarGrid({
                             ) : item.imageUrl ? (
                               <ImageIcon className="w-2.5 h-2.5 text-[#1A7A62]" />
                             ) : null}
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setMovingItemId(item.id);
-                              }}
-                              title="Pindah tanggal"
-                              className="hover:text-[#E87D1E]"
-                            >
-                              <MoveRight className="w-3 h-3" />
-                            </button>
+                            {canEdit && onMarkPublished && item.status !== 'Published' && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onMarkPublished(item);
+                                }}
+                                title="Tandai Published"
+                                aria-label="Tandai Published"
+                                className="hover:text-[#16A34A] cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3 h-3" />
+                              </button>
+                            )}
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setMovingItemId(item.id);
+                                }}
+                                title="Pindah tanggal"
+                                aria-label="Pindah tanggal"
+                                className="hover:text-[#E87D1E] cursor-pointer"
+                              >
+                                <MoveRight className="w-3 h-3" />
+                              </button>
+                            )}
                           </span>
                         </div>
                       </div>
@@ -463,22 +793,31 @@ export function QueueCalendarGrid({
           })}
         </div>
         <p className="mt-2.5 text-[11px] text-[#64748B]">
-          Tip: Tarik (drag &amp; drop) kartu konten ke tanggal lain untuk pindah jadwal otomatis, atau klik ikon <strong>+</strong> di tanggal kosong untuk menambah slot baru.
+          Tip: Tarik (drag &amp; drop) kartu konten ke tanggal lain untuk pindah jadwal otomatis, klik centang untuk <strong>Tandai Published</strong>, atau klik ikon <strong>+</strong> di tanggal kosong untuk menambah slot baru.
         </p>
       </div>
 
-      {/* Mobile & Tablet Compact Calendar + Selected Day Agenda */}
-      <div className="lg:hidden p-4 space-y-4">
-        <div className="grid grid-cols-7 gap-1 text-center">
-          {WEEKDAY_LABELS.map((day) => (
-            <div key={day} className="text-[10px] font-bold uppercase text-[#64748B] py-1">
+      {/* Mobile & Tablet Spacious Wall-Calendar Grid + Rich Daily Agenda */}
+      <div className="lg:hidden p-3 sm:p-4 space-y-4">
+        <div className="grid grid-cols-7 gap-1.5 text-center">
+          {WEEKDAY_LABELS.map((day, idx) => (
+            <div
+              key={day}
+              className={`text-[11px] font-bold uppercase tracking-wide py-1 ${
+                idx === 0 ? 'text-[#DC2626]' : 'text-[#64748B]'
+              }`}
+            >
               {day}
             </div>
           ))}
+
           {monthCells.map((cell) => {
-            const count = (itemsByDate.get(cell.ymd) ?? []).length;
+            const dayItems = itemsByDate.get(cell.ymd) ?? [];
+            const count = dayItems.length;
             const isToday = cell.ymd === todayYmd;
             const isFocused = cell.ymd === focusedDateYmd;
+            const hasOverdue = dayItems.some((it) => isItemOverdue(it, nowMs));
+
             return (
               <button
                 key={cell.ymd}
@@ -490,95 +829,221 @@ export function QueueCalendarGrid({
                     setFocusedDateYmd(cell.ymd);
                   }
                 }}
-                className={`h-11 rounded-lg border flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                className={`min-h-[68px] p-1.5 rounded-xl border flex flex-col justify-between text-left transition-all cursor-pointer ${
                   isFocused
-                    ? 'bg-[#162A47] text-white border-[#162A47]'
+                    ? 'bg-[#162A47] text-white border-[#162A47] shadow-sm'
                     : isToday
-                      ? 'bg-[#FFF5EA] text-[#C65F0E] border-[#E87D1E]/60'
-                      : cell.inCurrentMonth
-                        ? 'bg-white text-[#162A47] border-[#E6DFD5]'
-                        : 'bg-[#FAF6F0]/60 text-[#94A3B8] border-transparent'
+                      ? 'bg-[#FFF7ED] text-[#162A47] border-[#E87D1E]'
+                      : hasOverdue && cell.inCurrentMonth
+                        ? 'bg-[#FEF2F2]/70 text-[#162A47] border-[#FCA5A5]'
+                        : cell.inCurrentMonth
+                          ? 'bg-white text-[#162A47] border-[#E6DFD5] hover:border-[#162A47]/40'
+                          : 'bg-[#FAF6F0]/50 text-[#94A3B8] border-transparent opacity-55'
                 }`}
               >
-                <span className="text-xs font-mono font-bold tabular-nums">
-                  {cell.date.getDate()}
-                </span>
-                {count > 0 && (
+                <div className="w-full flex items-center justify-between gap-0.5">
                   <span
-                    className={`text-[9px] font-mono font-bold px-1 rounded ${
-                      isFocused ? 'bg-[#E87D1E] text-white' : 'bg-[#EEF7F4] text-[#1A7A62]'
+                    className={`text-xs font-mono font-bold tabular-nums leading-none ${
+                      isFocused
+                        ? 'text-white'
+                        : isToday
+                          ? 'text-[#C65F0E]'
+                          : !cell.inCurrentMonth
+                            ? 'text-[#94A3B8]'
+                            : cell.isSunday
+                              ? 'text-[#DC2626]'
+                              : 'text-[#162A47]'
                     }`}
                   >
-                    {count}
+                    {cell.date.getDate()}
                   </span>
-                )}
+                  {count > 0 && (
+                    <span
+                      className={`min-w-[18px] h-[18px] px-1 inline-flex items-center justify-center rounded-full text-[10px] font-mono font-bold leading-none ${
+                        isFocused
+                          ? 'bg-[#E87D1E] text-white'
+                          : hasOverdue
+                            ? 'bg-[#DC2626] text-white'
+                            : 'bg-[#162A47]/10 text-[#162A47]'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </div>
+
+                {/* Per-Status Colored Dots directly visible inside mobile date cell */}
+                <div className="w-full flex flex-wrap items-center gap-1 pt-1">
+                  {dayItems.slice(0, 4).map((item) => {
+                    const overdue = isItemOverdue(item, nowMs);
+                    return (
+                      <span
+                        key={item.id}
+                        className={`w-2 h-2 rounded-full shrink-0 ${statusDotColor(
+                          item.status,
+                          overdue
+                        )} ${isFocused ? 'ring-1 ring-white/80' : ''}`}
+                      />
+                    );
+                  })}
+                  {count > 4 && (
+                    <span
+                      className={`text-[9px] font-mono font-bold leading-none ${
+                        isFocused ? 'text-white/85' : 'text-[#64748B]'
+                      }`}
+                    >
+                      +{count - 4}
+                    </span>
+                  )}
+                </div>
               </button>
             );
           })}
         </div>
 
-        <div className="bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-bold text-[#162A47]">
-              <CalendarDays className="w-4 h-4 text-[#E87D1E]" />
-              <span>Jadwal {focusedDateYmd}</span>
+        {/* Rich Selected Day Agenda Card */}
+        <div className="bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl p-3 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <CalendarDays className="w-4 h-4 text-[#E87D1E] shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-[#162A47] truncate">
+                  {formatReadableDateId(focusedDateYmd)}
+                </div>
+                <div className="text-[11px] text-[#64748B]">
+                  {focusedDayItems.length === 0
+                    ? 'Slot masih kosong'
+                    : `${focusedDayItems.length} konten di tanggal ini`}
+                </div>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => onAddForDate(focusedDateYmd)}
-              className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Tambah Slot</span>
-            </button>
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => onAddForDate(focusedDateYmd)}
+                className="inline-flex items-center gap-1 h-8 px-2.5 text-[11px] font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg shrink-0 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Tambah Slot</span>
+              </button>
+            )}
           </div>
 
           {focusedDayItems.length === 0 ? (
-            <p className="text-xs text-[#64748B] py-2">
-              Belum ada konten terjadwal pada tanggal ini. Klik <strong>Tambah Slot</strong> untuk mengisi celah jadwal.
+            <p className="text-xs text-[#64748B] py-1">
+              Belum ada konten pada tanggal ini. Ketuk <strong>Tambah Slot</strong> untuk langsung mengisi jadwal baru.
             </p>
           ) : (
-            <div className="space-y-2">
-              {focusedDayItems.map((item) => (
-                <div
-                  key={item.id}
-                  className={`p-3 rounded-lg border bg-white space-y-1.5 ${
-                    selectedId === item.id ? 'border-[#162A47] ring-1 ring-[#162A47]' : 'border-[#E6DFD5]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="font-bold text-[#162A47]">
-                      {item.brandName} · {item.channel}
-                    </span>
-                    <span className="inline-flex items-center gap-1 font-mono text-[#64748B]">
-                      <Clock className="w-3 h-3" />
-                      {extractScheduledTime(item.scheduledFor)}
-                    </span>
-                  </div>
-                  <div className="text-xs font-semibold text-[#162A47]">{item.title}</div>
-                  <div className="flex items-center justify-between gap-2 pt-1">
-                    <span className={`text-[11px] font-bold ${statusLabelColor(item.status)}`}>
-                      {item.status}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setMovingItemId(item.id)}
-                        className="h-7 px-2.5 text-[11px] font-semibold text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] rounded-md"
-                      >
-                        Pindah Tanggal
-                      </button>
+            <div className="space-y-2.5">
+              {focusedDayItems.map((item) => {
+                const overdue = isItemOverdue(item, nowMs);
+                const brandColor =
+                  brandColorMap.get(item.brandName.toLowerCase()) ?? '#162A47';
+                const hasThumb = isSafeThumbUrl(item.imageUrl);
+                return (
+                  <div
+                    key={item.id}
+                    className={`p-2.5 rounded-xl border bg-white space-y-2 ${
+                      selectedId === item.id
+                        ? 'border-[#162A47] ring-1 ring-[#162A47]'
+                        : overdue
+                          ? 'border-[#FCA5A5]'
+                          : 'border-[#E6DFD5]'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5">
+                      {hasThumb ? (
+                        <img
+                          src={item.imageUrl}
+                          alt={item.title}
+                          className="w-12 h-14 rounded-lg object-cover border border-[#E6DFD5] shrink-0 bg-[#FAF6F0]"
+                        />
+                      ) : (
+                        <div className="w-12 h-14 rounded-lg border border-dashed border-[#DDD4C7] bg-[#FAF6F0] flex items-center justify-center text-[#94A3B8] shrink-0">
+                          <ImageIcon className="w-4 h-4" />
+                        </div>
+                      )}
+
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="inline-flex items-center gap-1.5 font-bold text-[#162A47] truncate">
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: brandColor }}
+                            />
+                            <span className="truncate">
+                              {item.brandName} · {item.channel}
+                            </span>
+                          </span>
+                          <span className="inline-flex items-center gap-1 font-mono text-[#64748B] shrink-0">
+                            <Clock className="w-3 h-3" />
+                            {extractScheduledTime(item.scheduledFor)}
+                          </span>
+                        </div>
+
+                        <div className="text-xs font-semibold text-[#162A47] line-clamp-2 leading-snug">
+                          {item.title}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold ${statusPillStyle(
+                              item.status,
+                              overdue
+                            )}`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${statusDotColor(
+                                item.status,
+                                overdue
+                              )}`}
+                            />
+                            <span>{overdue ? 'Lewat Jadwal' : item.status}</span>
+                          </span>
+                          {Boolean(item.carouselImageUrls?.length) && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#EEF7F4] text-[#1A7A62] text-[10px] font-semibold">
+                              <Layers className="w-2.5 h-2.5" />
+                              {item.carouselImageUrls?.length} Slide
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center justify-end gap-1.5 pt-2 border-t border-[#F0EAE0]">
+                      {canEdit && onMarkPublished && item.status !== 'Published' && (
+                        <button
+                          type="button"
+                          onClick={() => onMarkPublished(item)}
+                          className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1 h-8 sm:h-7 px-2.5 text-[11px] font-semibold text-white bg-[#16A34A] hover:bg-[#15803D] rounded-lg cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Tandai Published</span>
+                        </button>
+                      )}
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => setMovingItemId(item.id)}
+                          className="inline-flex items-center justify-center gap-1 h-8 sm:h-7 px-2.5 text-[11px] font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg cursor-pointer"
+                        >
+                          <MoveRight className="w-3.5 h-3.5 shrink-0" />
+                          <span>Pindah Tanggal</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onSelectItem(item.id)}
-                        className="h-7 px-2.5 text-[11px] font-semibold text-white bg-[#162A47] rounded-md"
+                        className={`${
+                          canEdit ? '' : 'col-span-2'
+                        } inline-flex items-center justify-center h-8 sm:h-7 px-3 text-[11px] font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg cursor-pointer`}
                       >
-                        Edit
+                        Edit Konten
                       </button>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -586,7 +1051,7 @@ export function QueueCalendarGrid({
 
       {/* Unscheduled Items Tray */}
       {unscheduledItems.length > 0 && (
-        <div className="px-6 py-4 bg-[#FAF6F0] border-t border-[#E6DFD5] space-y-2.5">
+        <div className="px-4 sm:px-6 py-4 bg-[#FAF6F0] border-t border-[#E6DFD5] space-y-2.5">
           <div className="text-xs font-bold text-[#162A47]">
             Konten Belum Memiliki Tanggal Tayang ({unscheduledItems.length})
           </div>
@@ -599,7 +1064,7 @@ export function QueueCalendarGrid({
                 <button
                   type="button"
                   onClick={() => onSelectItem(item.id)}
-                  className="text-left min-w-0 flex-1"
+                  className="text-left min-w-0 flex-1 cursor-pointer"
                 >
                   <div className="text-[11px] font-semibold text-[#64748B] truncate">
                     {item.brandName} · {item.channel}
@@ -608,13 +1073,15 @@ export function QueueCalendarGrid({
                     {item.title}
                   </div>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => onRescheduleItem(item, todayYmd)}
-                  className="h-7 px-2.5 text-[11px] font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md whitespace-nowrap shrink-0"
-                >
-                  Jadwalkan Hari Ini
-                </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => onRescheduleItem(item, todayYmd)}
+                    className="h-7 px-2.5 text-[11px] font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Jadwalkan Hari Ini
+                  </button>
+                )}
               </div>
             ))}
           </div>
