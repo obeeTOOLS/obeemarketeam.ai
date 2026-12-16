@@ -142,13 +142,14 @@ export interface BrandVisualIdentity {
   layoutStyle: VisualLayoutStyle;
   logoDataUrl?: string;
   watermarkHandle?: string;
+  canvaWorkspaceUrl?: string;
 }
 
 export interface BrandVisualPreset {
   id: string;
   name: string;
   description: string;
-  identity: Omit<BrandVisualIdentity, 'logoDataUrl' | 'watermarkHandle'>;
+  identity: Omit<BrandVisualIdentity, 'logoDataUrl' | 'watermarkHandle' | 'canvaWorkspaceUrl'>;
 }
 
 export interface VisualIdentityExtractResult {
@@ -299,6 +300,19 @@ export function sanitizeLogoDataUrl(value: string | undefined): string | undefin
   return SAFE_LOGO_DATA_URL_PATTERN.test(trimmed) ? trimmed : undefined;
 }
 
+export function sanitizeCanvaUrl(raw?: string): string | undefined {
+  if (!raw || typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 600) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return undefined;
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
+}
+
 export function getBrandVisualIdentity(brand?: BrandBrain): BrandVisualIdentity {
   const raw = brand?.visualIdentity;
   const fontStyle: VisualFontStyle = isValidVisualFontStyle(raw?.fontStyle)
@@ -323,6 +337,7 @@ export function getBrandVisualIdentity(brand?: BrandBrain): BrandVisualIdentity 
     layoutStyle,
     logoDataUrl: sanitizeLogoDataUrl(raw?.logoDataUrl),
     watermarkHandle: raw?.watermarkHandle?.trim().slice(0, 48) || undefined,
+    canvaWorkspaceUrl: sanitizeCanvaUrl(raw?.canvaWorkspaceUrl),
   };
 }
 
@@ -1205,6 +1220,7 @@ export type BeforeAfterSplitDirection = 'horizontal' | 'vertical';
 export type SinglePosterPhotoStyle =
   | 'standard'
   | 'viral-hook'
+  | 'photo-only'
   | 'headline-highlight'
   | 'editorial-fade'
   | 'torn-paper'

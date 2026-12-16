@@ -586,6 +586,9 @@ export function applyObeeAcademyVisualUpgrade(existing: BrandBrain): BrandBrain 
           layoutStyle: existingVi?.layoutStyle || 'bold-split',
           logoDataUrl: officialLogo,
           watermarkHandle: existingVi?.watermarkHandle || '@obeeacademy',
+          ...(existingVi?.canvaWorkspaceUrl
+            ? { canvaWorkspaceUrl: existingVi.canvaWorkspaceUrl }
+            : {}),
         }
       : {
           primaryColor: '#FFF7EC',
@@ -596,6 +599,9 @@ export function applyObeeAcademyVisualUpgrade(existing: BrandBrain): BrandBrain 
           layoutStyle: 'bold-split',
           logoDataUrl: officialLogo,
           watermarkHandle: '@obeeacademy',
+          ...(existingVi?.canvaWorkspaceUrl
+            ? { canvaWorkspaceUrl: existingVi.canvaWorkspaceUrl }
+            : {}),
         },
     showcaseProjects: mergedShowcases,
     knowledgeDocs: nextDocs,

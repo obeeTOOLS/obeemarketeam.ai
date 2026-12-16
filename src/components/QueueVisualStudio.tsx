@@ -2573,6 +2573,50 @@ export function QueueVisualStudio({
     reader.readAsDataURL(file);
   }
 
+  const canvaTargetUrl = brandVisual.canvaWorkspaceUrl || 'https://www.canva.com/';
+
+  function handleCopyCanvaBrief(params: {
+    ratio: ImageAspectRatio;
+    contextLabel: string;
+    kicker?: string;
+    headlineText?: string;
+    bodyText?: string;
+  }) {
+    const dim = RATIO_CONFIG[params.ratio];
+    const lines = [
+      `=== BRIEF CANVA — ${activeBrand.brandName} (${params.contextLabel}) ===`,
+      `Ukuran Kanvas: ${dim.width} x ${dim.height} px (Rasio ${params.ratio})`,
+      `Warna Brand: Primer ${brandVisual.primaryColor} | Sekunder ${brandVisual.secondaryColor} | Aksen ${brandVisual.accentColor} | Teks ${brandVisual.textColor}`,
+      brandVisual.watermarkHandle ? `Watermark/Handle: ${brandVisual.watermarkHandle}` : '',
+      params.kicker?.trim() ? `Label/Kicker: ${params.kicker.trim()}` : '',
+      params.headlineText?.trim() ? `Headline: ${params.headlineText.trim()}` : '',
+      params.bodyText?.trim() ? `Sub-Copy / Isi: ${params.bodyText.trim()}` : '',
+    ].filter(Boolean);
+    const briefText = lines.join('\n');
+
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(briefText).catch(() => undefined);
+    } else {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = briefText;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        // ignore clipboard restriction
+      }
+    }
+
+    onNotify(
+      `Brief teks, ukuran ${dim.width}×${dim.height}px & kode warna disalin! Setelah ekspor dari Canva, unggah balik pakai mode Desain Jadi / Foto Penuh (Tanpa Teks).`
+    );
+  }
+
   function handleSaveManualUrl() {
     const trimmed = manualUrl.trim();
     if (!trimmed) {
@@ -2961,6 +3005,7 @@ export function QueueVisualStudio({
                     [
                       { id: 'standard', label: 'Standar Brand' },
                       { id: 'viral-hook', label: 'Cover Viral Hook' },
+                      { id: 'photo-only', label: 'Desain Jadi (Tanpa Teks)' },
                       { id: 'headline-highlight', label: 'Headline Stabilo' },
                       { id: 'editorial-fade', label: 'Editorial Fade Bawah' },
                       { id: 'torn-paper', label: 'Sobekan Kertas (2 Foto)' },
@@ -3076,6 +3121,11 @@ export function QueueVisualStudio({
                       <code className="font-mono bg-[#FAF6F0] px-1 rounded">|</code>.
                     </p>
                   </div>
+                )}
+                {singlePhotoStyle === 'photo-only' && (
+                  <p className="text-[11px] text-[#64748B]">
+                    Menampilkan gambar penuh tanpa teks tambahan dari MARKETEAM — ideal untuk mengunggah hasil desain jadi dari <strong>Canva</strong> agar tetap bisa dijadwalkan &amp; dipublikasi di sini.
+                  </p>
                 )}
                 {singlePhotoStyle === 'headline-highlight' && (
                   <p className="text-[11px] text-[#64748B]">
@@ -3307,6 +3357,29 @@ export function QueueVisualStudio({
                     <Film className="w-3.5 h-3.5 text-[#1A7A62]" />
                     <span>Foto → Video Flow</span>
                   </button>
+                  <a
+                    href={canvaTargetUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() =>
+                      handleCopyCanvaBrief({
+                        ratio: aspectRatio,
+                        contextLabel: `Cover ${aspectRatio}`,
+                        kicker: badgeText,
+                        headlineText: headline,
+                        bodyText: subcopy,
+                      })
+                    }
+                    title={
+                      brandVisual.canvaWorkspaceUrl
+                        ? 'Buka folder/template Canva brand ini di tab baru + salin teks & warna otomatis'
+                        : 'Buka Canva di tab baru + salin teks, ukuran kanvas & kode warna brand otomatis'
+                    }
+                    className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#5B21B6] bg-[#F5F3FF] hover:bg-[#EDE9FE] border border-[#C4B5FD] rounded-lg whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 text-[#7C3AED]" />
+                    <span>Buat di Canva</span>
+                  </a>
                   {bgPhotoSrc && (
                     <button
                       type="button"
@@ -3552,7 +3625,8 @@ export function QueueVisualStudio({
                   </div>
                 )}
 
-                {(bgPhotoSrc || singlePhotoStyle !== 'standard') && (() => {
+                {singlePhotoStyle !== 'photo-only' &&
+                  (bgPhotoSrc || singlePhotoStyle !== 'standard') && (() => {
                   const singleBrandAccentHex = resolveCarouselOverlayColor(
                     activeBrand,
                     'brand-accent'
@@ -4642,6 +4716,29 @@ export function QueueVisualStudio({
                           <Film className="w-3 h-3 text-[#1A7A62] shrink-0" />
                           <span>Foto → Video Flow</span>
                         </button>
+                        <a
+                          href={canvaTargetUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() =>
+                            handleCopyCanvaBrief({
+                              ratio: carouselRatio,
+                              contextLabel: `Slide 0${safeIdx + 1} (${selectedSlide.role === 'cover' ? 'Cover' : selectedSlide.role === 'cta' ? 'CTA' : 'Isi'})`,
+                              kicker: selectedSlide.kicker,
+                              headlineText: selectedSlide.headline,
+                              bodyText: selectedSlide.body,
+                            })
+                          }
+                          title={
+                            brandVisual.canvaWorkspaceUrl
+                              ? 'Buka folder/template Canva brand ini di tab baru + salin teks slide & kode warna otomatis'
+                              : 'Buka Canva di tab baru + salin teks slide, ukuran kanvas & kode warna brand otomatis'
+                          }
+                          className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1 h-8 sm:h-7 px-2 sm:px-2.5 text-[11px] sm:text-xs font-semibold text-[#5B21B6] bg-[#F5F3FF] hover:bg-[#EDE9FE] border border-[#C4B5FD] rounded-md whitespace-nowrap shrink-0 transition-colors"
+                        >
+                          <ExternalLink className="w-3 h-3 text-[#7C3AED] shrink-0" />
+                          <span>Buat di Canva</span>
+                        </a>
                         {selectedSlide.photoDataUrl && (
                           <>
                             <button

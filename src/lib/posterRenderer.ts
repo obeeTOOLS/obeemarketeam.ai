@@ -589,6 +589,7 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
   // share identical magazine-grade output.
   if (
     photoStyle === 'viral-hook' ||
+    photoStyle === 'photo-only' ||
     photoStyle === 'headline-highlight' ||
     photoStyle === 'editorial-fade' ||
     photoStyle === 'torn-paper' ||
@@ -617,6 +618,7 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
         photoCredit: (
           photoCredit ||
           (photoStyle === 'viral-hook' ||
+          photoStyle === 'photo-only' ||
           photoStyle === 'headline-highlight' ||
           photoStyle === 'before-after'
             ? ''
