@@ -101,6 +101,7 @@ function sanitizeVisualDraftForCloud(
     const s = draft.single;
     const singleClean: Record<string, unknown> = {
       aspectRatio: VALID_RATIOS.has(s.aspectRatio) ? s.aspectRatio : '4:5',
+      ...(s.photoStyle ? { photoStyle: clampString(s.photoStyle, 32) } : {}),
       badgeText: clampString(s.badgeText, 80),
       headline: clampString(s.headline, 400),
       subcopy: clampString(s.subcopy, 1200),
@@ -112,6 +113,27 @@ function sanitizeVisualDraftForCloud(
     };
     const safeBgPhoto = sanitizeSyncImageUrl(s.bgPhotoUrl);
     if (safeBgPhoto) singleClean.bgPhotoUrl = safeBgPhoto;
+    const safeSecondaryPhoto = sanitizeSyncImageUrl(s.secondaryPhotoUrl);
+    if (safeSecondaryPhoto) singleClean.secondaryPhotoUrl = safeSecondaryPhoto;
+    if (s.tornPosition) singleClean.tornPosition = clampString(s.tornPosition, 16);
+    if (typeof s.beforeLabel === 'string' && s.beforeLabel.trim()) {
+      singleClean.beforeLabel = clampString(s.beforeLabel.trim(), 60);
+    }
+    if (typeof s.afterLabel === 'string' && s.afterLabel.trim()) {
+      singleClean.afterLabel = clampString(s.afterLabel.trim(), 60);
+    }
+    if (s.splitDirection) singleClean.splitDirection = clampString(s.splitDirection, 16);
+    if (typeof s.statValue === 'string' && s.statValue.trim()) {
+      singleClean.statValue = clampString(s.statValue.trim(), 40);
+    }
+    if (typeof s.photoFocusY === 'number' && Number.isFinite(s.photoFocusY)) {
+      singleClean.photoFocusY = Math.max(0, Math.min(100, Math.round(s.photoFocusY)));
+    }
+    if (typeof s.photoCredit === 'string' && s.photoCredit.trim()) {
+      singleClean.photoCredit = clampString(s.photoCredit.trim(), 160);
+    }
+    if (s.textPosition) singleClean.textPosition = clampString(s.textPosition, 16);
+    if (s.textAlign) singleClean.textAlign = clampString(s.textAlign, 16);
     if (typeof s.bgOverlayCustomColor === 'string' && s.bgOverlayCustomColor.trim()) {
       singleClean.bgOverlayCustomColor = clampString(s.bgOverlayCustomColor.trim(), 20);
     }

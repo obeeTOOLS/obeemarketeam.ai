@@ -387,6 +387,12 @@ export function QueueVisualStudio({
   const [singlePhotoCredit, setSinglePhotoCredit] = useState<string>(
     () => initialDraft?.single?.photoCredit ?? ''
   );
+  const [singleTextPosition, setSingleTextPosition] = useState<CarouselTextPosition>(
+    () => initialDraft?.single?.textPosition ?? 'center'
+  );
+  const [singleTextAlign, setSingleTextAlign] = useState<CarouselTextAlign>(
+    () => initialDraft?.single?.textAlign ?? 'center'
+  );
   const [bgOverlayTone, setBgOverlayTone] = useState<CarouselOverlayTone>(
     () => initialDraft?.single?.bgOverlayTone ?? 'brand-accent'
   );
@@ -541,6 +547,8 @@ export function QueueVisualStudio({
         ...(singleStatValue ? { statValue: singleStatValue } : {}),
         photoFocusY: singlePhotoFocusY,
         ...(singlePhotoCredit ? { photoCredit: singlePhotoCredit } : {}),
+        textPosition: singleTextPosition,
+        textAlign: singleTextAlign,
         bgOverlayTone,
         ...(bgOverlayCustomColor ? { bgOverlayCustomColor } : {}),
         bgOverlayOpacity,
@@ -579,6 +587,8 @@ export function QueueVisualStudio({
       setSingleStatValue(draft.single.statValue ?? '');
       setSinglePhotoFocusY(draft.single.photoFocusY ?? 35);
       setSinglePhotoCredit(draft.single.photoCredit ?? '');
+      setSingleTextPosition(draft.single.textPosition ?? 'center');
+      setSingleTextAlign(draft.single.textAlign ?? 'center');
       setBgOverlayTone(draft.single.bgOverlayTone ?? 'brand-accent');
       setBgOverlayCustomColor(draft.single.bgOverlayCustomColor ?? '');
       setBgOverlayOpacity(draft.single.bgOverlayOpacity ?? 65);
@@ -880,6 +890,8 @@ export function QueueVisualStudio({
         ...(singleStatValue ? { statValue: singleStatValue } : {}),
         photoFocusY: singlePhotoFocusY,
         ...(singlePhotoCredit ? { photoCredit: singlePhotoCredit } : {}),
+        textPosition: singleTextPosition,
+        textAlign: singleTextAlign,
         bgOverlayTone,
         ...(bgOverlayCustomColor ? { bgOverlayCustomColor } : {}),
         bgOverlayOpacity,
@@ -1024,6 +1036,8 @@ export function QueueVisualStudio({
     singleStatValue,
     singlePhotoFocusY,
     singlePhotoCredit,
+    singleTextPosition,
+    singleTextAlign,
     bgOverlayTone,
     bgOverlayCustomColor,
     bgOverlayOpacity,
@@ -1120,6 +1134,8 @@ export function QueueVisualStudio({
       statValue: singleStatValue || undefined,
       photoFocusY: singlePhotoFocusY,
       photoCredit: singlePhotoCredit || undefined,
+      textPosition: singlePhotoStyle === 'viral-hook' ? singleTextPosition : undefined,
+      textAlign: singlePhotoStyle === 'viral-hook' ? singleTextAlign : undefined,
       logoImg: logoImgRef.current,
       reelsSafeZone: aspectRatio === '9:16' ? reelsSafeZone : false,
       bgOverlayTone,
@@ -1149,6 +1165,8 @@ export function QueueVisualStudio({
     singleStatValue,
     singlePhotoFocusY,
     singlePhotoCredit,
+    singleTextPosition,
+    singleTextAlign,
     logoLoadedTick,
     fontLoadedTick,
     reelsSafeZone,
@@ -2942,6 +2960,7 @@ export function QueueVisualStudio({
                   {(
                     [
                       { id: 'standard', label: 'Standar Brand' },
+                      { id: 'viral-hook', label: 'Cover Viral Hook' },
                       { id: 'headline-highlight', label: 'Headline Stabilo' },
                       { id: 'editorial-fade', label: 'Editorial Fade Bawah' },
                       { id: 'torn-paper', label: 'Sobekan Kertas (2 Foto)' },
@@ -2967,6 +2986,97 @@ export function QueueVisualStudio({
                     );
                   })}
                 </div>
+                {singlePhotoStyle === 'viral-hook' && (
+                  <div className="pt-2 border-t border-[#F0EAE0] space-y-2">
+                    <div className="flex flex-wrap items-center gap-3 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="font-semibold text-[#475569]">Posisi Teks:</span>
+                        {(
+                          [
+                            { id: 'top', label: 'Atas' },
+                            { id: 'center', label: 'Tengah' },
+                            { id: 'bottom', label: 'Bawah (Potret)' },
+                          ] as Array<{ id: CarouselTextPosition; label: string }>
+                        ).map((pos) => (
+                          <button
+                            key={pos.id}
+                            type="button"
+                            onClick={() => setSingleTextPosition(pos.id)}
+                            className={`h-7 px-2 font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                              singleTextPosition === pos.id
+                                ? 'bg-[#162A47] text-white border-[#162A47]'
+                                : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
+                            }`}
+                          >
+                            {pos.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="font-semibold text-[#475569]">Urutan Warna:</span>
+                        {(
+                          [
+                            { id: 'auto', label: 'Auto' },
+                            { id: 'brand-accent', label: 'Kuning → Putih' },
+                            { id: 'light', label: 'Putih → Kuning' },
+                          ] as Array<{ id: VisualTextTone; label: string }>
+                        ).map((ord) => {
+                          const active =
+                            ord.id === 'auto'
+                              ? bgTextTone === 'auto' || bgTextTone === 'dark'
+                              : ord.id === 'brand-accent'
+                                ? bgTextTone === 'brand-accent' ||
+                                  bgTextTone === 'brand-primary' ||
+                                  bgTextTone === 'brand-secondary'
+                                : bgTextTone === 'light';
+                          return (
+                            <button
+                              key={ord.id}
+                              type="button"
+                              onClick={() => setBgTextTone(ord.id)}
+                              className={`h-7 px-2 font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                                active
+                                  ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
+                                  : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
+                              }`}
+                            >
+                              {ord.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="font-semibold text-[#475569]">Rata:</span>
+                        {(
+                          [
+                            { id: 'center', label: 'Tengah' },
+                            { id: 'left', label: 'Kiri' },
+                          ] as Array<{ id: CarouselTextAlign; label: string }>
+                        ).map((al) => (
+                          <button
+                            key={al.id}
+                            type="button"
+                            onClick={() => setSingleTextAlign(al.id)}
+                            className={`h-7 px-2 font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                              singleTextAlign === al.id
+                                ? 'bg-[#162A47] text-white border-[#162A47]'
+                                : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
+                            }`}
+                          >
+                            {al.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-[#64748B]">
+                      Cover viral bersih tanpa bingkai untuk <strong>Feed, Carousel, &amp; TikTok/Reels</strong>. Isi <strong>Headline</strong> sebagai baris atas &amp; <strong>Sub-Copy</strong> singkat sebagai baris bawah kontras warna, atau bungkus kata dengan{' '}
+                      <code className="font-mono bg-[#FAF6F0] px-1 rounded">**kata kuning**</code> / pisahkan dengan{' '}
+                      <code className="font-mono bg-[#FAF6F0] px-1 rounded">|</code>.
+                    </p>
+                  </div>
+                )}
                 {singlePhotoStyle === 'headline-highlight' && (
                   <p className="text-[11px] text-[#64748B]">
                     Tip: Bungkus kata kunci di Headline dengan{' '}
@@ -3043,16 +3153,19 @@ export function QueueVisualStudio({
                   <label htmlFor="vs-badge" className="block text-xs font-semibold text-[#162A47] mb-1">
                     {singlePhotoStyle === 'editorial-fade'
                       ? 'Rubrik / Penulis (Kanan Atas)'
-                      : singlePhotoStyle === 'social-card' || singlePhotoStyle === 'big-stat'
-                        ? 'Label Topik / Kategori'
-                        : 'Label Kanal / Promo'}
+                      : singlePhotoStyle === 'viral-hook'
+                        ? 'Label Kanal (Tidak Ditampilkan di Cover Bersih)'
+                        : singlePhotoStyle === 'social-card' || singlePhotoStyle === 'big-stat'
+                          ? 'Label Topik / Kategori'
+                          : 'Label Kanal / Promo'}
                   </label>
                   <input
                     id="vs-badge"
                     type="text"
                     value={badgeText}
+                    disabled={singlePhotoStyle === 'viral-hook'}
                     onChange={(e) => setBadgeText(e.target.value)}
-                    className="w-full h-9 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+                    className="w-full h-9 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none disabled:opacity-50"
                   />
                 </div>
 
@@ -3062,11 +3175,14 @@ export function QueueVisualStudio({
                       ? 'Kalimat Penutup Miring (Opsional)'
                       : singlePhotoStyle === 'social-card'
                         ? 'Catatan Bawah Kartu (Opsional)'
-                        : singlePhotoStyle !== 'standard'
-                          ? 'Kredit Foto / Sumber (Opsional)'
-                          : 'Teks Tombol CTA'}
+                        : singlePhotoStyle === 'viral-hook'
+                          ? 'Watermark / Kredit Halus Bawah (Opsional)'
+                          : singlePhotoStyle !== 'standard'
+                            ? 'Kredit Foto / Sumber (Opsional)'
+                            : 'Teks Tombol CTA'}
                   </label>
-                  {singlePhotoStyle === 'headline-highlight' ||
+                  {singlePhotoStyle === 'viral-hook' ||
+                  singlePhotoStyle === 'headline-highlight' ||
                   singlePhotoStyle === 'editorial-fade' ||
                   singlePhotoStyle === 'before-after' ||
                   singlePhotoStyle === 'social-card' ||
@@ -3079,7 +3195,9 @@ export function QueueVisualStudio({
                       placeholder={
                         singlePhotoStyle === 'social-card'
                           ? 'Contoh: Simpan & bagikan ke tim kamu'
-                          : 'Contoh: Sumber: Riset Internal / Visual: @brand'
+                          : singlePhotoStyle === 'viral-hook'
+                            ? 'Kosongkan untuk cover bersih 100% seperti contoh'
+                            : 'Contoh: Sumber: Riset Internal / Visual: @brand'
                       }
                       className="w-full h-9 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
                     />
@@ -3097,28 +3215,42 @@ export function QueueVisualStudio({
 
               <div>
                 <label htmlFor="vs-headline" className="block text-xs font-semibold text-[#162A47] mb-1">
-                  Headline Utama (Hook)
+                  {singlePhotoStyle === 'viral-hook'
+                    ? 'Baris Hook Atas (Headline Utama)'
+                    : 'Headline Utama (Hook)'}
                 </label>
                 <input
                   id="vs-headline"
                   type="text"
                   value={headline}
                   onChange={(e) => setHeadline(e.target.value)}
+                  placeholder={
+                    singlePhotoStyle === 'viral-hook'
+                      ? 'Contoh: PELUANG BISNIS atau BELAJAR DARI YOUTUBE'
+                      : undefined
+                  }
                   className="w-full h-9 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
                 />
               </div>
 
               <div>
                 <label htmlFor="vs-subcopy" className="block text-xs font-semibold text-[#162A47] mb-1">
-                  {singlePhotoStyle === 'headline-highlight'
-                    ? 'Baris Sumber / Sub-Label Bawah'
-                    : 'Sub-Copy / Poin Penawaran'}
+                  {singlePhotoStyle === 'viral-hook'
+                    ? 'Baris Hook Bawah (Kontras Warna · Opsional)'
+                    : singlePhotoStyle === 'headline-highlight'
+                      ? 'Baris Sumber / Sub-Label Bawah'
+                      : 'Sub-Copy / Poin Penawaran'}
                 </label>
                 <textarea
                   id="vs-subcopy"
                   rows={2}
                   value={subcopy}
                   onChange={(e) => setSubcopy(e.target.value)}
+                  placeholder={
+                    singlePhotoStyle === 'viral-hook'
+                      ? 'Contoh: TELUR AYAM KAMPUNG atau TERNAK SENDIRI JADI BISNIS'
+                      : undefined
+                  }
                   className="w-full px-3 py-2 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
                 />
               </div>
@@ -3434,20 +3566,32 @@ export function QueueVisualStudio({
                   return (
                     <div className="w-full p-3 bg-white border border-[#E6DFD5] rounded-xl space-y-2.5 text-xs">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[#475569] font-semibold">Warna Gradasi:</span>
-                        {(
-                          [
-                            {
-                              id: 'brand-accent',
-                              label: `Aksen Brand (${singleBrandAccentHex})`,
-                            },
-                            {
-                              id: 'brand-light',
-                              label: `Terang Brand (${singleBrandLightHex})`,
-                            },
-                            { id: 'dark-cinematic', label: 'Gelap Netral' },
-                            { id: 'custom', label: 'Custom' },
-                          ] as Array<{ id: CarouselOverlayTone; label: string }>
+                        <span className="text-[#475569] font-semibold">
+                          {singlePhotoStyle === 'viral-hook'
+                            ? 'Warna Aksen Hook:'
+                            : 'Warna Gradasi:'}
+                        </span>
+                        {(singlePhotoStyle === 'viral-hook'
+                          ? ([
+                              { id: 'brand-accent', label: 'Kuning Viral (#FFD600)' },
+                              {
+                                id: 'brand-light',
+                                label: `Aksen Brand (${brandVisual.accentColor})`,
+                              },
+                              { id: 'custom', label: 'Custom' },
+                            ] as Array<{ id: CarouselOverlayTone; label: string }>)
+                          : ([
+                              {
+                                id: 'brand-accent',
+                                label: `Aksen Brand (${singleBrandAccentHex})`,
+                              },
+                              {
+                                id: 'brand-light',
+                                label: `Terang Brand (${singleBrandLightHex})`,
+                              },
+                              { id: 'dark-cinematic', label: 'Gelap Netral' },
+                              { id: 'custom', label: 'Custom' },
+                            ] as Array<{ id: CarouselOverlayTone; label: string }>)
                         ).map((toneOpt) => {
                           const active = bgOverlayTone === toneOpt.id;
                           return (
@@ -4034,9 +4178,10 @@ export function QueueVisualStudio({
                   ],
                 },
                 {
-                  groupLabel: 'Fokus Foto & 2 Foto (7 Gaya)',
+                  groupLabel: 'Fokus Foto & Cover Viral (8 Gaya)',
                   shortGroup: 'Fokus Foto',
                   options: [
+                    { id: 'viral-hook', label: 'Cover Viral Hook (Kuning-Putih)' },
                     { id: 'split-top', label: 'Split Atas' },
                     { id: 'split-bottom', label: 'Teks Atas · Foto Bawah' },
                     { id: 'split-side', label: 'Split Samping' },
@@ -4718,6 +4863,77 @@ export function QueueVisualStudio({
                         </div>
                       )}
 
+                      {/* Contextual Controls for Cover Viral Hook (viral-hook) */}
+                      {selectedSlide.photoLayout === 'viral-hook' && (
+                        <div className="p-2.5 bg-white border border-[#EAB308]/45 rounded-lg space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-[#162A47]">
+                              Cover Viral Hook (Kuning-Putih · Feed, Carousel, &amp; TikTok)
+                            </span>
+                            <div className="flex flex-wrap items-center gap-1">
+                              {(
+                                [
+                                  { id: 'auto', label: 'Auto' },
+                                  { id: 'brand-accent', label: 'Kuning → Putih' },
+                                  { id: 'light', label: 'Putih → Kuning' },
+                                ] as Array<{ id: VisualTextTone; label: string }>
+                              ).map((ord) => {
+                                const curTone = selectedSlide.textTone ?? 'auto';
+                                const active =
+                                  ord.id === 'auto'
+                                    ? curTone === 'auto' || curTone === 'dark'
+                                    : ord.id === 'brand-accent'
+                                      ? curTone === 'brand-accent' ||
+                                        curTone === 'brand-primary' ||
+                                        curTone === 'brand-secondary'
+                                      : curTone === 'light';
+                                return (
+                                  <button
+                                    key={ord.id}
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateCarouselSlide(safeIdx, { textTone: ord.id })
+                                    }
+                                    className={`h-7 px-2 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                                      active
+                                        ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
+                                        : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
+                                    }`}
+                                  >
+                                    {ord.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                          <div>
+                            <label
+                              htmlFor="car-viral-credit"
+                              className="block text-[11px] font-semibold text-[#475569] mb-1"
+                            >
+                              Watermark / Kredit Halus Bawah (Opsional)
+                            </label>
+                            <input
+                              id="car-viral-credit"
+                              type="text"
+                              value={selectedSlide.photoCredit ?? ''}
+                              onChange={(e) =>
+                                handleUpdateCarouselSlide(safeIdx, {
+                                  photoCredit: e.target.value,
+                                })
+                              }
+                              placeholder="Kosongkan untuk tampilan foto bersih 100% tanpa teks tambahan"
+                              className="w-full h-8 px-2.5 text-xs text-[#162A47] bg-[#FAF6F0]/60 border border-[#DDD4C7] rounded-md focus:border-[#1A7A62] focus:outline-none"
+                            />
+                          </div>
+                          <p className="text-[11px] text-[#64748B]">
+                            Tulis baris atas di <strong>Headline</strong> &amp; baris bawah di <strong>Isi Slide</strong> (atau pakai{' '}
+                            <code className="font-mono bg-[#FAF6F0] px-1 rounded">**kata kuning**</code> / tanda{' '}
+                            <code className="font-mono bg-[#FAF6F0] px-1 rounded">|</code>). Pilih <strong>Posisi Teks: Bawah</strong> untuk gaya potret dengan gradasi bawah halus.
+                          </p>
+                        </div>
+                      )}
+
                       {/* Contextual Controls for Sobekan Kertas (torn-paper) */}
                       {selectedSlide.photoLayout === 'torn-paper' && (
                         <div className="p-2.5 bg-white border border-[#E87D1E]/35 rounded-lg space-y-2.5">
@@ -5284,6 +5500,7 @@ export function QueueVisualStudio({
                           activePhotoLayout === 'bright-vignette' ||
                           activePhotoLayout === 'directory-grid' ||
                           activePhotoLayout === 'headline-highlight' ||
+                          activePhotoLayout === 'viral-hook' ||
                           activePhotoLayout === 'before-after' ||
                           activePhotoLayout === 'big-stat';
 
@@ -5369,9 +5586,11 @@ export function QueueVisualStudio({
                                 <span className="text-[#475569] font-semibold">
                                   {activePhotoLayout === 'headline-highlight'
                                     ? 'Warna Stabilo:'
-                                    : activePhotoLayout === 'before-after'
-                                      ? 'Warna Aksen / Badge:'
-                                      : 'Warna Latar Slide:'}
+                                    : activePhotoLayout === 'viral-hook'
+                                      ? 'Warna Aksen Hook (Tema = Kuning):'
+                                      : activePhotoLayout === 'before-after'
+                                        ? 'Warna Aksen / Badge:'
+                                        : 'Warna Latar Slide:'}
                                 </span>
                                 {bgOptions.map((opt) => {
                                   const active = currentSlideBgTone === opt.id;
@@ -5625,7 +5844,7 @@ export function QueueVisualStudio({
                               ).map((al) => {
                                 const slideLayout = selectedSlide.photoLayout ?? 'split-top';
                                 const defaultAlign: CarouselTextAlign =
-                                  slideLayout === 'before-after'
+                                  slideLayout === 'before-after' || slideLayout === 'viral-hook'
                                     ? 'center'
                                     : slideLayout === 'headline-highlight' ||
                                         slideLayout === 'editorial-fade' ||
@@ -6325,9 +6544,12 @@ export function QueueVisualStudio({
           ? aspectRatio === '9:16' && reelsSafeZone
             ? 'reels-safe-zone'
             : 'poster-full'
-          : (activeSlide?.photoLayout ?? 'split-top') === 'full-bg'
-          ? 'carousel-full-bg'
-          : 'carousel-split-top';
+          : (activeSlide?.photoLayout ?? 'split-top') === 'full-bg' ||
+              activeSlide?.photoLayout === 'viral-hook'
+            ? carouselRatio === '9:16'
+              ? 'reels-safe-zone'
+              : 'carousel-full-bg'
+            : 'carousel-split-top';
 
         return (
           <PhotoPromptDirectorModal

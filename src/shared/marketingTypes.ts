@@ -1189,6 +1189,7 @@ export type CarouselPhotoLayout =
   | 'directory-grid'
   | 'headline-highlight'
   | 'editorial-fade'
+  | 'viral-hook'
   | 'before-after'
   | 'social-card'
   | 'big-stat'
@@ -1203,6 +1204,7 @@ export type TornPaperPosition = 'top' | 'center' | 'bottom';
 export type BeforeAfterSplitDirection = 'horizontal' | 'vertical';
 export type SinglePosterPhotoStyle =
   | 'standard'
+  | 'viral-hook'
   | 'headline-highlight'
   | 'editorial-fade'
   | 'torn-paper'
@@ -1468,6 +1470,8 @@ export interface QueueVisualDraft {
     statValue?: string;
     photoFocusY?: number;
     photoCredit?: string;
+    textPosition?: CarouselTextPosition;
+    textAlign?: CarouselTextAlign;
     bgOverlayTone: CarouselOverlayTone;
     bgOverlayCustomColor?: string;
     bgOverlayOpacity: number;

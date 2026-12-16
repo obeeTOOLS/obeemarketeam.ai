@@ -11,6 +11,7 @@ import {
   type CarouselPhotoLayout,
   type CarouselSlideBgTone,
   type CarouselSlideDraft,
+  type CarouselTextAlign,
   type CarouselTextPosition,
   type ContentQueueItem,
   type ImageAspectRatio,
@@ -539,6 +540,8 @@ export interface RenderPosterOptions {
   statValue?: string;
   photoFocusY?: number;
   photoCredit?: string;
+  textPosition?: CarouselTextPosition;
+  textAlign?: CarouselTextAlign;
   logoImg?: HTMLImageElement | null;
   reelsSafeZone?: boolean;
   bgOverlayTone?: CarouselOverlayTone;
@@ -572,6 +575,8 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
     statValue,
     photoFocusY = 35,
     photoCredit,
+    textPosition,
+    textAlign,
     logoImg = null,
     reelsSafeZone = aspectRatio === '9:16',
     bgOverlayTone = 'dark-cinematic',
@@ -583,6 +588,7 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
   // Delegate editorial photo styles to the unified editorial renderer so Single Poster & Carousel
   // share identical magazine-grade output.
   if (
+    photoStyle === 'viral-hook' ||
     photoStyle === 'headline-highlight' ||
     photoStyle === 'editorial-fade' ||
     photoStyle === 'torn-paper' ||
@@ -610,7 +616,11 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
               : '',
         photoCredit: (
           photoCredit ||
-          (photoStyle === 'headline-highlight' || photoStyle === 'before-after' ? '' : ctaText) ||
+          (photoStyle === 'viral-hook' ||
+          photoStyle === 'headline-highlight' ||
+          photoStyle === 'before-after'
+            ? ''
+            : ctaText) ||
           ''
         ).trim(),
         photoLayout: photoStyle,
@@ -620,6 +630,8 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
         splitDirection,
         statValue,
         photoFocusY,
+        textPosition,
+        textAlign,
         overlayTone: bgOverlayTone,
         overlayCustomColor: bgOverlayCustomColor,
         overlayOpacity: bgOverlayOpacity,
@@ -2645,6 +2657,7 @@ export function renderCarouselSlideOnCanvas(
   const isDirectoryGridLayout = photoMode === 'directory-grid';
   const isHeadlineHighlightLayout = photoMode === 'headline-highlight';
   const isEditorialFadeLayout = photoMode === 'editorial-fade';
+  const isViralHookLayout = photoMode === 'viral-hook';
   const isBeforeAfterLayout = photoMode === 'before-after';
   const isSocialCardLayout = photoMode === 'social-card';
   const isBigStatLayout = photoMode === 'big-stat';
@@ -2663,6 +2676,7 @@ export function renderCarouselSlideOnCanvas(
     isBrightVignettePhoto ||
     isNewsCardPhoto ||
     isHeadlineHighlightLayout ||
+    isViralHookLayout ||
     isBeforeAfterLayout ||
     isBigStatLayout;
   const photoFocusY = typeof slide.photoFocusY === 'number' ? slide.photoFocusY : 35;
@@ -3969,6 +3983,438 @@ export function renderCarouselSlideOnCanvas(
       sourceLines.forEach((ln, idx) => {
         ctx.fillText(ln, sourceX, sourceY + idx * sourceLH);
       });
+      ctx.restore();
+    }
+    return;
+  }
+
+  // =========================================================================
+  // VIRAL COVER HOOK TEMPLATE: COVER VIRAL HOOK (viral-hook)
+  // Full-bleed authentic photo (Feed 1:1/4:5, Carousel Cover, TikTok/Reels 9:16)
+  // + zero chrome clutter + clean adaptive dark gradient scrim
+  // + ultra-bold dual-tone uppercase display typography (Signature Yellow #FFD600 + Pure White)
+  // =========================================================================
+  if (isViralHookLayout) {
+    const isWide = aspectRatio === '16:9';
+    const isTall = aspectRatio === '9:16';
+    const vhPos: CarouselTextPosition = slide.textPosition ?? 'center';
+    const vhAlign: CarouselTextAlign = slide.textAlign ?? 'center';
+    const vhCentered = vhAlign === 'center';
+
+    // Resolve signature highlight color (default: Viral Yellow #FFD600, customizable via Warna Aksen / Custom)
+    const defaultViralYellow = '#FFD600';
+    let highlightHex = defaultViralYellow;
+    if (
+      (slide.slideBgTone === 'custom' || slide.overlayTone === 'custom') &&
+      slide.overlayCustomColor
+    ) {
+      highlightHex = sanitizeHexColor(slide.overlayCustomColor, defaultViralYellow);
+    } else if (
+      slide.slideBgTone === 'brand-accent' ||
+      (!slide.slideBgTone && slide.overlayTone === 'brand-light')
+    ) {
+      highlightHex = sanitizeHexColor(brandVisual.accentColor, defaultViralYellow);
+    } else if (slide.slideBgTone === 'brand-primary') {
+      highlightHex = sanitizeHexColor(brandVisual.primaryColor, defaultViralYellow);
+    } else if (slide.slideBgTone === 'brand-soft') {
+      highlightHex = sanitizeHexColor(brandVisual.secondaryColor, defaultViralYellow);
+    }
+    const whiteInk = '#FFFFFF';
+
+    // Color order: Auto = Yellow->White at center/top (classic viral scene), White->Yellow at bottom (portrait fade)
+    const vhTone: VisualTextTone = slide.textTone ?? 'auto';
+    const yellowFirst =
+      vhTone === 'light'
+        ? false
+        : vhTone === 'brand-accent' ||
+            vhTone === 'brand-primary' ||
+            vhTone === 'brand-secondary'
+          ? true
+          : vhPos !== 'bottom';
+    const topBlockColor = yellowFirst ? highlightHex : whiteInk;
+    const botBlockColor = yellowFirst ? whiteInk : highlightHex;
+
+    // 1. Full-bleed edge-to-edge photo (or sleek dark documentary backdrop if no photo yet)
+    if (slidePhotoImg) {
+      drawCoverImageInBox(ctx, slidePhotoImg, 0, 0, width, height, 0, photoFocusY);
+    } else {
+      const fallbackGrad = ctx.createLinearGradient(0, 0, width, height);
+      fallbackGrad.addColorStop(0, '#18202B');
+      fallbackGrad.addColorStop(0.55, '#0F151D');
+      fallbackGrad.addColorStop(1, '#090C11');
+      ctx.fillStyle = fallbackGrad;
+      ctx.fillRect(0, 0, width, height);
+      drawSoftFabricTexture(ctx, 0, 0, width, height, '#131922', highlightHex);
+    }
+
+    // Display font: heavy uppercase geometric sans (Montserrat 900) or Oswald 700 when cinema-condensed
+    const vhFontFamily =
+      fontStyle === 'cinema-condensed'
+        ? '"Oswald", "Montserrat", sans-serif'
+        : fontStyle === 'tech-modern'
+          ? '"Space Grotesk", "Montserrat", sans-serif'
+          : '"Montserrat", "Plus Jakarta Sans", sans-serif';
+    const vhFontWeight = fontStyle === 'cinema-condensed' ? '700' : '900';
+
+    const vhPadX = Math.round(width * (isTall ? 0.068 : 0.056));
+    const vhMaxW = width - vhPadX * 2;
+    const rawHead = (slide.headline || activeBrand.brandName).trim();
+    const rawBody = (slide.body || '').trim();
+    const hasExplicitMarkers = /\*\*[^*]+\*\*/.test(rawHead);
+
+    // Split text into natural 2-tone blocks:
+    // Priority 1: Explicit **phrase** inside headline
+    // Priority 2: Explicit newline or "|" separator inside headline
+    // Priority 3: Short subcopy (<= 90 chars) becomes stacked Part 2 in contrasting tone
+    // Priority 4: Auto-split wrapped headline lines cleanly into top half vs bottom half
+    type ViralTextLine = {
+      tokens: Array<{ text: string; color: string }>;
+      size: number;
+      lineHeight: number;
+      gapBefore?: number;
+    };
+
+    const drawLines: ViralTextLine[] = [];
+    let longCaptionLines: string[] = [];
+    let longCaptionSize = Math.round((isWide ? 22 : isTall ? 28 : 26) * scaleMul.body);
+    let longCaptionLH = Math.round(longCaptionSize * 1.38);
+
+    const fitPlainUppercaseBlock = (
+      text: string,
+      baseSize: number,
+      minSize: number,
+      maxLines: number
+    ): { size: number; lines: string[] } => {
+      const upper = text.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+      if (!upper) return { size: baseSize, lines: [] };
+      let size = baseSize;
+      while (size >= minSize) {
+        ctx.font = `${vhFontWeight} ${size}px ${vhFontFamily}`;
+        const wrapped = wrapTextLines(ctx, upper, vhMaxW, maxLines + 2);
+        const widest = wrapped.reduce((m, ln) => Math.max(m, ctx.measureText(ln).width), 0);
+        if (wrapped.length <= maxLines && widest <= vhMaxW) {
+          return { size, lines: wrapped };
+        }
+        size -= 3;
+      }
+      ctx.font = `${vhFontWeight} ${minSize}px ${vhFontFamily}`;
+      return { size: minSize, lines: wrapTextLines(ctx, upper, vhMaxW, maxLines) };
+    };
+
+    const baseHeroSize = Math.round(
+      (isWide ? 74 : isTall ? 94 : aspectRatio === '4:5' ? 88 : 84) * scaleMul.headline
+    );
+    const minHeroSize = Math.round((isWide ? 38 : 42) * scaleMul.minHeadlineMul);
+
+    if (hasExplicitMarkers) {
+      // Manual **highlight** mode
+      const tokens = tokenizeHighlightHeadline(rawHead.toUpperCase(), 'middle');
+      let size = baseHeroSize;
+      let wrapped = wrapHighlightTokens(
+        ctx,
+        tokens,
+        vhMaxW,
+        `${vhFontWeight} ${size}px ${vhFontFamily}`,
+        4,
+        0
+      );
+      while (size > minHeroSize && wrapped.length > 3) {
+        size -= 4;
+        wrapped = wrapHighlightTokens(
+          ctx,
+          tokens,
+          vhMaxW,
+          `${vhFontWeight} ${size}px ${vhFontFamily}`,
+          4,
+          0
+        );
+      }
+      const lh = Math.round(size * 1.05);
+      wrapped.forEach((lineTokens) => {
+        drawLines.push({
+          tokens: lineTokens.map((t) => ({
+            text: t.text,
+            color: t.highlighted ? highlightHex : whiteInk,
+          })),
+          size,
+          lineHeight: lh,
+        });
+      });
+
+      if (rawBody) {
+        if (rawBody.length <= 90) {
+          const part2Base = Math.max(minHeroSize - 4, Math.round(size * 0.78));
+          const fit2 = fitPlainUppercaseBlock(rawBody, part2Base, Math.round(30 * scaleMul.minHeadlineMul), 2);
+          fit2.lines.forEach((ln, idx) => {
+            drawLines.push({
+              tokens: [{ text: ln, color: whiteInk }],
+              size: fit2.size,
+              lineHeight: Math.round(fit2.size * 1.06),
+              gapBefore: idx === 0 ? Math.round(size * 0.14) : 0,
+            });
+          });
+        } else {
+          ctx.font = `600 ${longCaptionSize}px ${bodyFont}`;
+          longCaptionLines = wrapTextLines(ctx, cleanSlideSentence(rawBody), vhMaxW, 3);
+        }
+      }
+    } else {
+      // Check for explicit newline or "|" split in headline, OR short subcopy as Part 2
+      const explicitSplit = rawHead
+        .split(/\r?\n|\s*\|\s*/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const hasShortSubcopy = rawBody.length > 0 && rawBody.length <= 92;
+
+      let part1Text = '';
+      let part2Text = '';
+      if (explicitSplit.length >= 2) {
+        part1Text = explicitSplit[0];
+        part2Text = explicitSplit.slice(1).join(' ');
+        if (rawBody.length > 0) {
+          ctx.font = `600 ${longCaptionSize}px ${bodyFont}`;
+          longCaptionLines = wrapTextLines(ctx, cleanSlideSentence(rawBody), vhMaxW, 2);
+        }
+      } else if (hasShortSubcopy) {
+        part1Text = rawHead;
+        part2Text = rawBody;
+      } else {
+        part1Text = rawHead;
+        if (rawBody.length > 92) {
+          ctx.font = `600 ${longCaptionSize}px ${bodyFont}`;
+          longCaptionLines = wrapTextLines(ctx, cleanSlideSentence(rawBody), vhMaxW, 3);
+        }
+      }
+
+      if (part2Text) {
+        // Two-part stacked viral cover (Part 1 = topBlockColor, Part 2 = botBlockColor)
+        const p1WordCount = part1Text.split(/\s+/).filter(Boolean).length;
+        const p2WordCount = part2Text.split(/\s+/).filter(Boolean).length;
+        const fit1 = fitPlainUppercaseBlock(
+          part1Text,
+          p1WordCount <= 2 ? Math.round(baseHeroSize * 1.06) : baseHeroSize,
+          minHeroSize,
+          p1WordCount <= 4 ? 2 : 3
+        );
+        // Slightly refine Part 2 optical size (Card 1 & Card 3 look: crisp 0.76-0.88x contrast, or equal if short)
+        const p2Ratio =
+          p2WordCount <= 3 && part2Text.length <= part1Text.length + 4 ? 0.92 : 0.78;
+        const p2Base = Math.max(
+          Math.round(36 * scaleMul.minHeadlineMul),
+          Math.round(fit1.size * p2Ratio)
+        );
+        const fit2 = fitPlainUppercaseBlock(
+          part2Text,
+          p2Base,
+          Math.round(30 * scaleMul.minHeadlineMul),
+          p2WordCount <= 5 ? 2 : 3
+        );
+
+        fit1.lines.forEach((ln) => {
+          drawLines.push({
+            tokens: [{ text: ln, color: topBlockColor }],
+            size: fit1.size,
+            lineHeight: Math.round(fit1.size * 1.04),
+          });
+        });
+        fit2.lines.forEach((ln, idx) => {
+          drawLines.push({
+            tokens: [{ text: ln, color: botBlockColor }],
+            size: fit2.size,
+            lineHeight: Math.round(fit2.size * 1.06),
+            gapBefore: idx === 0 ? Math.round(fit1.size * 0.1) : 0,
+          });
+        });
+      } else {
+        // Single-field auto-split into two contrasting color halves
+        const fitSingle = fitPlainUppercaseBlock(part1Text, baseHeroSize, minHeroSize, 4);
+        if (fitSingle.lines.length === 1) {
+          const words = fitSingle.lines[0].split(/\s+/).filter(Boolean);
+          if (words.length >= 2) {
+            const splitIdx = Math.ceil(words.length / 2);
+            drawLines.push({
+              tokens: [
+                { text: words.slice(0, splitIdx).join(' '), color: topBlockColor },
+                { text: words.slice(splitIdx).join(' '), color: botBlockColor },
+              ],
+              size: fitSingle.size,
+              lineHeight: Math.round(fitSingle.size * 1.05),
+            });
+          } else {
+            drawLines.push({
+              tokens: [{ text: fitSingle.lines[0], color: topBlockColor }],
+              size: fitSingle.size,
+              lineHeight: Math.round(fitSingle.size * 1.05),
+            });
+          }
+        } else {
+          const splitLineIdx = Math.ceil(fitSingle.lines.length / 2);
+          fitSingle.lines.forEach((ln, idx) => {
+            const isTopHalf = idx < splitLineIdx;
+            const lineSize = isTopHalf
+              ? fitSingle.size
+              : Math.max(Math.round(34 * scaleMul.minHeadlineMul), Math.round(fitSingle.size * 0.94));
+            drawLines.push({
+              tokens: [{ text: ln, color: isTopHalf ? topBlockColor : botBlockColor }],
+              size: lineSize,
+              lineHeight: Math.round(lineSize * 1.05),
+              gapBefore: idx === splitLineIdx ? Math.round(fitSingle.size * 0.06) : 0,
+            });
+          });
+        }
+      }
+    }
+
+    // Calculate total text block height
+    const headlineBlockH = drawLines.reduce(
+      (acc, l) => acc + (l.gapBefore ?? 0) + l.lineHeight,
+      0
+    );
+    const captionGap = longCaptionLines.length > 0 ? Math.round(height * 0.018) : 0;
+    const captionBlockH =
+      longCaptionLines.length > 0 ? captionGap + longCaptionLines.length * longCaptionLH : 0;
+    const totalBlockH = headlineBlockH + captionBlockH;
+
+    // Safe vertical positioning (respects TikTok/Reels 9:16 caption zone & IG Profile Grid crop!)
+    const topSafeY = Math.round(height * (isTall ? 0.16 : isWide ? 0.1 : 0.08));
+    const bottomSafePad = Math.round(height * (isTall ? 0.235 : isWide ? 0.1 : 0.075));
+    const blockStartY =
+      vhPos === 'top'
+        ? topSafeY
+        : vhPos === 'bottom'
+          ? Math.max(topSafeY, height - bottomSafePad - totalBlockH)
+          : Math.max(topSafeY, Math.round((height - totalBlockH) / 2));
+    const blockCenterY = blockStartY + totalBlockH / 2;
+
+    // 2. Clean Adaptive Atmospheric Scrim (preserves natural photo color, maximizes text pop)
+    const rawOp = typeof slide.overlayOpacity === 'number' ? overlayOpacityPct : 65;
+    const scrimScale = rawOp <= 0 ? 0 : Math.max(0.2, Math.min(1.38, rawOp / 65));
+    const clampA = (a: number) =>
+      Math.max(0, Math.min(0.95, Number((a * scrimScale).toFixed(3))));
+
+    if (scrimScale > 0) {
+      if (vhPos === 'bottom') {
+        // Card 2 portrait fade: top half stays 100% clear, smooth rich dark gradient rising from bottom
+        const fadeStartY = Math.max(
+          Math.round(height * 0.34),
+          Math.round(blockStartY - height * 0.16)
+        );
+        const botGrad = ctx.createLinearGradient(0, fadeStartY, 0, height);
+        botGrad.addColorStop(0, 'rgba(5, 7, 11, 0)');
+        botGrad.addColorStop(0.28, `rgba(5, 7, 11, ${clampA(0.32)})`);
+        botGrad.addColorStop(0.62, `rgba(5, 7, 11, ${clampA(0.78)})`);
+        botGrad.addColorStop(1, `rgba(5, 7, 11, ${clampA(0.93)})`);
+        ctx.fillStyle = botGrad;
+        ctx.fillRect(0, fadeStartY, width, height - fadeStartY);
+      } else if (vhPos === 'top') {
+        const fadeEndY = Math.min(
+          Math.round(height * 0.72),
+          Math.round(blockStartY + totalBlockH + height * 0.18)
+        );
+        const topGrad = ctx.createLinearGradient(0, 0, 0, fadeEndY);
+        topGrad.addColorStop(0, `rgba(5, 7, 11, ${clampA(0.88)})`);
+        topGrad.addColorStop(0.5, `rgba(5, 7, 11, ${clampA(0.68)})`);
+        topGrad.addColorStop(0.82, `rgba(5, 7, 11, ${clampA(0.22)})`);
+        topGrad.addColorStop(1, 'rgba(5, 7, 11, 0)');
+        ctx.fillStyle = topGrad;
+        ctx.fillRect(0, 0, width, fadeEndY);
+      } else {
+        // Card 1 & Card 3 centered viral hook: gentle overall contrast wash + smooth centered dark haze band
+        ctx.fillStyle = `rgba(5, 7, 11, ${clampA(0.16)})`;
+        ctx.fillRect(0, 0, width, height);
+
+        const halfBand = Math.max(Math.round(totalBlockH * 0.95), Math.round(height * 0.24));
+        const bandTopY = Math.max(0, Math.round(blockCenterY - halfBand));
+        const bandBotY = Math.min(height, Math.round(blockCenterY + halfBand));
+        const midGrad = ctx.createLinearGradient(0, bandTopY, 0, bandBotY);
+        midGrad.addColorStop(0, 'rgba(5, 7, 11, 0)');
+        midGrad.addColorStop(0.26, `rgba(5, 7, 11, ${clampA(0.46)})`);
+        midGrad.addColorStop(0.5, `rgba(5, 7, 11, ${clampA(0.66)})`);
+        midGrad.addColorStop(0.74, `rgba(5, 7, 11, ${clampA(0.46)})`);
+        midGrad.addColorStop(1, 'rgba(5, 7, 11, 0)');
+        ctx.fillStyle = midGrad;
+        ctx.fillRect(0, bandTopY, width, bandBotY - bandTopY);
+      }
+    }
+
+    // 3. Draw ultra-bold dual-tone typography with crisp dark edge + drop shadow
+    let cursorY = blockStartY;
+    ctx.textBaseline = 'top';
+    drawLines.forEach((ln) => {
+      cursorY += ln.gapBefore ?? 0;
+      const fontCss = `${vhFontWeight} ${ln.size}px ${vhFontFamily}`;
+      ctx.font = fontCss;
+      const spaceW = ctx.measureText(' ').width;
+      const totalLineW = ln.tokens.reduce(
+        (acc, t, idx) => acc + (idx > 0 ? spaceW : 0) + ctx.measureText(t.text).width,
+        0
+      );
+      let cursorX = vhCentered ? Math.round((width - totalLineW) / 2) : vhPadX;
+      ctx.textAlign = 'left';
+
+      ln.tokens.forEach((tok, idx) => {
+        if (idx > 0) cursorX += spaceW;
+        const tokW = ctx.measureText(tok.text).width;
+
+        // Pass 1: Deep tight drop shadow + crisp subtle dark stroke for razor-sharp photo separation
+        ctx.save();
+        ctx.font = fontCss;
+        ctx.lineJoin = 'round';
+        ctx.miterLimit = 2;
+        ctx.lineWidth = Math.max(4, Math.round(ln.size * 0.085));
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.62)';
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.86)';
+        ctx.shadowBlur = Math.round(ln.size * 0.24);
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = Math.max(3, Math.round(ln.size * 0.065));
+        ctx.strokeText(tok.text, cursorX, cursorY);
+        ctx.restore();
+
+        // Pass 2: Pure razor-sharp solid fill on top
+        ctx.save();
+        ctx.font = fontCss;
+        ctx.fillStyle = tok.color;
+        ctx.fillText(tok.text, cursorX, cursorY);
+        ctx.restore();
+
+        cursorX += tokW;
+      });
+      cursorY += ln.lineHeight;
+    });
+
+    // Optional readable subtitle when slide has a longer narrative body (>92 chars)
+    if (longCaptionLines.length > 0) {
+      const capStartY = cursorY + captionGap;
+      ctx.save();
+      ctx.font = `600 ${longCaptionSize}px ${bodyFont}`;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+      ctx.textAlign = vhCentered ? 'center' : 'left';
+      ctx.textBaseline = 'top';
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetY = 2;
+      const capX = vhCentered ? Math.round(width / 2) : vhPadX;
+      longCaptionLines.forEach((line, idx) => {
+        ctx.fillText(line, capX, capStartY + idx * longCaptionLH);
+      });
+      ctx.restore();
+    }
+
+    // Optional discreet bottom credit ONLY if user explicitly typed photoCredit
+    const explicitCredit = slide.photoCredit?.trim();
+    if (explicitCredit) {
+      ctx.save();
+      ctx.font = `600 ${isWide ? 14 : 16}px "JetBrains Mono", monospace`;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+      ctx.shadowBlur = 6;
+      ctx.fillText(
+        explicitCredit.slice(0, 48),
+        Math.round(width / 2),
+        height - Math.round(height * (isTall ? 0.045 : 0.028))
+      );
       ctx.restore();
     }
     return;
