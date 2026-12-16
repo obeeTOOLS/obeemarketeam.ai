@@ -1588,10 +1588,63 @@ export function ContentQueueView({
     return `${header}\n\n${blocks.join('\n\n──────────\n\n')}\n\nMohon balas *ACC* jika sudah sesuai, atau tulis nomor & catatan revisinya ya.`;
   }
 
+  function copyTextToClipboard(text: string): Promise<boolean> {
+    if (navigator.clipboard?.writeText) {
+      return navigator.clipboard
+        .writeText(text)
+        .then(() => true)
+        .catch(() => {
+          try {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            const ok = document.execCommand('copy');
+            document.body.removeChild(ta);
+            return ok;
+          } catch {
+            return false;
+          }
+        });
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return Promise.resolve(ok);
+    } catch {
+      return Promise.resolve(false);
+    }
+  }
+
+  async function handleCopyCaption(targetItem: ContentQueueItem) {
+    const caption = targetItem.body.trim();
+    if (!caption) return;
+    const ok = await copyTextToClipboard(targetItem.body);
+    if (ok) {
+      setCopiedId(targetItem.id);
+      window.setTimeout(() => {
+        setCopiedId((prev) => (prev === targetItem.id ? null : prev));
+      }, 2000);
+      onNotify('Caption berhasil disalin ke clipboard!');
+    } else {
+      onNotify('Gagal menyalin otomatis — silakan blok teks caption lalu salin manual.');
+    }
+  }
+
   function handleCopyWhatsAppReview(targetItems: ContentQueueItem[]) {
     if (targetItems.length === 0) return;
     const text = buildWhatsAppReviewText(targetItems);
-    navigator.clipboard?.writeText(text);
+    void copyTextToClipboard(text);
     onNotify(
       targetItems.length === 1
         ? 'Paket review WhatsApp disalin ke clipboard!'
@@ -3279,6 +3332,29 @@ export function ContentQueueView({
                       )}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={!selectedItem.body.trim()}
+                        onClick={() => void handleCopyCaption(selectedItem)}
+                        title="Salin seluruh isi caption siap tempel ke Instagram / TikTok / Facebook"
+                        className={`inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors disabled:opacity-50 whitespace-nowrap ${
+                          copiedId === selectedItem.id
+                            ? 'text-[#14634F] bg-[#E6F4F0] border-[#1A7A62]/45'
+                            : 'text-[#162A47] bg-white hover:bg-[#FAF6F0] border-[#DDD4C7]'
+                        }`}
+                      >
+                        {copiedId === selectedItem.id ? (
+                          <>
+                            <Check className="w-3 h-3 text-[#1A7A62]" />
+                            <span>Tersalin!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3 text-[#475569]" />
+                            <span>Copy Caption</span>
+                          </>
+                        )}
+                      </button>
                       <button
                         type="button"
                         disabled={
