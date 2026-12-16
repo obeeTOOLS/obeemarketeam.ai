@@ -108,6 +108,14 @@ export const OBEE_ACADEMY_SHOWCASE_PROJECTS: ShowcaseProject[] = [
     visualHook:
       'Studi kasus nyata audit UMKM: menajamkan alasan memilih di headline, merapikan hierarki informasi label & kemasan, serta menjaga kepatuhan etika klaim manfaat produk pangan/herbal.',
   },
+  {
+    id: 'proj_obee_silhouette_crochet',
+    projectName: 'Silhouette Crochet (UMKM Naik Kelas — Kota Wisata Batu)',
+    clientOrContext:
+      'Dampingan Foto Produk, Video Profile & Penguatan Usaha · Pendiri: Desy Pratiwi Putri (Kriya & Fesyen Etnik)',
+    visualHook:
+      'Dirintis sejak 2016 saat menunggu anak pulang sekolah TK, lalu berani pivot (2019) dari rajutan umum ke aksesori fesyen etnik berbahan sutra/katun lokal, serat agel Bangkalan, batik, & kain ecoprint sak semen daur ulang karya siswa disabilitas SLB Eka Mandiri Batu. Produksi melonjak 50× lipat (10–50 pcs menjadi 2.500 pcs/bulan bersama 8 perajin ibu rumah tangga), bersertifikat HKI (DJKI), lolos kurasi KKI & Women 20, rutin ekspor ke 4 negara (Jepang, Korea Selatan, Australia, AS), dan tampil di catwalk Canberra & Sydney.',
+  },
 ];
 
 export const OBEE_ACADEMY_PRODUCT_DETAILS = [
@@ -448,6 +456,7 @@ export function needsObeeAcademyVisualUpgrade(brand: BrandBrain | undefined): bo
   const showcaseNames = (brand.showcaseProjects ?? []).map((p) => p.projectName.toLowerCase());
   const hasGarvinoes = showcaseNames.some((n) => n.includes('garvinoes'));
   const hasAlbariqi = showcaseNames.some((n) => n.includes('albariqi'));
+  const hasSilhouetteCrochet = showcaseNames.some((n) => n.includes('silhouette crochet'));
 
   return (
     !hasHighContrastB2CPalette ||
@@ -458,13 +467,14 @@ export function needsObeeAcademyVisualUpgrade(brand: BrandBrain | undefined): bo
     !hasMentorRespectRule ||
     !hasGarvinoes ||
     !hasAlbariqi ||
+    !hasSilhouetteCrochet ||
     !hasUpdatedGuidelines
   );
 }
 
 /**
  * Synchronizes an existing obeeAcademy BrandBrain with the latest official IG Bio,
- * client-safe Product Details, 5-case Showcase Vault (preserving extra user cases),
+ * client-safe Product Details, 6-case Showcase Vault (preserving extra user cases),
  * Tone of Voice guardrails, and high-contrast B2C Visual Identity (#FFF7EC / #F5EBDC / #F28C28 / #1F3A5F).
  */
 export function applyObeeAcademyVisualUpgrade(existing: BrandBrain): BrandBrain {
@@ -472,7 +482,7 @@ export function applyObeeAcademyVisualUpgrade(existing: BrandBrain): BrandBrain 
   const fresh = buildObeeAcademyBrandBrain();
   const officialLogo = existing.visualIdentity?.logoDataUrl || generateObeeAcademyLogoDataUrl();
 
-  // Merge Showcase Vault: ensure all 5 core projects exist, while preserving any custom user-added projects
+  // Merge Showcase Vault: ensure all 6 core projects exist, while preserving any custom user-added projects
   const existingShowcases = existing.showcaseProjects ?? [];
   const coreIds = new Set(OBEE_ACADEMY_SHOWCASE_PROJECTS.map((p) => p.id));
   const coreNames = new Set(
@@ -483,7 +493,8 @@ export function applyObeeAcademyVisualUpgrade(existing: BrandBrain): BrandBrain 
       !coreIds.has(p.id) &&
       !coreNames.has(p.projectName.trim().toLowerCase()) &&
       !p.projectName.toLowerCase().includes('garvinoes') &&
-      !p.projectName.toLowerCase().includes('albariqi')
+      !p.projectName.toLowerCase().includes('albariqi') &&
+      !p.projectName.toLowerCase().includes('silhouette crochet')
   );
   const mergedShowcases: ShowcaseProject[] = [
     ...OBEE_ACADEMY_SHOWCASE_PROJECTS.map((p) => ({ ...p })),
