@@ -346,27 +346,89 @@ function wrapTextLines(
   maxWidth: number,
   maxLines: number
 ): string[] {
-  const words = text.trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0 || maxLines <= 0) return [];
-  const lines: string[] = [];
-  let current = words[0];
+  if (!text || maxLines <= 0) return [];
+  const normalized = text.replace(/\r\n?/g, '\n').trim();
+  if (!normalized) return [];
 
-  for (let i = 1; i < words.length; i += 1) {
-    const next = `${current} ${words[i]}`;
-    if (ctx.measureText(next).width <= maxWidth) {
-      current = next;
-    } else {
+  const rawLines = normalized.split('\n');
+  const lines: string[] = [];
+
+  for (let rIdx = 0; rIdx < rawLines.length; rIdx += 1) {
+    const trimmed = rawLines[rIdx].trim();
+    if (!trimmed) {
+      if (lines.length > 0 && lines[lines.length - 1] !== '' && lines.length < maxLines) {
+        lines.push('');
+      }
+      continue;
+    }
+
+    const words = trimmed.split(/\s+/).filter(Boolean);
+    if (words.length === 0) continue;
+    let current = words[0];
+
+    for (let i = 1; i < words.length; i += 1) {
+      const next = `${current} ${words[i]}`;
+      if (ctx.measureText(next).width <= maxWidth) {
+        current = next;
+      } else {
+        lines.push(current);
+        if (lines.length >= maxLines) {
+          return lines;
+        }
+        current = words[i];
+      }
+    }
+    if (current && lines.length < maxLines) {
       lines.push(current);
       if (lines.length >= maxLines) {
         return lines;
       }
-      current = words[i];
     }
   }
-  if (current && lines.length < maxLines) {
-    lines.push(current);
+
+  while (lines.length > 0 && lines[lines.length - 1] === '') {
+    lines.pop();
   }
   return lines;
+}
+
+function measureMultilineHeight(
+  lines: string[],
+  lineHeight: number,
+  paragraphGapFactor = 0.55
+): number {
+  if (lines.length === 0) return 0;
+  const paraGap = Math.round(lineHeight * paragraphGapFactor);
+  let total = 0;
+  for (const ln of lines) {
+    total += ln === '' ? paraGap : lineHeight;
+  }
+  return total;
+}
+
+function drawMultilineText(
+  ctx: CanvasRenderingContext2D,
+  lines: string[],
+  x: number,
+  startY: number,
+  lineHeight: number,
+  maxBottomY?: number,
+  paragraphGapFactor = 0.55
+): number {
+  const paraGap = Math.round(lineHeight * paragraphGapFactor);
+  let y = startY;
+  for (const ln of lines) {
+    if (ln === '') {
+      y += paraGap;
+      continue;
+    }
+    if (typeof maxBottomY === 'number' && y + Math.round(lineHeight * 0.72) > maxBottomY) {
+      break;
+    }
+    ctx.fillText(ln, x, y);
+    y += lineHeight;
+  }
+  return y;
 }
 
 function drawRoundedRect(
@@ -933,18 +995,23 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
     const ctaY = safeBottom - footerWatermarkH - 18 - ctaH;
     const maxBodyBottom = ctaY - 26;
 
-    // 4. Concise Sub-Copy inside remaining vertical room
-    if (subcopy.trim() && maxBodyBottom > cursorY + 42) {
-      const bodySize = 28;
-      const bodyLH = Math.round(bodySize * 1.42);
-      const maxBodyLines = Math.max(1, Math.min(3, Math.floor((maxBodyBottom - cursorY) / bodyLH)));
+    // 4. Auto-fitted multi-paragraph Sub-Copy inside remaining vertical room
+    if (subcopy.trim() && maxBodyBottom > cursorY + 36) {
+      const availH = maxBodyBottom - cursorY;
+      const bodyMaxW = isMinimal ? textW * 0.94 : textW;
+      let bodySize = 28;
+      let bodyLH = Math.round(bodySize * 1.42);
       ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
+      let bodyLines = wrapTextLines(ctx, subcopy, bodyMaxW, 24);
+      while (bodySize > 15 && measureMultilineHeight(bodyLines, bodyLH) > availH) {
+        bodySize -= 2;
+        bodyLH = Math.round(bodySize * 1.4);
+        ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
+        bodyLines = wrapTextLines(ctx, subcopy, bodyMaxW, 24);
+      }
       ctx.fillStyle = bodyColor;
       ctx.textAlign = isMinimal ? 'center' : 'left';
-      const bodyLines = wrapTextLines(ctx, subcopy, isMinimal ? textW * 0.94 : textW, maxBodyLines);
-      bodyLines.forEach((line, idx) => {
-        ctx.fillText(line, isMinimal ? centerX : textLeft, cursorY + idx * bodyLH);
-      });
+      drawMultilineText(ctx, bodyLines, isMinimal ? centerX : textLeft, cursorY, bodyLH, maxBodyBottom);
     }
 
     // 5. CTA Pill + Watermark strictly above safeBottom (never covered by Reels caption!)
@@ -1028,18 +1095,24 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
     ctx.fillStyle = palette.accent;
     ctx.fillRect(centerX - 48, dividerY, 96, 5);
 
-    const subStartY = dividerY + (isWide ? 22 : 34);
-    const bodySize = isWide ? 24 : isTall ? 34 : 30;
-    const bodyLineHeight = Math.round(bodySize * 1.44);
-    ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
-    ctx.fillStyle = bodyColor;
-    const bodyLines = wrapTextLines(ctx, subcopy, innerContentW * 0.92, isWide ? 2 : 4);
-    bodyLines.forEach((line, idx) => {
-      ctx.fillText(line, centerX, subStartY + idx * bodyLineHeight);
-    });
-
     const ctaHeight = isWide ? 56 : 74;
     const footerCtaY = height - frameInset - Math.round(height * 0.06) - ctaHeight - 42;
+    const subStartY = dividerY + (isWide ? 22 : 34);
+    const maxMinBodyBottom = footerCtaY - 22;
+    if (subcopy.trim() && maxMinBodyBottom > subStartY + 24) {
+      let bodySize = isWide ? 24 : isTall ? 34 : 30;
+      let bodyLineHeight = Math.round(bodySize * 1.44);
+      ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
+      let bodyLines = wrapTextLines(ctx, subcopy, innerContentW * 0.92, 24);
+      while (bodySize > 15 && measureMultilineHeight(bodyLines, bodyLineHeight) > maxMinBodyBottom - subStartY) {
+        bodySize -= 2;
+        bodyLineHeight = Math.round(bodySize * 1.42);
+        ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
+        bodyLines = wrapTextLines(ctx, subcopy, innerContentW * 0.92, 24);
+      }
+      ctx.fillStyle = bodyColor;
+      drawMultilineText(ctx, bodyLines, centerX, subStartY, bodyLineHeight, maxMinBodyBottom);
+    }
     ctx.font = `700 ${isWide ? 22 : 28}px "Plus Jakarta Sans", system-ui, sans-serif`;
     const ctaWidth = Math.min(innerContentW, ctx.measureText(cleanCta).width + 80);
 
@@ -1109,18 +1182,24 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
       ctx.fillText(line, padX + headlineIndent, headlineStartY + idx * headlineLineHeight);
     });
 
-    const subStartY = headlineStartY + headlineBlockH + (isWide ? 26 : 42);
-    const bodySize = isWide ? 26 : isTall ? 36 : 32;
-    const bodyLineHeight = Math.round(bodySize * 1.42);
-    ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
-    ctx.fillStyle = bodyColor;
-    const bodyLines = wrapTextLines(ctx, subcopy, contentWidth, isWide ? 2 : 4);
-    bodyLines.forEach((line, idx) => {
-      ctx.fillText(line, padX, subStartY + idx * bodyLineHeight);
-    });
-
     const ctaHeight = isWide ? 64 : 84;
     const footerY = height - padY - ctaHeight;
+    const subStartY = headlineStartY + headlineBlockH + (isWide ? 26 : 42);
+    const maxBoldBodyBottom = footerY - (isTall ? 64 : 24);
+    if (subcopy.trim() && maxBoldBodyBottom > subStartY + 24) {
+      let bodySize = isWide ? 26 : isTall ? 36 : 32;
+      let bodyLineHeight = Math.round(bodySize * 1.42);
+      ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
+      let bodyLines = wrapTextLines(ctx, subcopy, contentWidth, 24);
+      while (bodySize > 15 && measureMultilineHeight(bodyLines, bodyLineHeight) > maxBoldBodyBottom - subStartY) {
+        bodySize -= 2;
+        bodyLineHeight = Math.round(bodySize * 1.4);
+        ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
+        bodyLines = wrapTextLines(ctx, subcopy, contentWidth, 24);
+      }
+      ctx.fillStyle = bodyColor;
+      drawMultilineText(ctx, bodyLines, padX, subStartY, bodyLineHeight, maxBoldBodyBottom);
+    }
     ctx.font = `800 ${isWide ? 24 : 30}px "Plus Jakarta Sans", system-ui, sans-serif`;
     const ctaWidth = Math.min(contentWidth, ctx.measureText(cleanCta).width + 82);
 
@@ -1203,20 +1282,25 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
       ctx.fillText(line, padX, headlineStartY + idx * headlineLineHeight);
     });
 
-    const subStartY =
-      headlineStartY + headlineLines.length * headlineLineHeight + (isWide ? 24 : 38);
-    const bodySize = isWide ? 26 : isTall ? 36 : 32;
-    const bodyLineHeight = Math.round(bodySize * 1.42);
-    ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
-    ctx.fillStyle = bodyColor;
-
-    const bodyLines = wrapTextLines(ctx, subcopy, contentWidth, isWide ? 3 : 4);
-    bodyLines.forEach((line, idx) => {
-      ctx.fillText(line, padX, subStartY + idx * bodyLineHeight);
-    });
-
     const ctaHeight = isWide ? 62 : 78;
     const footerY = height - padY - ctaHeight;
+    const subStartY =
+      headlineStartY + headlineLines.length * headlineLineHeight + (isWide ? 24 : 38);
+    const maxCardBodyBottom = footerY - (isTall ? 64 : 24);
+    if (subcopy.trim() && maxCardBodyBottom > subStartY + 24) {
+      let bodySize = isWide ? 26 : isTall ? 36 : 32;
+      let bodyLineHeight = Math.round(bodySize * 1.42);
+      ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
+      let bodyLines = wrapTextLines(ctx, subcopy, contentWidth, 24);
+      while (bodySize > 15 && measureMultilineHeight(bodyLines, bodyLineHeight) > maxCardBodyBottom - subStartY) {
+        bodySize -= 2;
+        bodyLineHeight = Math.round(bodySize * 1.4);
+        ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
+        bodyLines = wrapTextLines(ctx, subcopy, contentWidth, 24);
+      }
+      ctx.fillStyle = bodyColor;
+      drawMultilineText(ctx, bodyLines, padX, subStartY, bodyLineHeight, maxCardBodyBottom);
+    }
     ctx.font = `700 ${isWide ? 24 : 30}px "Plus Jakarta Sans", system-ui, sans-serif`;
     const ctaWidth = Math.min(contentWidth, ctx.measureText(cleanCta).width + 72);
 
@@ -1616,6 +1700,42 @@ function cleanSlideSentence(raw: string): string {
     .replace(/#\S+/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function cleanSlideMultiline(raw: string): string {
+  if (!raw) return '';
+  const normalized = raw.replace(/\r\n?/g, '\n');
+  const lines = normalized.split('\n');
+  const cleaned: string[] = [];
+  for (const line of lines) {
+    if (!line.trim()) {
+      if (cleaned.length > 0 && cleaned[cleaned.length - 1] !== '') {
+        cleaned.push('');
+      }
+      continue;
+    }
+    const c = line
+      .replace(
+        /\[(?:HOOK|BODY|CTA|INTRO|OUTRO|OPENING|CLOSING|SLIDE\s*\d+|POIN\s*\d+|PART\s*\d+|SCENE\s*\d+|VISUAL(?:\s+CUE)?|B-ROLL|TEKS\s+LAYAR|AUDIO|SFX|SHOT|CUT\s+TO|CAMERA|CAPTION|HASHTAGS?)[^\]]*\]\s*[:\-–]?\s*/gi,
+        ''
+      )
+      .replace(
+        /^(?:SLIDE\s*\d+|POIN\s*\d+|HOOK|BODY|CTA|VISUAL DIRECTION|HASHTAGS|HEADLINE|PRIMARY TEXT|SUBJECT|PREVIEW|ANGLE HOOK|OPENING 3 DETIK|SCRIPT LENGKAP[^:]*|CTA PENUTUP)\s*[:\-–]\s*/i,
+        ''
+      )
+      .replace(/^#{1,6}\s+/, '')
+      .replace(/\*\*(.*?)\*\*/g, '$1')
+      .replace(/\*(.*?)\*/g, '$1')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/#\S+/g, '')
+      .replace(/[ \t]+/g, ' ')
+      .trim();
+    if (c) cleaned.push(c);
+  }
+  while (cleaned.length > 0 && cleaned[cleaned.length - 1] === '') {
+    cleaned.pop();
+  }
+  return cleaned.join('\n');
 }
 
 interface StructuredSlideBeat {
@@ -2038,11 +2158,12 @@ function drawCoverImageInBox(
 
 interface RichWordToken {
   text: string;
-  style: 'normal' | 'bold' | 'accent-italic';
+  style: 'normal' | 'bold' | 'accent-italic' | 'newline' | 'parabreak';
 }
 
 function preserveRichSlideText(raw: string): string {
   return raw
+    .replace(/\r\n?/g, '\n')
     .replace(
       /\[(?:HOOK|BODY|CTA|INTRO|OUTRO|OPENING|CLOSING|SLIDE\s*\d+|POIN\s*\d+|PART\s*\d+|SCENE\s*\d+|VISUAL(?:\s+CUE)?|B-ROLL|TEKS\s+LAYAR|AUDIO|SFX|SHOT|CUT\s+TO|CAMERA|CAPTION|HASHTAGS?)[^\]]*\]\s*[:\-–]?\s*/gi,
       ''
@@ -2053,25 +2174,40 @@ function preserveRichSlideText(raw: string): string {
 
 function tokenizeRichParagraph(raw: string): RichWordToken[] {
   const tokens: RichWordToken[] = [];
-  const regex = /\*\*([^*]+)\*\*|\*([^*]+)\*|([^*]+)/g;
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(raw)) !== null) {
-    let segment = '';
-    let style: RichWordToken['style'] = 'normal';
-    if (match[1] !== undefined) {
-      segment = match[1];
-      style = 'bold';
-    } else if (match[2] !== undefined) {
-      segment = match[2];
-      style = 'accent-italic';
-    } else if (match[3] !== undefined) {
-      segment = match[3];
-      style = 'normal';
+  const rawLines = raw.replace(/\r\n?/g, '\n').split('\n');
+  let sawContent = false;
+  let pendingBreak: 'none' | 'newline' | 'parabreak' = 'none';
+
+  for (const rawLine of rawLines) {
+    if (!rawLine.trim()) {
+      if (sawContent) pendingBreak = 'parabreak';
+      continue;
     }
-    const words = segment.split(/\s+/).filter(Boolean);
-    for (const w of words) {
-      tokens.push({ text: w, style });
+    if (sawContent && pendingBreak !== 'none') {
+      tokens.push({ text: '', style: pendingBreak });
     }
+    const regex = /\*\*([^*]+)\*\*|\*([^*]+)\*|([^*]+)/g;
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(rawLine)) !== null) {
+      let segment = '';
+      let style: 'normal' | 'bold' | 'accent-italic' = 'normal';
+      if (match[1] !== undefined) {
+        segment = match[1];
+        style = 'bold';
+      } else if (match[2] !== undefined) {
+        segment = match[2];
+        style = 'accent-italic';
+      } else if (match[3] !== undefined) {
+        segment = match[3];
+        style = 'normal';
+      }
+      const words = segment.split(/\s+/).filter(Boolean);
+      for (const w of words) {
+        tokens.push({ text: w, style });
+        sawContent = true;
+      }
+    }
+    pendingBreak = 'newline';
   }
   return tokens;
 }
@@ -2109,6 +2245,23 @@ function wrapRichTokens(
   const spaceW = ctx.measureText(' ').width;
 
   for (const token of tokens) {
+    if (token.style === 'newline' || token.style === 'parabreak') {
+      if (current.length > 0) {
+        lines.push(current);
+        current = [];
+        currentW = 0;
+        if (lines.length >= maxLines) return lines;
+      }
+      if (
+        token.style === 'parabreak' &&
+        lines.length > 0 &&
+        lines[lines.length - 1].length > 0 &&
+        lines.length < maxLines
+      ) {
+        lines.push([]);
+      }
+      continue;
+    }
     ctx.font = getRichTokenFont(token.style, size, fontFamily, normalWeight, boldWeight, italicWeight);
     const wordW = ctx.measureText(token.text).width;
     const needed = current.length === 0 ? wordW : spaceW + wordW;
@@ -2127,7 +2280,23 @@ function wrapRichTokens(
   if (current.length > 0 && lines.length < maxLines) {
     lines.push(current);
   }
+  while (lines.length > 0 && lines[lines.length - 1].length === 0) {
+    lines.pop();
+  }
   return lines;
+}
+
+function measureRichLinesHeight(
+  lines: RichWordToken[][],
+  lineHeight: number,
+  paragraphGapFactor = 0.55
+): number {
+  const paraGap = Math.round(lineHeight * paragraphGapFactor);
+  let total = 0;
+  for (const ln of lines) {
+    total += ln.length === 0 ? paraGap : lineHeight;
+  }
+  return total;
 }
 
 function drawRichWrappedLines(
@@ -2136,22 +2305,28 @@ function drawRichWrappedLines(
   x: number,
   startY: number,
   lineHeight: number,
-  align: 'left' | 'center',
+  align: 'left' | 'center' | 'right',
   size: number,
   fontFamily: string,
   colors: { normal: string; bold: string; accentItalic: string },
   weights?: { normal?: string; bold?: string; italic?: string }
-): void {
+): number {
   const normalW = weights?.normal ?? '400';
   const boldW = weights?.bold ?? '800';
   const italicW = weights?.italic ?? '700';
+  const paraGap = Math.round(lineHeight * 0.55);
 
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
   ctx.font = getRichTokenFont('normal', size, fontFamily, normalW, boldW, italicW);
   const spaceW = ctx.measureText(' ').width;
 
-  lines.forEach((line, lineIdx) => {
+  let y = startY;
+  lines.forEach((line) => {
+    if (line.length === 0) {
+      y += paraGap;
+      return;
+    }
     let totalLineW = 0;
     const widths: number[] = [];
     for (let i = 0; i < line.length; i += 1) {
@@ -2162,8 +2337,8 @@ function drawRichWrappedLines(
       totalLineW += w + (i > 0 ? spaceW : 0);
     }
 
-    let cursorX = align === 'center' ? x - totalLineW / 2 : x;
-    const y = startY + lineIdx * lineHeight;
+    let cursorX =
+      align === 'center' ? x - totalLineW / 2 : align === 'right' ? x - totalLineW : x;
 
     for (let i = 0; i < line.length; i += 1) {
       const tok = line[i];
@@ -2178,7 +2353,9 @@ function drawRichWrappedLines(
       ctx.fillText(tok.text, cursorX, y);
       cursorX += widths[i];
     }
+    y += lineHeight;
   });
+  return y;
 }
 
 function drawSoftFabricTexture(
@@ -2791,6 +2968,62 @@ export function renderCarouselSlideOnCanvas(
     return { headline: 1, body: 1, kicker: 1, minHeadlineMul: 1, extraCompactLine: 0 };
   };
   const scaleMul = getFontScaleMultipliers(slide.fontScale);
+  const bodyScaleMul =
+    slide.bodyScale === 'small' ? 0.84 : slide.bodyScale === 'large' ? 1.18 : 1;
+  const effectiveBodyScale = scaleMul.body * bodyScaleMul;
+  const bodyLineHeightRatio =
+    slide.bodyLineSpacing === 'tight'
+      ? 1.24
+      : slide.bodyLineSpacing === 'relaxed'
+        ? 1.66
+        : 1.44;
+  const resolveBodyAlign = (
+    defaultAlign: 'left' | 'center' | 'right'
+  ): 'left' | 'center' | 'right' =>
+    slide.bodyAlign && slide.bodyAlign !== 'inherit' ? slide.bodyAlign : defaultAlign;
+  const resolveBodyAnchorX = (
+    align: 'left' | 'center' | 'right',
+    leftX: number,
+    boxWidth: number,
+    centerX?: number
+  ): number => {
+    if (align === 'right') return Math.round(leftX + boxWidth);
+    if (align === 'center') return Math.round(centerX ?? leftX + boxWidth / 2);
+    return Math.round(leftX);
+  };
+  const fitParagraphBody = (
+    text: string,
+    maxW: number,
+    maxH: number,
+    baseSize: number,
+    minSize = 14,
+    fontWeight = '500',
+    lhRatio = bodyLineHeightRatio,
+    maxLinesHardCap = 36
+  ): { size: number; lineHeight: number; lines: string[]; blockHeight: number } => {
+    if (!text) {
+      const lh = Math.round(baseSize * lhRatio);
+      return { size: baseSize, lineHeight: lh, lines: [], blockHeight: 0 };
+    }
+    let size = Math.max(minSize, Math.round(baseSize));
+    let bestLines: string[] = [];
+    let bestLH = Math.round(size * lhRatio);
+    let bestH = 0;
+    while (size >= minSize) {
+      ctx.font = `${fontWeight} ${size}px ${bodyFont}`;
+      const wrapped = wrapTextLines(ctx, text, maxW, maxLinesHardCap);
+      const lh = Math.round(size * lhRatio);
+      const h = measureMultilineHeight(wrapped, lh);
+      bestLines = wrapped;
+      bestLH = lh;
+      bestH = h;
+      if (h <= maxH) {
+        return { size, lineHeight: lh, lines: wrapped, blockHeight: h };
+      }
+      size -= 2;
+    }
+    return { size: minSize, lineHeight: bestLH, lines: bestLines, blockHeight: bestH };
+  };
 
   // =========================================================================
   // PURE PHOTO LAYOUT: FOTO PENUH TANPA TEKS (photo-only)
@@ -2882,7 +3115,7 @@ export function renderCarouselSlideOnCanvas(
     const topSafeY = Math.round(height * ((STORY_SAFE_ZONE_METRICS.topHazardPct + 2.2) / 100));
     const bottomSafeY = Math.round(height * ((100 - STORY_SAFE_ZONE_METRICS.bottomHazardPct - 1.5) / 100));
     const storyHeadline = cleanSlideSentence(slide.headline.trim()) || activeBrand.brandName;
-    const storyBody = cleanSlideSentence(slide.body.trim());
+    const storyBody = cleanSlideMultiline(slide.body.trim());
     const storyKicker = (slide.kicker || '').trim().toUpperCase().slice(0, 32);
     const storyScrimStrength = Math.max(0, Math.min(1, overlayOpacityPct / 75));
     const storyAccent =
@@ -3059,13 +3292,21 @@ export function renderCarouselSlideOnCanvas(
       cursorY += hLines.length * hLineH + 22;
 
       if (storyBody) {
-        const bSize = Math.round(28 * scaleMul.body);
-        ctx.font = `500 ${bSize}px ${bodyFont}`;
-        const bLines = wrapTextLines(ctx, storyBody, storyContentW - 40, 2);
+        const availStoryH = Math.max(100, Math.round(height * 0.56) - cursorY);
+        const fitted = fitParagraphBody(
+          storyBody,
+          storyContentW - 40,
+          availStoryH,
+          Math.round(28 * effectiveBodyScale),
+          16,
+          '500'
+        );
+        const bAlign = resolveBodyAlign('center');
+        const bX = resolveBodyAnchorX(bAlign, storyPadX + 20, storyContentW - 40, width / 2);
+        ctx.font = `500 ${fitted.size}px ${bodyFont}`;
+        ctx.textAlign = bAlign;
         ctx.fillStyle = 'rgba(255,255,255,0.9)';
-        bLines.forEach((line, i) => {
-          ctx.fillText(line, width / 2, cursorY + i * Math.round(bSize * 1.38));
-        });
+        drawMultilineText(ctx, fitted.lines, bX, cursorY, fitted.lineHeight);
       }
       ctx.restore();
 
@@ -3157,13 +3398,21 @@ export function renderCarouselSlideOnCanvas(
       innerY += cHeadLines.length * cHeadH + 14;
 
       if (storyBody) {
-        const cbSize = Math.round(23 * scaleMul.body);
-        ctx.font = `500 ${cbSize}px ${bodyFont}`;
-        const cbLines = wrapTextLines(ctx, storyBody, cardW - innerPad * 2, slidePhotoImg ? 2 : 3);
+        const availCardBodyH = Math.max(60, cardY + cardH - innerPad - innerY);
+        const fitted = fitParagraphBody(
+          storyBody,
+          cardW - innerPad * 2,
+          availCardBodyH,
+          Math.round(23 * effectiveBodyScale),
+          15,
+          '500'
+        );
+        const bAlign = resolveBodyAlign('left');
+        const bX = resolveBodyAnchorX(bAlign, cardX + innerPad, cardW - innerPad * 2);
+        ctx.font = `500 ${fitted.size}px ${bodyFont}`;
+        ctx.textAlign = bAlign;
         ctx.fillStyle = '#475569';
-        cbLines.forEach((line, i) => {
-          ctx.fillText(line, cardX + innerPad, innerY + i * Math.round(cbSize * 1.35));
-        });
+        drawMultilineText(ctx, fitted.lines, bX, innerY, fitted.lineHeight, cardY + cardH - innerPad + 6);
       }
       ctx.restore();
 
@@ -3247,13 +3496,21 @@ export function renderCarouselSlideOnCanvas(
       cursorY += qaLines.length * qaLineH + 24;
 
       if (storyBody) {
-        const bSize = Math.round(28 * scaleMul.body);
-        ctx.font = `500 ${bSize}px ${bodyFont}`;
-        const bLines = wrapTextLines(ctx, storyBody, storyContentW - 44, 3);
+        const availQaH = Math.max(100, Math.round(height * 0.56) - cursorY);
+        const fitted = fitParagraphBody(
+          storyBody,
+          storyContentW - 44,
+          availQaH,
+          Math.round(28 * effectiveBodyScale),
+          16,
+          '500'
+        );
+        const bAlign = resolveBodyAlign('center');
+        const bX = resolveBodyAnchorX(bAlign, storyPadX + 22, storyContentW - 44, width / 2);
+        ctx.font = `500 ${fitted.size}px ${bodyFont}`;
+        ctx.textAlign = bAlign;
         ctx.fillStyle = qaSubInk;
-        bLines.forEach((line, i) => {
-          ctx.fillText(line, width / 2, cursorY + i * Math.round(bSize * 1.4));
-        });
+        drawMultilineText(ctx, fitted.lines, bX, cursorY, fitted.lineHeight);
       }
 
       // Subtle footer handle above bottom safe zone (56%–79% stays 100% open for native Question Box!)
@@ -3297,18 +3554,27 @@ export function renderCarouselSlideOnCanvas(
 
       // Vertical center editorial text block inside safe window
       const headSize = Math.round(64 * scaleMul.headline);
-      const bodySize = Math.round(30 * scaleMul.body);
       ctx.save();
       ctx.font = `${headingWeight} ${headSize}px ${headingFont}`;
       const hLines = wrapTextLines(ctx, storyHeadline, storyContentW - 12, 5);
       const hLineH = Math.round(headSize * 1.15);
 
-      ctx.font = `500 ${bodySize}px ${bodyFont}`;
-      const bLines = storyBody ? wrapTextLines(ctx, storyBody, storyContentW - 16, 4) : [];
-      const bLineH = Math.round(bodySize * 1.42);
+      const fittedStoryBody = fitParagraphBody(
+        storyBody,
+        storyContentW - 16,
+        Math.round(height * 0.34),
+        Math.round(30 * effectiveBodyScale),
+        17,
+        '500'
+      );
+      const bodySize = fittedStoryBody.size;
+      const bLines = fittedStoryBody.lines;
+      const bLineH = fittedStoryBody.lineHeight;
 
       const blockH =
-        (storyKicker ? 54 : 0) + hLines.length * hLineH + (bLines.length > 0 ? 28 + bLines.length * bLineH : 0);
+        (storyKicker ? 54 : 0) +
+        hLines.length * hLineH +
+        (bLines.length > 0 ? 28 + fittedStoryBody.blockHeight : 0);
       let cursorY = Math.max(
         topSafeY + 110,
         Math.round(height * 0.49 - blockH / 2)
@@ -3343,11 +3609,12 @@ export function renderCarouselSlideOnCanvas(
       cursorY += hLines.length * hLineH + 28;
 
       if (bLines.length > 0) {
+        const bAlign = resolveBodyAlign('left');
+        const bX = resolveBodyAnchorX(bAlign, storyPadX, storyContentW - 16);
         ctx.font = `500 ${bodySize}px ${bodyFont}`;
+        ctx.textAlign = bAlign;
         ctx.fillStyle = fqSubInk;
-        bLines.forEach((line, i) => {
-          ctx.fillText(line, storyPadX, cursorY + i * bLineH);
-        });
+        drawMultilineText(ctx, bLines, bX, cursorY, bLineH, bottomSafeY - 36);
       }
 
       // Clean editorial footer above bottom safe zone
@@ -3574,20 +3841,23 @@ export function renderCarouselSlideOnCanvas(
     const availQuoteH = Math.max(120, height - quoteStartY - attributionReserveH);
     const quoteTokens = tokenizeRichParagraph(quoteCopyRaw);
 
-    let quoteSize = Math.round((hasSpeakerPortrait ? 31 : 36) * scaleMul.body);
-    const minQuoteSize = Math.round(21 * scaleMul.minHeadlineMul);
+    let quoteSize = Math.round((hasSpeakerPortrait ? 31 : 36) * effectiveBodyScale);
+    const minQuoteSize = Math.round(15 * scaleMul.minHeadlineMul);
     let wrappedQuote = wrapRichTokens(
       ctx,
       quoteTokens,
       quoteMaxW,
       quoteSize,
       bodyFont,
-      10,
+      28,
       '400',
       '800',
       '700'
     );
-    while (quoteSize > minQuoteSize && wrappedQuote.length * Math.round(quoteSize * 1.38) > availQuoteH) {
+    while (
+      quoteSize > minQuoteSize &&
+      measureRichLinesHeight(wrappedQuote, Math.round(quoteSize * bodyLineHeightRatio)) > availQuoteH
+    ) {
       quoteSize -= 2;
       wrappedQuote = wrapRichTokens(
         ctx,
@@ -3595,23 +3865,22 @@ export function renderCarouselSlideOnCanvas(
         quoteMaxW,
         quoteSize,
         bodyFont,
-        12,
+        28,
         '400',
         '800',
         '700'
       );
     }
-    const quoteLH = Math.round(quoteSize * 1.38);
-    const maxDrawLines = Math.max(2, Math.floor(availQuoteH / quoteLH));
-    const finalQuoteLines = wrappedQuote.slice(0, maxDrawLines);
-
-    drawRichWrappedLines(
+    const quoteLH = Math.round(quoteSize * bodyLineHeightRatio);
+    const quoteAlign = resolveBodyAlign('left');
+    const quoteAnchorX = resolveBodyAnchorX(quoteAlign, quoteLeftX, quoteMaxW);
+    const drawnQuoteEndY = drawRichWrappedLines(
       ctx,
-      finalQuoteLines,
-      quoteLeftX,
+      wrappedQuote,
+      quoteAnchorX,
       quoteStartY,
       quoteLH,
-      'left',
+      quoteAlign,
       quoteSize,
       bodyFont,
       {
@@ -3623,10 +3892,7 @@ export function renderCarouselSlideOnCanvas(
     );
 
     // Speaker Name + thin yellow/accent underline + photo source credit
-    const afterQuoteY = Math.min(
-      height - 156,
-      quoteStartY + finalQuoteLines.length * quoteLH + 28
-    );
+    const afterQuoteY = Math.min(height - 156, drawnQuoteEndY + 24);
     const speakerLabel =
       slide.speakerName?.trim() ||
       (slide.kicker?.trim() && slide.kicker.trim().toUpperCase() !== 'CAROUSEL'
@@ -3830,17 +4096,11 @@ export function renderCarouselSlideOnCanvas(
     const topSafeY = topPadY + (logoImg ? 74 : 62) + Math.round(height * (isWide ? 0.04 : 0.032));
 
     const sourceLineRaw =
-      cleanSlideSentence(slide.body) ||
+      cleanSlideMultiline(slide.body) ||
       slide.photoCredit?.trim() ||
       (slide.kicker?.trim() && slide.kicker.trim().toUpperCase() !== 'CAROUSEL'
         ? slide.kicker.trim()
         : '');
-    const sourceSize = Math.round((isWide ? 24 : isTall ? 34 : 31) * scaleMul.body);
-    const sourceLH = Math.round(sourceSize * 1.36);
-    ctx.font = `500 ${sourceSize}px ${bodyFont}`;
-    const sourceLines = sourceLineRaw
-      ? wrapTextLines(ctx, sourceLineRaw, maxTextW, isWide ? 1 : 2)
-      : [];
 
     const headTokens = tokenizeHighlightHeadline(
       slide.headline || activeBrand.brandName,
@@ -3875,8 +4135,23 @@ export function renderCarouselSlideOnCanvas(
     }
 
     const headLH = Math.round(headSize * 1.24);
-    const sourceBlockH = sourceLines.length > 0 ? sourceLines.length * sourceLH + 16 : 0;
     const headBlockH = wrappedHead.length * headLH;
+    const maxSourceH = Math.max(
+      110,
+      Math.min(Math.round(height * (isWide ? 0.32 : 0.4)), height - topSafeY - bottomPadY - headBlockH - 22)
+    );
+    const fittedSource = fitParagraphBody(
+      sourceLineRaw,
+      maxTextW,
+      maxSourceH,
+      Math.round((isWide ? 24 : isTall ? 34 : 31) * effectiveBodyScale),
+      15,
+      '500'
+    );
+    const sourceSize = fittedSource.size;
+    const sourceLH = fittedSource.lineHeight;
+    const sourceLines = fittedSource.lines;
+    const sourceBlockH = sourceLines.length > 0 ? fittedSource.blockHeight + 16 : 0;
     const totalBlockH = headBlockH + sourceBlockH;
     const headStartY =
       hlPos === 'top'
@@ -3969,22 +4244,21 @@ export function renderCarouselSlideOnCanvas(
       });
     });
 
-    // 4. Clean source / sub-label right beneath headline (respects textColor & alignment)
+    // 4. Clean source / sub-label right beneath headline (supports paragraphs, auto-fit & custom bodyAlign)
     if (sourceLines.length > 0) {
       const sourceY = headStartY + headBlockH + 14;
+      const srcAlign = resolveBodyAlign(hlCentered ? 'center' : 'left');
+      const sourceX = resolveBodyAnchorX(srcAlign, textPadX, maxTextW, Math.round(width / 2));
       ctx.save();
       if (!useLightScrim) {
         ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
         ctx.shadowBlur = 8;
       }
-      ctx.textAlign = hlCentered ? 'center' : 'left';
+      ctx.textAlign = srcAlign;
       ctx.textBaseline = 'top';
       ctx.font = `500 ${sourceSize}px ${bodyFont}`;
       ctx.fillStyle = subLabelHex;
-      const sourceX = hlCentered ? Math.round(width / 2) : textPadX;
-      sourceLines.forEach((ln, idx) => {
-        ctx.fillText(ln, sourceX, sourceY + idx * sourceLH);
-      });
+      drawMultilineText(ctx, sourceLines, sourceX, sourceY, sourceLH, height - Math.round(height * 0.03));
       ctx.restore();
     }
     return;
@@ -4078,8 +4352,27 @@ export function renderCarouselSlideOnCanvas(
 
     const drawLines: ViralTextLine[] = [];
     let longCaptionLines: string[] = [];
-    let longCaptionSize = Math.round((isWide ? 22 : isTall ? 28 : 26) * scaleMul.body);
-    let longCaptionLH = Math.round(longCaptionSize * 1.38);
+    let longCaptionSize = Math.round((isWide ? 22 : isTall ? 28 : 26) * effectiveBodyScale);
+    let longCaptionLH = Math.round(longCaptionSize * bodyLineHeightRatio);
+    let longCaptionBlockH = 0;
+
+    const fitViralCaption = (rawText: string) => {
+      const cleaned = cleanSlideMultiline(rawText);
+      if (!cleaned) return;
+      const fitted = fitParagraphBody(
+        cleaned,
+        vhMaxW,
+        Math.round(height * (isWide ? 0.3 : 0.36)),
+        Math.round((isWide ? 22 : isTall ? 28 : 26) * effectiveBodyScale),
+        15,
+        '600'
+      );
+      longCaptionSize = fitted.size;
+      longCaptionLH = fitted.lineHeight;
+      longCaptionLines = fitted.lines;
+      longCaptionBlockH = fitted.blockHeight;
+    };
+    const bodyHasNewline = /\r?\n/.test(rawBody);
 
     const fitPlainUppercaseBlock = (
       text: string,
@@ -4144,7 +4437,7 @@ export function renderCarouselSlideOnCanvas(
       });
 
       if (rawBody) {
-        if (rawBody.length <= 90) {
+        if (rawBody.length <= 90 && !bodyHasNewline) {
           const part2Base = Math.max(minHeroSize - 4, Math.round(size * 0.78));
           const fit2 = fitPlainUppercaseBlock(rawBody, part2Base, Math.round(30 * scaleMul.minHeadlineMul), 2);
           fit2.lines.forEach((ln, idx) => {
@@ -4156,17 +4449,16 @@ export function renderCarouselSlideOnCanvas(
             });
           });
         } else {
-          ctx.font = `600 ${longCaptionSize}px ${bodyFont}`;
-          longCaptionLines = wrapTextLines(ctx, cleanSlideSentence(rawBody), vhMaxW, 3);
+          fitViralCaption(rawBody);
         }
       }
     } else {
-      // Check for explicit newline or "|" split in headline, OR short subcopy as Part 2
+      // Check for explicit newline or "|" split in headline, OR short single-line subcopy as Part 2
       const explicitSplit = rawHead
         .split(/\r?\n|\s*\|\s*/)
         .map((s) => s.trim())
         .filter(Boolean);
-      const hasShortSubcopy = rawBody.length > 0 && rawBody.length <= 92;
+      const hasShortSubcopy = rawBody.length > 0 && rawBody.length <= 92 && !bodyHasNewline;
 
       let part1Text = '';
       let part2Text = '';
@@ -4174,17 +4466,15 @@ export function renderCarouselSlideOnCanvas(
         part1Text = explicitSplit[0];
         part2Text = explicitSplit.slice(1).join(' ');
         if (rawBody.length > 0) {
-          ctx.font = `600 ${longCaptionSize}px ${bodyFont}`;
-          longCaptionLines = wrapTextLines(ctx, cleanSlideSentence(rawBody), vhMaxW, 2);
+          fitViralCaption(rawBody);
         }
       } else if (hasShortSubcopy) {
         part1Text = rawHead;
         part2Text = rawBody;
       } else {
         part1Text = rawHead;
-        if (rawBody.length > 92) {
-          ctx.font = `600 ${longCaptionSize}px ${bodyFont}`;
-          longCaptionLines = wrapTextLines(ctx, cleanSlideSentence(rawBody), vhMaxW, 3);
+        if (rawBody.length > 0) {
+          fitViralCaption(rawBody);
         }
       }
 
@@ -4274,7 +4564,7 @@ export function renderCarouselSlideOnCanvas(
     );
     const captionGap = longCaptionLines.length > 0 ? Math.round(height * 0.018) : 0;
     const captionBlockH =
-      longCaptionLines.length > 0 ? captionGap + longCaptionLines.length * longCaptionLH : 0;
+      longCaptionLines.length > 0 ? captionGap + longCaptionBlockH : 0;
     const totalBlockH = headlineBlockH + captionBlockH;
 
     // Safe vertical positioning (respects TikTok/Reels 9:16 caption zone & IG Profile Grid crop!)
@@ -4384,21 +4674,20 @@ export function renderCarouselSlideOnCanvas(
       cursorY += ln.lineHeight;
     });
 
-    // Optional readable subtitle when slide has a longer narrative body (>92 chars)
+    // Optional readable multi-paragraph subtitle when slide has narrative body (>92 chars or contains newlines)
     if (longCaptionLines.length > 0) {
       const capStartY = cursorY + captionGap;
+      const capAlign = resolveBodyAlign(vhCentered ? 'center' : 'left');
+      const capX = resolveBodyAnchorX(capAlign, vhPadX, vhMaxW, Math.round(width / 2));
       ctx.save();
       ctx.font = `600 ${longCaptionSize}px ${bodyFont}`;
       ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
-      ctx.textAlign = vhCentered ? 'center' : 'left';
+      ctx.textAlign = capAlign;
       ctx.textBaseline = 'top';
       ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
       ctx.shadowBlur = 12;
       ctx.shadowOffsetY = 2;
-      const capX = vhCentered ? Math.round(width / 2) : vhPadX;
-      longCaptionLines.forEach((line, idx) => {
-        ctx.fillText(line, capX, capStartY + idx * longCaptionLH);
-      });
+      drawMultilineText(ctx, longCaptionLines, capX, capStartY, longCaptionLH, height - Math.round(height * 0.05));
       ctx.restore();
     }
 
@@ -4490,25 +4779,25 @@ export function renderCarouselSlideOnCanvas(
     const headLH = Math.round(headSize * 1.16);
     const headBlockH = wrappedHead.length * headLH;
 
-    const bodyText = cleanSlideSentence(slide.body);
-    let bodySize = Math.round((isWide ? 22 : isTall ? 31 : 28) * scaleMul.body);
-    const minBodySize = Math.round(19 * scaleMul.minHeadlineMul);
-    let bodyLH = Math.round(bodySize * 1.44);
-    ctx.font = `400 ${bodySize}px ${bodyFont}`;
-    let bodyLines = bodyText ? wrapTextLines(ctx, bodyText, eMaxW, isWide ? 3 : 6) : [];
-    const maxAllowedTextH = Math.round(height * (isWide ? 0.42 : 0.45));
-    while (
-      bodySize > minBodySize &&
-      bodyLines.length > 0 &&
-      headBlockH + Math.round(height * 0.022) + bodyLines.length * bodyLH > maxAllowedTextH
-    ) {
-      bodySize -= 2;
-      bodyLH = Math.round(bodySize * 1.42);
-      ctx.font = `400 ${bodySize}px ${bodyFont}`;
-      bodyLines = wrapTextLines(ctx, bodyText, eMaxW, isWide ? 3 : 6);
-    }
+    const bodyText = cleanSlideMultiline(slide.body);
     const bodyGap = Math.round(height * 0.022);
-    const totalCopyH = headBlockH + (bodyLines.length > 0 ? bodyGap + bodyLines.length * bodyLH : 0);
+    const maxAllowedTextH = Math.round(height * (isWide ? 0.50 : 0.56));
+    const maxAllowedBodyH = Math.max(110, maxAllowedTextH - headBlockH - bodyGap);
+    const fittedEfBody = fitParagraphBody(
+      bodyText,
+      eMaxW,
+      maxAllowedBodyH,
+      Math.round((isWide ? 22 : isTall ? 31 : 28) * effectiveBodyScale),
+      15,
+      '400'
+    );
+    const bodySize = fittedEfBody.size;
+    const bodyLH = fittedEfBody.lineHeight;
+    const bodyLines = fittedEfBody.lines;
+    const bodyBlockH = fittedEfBody.blockHeight;
+    const totalCopyH = headBlockH + (bodyLines.length > 0 ? bodyGap + bodyBlockH : 0);
+    const efBodyAlign = resolveBodyAlign(efCentered ? 'center' : 'left');
+    const efBodyX = resolveBodyAnchorX(efBodyAlign, ePadX, eMaxW, Math.round(width / 2));
 
     const isPhotoTopMode = efPos === 'bottom';
 
@@ -4516,7 +4805,7 @@ export function renderCarouselSlideOnCanvas(
       // Flipped editorial fade: photo at top fading smoothly down into clean bottom editorial copy
       const bottomPad = Math.round(height * (isTall ? 0.095 : isWide ? 0.075 : 0.068));
       const headStartY = Math.max(
-        Math.round(height * 0.42),
+        Math.round(height * 0.32),
         height - bottomPad - totalCopyH
       );
       const photoH = Math.min(Math.round(height * 0.56), headStartY + Math.round(height * 0.03));
@@ -4605,11 +4894,8 @@ export function renderCarouselSlideOnCanvas(
         const bodyStartY = headStartY + headBlockH + bodyGap;
         ctx.fillStyle = bodyHex;
         ctx.font = `400 ${bodySize}px ${bodyFont}`;
-        ctx.textAlign = efCentered ? 'center' : 'left';
-        const bx = efCentered ? Math.round(width / 2) : ePadX;
-        bodyLines.forEach((ln, idx) => {
-          ctx.fillText(ln, bx, bodyStartY + idx * bodyLH);
-        });
+        ctx.textAlign = efBodyAlign;
+        drawMultilineText(ctx, bodyLines, efBodyX, bodyStartY, bodyLH, height - Math.round(height * 0.03));
       }
       return;
     }
@@ -4685,21 +4971,18 @@ export function renderCarouselSlideOnCanvas(
     });
 
     const bodyStartY = headStartY + headBlockH + bodyGap;
-    ctx.fillStyle = bodyHex;
-    ctx.font = `400 ${bodySize}px ${bodyFont}`;
-    ctx.textAlign = efCentered ? 'center' : 'left';
-    const bodyX = efCentered ? Math.round(width / 2) : ePadX;
-    bodyLines.forEach((ln, idx) => {
-      ctx.fillText(ln, bodyX, bodyStartY + idx * bodyLH);
-    });
-
-    const bodyBottomY =
-      bodyLines.length > 0 ? bodyStartY + bodyLines.length * bodyLH : headStartY + headBlockH;
+    let bodyBottomY = headStartY + headBlockH;
+    if (bodyLines.length > 0) {
+      ctx.fillStyle = bodyHex;
+      ctx.font = `400 ${bodySize}px ${bodyFont}`;
+      ctx.textAlign = efBodyAlign;
+      bodyBottomY = drawMultilineText(ctx, bodyLines, efBodyX, bodyStartY, bodyLH, Math.round(height * 0.76));
+    }
 
     // 5. Full-width bottom photo with seamless feathered top gradient fade into surfaceHex
     const photoTopY = Math.max(
       Math.round(height * (isWide ? 0.52 : 0.54)),
-      Math.min(Math.round(height * 0.67), bodyBottomY + Math.round(height * 0.012))
+      Math.min(Math.round(height * 0.74), bodyBottomY + Math.round(height * 0.014))
     );
     const photoH = height - photoTopY;
 
@@ -4936,7 +5219,7 @@ export function renderCarouselSlideOnCanvas(
     const textPadX = Math.round(width * 0.068);
     const maxTextW = width - textPadX * 2;
     const headRaw = cleanSlideSentence(slide.headline || activeBrand.brandName);
-    const subRaw = cleanSlideSentence(slide.body) || slide.photoCredit?.trim() || '';
+    const subRaw = cleanSlideMultiline(slide.body) || slide.photoCredit?.trim() || '';
 
     let headSize = Math.round((isWide ? 40 : isTall ? 52 : 46) * scaleMul.headline);
     const minHeadSize = Math.round(28 * scaleMul.minHeadlineMul);
@@ -4948,13 +5231,20 @@ export function renderCarouselSlideOnCanvas(
       headLines = wrapTextLines(ctx, headRaw, maxTextW, 3);
     }
     const headLH = Math.round(headSize * 1.2);
-    const subSize = Math.round((isWide ? 20 : isTall ? 28 : 25) * scaleMul.body);
-    const subLH = Math.round(subSize * 1.38);
-    ctx.font = `500 ${subSize}px ${bodyFont}`;
-    const subLines = subRaw ? wrapTextLines(ctx, subRaw, maxTextW, 2) : [];
-
     const headBlockH = headLines.length * headLH;
-    const subBlockH = subLines.length > 0 ? subLines.length * subLH + 12 : 0;
+    const fittedBaSub = fitParagraphBody(
+      subRaw,
+      maxTextW,
+      Math.round(height * (isWide ? 0.28 : 0.34)),
+      Math.round((isWide ? 20 : isTall ? 28 : 25) * effectiveBodyScale),
+      15,
+      '500'
+    );
+    const subSize = fittedBaSub.size;
+    const subLH = fittedBaSub.lineHeight;
+    const subLines = fittedBaSub.lines;
+
+    const subBlockH = subLines.length > 0 ? fittedBaSub.blockHeight + 12 : 0;
     const totalTextH = headBlockH + subBlockH;
     const bottomPadY = Math.round(height * (isTall ? 0.12 : isWide ? 0.07 : 0.058));
     const topSafeY = topPadY + (logoImg ? 70 : 58) + Math.round(height * 0.025);
@@ -5046,11 +5336,12 @@ export function renderCarouselSlideOnCanvas(
     });
     if (subLines.length > 0) {
       const subY = textStartY + headBlockH + 10;
+      const baSubAlign = resolveBodyAlign(baCentered ? 'center' : 'left');
+      const baSubX = resolveBodyAnchorX(baSubAlign, textPadX, maxTextW, Math.round(width / 2));
+      ctx.textAlign = baSubAlign;
       ctx.font = `500 ${subSize}px ${bodyFont}`;
       ctx.fillStyle = subHex;
-      subLines.forEach((ln, idx) => {
-        ctx.fillText(ln, textX, subY + idx * subLH);
-      });
+      drawMultilineText(ctx, subLines, baSubX, subY, subLH, height - Math.round(height * 0.03));
     }
     ctx.restore();
     return;
@@ -5149,33 +5440,35 @@ export function renderCarouselSlideOnCanvas(
     const headLH = Math.round(headSize * 1.3);
     const headBlockH = wrappedHead.length * headLH;
 
-    const bodyText = cleanSlideSentence(slide.body);
-    let bodySize = Math.round(
-      (slidePhotoImg ? (isWide ? 20 : isTall ? 28 : 25) : isWide ? 24 : isTall ? 32 : 30) *
-        scaleMul.body
+    const bodyText = cleanSlideMultiline(slide.body);
+    const maxCardH = Math.round(height * (isTall ? 0.84 : isWide ? 0.88 : 0.88));
+    const photoGap = slidePhotoImg ? 20 : 0;
+    const minPhotoH = slidePhotoImg ? Math.round(height * (isWide ? 0.22 : 0.24)) : 0;
+    const fixedWithoutBody =
+      cardPadY * 2 + headerH + 22 + headBlockH + 24 + footerH + photoGap + minPhotoH;
+    const maxBodyBudgetH = Math.max(110, maxCardH - fixedWithoutBody - Math.round(headSize * 0.42));
+    const fittedScBody = fitParagraphBody(
+      bodyText,
+      innerW,
+      maxBodyBudgetH,
+      Math.round(
+        (slidePhotoImg ? (isWide ? 20 : isTall ? 28 : 25) : isWide ? 24 : isTall ? 32 : 30) *
+          effectiveBodyScale
+      ),
+      15,
+      '400'
     );
-    const minBodySize = Math.round(18 * scaleMul.minHeadlineMul);
-    let bodyLH = Math.round(bodySize * 1.48);
-    ctx.font = `400 ${bodySize}px ${bodyFont}`;
-    let bodyLines = bodyText
-      ? wrapTextLines(ctx, bodyText, innerW, slidePhotoImg ? 3 : 6)
-      : [];
-    while (bodySize > minBodySize && bodyLines.length > (slidePhotoImg ? 3 : 5)) {
-      bodySize -= 2;
-      bodyLH = Math.round(bodySize * 1.45);
-      ctx.font = `400 ${bodySize}px ${bodyFont}`;
-      bodyLines = wrapTextLines(ctx, bodyText, innerW, slidePhotoImg ? 3 : 6);
-    }
+    const bodySize = fittedScBody.size;
+    const bodyLH = fittedScBody.lineHeight;
+    const bodyLines = fittedScBody.lines;
     const bodyGap = bodyLines.length > 0 ? Math.round(headSize * 0.42) : 0;
-    const bodyBlockH = bodyLines.length * bodyLH;
+    const bodyBlockH = fittedScBody.blockHeight;
 
-    const maxCardH = Math.round(height * (isTall ? 0.78 : isWide ? 0.84 : 0.84));
     const fixedPartsH =
       cardPadY * 2 + headerH + 22 + headBlockH + bodyGap + bodyBlockH + 24 + footerH;
-    const photoGap = slidePhotoImg ? 22 : 0;
     const photoAttachH = slidePhotoImg
       ? Math.max(
-          Math.round(height * (isWide ? 0.24 : 0.26)),
+          Math.round(height * (isWide ? 0.18 : 0.2)),
           Math.min(
             Math.round(height * (isWide ? 0.36 : isTall ? 0.36 : 0.39)),
             maxCardH - fixedPartsH - photoGap
@@ -5325,15 +5618,17 @@ export function renderCarouselSlideOnCanvas(
 
     const bodyStartY = copyStartY + headBlockH + bodyGap;
     if (bodyLines.length > 0) {
+      const scBodyAlign = resolveBodyAlign(scCentered ? 'center' : 'left');
+      const bx = resolveBodyAnchorX(scBodyAlign, contentX, innerW, Math.round(outerPadX + cardW / 2));
+      const maxScBodyBottom = slidePhotoImg
+        ? cardY + cardH - cardPadY - footerH - photoAttachH - photoGap - 10
+        : cardY + cardH - cardPadY - footerH - 12;
       ctx.save();
       ctx.font = `400 ${bodySize}px ${bodyFont}`;
       ctx.fillStyle = bodyInk;
-      ctx.textAlign = scCentered ? 'center' : 'left';
+      ctx.textAlign = scBodyAlign;
       ctx.textBaseline = 'top';
-      const bx = scCentered ? Math.round(outerPadX + cardW / 2) : contentX;
-      bodyLines.forEach((ln, idx) => {
-        ctx.fillText(ln, bx, bodyStartY + idx * bodyLH);
-      });
+      drawMultilineText(ctx, bodyLines, bx, bodyStartY, bodyLH, maxScBodyBottom);
       ctx.restore();
     }
 
@@ -5553,29 +5848,31 @@ export function renderCarouselSlideOnCanvas(
     }
     const headLH = Math.round(headSize * 1.24);
 
-    const bodyRaw = cleanSlideSentence(slide.body);
-    const bodySize = Math.round((isWide ? 22 : isTall ? 30 : 27) * scaleMul.body);
-    const bodyLH = Math.round(bodySize * 1.44);
-    ctx.font = `400 ${bodySize}px ${bodyFont}`;
-    const bodyLines = bodyRaw ? wrapTextLines(ctx, bodyRaw, maxW, isWide ? 2 : 4) : [];
-
+    const bodyRaw = cleanSlideMultiline(slide.body);
     const kickerH = 26;
     const ruleGap = 24;
     const headGap = 22;
-    const bodyGap = bodyLines.length > 0 ? 18 : 0;
-    const totalContentH =
-      kickerH +
-      10 +
-      Math.round(statSize * 0.96) +
-      ruleGap +
-      6 +
-      headGap +
-      headLines.length * headLH +
-      bodyGap +
-      bodyLines.length * bodyLH;
-
     const topSafeY = topY + (logoImg ? 78 : 66) + Math.round(height * 0.03);
     const bottomSafeY = Math.round(height * (isTall ? 0.11 : 0.075));
+    const fixedStatHeadH =
+      kickerH + 10 + Math.round(statSize * 0.96) + ruleGap + 6 + headGap + headLines.length * headLH;
+    const availBsBodyH = Math.max(100, height - topSafeY - bottomSafeY - fixedStatHeadH - 22);
+    const fittedBsBody = fitParagraphBody(
+      bodyRaw,
+      maxW,
+      availBsBodyH,
+      Math.round((isWide ? 22 : isTall ? 30 : 27) * effectiveBodyScale),
+      15,
+      '400'
+    );
+    const bodySize = fittedBsBody.size;
+    const bodyLH = fittedBsBody.lineHeight;
+    const bodyLines = fittedBsBody.lines;
+
+    const bodyGap = bodyLines.length > 0 ? 18 : 0;
+    const totalContentH =
+      fixedStatHeadH + bodyGap + (bodyLines.length > 0 ? fittedBsBody.blockHeight : 0);
+
     const blockStartY =
       bsPos === 'top'
         ? topSafeY
@@ -5615,14 +5912,16 @@ export function renderCarouselSlideOnCanvas(
       ctx.fillText(ln, anchorX, headY + idx * headLH);
     });
 
-    // Supporting body paragraph
+    // Supporting body paragraph (supports paragraphs, auto-fit & custom bodyAlign)
     if (bodyLines.length > 0) {
       const bY = headY + headLines.length * headLH + bodyGap;
+      const bsBodyAlign = resolveBodyAlign(bsCentered ? 'center' : 'left');
+      const bsBodyX = resolveBodyAnchorX(bsBodyAlign, padSide, maxW, Math.round(width / 2));
+      ctx.textAlign = bsBodyAlign;
       ctx.font = `400 ${bodySize}px ${bodyFont}`;
       ctx.fillStyle = bodyInk;
-      bodyLines.forEach((ln, idx) => {
-        ctx.fillText(ln, anchorX, bY + idx * bodyLH);
-      });
+      drawMultilineText(ctx, bodyLines, bsBodyX, bY, bodyLH, height - Math.round(height * 0.055));
+      ctx.textAlign = bsCentered ? 'center' : 'left';
     }
 
     // Subtle footer source credit (if provided)
@@ -5662,20 +5961,24 @@ export function renderCarouselSlideOnCanvas(
     const closerLine = slide.speakerName?.trim() || '';
 
     const bandMaxW = Math.round(width * 0.84);
-    let mainSize = Math.round((aspectRatio === '1:1' ? 32 : 36) * scaleMul.body);
-    const minMainSize = Math.round(24 * scaleMul.minHeadlineMul);
+    const bandLeftX = Math.round((width - bandMaxW) / 2);
+    let mainSize = Math.round((aspectRatio === '1:1' ? 32 : 36) * effectiveBodyScale);
+    const minMainSize = Math.round(16 * scaleMul.minHeadlineMul);
     const mainTokens = tokenizeRichParagraph(combinedMainCopy);
-    let mainLines = wrapRichTokens(ctx, mainTokens, bandMaxW, mainSize, bodyFont, 6, '400', '800', '800');
-    while (mainSize > minMainSize && mainLines.length > 4) {
-      mainSize -= 2;
-      mainLines = wrapRichTokens(ctx, mainTokens, bandMaxW, mainSize, bodyFont, 6, '400', '800', '800');
-    }
-    const mainLH = Math.round(mainSize * 1.36);
     const closerSize = Math.round((aspectRatio === '1:1' ? 30 : 34) * scaleMul.kicker);
-    const textTotalH = mainLines.length * mainLH + (closerLine ? closerSize + 36 : 0);
+    const maxRibbonTextH = Math.round(height * 0.42) - (closerLine ? closerSize + 36 : 0);
+    let mainLines = wrapRichTokens(ctx, mainTokens, bandMaxW, mainSize, bodyFont, 22, '400', '800', '800');
+    let mainLH = Math.round(mainSize * bodyLineHeightRatio);
+    while (mainSize > minMainSize && measureRichLinesHeight(mainLines, mainLH) > maxRibbonTextH) {
+      mainSize -= 2;
+      mainLH = Math.round(mainSize * bodyLineHeightRatio);
+      mainLines = wrapRichTokens(ctx, mainTokens, bandMaxW, mainSize, bodyFont, 22, '400', '800', '800');
+    }
+    const mainBlockH = measureRichLinesHeight(mainLines, mainLH);
+    const textTotalH = mainBlockH + (closerLine ? closerSize + 36 : 0);
     const bandH = Math.max(
       Math.round(height * 0.22),
-      Math.min(Math.round(height * 0.36), textTotalH + 74)
+      Math.min(Math.round(height * 0.50), textTotalH + 74)
     );
 
     // Configurable tear position: top | center | bottom (keeps both photo slots clean & proportional)
@@ -5744,15 +6047,17 @@ export function renderCarouselSlideOnCanvas(
     const ribbonIsLight = getRelativeLuminance(ribbonFillHex) > 0.56;
     drawTornPaperBand(ctx, width, bandTopY, bandH, ribbonFillHex);
 
-    // 4. Centered editorial text inside torn band
+    // 4. Editorial text inside torn band (supports paragraphs & custom bodyAlign)
     const textStartY = bandTopY + Math.round((bandH - textTotalH) / 2);
-    drawRichWrappedLines(
+    const tornAlign = resolveBodyAlign('center');
+    const tornAnchorX = resolveBodyAnchorX(tornAlign, bandLeftX, bandMaxW, width / 2);
+    const drawnTornEndY = drawRichWrappedLines(
       ctx,
       mainLines,
-      width / 2,
+      tornAnchorX,
       textStartY,
       mainLH,
-      'center',
+      tornAlign,
       mainSize,
       bodyFont,
       {
@@ -5769,7 +6074,7 @@ export function renderCarouselSlideOnCanvas(
       ctx.fillStyle = ribbonColors.bodyColor;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      ctx.fillText(closerLine.slice(0, 56), width / 2, textStartY + mainLines.length * mainLH + 26);
+      ctx.fillText(closerLine.slice(0, 56), width / 2, drawnTornEndY + 22);
       ctx.restore();
     }
 
@@ -6145,7 +6450,7 @@ export function renderCarouselSlideOnCanvas(
   const renderedHeadline = shouldUppercaseHeadline(fontStyle)
     ? headlineRaw.toUpperCase()
     : headlineRaw;
-  const bodyRaw = cleanSlideSentence(slide.body.trim());
+  const bodyRaw = cleanSlideMultiline(slide.body.trim());
 
   const footerY = height - padY - 56;
 
@@ -6178,27 +6483,30 @@ export function renderCarouselSlideOnCanvas(
     maxW: number,
     baseSize: number,
     minSize: number,
-    maxLines: number,
-    lineHeightRatio = 1.44
-  ): { size: number; lineHeight: number; lines: string[] } => {
+    _maxLines: number,
+    lineHeightRatio = bodyLineHeightRatio,
+    maxHeightPx?: number
+  ): { size: number; lineHeight: number; lines: string[]; blockHeight: number } => {
     if (!text) {
-      return { size: baseSize, lineHeight: Math.round(baseSize * lineHeightRatio), lines: [] };
+      return {
+        size: baseSize,
+        lineHeight: Math.round(baseSize * lineHeightRatio),
+        lines: [],
+        blockHeight: 0,
+      };
     }
-    let size = baseSize;
-    while (size >= minSize) {
-      ctx.font = `500 ${size}px ${bodyFont}`;
-      const allLines = wrapTextLines(ctx, text, maxW, maxLines + 2);
-      if (allLines.length <= maxLines) {
-        return { size, lineHeight: Math.round(size * lineHeightRatio), lines: allLines };
-      }
-      size -= 2;
-    }
-    ctx.font = `500 ${minSize}px ${bodyFont}`;
-    return {
-      size: minSize,
-      lineHeight: Math.round(minSize * lineHeightRatio),
-      lines: wrapTextLines(ctx, text, maxW, maxLines + 1),
-    };
+    const effectiveMin = Math.min(minSize, 14);
+    const heightBudget = maxHeightPx ?? Math.round(height * 0.42);
+    return fitParagraphBody(
+      text,
+      maxW,
+      Math.max(84, heightBudget),
+      Math.round(baseSize * bodyScaleMul),
+      effectiveMin,
+      '500',
+      lineHeightRatio,
+      36
+    );
   };
 
   const safeTopY = headerY + 84;
@@ -6258,13 +6566,21 @@ export function renderCarouselSlideOnCanvas(
     );
     const kickerSize = Math.round(20 * scaleMul.kicker);
     const kickerGap = Math.round(kickerSize * 1.68);
+    const splitZoneAvailH = placeTextTop
+      ? Math.max(120, footerY - 30 - photoH - 26 - safeTopY)
+      : Math.max(120, footerY - 30 - (headerY + 70 + photoH + 28));
+    const maxSplitBodyH = Math.max(
+      90,
+      splitZoneAvailH - kickerGap - fitted.lines.length * fitted.lineHeight - 44
+    );
     const fittedBody = computeFittedBody(
       bodyRaw,
       maxTextW,
       Math.round((aspectRatio === '1:1' ? 24 : 27) * scaleMul.body),
-      19,
-      5 + scaleMul.extraCompactLine,
-      1.42
+      15,
+      12,
+      bodyLineHeightRatio,
+      maxSplitBodyH
     );
     const bodySize = fittedBody.size;
     const bodyLH = fittedBody.lineHeight;
@@ -6274,7 +6590,7 @@ export function renderCarouselSlideOnCanvas(
       fitted.lines.length * fitted.lineHeight +
       16 +
       6 +
-      (bodyLines.length > 0 ? 22 + bodyLines.length * bodyLH : 0);
+      (bodyLines.length > 0 ? 22 + fittedBody.blockHeight : 0);
 
     let photoY: number;
     let kickerY: number;
@@ -6354,16 +6670,14 @@ export function renderCarouselSlideOnCanvas(
 
     if (bodyLines.length > 0) {
       const bodyStartY = hasLeftEditorialBar ? dividerY + 4 : dividerY + 22;
-      const maxBottomLimit = placeTextTop ? photoY - 18 : footerY - 26;
-      const availableH = Math.max(0, maxBottomLimit - bodyStartY);
-      const allowedLines = Math.min(bodyLines.length, Math.floor(availableH / bodyLH));
-      if (allowedLines > 0) {
-        ctx.font = `500 ${bodySize}px ${bodyFont}`;
-        ctx.fillStyle = effectiveBodyColor;
-        bodyLines.slice(0, allowedLines).forEach((line, idx) => {
-          ctx.fillText(line, textX, bodyStartY + idx * bodyLH);
-        });
-      }
+      const maxBottomLimit = placeTextTop ? photoY - 14 : footerY - 22;
+      const splitBoxLeft = isCentered ? Math.round((width - maxTextW) / 2) : padX + editorialIndent;
+      const bAlign = resolveBodyAlign(isCentered ? 'center' : 'left');
+      const bX = resolveBodyAnchorX(bAlign, splitBoxLeft, maxTextW, width / 2);
+      ctx.font = `500 ${bodySize}px ${bodyFont}`;
+      ctx.fillStyle = effectiveBodyColor;
+      ctx.textAlign = bAlign;
+      drawMultilineText(ctx, bodyLines, bX, bodyStartY, bodyLH, maxBottomLimit);
     }
   } else if (isNewsCardPhoto) {
     // FLOATING NEWS CARD LAYOUT (@gnfi): Crisp full photo + elevated solid/glass editorial card
@@ -6384,13 +6698,19 @@ export function renderCarouselSlideOnCanvas(
     );
     const kickerSize = Math.round(19 * scaleMul.kicker);
     const kickerGap = Math.round(kickerSize * 1.72);
+    const maxNewsCardH = Math.round(height * 0.68);
+    const maxNewsBodyH = Math.max(
+      110,
+      maxNewsCardH - cardPadY * 2 - kickerGap - fitted.lines.length * fitted.lineHeight - 24
+    );
     const fittedBody = computeFittedBody(
       bodyRaw,
       innerMaxW,
       Math.round((aspectRatio === '1:1' ? 23 : 26) * scaleMul.body),
-      19,
-      5 + scaleMul.extraCompactLine,
-      1.42
+      15,
+      14,
+      bodyLineHeightRatio,
+      maxNewsBodyH
     );
     const bodySize = fittedBody.size;
     const bodyLH = fittedBody.lineHeight;
@@ -6399,8 +6719,8 @@ export function renderCarouselSlideOnCanvas(
     const innerContentH =
       kickerGap +
       fitted.lines.length * fitted.lineHeight +
-      (bodyLines.length > 0 ? 18 + bodyLines.length * bodyLH : 0);
-    const cardH = Math.min(height * 0.56, innerContentH + cardPadY * 2);
+      (bodyLines.length > 0 ? 18 + fittedBody.blockHeight : 0);
+    const cardH = Math.min(maxNewsCardH, innerContentH + cardPadY * 2);
     const cardY =
       textPosition === 'top'
         ? safeTopY + 12
@@ -6443,7 +6763,7 @@ export function renderCarouselSlideOnCanvas(
     ctx.font = `${headingWeight} ${fitted.size}px ${headingFont}`;
     ctx.fillStyle = palette.titleColor;
     const headlineStartY = kickerY + kickerGap;
-    const maxCardBottom = cardY + cardH - cardPadY + 4;
+    const maxCardBottom = cardY + cardH - cardPadY + 6;
     const maxHeadlineLines = Math.max(
       1,
       Math.min(fitted.lines.length, Math.floor((maxCardBottom - headlineStartY) / fitted.lineHeight) || 1)
@@ -6455,15 +6775,13 @@ export function renderCarouselSlideOnCanvas(
 
     if (bodyLines.length > 0) {
       const bodyStartY = headlineStartY + drawnHeadlineLines.length * fitted.lineHeight + 16;
-      const availableH = Math.max(0, maxCardBottom - bodyStartY);
-      const allowedLines = Math.min(bodyLines.length, Math.floor(availableH / bodyLH));
-      if (allowedLines > 0) {
-        ctx.font = `500 ${bodySize}px ${bodyFont}`;
-        ctx.fillStyle = palette.bodyColor;
-        bodyLines.slice(0, allowedLines).forEach((line, idx) => {
-          ctx.fillText(line, textX, bodyStartY + idx * bodyLH);
-        });
-      }
+      const boxLeftX = isCentered ? padX + cardPadX : padX + cardPadX + stripeGap;
+      const bAlign = resolveBodyAlign(isCentered ? 'center' : 'left');
+      const bX = resolveBodyAnchorX(bAlign, boxLeftX, innerMaxW, width / 2);
+      ctx.font = `500 ${bodySize}px ${bodyFont}`;
+      ctx.fillStyle = palette.bodyColor;
+      ctx.textAlign = bAlign;
+      drawMultilineText(ctx, bodyLines, bX, bodyStartY, bodyLH, maxCardBottom);
     }
   } else if (isGalleryFramePhoto) {
     // GALLERY / POLAROID EDITORIAL FRAME (@pesona.indonesia + Personal Brand)
@@ -6488,13 +6806,22 @@ export function renderCarouselSlideOnCanvas(
     );
     const kickerSize = Math.round(19 * scaleMul.kicker);
     const kickerGap = Math.round(kickerSize * 1.65);
+    const galAvailZoneH =
+      textPosition === 'top'
+        ? Math.max(120, footerY - 30 - frameH - 24 - safeTopY)
+        : Math.max(120, footerY - 28 - (headerY + 68 + frameH + 26));
+    const maxGalBodyH = Math.max(
+      90,
+      galAvailZoneH - kickerGap - fitted.lines.length * fitted.lineHeight - 40
+    );
     const fittedBody = computeFittedBody(
       bodyRaw,
       maxTextW,
       Math.round((aspectRatio === '1:1' ? 23 : 26) * scaleMul.body),
-      19,
-      5 + scaleMul.extraCompactLine,
-      1.42
+      15,
+      12,
+      bodyLineHeightRatio,
+      maxGalBodyH
     );
     const bodySize = fittedBody.size;
     const bodyLH = fittedBody.lineHeight;
@@ -6504,7 +6831,7 @@ export function renderCarouselSlideOnCanvas(
       fitted.lines.length * fitted.lineHeight +
       14 +
       6 +
-      (bodyLines.length > 0 ? 18 + bodyLines.length * bodyLH : 0);
+      (bodyLines.length > 0 ? 18 + fittedBody.blockHeight : 0);
 
     let frameY: number;
     let kickerY: number;
@@ -6587,7 +6914,7 @@ export function renderCarouselSlideOnCanvas(
     ctx.font = `${headingWeight} ${fitted.size}px ${headingFont}`;
     ctx.fillStyle = effectiveTitleColor;
     const headlineStartY = kickerY + kickerGap;
-    const maxLimitY = textPosition === 'top' ? frameY - 18 : footerY - 26;
+    const maxLimitY = textPosition === 'top' ? frameY - 14 : footerY - 22;
     const maxHeadlineLines = Math.max(
       1,
       Math.min(fitted.lines.length, Math.floor((maxLimitY - headlineStartY) / fitted.lineHeight) || 1)
@@ -6610,15 +6937,13 @@ export function renderCarouselSlideOnCanvas(
 
     if (bodyLines.length > 0) {
       const bodyStartY = dividerY + 18;
-      const availableH = Math.max(0, maxLimitY - bodyStartY);
-      const allowedLines = Math.min(bodyLines.length, Math.floor(availableH / bodyLH));
-      if (allowedLines > 0) {
-        ctx.font = `500 ${bodySize}px ${bodyFont}`;
-        ctx.fillStyle = effectiveBodyColor;
-        bodyLines.slice(0, allowedLines).forEach((line, idx) => {
-          ctx.fillText(line, textX, bodyStartY + idx * bodyLH);
-        });
-      }
+      const galBoxLeft = isCentered ? Math.round((width - maxTextW) / 2) : padX;
+      const bAlign = resolveBodyAlign(isCentered ? 'center' : 'left');
+      const bX = resolveBodyAnchorX(bAlign, galBoxLeft, maxTextW, width / 2);
+      ctx.font = `500 ${bodySize}px ${bodyFont}`;
+      ctx.fillStyle = effectiveBodyColor;
+      ctx.textAlign = bAlign;
+      drawMultilineText(ctx, bodyLines, bX, bodyStartY, bodyLH, maxLimitY);
     }
   } else if (isSplitSidePhoto) {
     // VERTICAL SPLIT SIDE (FOTO / PANEL BRAND KIRI · TEKS KANAN — @gnfi infographic & portrait style)
@@ -6657,13 +6982,18 @@ export function renderCarouselSlideOnCanvas(
     );
     const kickerSize = Math.round(19 * scaleMul.kicker);
     const kickerGap = Math.round(kickerSize * 1.72);
+    const maxSideBodyH = Math.max(
+      110,
+      zoneH - kickerGap - fitted.lines.length * fitted.lineHeight - 54
+    );
     const fittedBody = computeFittedBody(
       bodyRaw,
       textColW,
       Math.round((aspectRatio === '1:1' ? 23 : 25) * scaleMul.body),
-      19,
-      8 + scaleMul.extraCompactLine,
-      1.44
+      15,
+      16,
+      bodyLineHeightRatio,
+      maxSideBodyH
     );
     const bodySize = fittedBody.size;
     const bodyLH = fittedBody.lineHeight;
@@ -6673,7 +7003,7 @@ export function renderCarouselSlideOnCanvas(
       fitted.lines.length * fitted.lineHeight +
       18 +
       6 +
-      (bodyLines.length > 0 ? 22 + bodyLines.length * bodyLH : 0);
+      (bodyLines.length > 0 ? 22 + fittedBody.blockHeight : 0);
 
     const kickerY =
       textPosition === 'top'
@@ -6715,15 +7045,12 @@ export function renderCarouselSlideOnCanvas(
 
     if (bodyLines.length > 0) {
       const bodyStartY = dividerY + 22;
-      const availableH = Math.max(0, zoneBottomY - bodyStartY);
-      const allowedLines = Math.min(bodyLines.length, Math.floor(availableH / bodyLH));
-      if (allowedLines > 0) {
-        ctx.font = `500 ${bodySize}px ${bodyFont}`;
-        ctx.fillStyle = effectiveBodyColor;
-        bodyLines.slice(0, allowedLines).forEach((line, idx) => {
-          ctx.fillText(line, textColX, bodyStartY + idx * bodyLH);
-        });
-      }
+      const bAlign = resolveBodyAlign('left');
+      const bX = resolveBodyAnchorX(bAlign, textColX, textColW);
+      ctx.font = `500 ${bodySize}px ${bodyFont}`;
+      ctx.fillStyle = effectiveBodyColor;
+      ctx.textAlign = bAlign;
+      drawMultilineText(ctx, bodyLines, bX, bodyStartY, bodyLH, zoneBottomY + 8);
     }
   } else if (isFullBgPhoto || isBrightVignettePhoto) {
     // FULL-BLEED CINEMATIC (full-bg) OR BRIGHT VIGNETTE (@pesona.indonesia)
@@ -6741,13 +7068,18 @@ export function renderCarouselSlideOnCanvas(
     );
     const kickerSize = Math.round(22 * scaleMul.kicker);
     const kickerGap = Math.round(kickerSize * 1.72);
+    const maxFullBodyH = Math.max(
+      120,
+      safeBottomY - safeTopY - kickerGap - fitted.lines.length * fitted.lineHeight - 64
+    );
     const fittedBody = computeFittedBody(
       bodyRaw,
       maxTextW,
       Math.round((aspectRatio === '1:1' ? 27 : 30) * scaleMul.body),
-      21,
-      6 + scaleMul.extraCompactLine,
-      1.44
+      15,
+      16,
+      bodyLineHeightRatio,
+      maxFullBodyH
     );
     const bodySize = fittedBody.size;
     const bodyLH = fittedBody.lineHeight;
@@ -6757,7 +7089,7 @@ export function renderCarouselSlideOnCanvas(
       fitted.lines.length * fitted.lineHeight +
       20 +
       6 +
-      (bodyLines.length > 0 ? 26 + bodyLines.length * bodyLH : 0);
+      (bodyLines.length > 0 ? 26 + fittedBody.blockHeight : 0);
 
     // Bright vignette defaults to bottom anchor so the upper photo stays bright and unobstructed
     const effectivePos =
@@ -6809,15 +7141,13 @@ export function renderCarouselSlideOnCanvas(
 
     if (bodyLines.length > 0) {
       const bodyStartY = dividerY + 26;
-      const availableH = Math.max(0, footerY - 30 - bodyStartY);
-      const maxLines = Math.min(bodyLines.length, Math.floor(availableH / bodyLH));
-      if (maxLines > 0) {
-        ctx.font = `500 ${bodySize}px ${bodyFont}`;
-        ctx.fillStyle = effectiveBodyColor;
-        bodyLines.slice(0, maxLines).forEach((line, idx) => {
-          ctx.fillText(line, textX, bodyStartY + idx * bodyLH);
-        });
-      }
+      const fullBoxLeft = isCentered ? Math.round((width - maxTextW) / 2) : padX;
+      const bAlign = resolveBodyAlign(isCentered ? 'center' : 'left');
+      const bX = resolveBodyAnchorX(bAlign, fullBoxLeft, maxTextW, width / 2);
+      ctx.font = `500 ${bodySize}px ${bodyFont}`;
+      ctx.fillStyle = effectiveBodyColor;
+      ctx.textAlign = bAlign;
+      drawMultilineText(ctx, bodyLines, bX, bodyStartY, bodyLH, footerY - 24);
     }
   } else {
     // PURE EDITORIAL TYPOGRAPHY LAYOUT (no photo) — respects top / center / bottom textPosition
@@ -6835,13 +7165,19 @@ export function renderCarouselSlideOnCanvas(
     );
     const kickerSize = Math.round(22 * scaleMul.kicker);
     const kickerGap = Math.round(kickerSize * 1.95);
+    const topoTopY = safeTopY + (!isCover && !isCta ? 48 : 20);
+    const maxTypoBodyH = Math.max(
+      140,
+      safeBottomY - topoTopY - kickerGap - fitted.lines.length * fitted.lineHeight - 68
+    );
     const fittedBody = computeFittedBody(
       bodyRaw,
       maxTextW,
       Math.round((isCover ? 31 : 33) * scaleMul.body),
-      22,
-      (isCover ? 6 : 7) + scaleMul.extraCompactLine,
-      1.46
+      15,
+      18,
+      bodyLineHeightRatio,
+      maxTypoBodyH
     );
     const bodySize = fittedBody.size;
     const bodyLH = fittedBody.lineHeight;
@@ -6851,9 +7187,8 @@ export function renderCarouselSlideOnCanvas(
       fitted.lines.length * fitted.lineHeight +
       24 +
       7 +
-      (bodyLines.length > 0 ? 32 + bodyLines.length * bodyLH : 0);
+      (bodyLines.length > 0 ? 32 + fittedBody.blockHeight : 0);
 
-    const topoTopY = safeTopY + (!isCover && !isCta ? 48 : 20);
     const kickerY =
       textPosition === 'top'
         ? topoTopY
@@ -6891,15 +7226,13 @@ export function renderCarouselSlideOnCanvas(
 
     if (bodyLines.length > 0) {
       const bodyStartY = dividerY + 32;
-      const availableH = Math.max(0, footerY - 30 - bodyStartY);
-      const allowedLines = Math.min(bodyLines.length, Math.floor(availableH / bodyLH));
-      if (allowedLines > 0) {
-        ctx.font = `500 ${bodySize}px ${bodyFont}`;
-        ctx.fillStyle = effectiveBodyColor;
-        bodyLines.slice(0, allowedLines).forEach((line, idx) => {
-          ctx.fillText(line, textX, bodyStartY + idx * bodyLH);
-        });
-      }
+      const typoBoxLeft = isCentered ? Math.round((width - maxTextW) / 2) : padX;
+      const bAlign = resolveBodyAlign(isCentered ? 'center' : 'left');
+      const bX = resolveBodyAnchorX(bAlign, typoBoxLeft, maxTextW, width / 2);
+      ctx.font = `500 ${bodySize}px ${bodyFont}`;
+      ctx.fillStyle = effectiveBodyColor;
+      ctx.textAlign = bAlign;
+      drawMultilineText(ctx, bodyLines, bX, bodyStartY, bodyLH, footerY - 24);
     }
   }
 

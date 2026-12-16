@@ -176,6 +176,11 @@ function sanitizeVisualDraftForCloud(
       }
       if (slide?.textPosition) slideClean.textPosition = clampString(slide.textPosition, 16);
       if (slide?.textAlign) slideClean.textAlign = clampString(slide.textAlign, 16);
+      if (slide?.bodyAlign) slideClean.bodyAlign = clampString(slide.bodyAlign, 16);
+      if (slide?.bodyLineSpacing) {
+        slideClean.bodyLineSpacing = clampString(slide.bodyLineSpacing, 16);
+      }
+      if (slide?.bodyScale) slideClean.bodyScale = clampString(slide.bodyScale, 16);
       if (slide?.slideBgTone) slideClean.slideBgTone = clampString(slide.slideBgTone, 24);
       if (slide?.overlayTone) slideClean.overlayTone = clampString(slide.overlayTone, 24);
       if (typeof slide?.overlayCustomColor === 'string' && slide.overlayCustomColor.trim()) {

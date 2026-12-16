@@ -1229,6 +1229,9 @@ export type SinglePosterPhotoStyle =
   | 'big-stat';
 export type CarouselTextPosition = 'top' | 'center' | 'bottom';
 export type CarouselTextAlign = 'left' | 'center';
+export type CarouselBodyAlign = 'inherit' | 'left' | 'center' | 'right';
+export type CarouselBodyLineSpacing = 'tight' | 'normal' | 'relaxed';
+export type CarouselBodyScale = 'small' | 'normal' | 'large';
 export type CarouselSlideBgTone =
   | 'theme'
   | 'white'
@@ -1269,6 +1272,9 @@ export interface CarouselSlideDraft {
   photoFocusY?: number;
   textPosition?: CarouselTextPosition;
   textAlign?: CarouselTextAlign;
+  bodyAlign?: CarouselBodyAlign;
+  bodyLineSpacing?: CarouselBodyLineSpacing;
+  bodyScale?: CarouselBodyScale;
   slideBgTone?: CarouselSlideBgTone;
   overlayTone?: CarouselOverlayTone;
   overlayCustomColor?: string;
