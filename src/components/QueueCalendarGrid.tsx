@@ -10,10 +10,15 @@ import {
   Layers,
   MoveRight,
   Plus,
+  Zap,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
+  buildScheduledWibInfo,
+  extractScheduledTimeFromString,
+  extractScheduledYmdDate,
   getBrandVisualIdentity,
+  normalizeScheduledTime,
   type BrandBrain,
   type ContentQueueItem,
   type QueueStatus,
@@ -81,15 +86,18 @@ function toYmd(date: Date): string {
 }
 
 export function extractScheduledYmd(scheduledFor?: string): string | null {
-  if (!scheduledFor) return null;
-  const match = scheduledFor.trim().match(/^(\d{4}-\d{2}-\d{2})/);
-  return match ? match[1] : null;
+  const ymd = extractScheduledYmdDate(scheduledFor);
+  return ymd || null;
 }
 
-function extractScheduledTime(scheduledFor?: string): string {
-  if (!scheduledFor) return '10:00';
-  const match = scheduledFor.trim().match(/T(\d{2}:\d{2})/);
-  return match ? match[1] : '10:00';
+function getItemScheduledTime(item: ContentQueueItem): string {
+  const raw = item.scheduledTime || extractScheduledTimeFromString(item.scheduledFor);
+  return raw ? normalizeScheduledTime(raw) : '09:00';
+}
+
+function isEffectivelyScheduled(item: ContentQueueItem): boolean {
+  if (item.status === 'Published') return false;
+  return item.status === 'Scheduled' || Boolean(item.autoPublishEnabled);
 }
 
 function isSafeThumbUrl(url?: string): boolean {
@@ -99,17 +107,14 @@ function isSafeThumbUrl(url?: string): boolean {
 }
 
 function isItemOverdue(item: ContentQueueItem, nowMs: number): boolean {
-  if (item.status !== 'Scheduled') return false;
-  const ymd = extractScheduledYmd(item.scheduledFor);
-  if (!ymd) return false;
-  const time = extractScheduledTime(item.scheduledFor);
-  const parsed = Date.parse(`${ymd}T${time}:00`);
-  if (Number.isNaN(parsed)) return false;
-  return parsed < nowMs;
+  if (!isEffectivelyScheduled(item)) return false;
+  const info = buildScheduledWibInfo(item.scheduledFor, item.scheduledTime);
+  if (!info) return false;
+  return info.ms < nowMs;
 }
 
-function isDraftOrWip(status: QueueStatus): boolean {
-  return status === 'Draft' || status === 'In Production' || status === 'Approved';
+function isDraftOrWip(item: ContentQueueItem): boolean {
+  return item.status !== 'Published' && !isEffectivelyScheduled(item);
 }
 
 function formatReadableDateId(ymd: string): string {
@@ -119,26 +124,33 @@ function formatReadableDateId(ymd: string): string {
   return `${WEEKDAY_FULL_ID[d.getDay()]}, ${d.getDate()} ${MONTH_NAMES_ID[d.getMonth()]} ${d.getFullYear()}`;
 }
 
-function statusCardStyle(status: QueueStatus, overdue: boolean): string {
+function statusCardStyle(item: ContentQueueItem, overdue: boolean): string {
   if (overdue) return 'border-[#DC2626]/55 bg-[#FEF2F2]';
-  if (status === 'Published') return 'border-[#16A34A]/45 bg-[#ECFDF5]';
-  if (status === 'Scheduled') return 'border-[#2563EB]/45 bg-[#EFF6FF]';
+  if (item.status === 'Published') return 'border-[#16A34A]/45 bg-[#ECFDF5]';
+  if (isEffectivelyScheduled(item)) return 'border-[#2563EB]/45 bg-[#EFF6FF]';
   return 'border-[#E87D1E]/40 bg-[#FFF7ED]';
 }
 
-function statusPillStyle(status: QueueStatus, overdue: boolean): string {
+function statusPillStyle(item: ContentQueueItem, overdue: boolean): string {
   if (overdue) return 'bg-[#FEE2E2] text-[#B91C1C] border-[#FECACA]';
-  if (status === 'Published') return 'bg-[#DCFCE7] text-[#15803D] border-[#BBF7D0]';
-  if (status === 'Scheduled') return 'bg-[#DBEAFE] text-[#1D4ED8] border-[#BFDBFE]';
-  if (status === 'Approved') return 'bg-[#CCFBF1] text-[#0F766E] border-[#99F6E4]';
+  if (item.status === 'Published') return 'bg-[#DCFCE7] text-[#15803D] border-[#BBF7D0]';
+  if (isEffectivelyScheduled(item)) return 'bg-[#DBEAFE] text-[#1D4ED8] border-[#BFDBFE]';
+  if (item.status === 'Approved') return 'bg-[#CCFBF1] text-[#0F766E] border-[#99F6E4]';
   return 'bg-[#FFEDD5] text-[#C2410C] border-[#FED7AA]';
 }
 
-function statusDotColor(status: QueueStatus, overdue: boolean): string {
+function statusDotColor(item: ContentQueueItem, overdue: boolean): string {
   if (overdue) return 'bg-[#DC2626]';
-  if (status === 'Published') return 'bg-[#16A34A]';
-  if (status === 'Scheduled') return 'bg-[#2563EB]';
+  if (item.status === 'Published') return 'bg-[#16A34A]';
+  if (isEffectivelyScheduled(item)) return 'bg-[#2563EB]';
   return 'bg-[#E87D1E]';
+}
+
+function statusBadgeLabel(item: ContentQueueItem, overdue: boolean): string {
+  if (overdue) return 'Lewat Jadwal';
+  if (item.status === 'Published') return 'Published';
+  if (isEffectivelyScheduled(item)) return 'Scheduled';
+  return item.status;
 }
 
 function buildMonthCells(year: number, monthIndex: number): Array<{
@@ -216,7 +228,7 @@ export function QueueCalendarGrid({
     for (const item of items) {
       if (item.status === 'Published') {
         published += 1;
-      } else if (item.status === 'Scheduled') {
+      } else if (isEffectivelyScheduled(item)) {
         scheduled += 1;
         if (isItemOverdue(item, nowMs)) overdue += 1;
       } else {
@@ -237,10 +249,10 @@ export function QueueCalendarGrid({
   const visibleCalendarItems = useMemo(() => {
     if (statusFocus === 'all') return items;
     if (statusFocus === 'live_focus') {
-      return items.filter((i) => i.status === 'Scheduled' || i.status === 'Published');
+      return items.filter((i) => i.status === 'Published' || isEffectivelyScheduled(i));
     }
     if (statusFocus === 'scheduled') {
-      return items.filter((i) => i.status === 'Scheduled');
+      return items.filter((i) => isEffectivelyScheduled(i));
     }
     if (statusFocus === 'published') {
       return items.filter((i) => i.status === 'Published');
@@ -248,7 +260,7 @@ export function QueueCalendarGrid({
     if (statusFocus === 'overdue') {
       return items.filter((i) => isItemOverdue(i, nowMs));
     }
-    return items.filter((i) => isDraftOrWip(i.status));
+    return items.filter((i) => isDraftOrWip(i));
   }, [items, statusFocus, nowMs]);
 
   const { itemsByDate, unscheduledItems } = useMemo(() => {
@@ -268,7 +280,7 @@ export function QueueCalendarGrid({
 
     for (const list of map.values()) {
       list.sort((a, b) =>
-        extractScheduledTime(a.scheduledFor).localeCompare(extractScheduledTime(b.scheduledFor))
+        getItemScheduledTime(a).localeCompare(getItemScheduledTime(b))
       );
     }
 
@@ -291,7 +303,7 @@ export function QueueCalendarGrid({
       if (list.length > 0) filledDays += 1;
       for (const item of list) {
         if (item.status === 'Published') publishedCount += 1;
-        else if (item.status === 'Scheduled') {
+        else if (isEffectivelyScheduled(item)) {
           scheduledCount += 1;
           if (isItemOverdue(item, nowMs)) overdueCount += 1;
         } else {
@@ -301,6 +313,7 @@ export function QueueCalendarGrid({
     }
 
     return {
+      totalInMonth: scheduledCount + publishedCount + draftCount,
       scheduledCount,
       publishedCount,
       draftCount,
@@ -309,6 +322,28 @@ export function QueueCalendarGrid({
       emptyDays: Math.max(0, daysInMonth - filledDays),
     };
   }, [itemsByDate, viewYear, viewMonth, nowMs]);
+
+  const otherMonthsSummary = useMemo(() => {
+    const currentPrefix = `${viewYear}-${pad2(viewMonth + 1)}-`;
+    const bucket = new Map<string, { year: number; month: number; count: number; firstYmd: string }>();
+    for (const [ymd, list] of itemsByDate.entries()) {
+      if (ymd.startsWith(currentPrefix) || list.length === 0) continue;
+      const ym = ymd.slice(0, 7);
+      const existing = bucket.get(ym);
+      if (existing) {
+        existing.count += list.length;
+        if (ymd < existing.firstYmd) existing.firstYmd = ymd;
+      } else {
+        bucket.set(ym, {
+          year: Number(ymd.slice(0, 4)),
+          month: Number(ymd.slice(5, 7)) - 1,
+          count: list.length,
+          firstYmd: ymd,
+        });
+      }
+    }
+    return Array.from(bucket.values()).sort((a, b) => a.firstYmd.localeCompare(b.firstYmd));
+  }, [itemsByDate, viewYear, viewMonth]);
 
   const movingItem = movingItemId ? items.find((i) => i.id === movingItemId) ?? null : null;
   const focusedDayItems = itemsByDate.get(focusedDateYmd) ?? [];
@@ -565,6 +600,30 @@ export function QueueCalendarGrid({
             )}
           </div>
         </div>
+
+        {/* Quick-Jump Banner when matching scheduled items exist in another month */}
+        {otherMonthsSummary.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#E6DFD5]/80 text-[11px] text-[#475569]">
+            <span className="font-semibold">Jadwal di bulan lain:</span>
+            {otherMonthsSummary.map((bm) => (
+              <button
+                key={`${bm.year}-${bm.month}`}
+                type="button"
+                onClick={() => {
+                  setViewYear(bm.year);
+                  setViewMonth(bm.month);
+                  setFocusedDateYmd(bm.firstYmd);
+                }}
+                className="inline-flex items-center gap-1 h-6 px-2 rounded-md bg-white hover:bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE] font-semibold cursor-pointer transition-colors"
+              >
+                <span>
+                  {MONTH_NAMES_ID[bm.month]} {bm.year}
+                </span>
+                <span className="font-mono">({bm.count})</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Active Move Mode Banner (works cleanly on Mobile, Tablet & Desktop) */}
@@ -710,7 +769,7 @@ export function QueueCalendarGrid({
                         title={`${item.brandName} · ${item.channel} · ${overdue ? 'Lewat Jadwal' : item.status}\n${item.title}${canEdit ? '\n(Tarik ke tanggal lain untuk menjadwal ulang)' : ''}`}
                         className={`w-full text-left px-2 py-1.5 rounded-lg border text-[11px] ${
                           canEdit ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-                        } transition-all ${statusCardStyle(item.status, overdue)} ${
+                        } transition-all ${statusCardStyle(item, overdue)} ${
                           isSelected
                             ? 'ring-2 ring-[#162A47] shadow-xs'
                             : 'hover:border-[#162A47]/60'
@@ -724,8 +783,14 @@ export function QueueCalendarGrid({
                             />
                             <span className="truncate">{item.brandName}</span>
                           </span>
-                          <span className="font-mono tabular-nums text-[#64748B] shrink-0">
-                            {extractScheduledTime(item.scheduledFor)}
+                          <span className="inline-flex items-center gap-0.5 font-mono tabular-nums text-[#64748B] shrink-0">
+                            {item.autoPublishEnabled && item.status !== 'Published' && (
+                              <Zap
+                                className="w-2.5 h-2.5 text-[#2563EB] shrink-0"
+                                aria-label="Auto-Publish aktif"
+                              />
+                            )}
+                            <span>{getItemScheduledTime(item)}</span>
                           </span>
                         </div>
                         <div className="font-semibold text-[#162A47] line-clamp-1 leading-snug">
@@ -734,18 +799,18 @@ export function QueueCalendarGrid({
                         <div className="mt-1 flex items-center justify-between gap-1 text-[10px]">
                           <span
                             className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-semibold truncate ${statusPillStyle(
-                              item.status,
+                              item,
                               overdue
                             )}`}
                           >
                             <span
                               className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotColor(
-                                item.status,
+                                item,
                                 overdue
                               )}`}
                             />
                             <span className="truncate">
-                              {overdue ? 'Lewat Jadwal' : item.status}
+                              {statusBadgeLabel(item, overdue)}
                             </span>
                           </span>
                           <span className="inline-flex items-center gap-1 text-[#64748B] shrink-0">
@@ -880,7 +945,7 @@ export function QueueCalendarGrid({
                       <span
                         key={item.id}
                         className={`w-2 h-2 rounded-full shrink-0 ${statusDotColor(
-                          item.status,
+                          item,
                           overdue
                         )} ${isFocused ? 'ring-1 ring-white/80' : ''}`}
                       />
@@ -976,8 +1041,12 @@ export function QueueCalendarGrid({
                             </span>
                           </span>
                           <span className="inline-flex items-center gap-1 font-mono text-[#64748B] shrink-0">
-                            <Clock className="w-3 h-3" />
-                            {extractScheduledTime(item.scheduledFor)}
+                            {item.autoPublishEnabled && item.status !== 'Published' ? (
+                              <Zap className="w-3 h-3 text-[#2563EB]" aria-label="Auto-Publish aktif" />
+                            ) : (
+                              <Clock className="w-3 h-3" />
+                            )}
+                            {getItemScheduledTime(item)}
                           </span>
                         </div>
 
@@ -988,18 +1057,24 @@ export function QueueCalendarGrid({
                         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                           <span
                             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold ${statusPillStyle(
-                              item.status,
+                              item,
                               overdue
                             )}`}
                           >
                             <span
                               className={`w-1.5 h-1.5 rounded-full ${statusDotColor(
-                                item.status,
+                                item,
                                 overdue
                               )}`}
                             />
-                            <span>{overdue ? 'Lewat Jadwal' : item.status}</span>
+                            <span>{statusBadgeLabel(item, overdue)}</span>
                           </span>
+                          {item.autoPublishEnabled && item.status !== 'Published' && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#DBEAFE] text-[#1D4ED8] text-[10px] font-semibold">
+                              <Zap className="w-2.5 h-2.5" />
+                              Auto-Publish
+                            </span>
+                          )}
                           {Boolean(item.carouselImageUrls?.length) && (
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#EEF7F4] text-[#1A7A62] text-[10px] font-semibold">
                               <Layers className="w-2.5 h-2.5" />
