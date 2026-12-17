@@ -68,6 +68,9 @@ import type {
   SeoSourceQueueDraft,
   SlidePhotoAutoMatchOutput,
   SlidePhotoAutoMatchSlideInput,
+  ThreadsStoryOutput,
+  ThreadsStoryPerspective,
+  ThreadsStoryStyle,
   UploadedMediaResult,
   UrlIngestResult,
   VisualIdentityExtractResult,
@@ -1068,6 +1071,20 @@ export function requestFacebookEditorialSummary(params: {
 }) {
   return postJson<FacebookEditorialSummaryOutput>('/api/agents/facebook-editorial-summary', params);
 }
+
+export function requestThreadsStory(params: {
+  brand: BrandBrain;
+  topicOrPremise?: string;
+  sourceTitle?: string;
+  sourceBody?: string;
+  perspective: ThreadsStoryPerspective;
+  storyStyle: ThreadsStoryStyle;
+  postCount: number;
+  language: OutputLanguage;
+}) {
+  return postJson<ThreadsStoryOutput>('/api/agents/threads-story', params);
+}
+
 
 
 

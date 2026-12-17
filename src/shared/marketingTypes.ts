@@ -2791,5 +2791,136 @@ export interface FacebookEditorialSummaryOutput {
   editorialNotes: string;
 }
 
+export type ThreadsStoryPerspective = 'auto' | 'personal-aku' | 'practitioner-case';
+
+export type ThreadsStoryStyle =
+  | 'micro-story'
+  | 'real-case'
+  | 'unpopular-opinion'
+  | 'discussion-spark';
+
+export interface ThreadsPostDraft {
+  id: string;
+  role: string;
+  text: string;
+}
+
+export interface ThreadsStoryOutput {
+  title: string;
+  topicTag: string;
+  perspectiveUsed: string;
+  posts: Array<{
+    role: string;
+    text: string;
+  }>;
+  suggestedBestTime: string;
+  storyNotes: string;
+}
+
+export const THREADS_MAX_POST_CHARS = 500;
+
+export function serializeThreadsPostsToBody(
+  posts: Array<{ role?: string; text: string }>,
+  topicTag?: string
+): string {
+  const cleanPosts = posts
+    .map((p) => ({
+      role: (p.role || '').trim(),
+      text: (p.text || '').replace(/\r\n?/g, '\n').trim(),
+    }))
+    .filter((p) => p.text.length > 0);
+  const cleanTag = (topicTag || '').replace(/^#+/, '').trim().slice(0, 50);
+  const total = cleanPosts.length;
+  const header = cleanTag ? `Topic Tag: ${cleanTag}\n\n` : '';
+  const body = cleanPosts
+    .map((p, idx) => {
+      const label = p.role ? `[Post ${idx + 1}/${total} · ${p.role}]` : `[Post ${idx + 1}/${total}]`;
+      return `${label}\n${p.text}`;
+    })
+    .join('\n\n---\n\n');
+  return `${header}${body}`.trim();
+}
+
+export function parseThreadsPostsFromBody(rawBody: string): {
+  topicTag: string;
+  posts: ThreadsPostDraft[];
+} {
+  const normalized = (rawBody || '').replace(/\r\n?/g, '\n').trim();
+  if (!normalized) {
+    return { topicTag: '', posts: [] };
+  }
+
+  let working = normalized;
+  let topicTag = '';
+  const tagMatch = /^Topic Tag:\s*(.+?)(?:\n+|$)/i.exec(working);
+  if (tagMatch) {
+    topicTag = tagMatch[1].replace(/^#+/, '').trim().slice(0, 50);
+    working = working.slice(tagMatch[0].length).trim();
+  }
+
+  // Match structured [Post 1/5] or [Post 1/5 · Hook Cerita] blocks
+  const postHeaderRe = /^\[Post\s+\d+(?:\/\d+)?(?:\s*[·\-–]\s*([^\]]+))?\]\s*$/gim;
+  const matches: Array<{ index: number; endIndex: number; role: string }> = [];
+  let m: RegExpExecArray | null;
+  while ((m = postHeaderRe.exec(working)) !== null) {
+    matches.push({
+      index: m.index,
+      endIndex: m.index + m[0].length,
+      role: (m[1] || '').trim(),
+    });
+  }
+
+  if (matches.length > 0) {
+    const posts: ThreadsPostDraft[] = [];
+    for (let i = 0; i < matches.length; i += 1) {
+      const start = matches[i].endIndex;
+      const end = i + 1 < matches.length ? matches[i + 1].index : working.length;
+      const chunk = working
+        .slice(start, end)
+        .replace(/^\s*---+\s*/g, '')
+        .replace(/\s*---+\s*$/g, '')
+        .trim();
+      if (chunk) {
+        posts.push({
+          id: `tp_${i + 1}_${Math.abs(chunk.length * 31 + i)}`,
+          role: matches[i].role || `Post ${i + 1}`,
+          text: chunk,
+        });
+      }
+    }
+    if (posts.length > 0) {
+      return { topicTag, posts };
+    }
+  }
+
+  // Fallback: split on "---" dividers or double paragraphs if user wrote manually
+  const dividerBlocks = working
+    .split(/\n\s*---+\s*\n/)
+    .map((b) => b.trim())
+    .filter(Boolean);
+  if (dividerBlocks.length > 1) {
+    return {
+      topicTag,
+      posts: dividerBlocks.map((text, idx) => ({
+        id: `tp_${idx + 1}`,
+        role: idx === 0 ? 'Hook Cerita' : idx === dividerBlocks.length - 1 ? 'Penutup' : `Lanjutan ${idx + 1}`,
+        text,
+      })),
+    };
+  }
+
+  return {
+    topicTag,
+    posts: [
+      {
+        id: 'tp_1',
+        role: 'Post 1',
+        text: working,
+      },
+    ],
+  };
+}
+
+
 
 

@@ -4,6 +4,7 @@ import {
   ArrowRightLeft,
   ArrowUp,
   ArrowUpDown,
+  AtSign,
   CalendarClock,
   CalendarDays,
   Check,
@@ -114,6 +115,7 @@ import { QueueVisualStudio } from './QueueVisualStudio';
 import { RepurposeModal } from './RepurposeModal';
 import { SocialFeedPreviewModal } from './SocialFeedPreviewModal';
 import { TeleprompterModal, type TeleprompterStudioTab } from './TeleprompterModal';
+import { ThreadsStudioPanel } from './ThreadsStudioPanel';
 import { VideoReelsStudioPanel } from './VideoReelsStudioPanel';
 import { WebhookPublishPanel } from './WebhookPublishPanel';
 import { YoutubeToContentModal } from './YoutubeToContentModal';
@@ -465,7 +467,12 @@ export function ContentQueueView({
   const isViewer = workspaceRole === 'viewer';
   const canEdit = !isViewer;
 
-  const [subTab, setSubTab] = useState<'queue' | 'calendar' | 'webhook'>('queue');
+  const [subTab, setSubTab] = useState<'queue' | 'threads' | 'calendar' | 'webhook'>('queue');
+  const [threadsSourceItem, setThreadsSourceItem] = useState<ContentQueueItem | null>(null);
+  const threadsItemCount = useMemo(
+    () => items.filter((it) => it.channel.trim().toLowerCase() === 'threads').length,
+    [items]
+  );
   const [queueDisplayMode, setQueueDisplayMode] = useState<'table' | 'calendar'>('table');
   const [statusFilter, setStatusFilter] = useState<StatusFilterOption>('All');
   const [dateHorizon, setDateHorizon] = useState<DateHorizonOption>('all');
@@ -1939,9 +1946,9 @@ export function ContentQueueView({
           </div>
         </div>
 
-        {/* Sub-Navigation Bar: Antrean | Kalender 30 Hari AI | Webhook Auto-Publish */}
+        {/* Sub-Navigation Bar: Antrean | Threads Studio | Kalender 30 Hari AI | Webhook Auto-Publish */}
         <div className="px-3 py-2.5 sm:px-6 sm:py-3 bg-white border-b border-[#E6DFD5] flex flex-wrap items-center justify-between gap-2 sm:gap-3">
-          <div className="w-full sm:w-auto grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1 p-1 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg">
+          <div className="w-full sm:w-auto grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1 p-1 bg-[#FAF6F0] border border-[#E6DFD5] rounded-lg">
             <button
               type="button"
               onClick={() => setSubTab('queue')}
@@ -1960,6 +1967,26 @@ export function ContentQueueView({
                 }`}
               >
                 ({items.length})
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSubTab('threads')}
+              className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                subTab === 'threads'
+                  ? 'bg-[#162A47] text-white'
+                  : 'text-[#475569] hover:text-[#162A47]'
+              }`}
+            >
+              <AtSign className="w-3.5 h-3.5 shrink-0" />
+              <span>Threads Studio</span>
+              <span
+                className={`font-mono tabular-nums ${
+                  subTab === 'threads' ? 'text-[#5EEAD4]' : 'text-[#1A7A62]'
+                }`}
+              >
+                ({threadsItemCount})
               </span>
             </button>
 
@@ -2009,6 +2036,22 @@ export function ContentQueueView({
             </span>
           )}
         </div>
+
+        {subTab === 'threads' && (
+          <ThreadsStudioPanel
+            brands={brands}
+            activeBrand={activeBrand}
+            onSelectBrand={onSelectBrand}
+            allQueueItems={items}
+            onAddQueueItems={onAddItems}
+            onUpdateQueueItem={onUpdateItem}
+            onDeleteQueueItem={onDeleteItem}
+            onNotify={onNotify}
+            isViewer={isViewer}
+            incomingSourceItem={threadsSourceItem}
+            onConsumeIncomingSource={() => setThreadsSourceItem(null)}
+          />
+        )}
 
         {subTab === 'calendar' && (
           <ContentCalendarPanel
@@ -2774,6 +2817,19 @@ export function ContentQueueView({
                         <span>Repurpose 4 Kanal</span>
                       </button>
                     )}
+                    {canEdit && selectedItem.channel.trim().toLowerCase() !== 'threads' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setThreadsSourceItem(selectedItem);
+                          setSubTab('threads');
+                        }}
+                        className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg whitespace-nowrap"
+                      >
+                        <AtSign className="w-3.5 h-3.5 text-[#1A7A62] shrink-0" />
+                        <span>Utas Threads</span>
+                      </button>
+                    )}
                     {canEdit && onSendToSeoStudio && (
                       <button
                         type="button"
@@ -2899,6 +2955,20 @@ export function ContentQueueView({
                   >
                     <Repeat className="w-3.5 h-3.5 text-[#1A7A62]" />
                     <span>Repurpose 4 Kanal</span>
+                  </button>
+                )}
+                {canEdit && selectedItem.channel.trim().toLowerCase() !== 'threads' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setThreadsSourceItem(selectedItem);
+                      setSubTab('threads');
+                    }}
+                    title="Ubah draft ini menjadi utas cerita bersambung di Threads Studio"
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg whitespace-nowrap"
+                  >
+                    <AtSign className="w-3.5 h-3.5 text-[#1A7A62]" />
+                    <span>Utas Threads</span>
                   </button>
                 )}
                 {canEdit && onSendToSeoStudio && (

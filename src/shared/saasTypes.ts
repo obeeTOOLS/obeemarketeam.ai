@@ -257,6 +257,7 @@ export const AI_ENDPOINT_CREDIT_COSTS: Record<string, number> = {
   // Light (1 credit)
   '/api/agents/instagram-caption': 1,
   '/api/agents/facebook-editorial-summary': 1,
+  '/api/agents/threads-story': 1,
   '/api/agents/carousel-subtitles': 1,
   '/api/agents/carousel-slides': 1,
   '/api/agents/guardrail': 1,

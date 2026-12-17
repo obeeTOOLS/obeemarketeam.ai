@@ -62,6 +62,7 @@ import {
   runSeoWriter,
   runSlidePhotoAutoMatcher,
   runTextToAudioVoiceover,
+  runThreadsStoryGenerator,
   runVisualIdentityExtractFromImages,
   runVisualIdentityRecommendations,
   runYoutubeToContentAgent,
@@ -103,6 +104,8 @@ import {
   type PhotoToVideoStyle,
   type PosterVisualAuditSegment,
   type QuickStoryTheme,
+  type ThreadsStoryPerspective,
+  type ThreadsStoryStyle,
   type RepurposeTargetChannel,
   type SlidePhotoAutoMatchSlideInput,
   type VideoPublishTarget,
@@ -1323,6 +1326,71 @@ export function createApiApp(): Express {
       res.json({ data, model: 'gemini-4-hydrogen' });
     } catch (err) {
       sendAgentError(res, err, 'Gagal membuat Ringkasan Editorial Facebook Page.');
+    }
+  });
+
+  app.post('/api/agents/threads-story', async (req: Request, res: Response) => {
+    try {
+      const {
+        brand,
+        topicOrPremise,
+        sourceTitle,
+        sourceBody,
+        perspective,
+        storyStyle,
+        postCount,
+        language,
+        activeAlgorithmRules,
+      } = req.body ?? {};
+
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Profil Brand Brain aktif diperlukan.' });
+        return;
+      }
+
+      const safePremise =
+        typeof topicOrPremise === 'string' ? topicOrPremise.trim().slice(0, 2000) : '';
+      const safeSourceTitle =
+        typeof sourceTitle === 'string' ? sourceTitle.trim().slice(0, 200) : '';
+      const safeSourceBody =
+        typeof sourceBody === 'string' ? sourceBody.trim().slice(0, 6500) : '';
+
+      if (safePremise.length < 8 && safeSourceBody.length < 20 && safeSourceTitle.length < 6) {
+        res.status(400).json({
+          error: 'Tulis ide/premis cerita minimal 8 karakter atau pilih draft konten sumber terlebih dahulu.',
+        });
+        return;
+      }
+
+      const safePerspective: ThreadsStoryPerspective =
+        perspective === 'personal-aku' || perspective === 'practitioner-case'
+          ? perspective
+          : 'auto';
+      const safeStoryStyle: ThreadsStoryStyle =
+        storyStyle === 'real-case' ||
+        storyStyle === 'unpopular-opinion' ||
+        storyStyle === 'discussion-spark'
+          ? storyStyle
+          : 'micro-story';
+      const parsedCount = Number(postCount);
+      const safePostCount = Number.isFinite(parsedCount)
+        ? Math.max(3, Math.min(7, Math.round(parsedCount)))
+        : 5;
+
+      const data = await runThreadsStoryGenerator({
+        brand,
+        topicOrPremise: safePremise || undefined,
+        sourceTitle: safeSourceTitle || undefined,
+        sourceBody: safeSourceBody || undefined,
+        perspective: safePerspective,
+        storyStyle: safeStoryStyle,
+        postCount: safePostCount,
+        language: normalizeLanguage(language),
+        activeAlgorithmRules: sanitizeAlgorithmRules(activeAlgorithmRules),
+      });
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal membuat utas cerita Threads.');
     }
   });
 

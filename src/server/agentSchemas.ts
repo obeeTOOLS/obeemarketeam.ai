@@ -2893,6 +2893,56 @@ export const facebookEditorialSummarySchema: Schema = {
   ],
 };
 
+export const threadsStorySchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    title: {
+      type: Type.STRING,
+      description: 'Short, memorable internal draft title for Content Queue (max 70 characters).',
+    },
+    topicTag: {
+      type: Type.STRING,
+      description:
+        'Exactly ONE clean Threads Topic Tag (1 to 3 words, NO # symbol, e.g. "Marketing UMKM", "Personal Branding", "Bisnis Digital").',
+    },
+    perspectiveUsed: {
+      type: Type.STRING,
+      description:
+        'Brief label of voice perspective applied (e.g. "Personal Storytelling (Aku)" or "Cerita Kasus Praktisi").',
+    },
+    posts: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          role: {
+            type: Type.STRING,
+            description:
+              'Short editorial beat label in Indonesian (e.g. "Hook Cerita", "Alur & Realita", "Konflik", "Titik Balik", "Pemantik Reply").',
+          },
+          text: {
+            type: Type.STRING,
+            description:
+              'Single connected Threads post body strictly under 460 characters (hard max 500). Written in short, punchy, breathable sentences separated by blank lines. ZERO hashtags, ZERO numbering like "1/5" inside text, ZERO AI clichés.',
+          },
+        },
+        required: ['role', 'text'],
+      },
+      description: 'Connected sequence of 3 to 7 Threads posts forming one cohesive micro-story.',
+    },
+    suggestedBestTime: {
+      type: Type.STRING,
+      description: 'Recommended WIB posting window for Threads (e.g. "07:30 WIB", "12:15 WIB", or "20:00 WIB").',
+    },
+    storyNotes: {
+      type: Type.STRING,
+      description:
+        '1-2 concise sentences explaining why this hook, pacing, and closing question work well for Threads replies and dwell time.',
+    },
+  },
+  required: ['title', 'topicTag', 'perspectiveUsed', 'posts', 'suggestedBestTime', 'storyNotes'],
+};
+
 export const AGENT_RESPONSE_SCHEMAS: Record<AgentKey, Schema> = {
   orchestrator: orchestratorBriefSchema,
   researcher: marketResearchSchema,

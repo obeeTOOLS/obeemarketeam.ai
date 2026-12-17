@@ -102,6 +102,10 @@ import {
   type SlidePhotoAutoMatchAssignment,
   type SlidePhotoAutoMatchOutput,
   type SlidePhotoAutoMatchSlideInput,
+  THREADS_MAX_POST_CHARS,
+  type ThreadsStoryOutput,
+  type ThreadsStoryPerspective,
+  type ThreadsStoryStyle,
   type UrlIngestResult,
   type UrlVisualAuditReport,
   type VisualFontStyle,
@@ -158,6 +162,7 @@ import {
   reelsLeadCopySchema,
   seoManualOptimizeSchema,
   slidePhotoAutoMatchSchema,
+  threadsStorySchema,
   visualIdentityExtractSchema,
   visualIdentityRecommendationsSchema,
   youtubeToContentSchema,
@@ -7071,6 +7076,132 @@ export async function runFacebookEditorialSummary(params: {
     editorialNotes: String(raw.editorialNotes || '').trim(),
   };
 }
+
+export async function runThreadsStoryGenerator(params: {
+  brand: BrandBrain;
+  topicOrPremise?: string;
+  sourceTitle?: string;
+  sourceBody?: string;
+  perspective: ThreadsStoryPerspective;
+  storyStyle: ThreadsStoryStyle;
+  postCount: number;
+  language: OutputLanguage;
+  activeAlgorithmRules?: string[];
+}): Promise<ThreadsStoryOutput> {
+  const effectiveLang = languageLabel(params.language);
+  const safePostCount = Math.max(3, Math.min(7, Math.round(params.postCount || 5)));
+  const autoPersonal = isPersonalBrand(params.brand);
+  const resolvedPerspective: 'personal-aku' | 'practitioner-case' =
+    params.perspective === 'auto'
+      ? autoPersonal
+        ? 'personal-aku'
+        : 'practitioner-case'
+      : params.perspective;
+
+  const perspectiveInstruction =
+    resolvedPerspective === 'personal-aku'
+      ? 'VOICE PERSPECTIVE: First-person Personal Brand ("Aku" / "Saya" natural Indonesian spoken tone). Write like a reflective founder/practitioner sharing a real personal story, behind-the-scenes observation, honest mistake, or everyday turning point. Warm, human, humble, zero corporate jargon.'
+      : 'VOICE PERSPECTIVE: Practitioner / Real-Case Brand Storyteller. Tell a grounded, relatable micro-story from real client/student/UMKM field encounters (e.g. "Kemarin ada pemilik usaha yang...", "Sering banget lihat orang..."), unpacking one sharp practical insight gently without sounding salesy or lecturing.';
+
+  const styleInstructionMap: Record<ThreadsStoryStyle, string> = {
+    'micro-story':
+      'STORY STYLE: Connected Micro-Storytelling. Open with a curiosity hook / open loop (no spoiler), build tension with short narrative beats & real dialogue, deliver a clear turning point / aha-moment, and close with a warm reply-trigger question.',
+    'real-case':
+      'STORY STYLE: Field Case Breakdown. Start with a concrete real-world situation/problem, walk through what actually went wrong in crisp short lines, show the simple shift that worked, and ask readers about their own experience.',
+    'unpopular-opinion':
+      'STORY STYLE: Honest Contrarian / Unpopular Opinion told through short story beats. Open with a calm, sharp contrarian observation (not angry clickbait), back it up with relatable real-life logic across connected posts, and invite respectful debate in replies.',
+    'discussion-spark':
+      'STORY STYLE: Relatable Story → High-Reply Conversation Starter. Share a brief, vivid everyday dilemma across connected short posts that naturally makes readers want to share their own take or story in the replies.',
+  };
+
+  const systemInstruction = [
+    'You are an Indonesian Threads Editorial Storyteller specializing in high-retention connected micro-storytelling threads.',
+    `Write EVERY output strictly in ${effectiveLang}.`,
+    perspectiveInstruction,
+    styleInstructionMap[params.storyStyle],
+    'STRICT THREADS WRITING CRAFT RULES:',
+    `1. Produce EXACTLY ${safePostCount} connected posts in the "posts" array that flow seamlessly from Post 1 to Post ${safePostCount}.`,
+    '2. HARD CHARACTER LIMIT: EVERY single post MUST be strictly between 120 and 440 characters (NEVER exceed 500 characters).',
+    '3. SHORT-SENTENCE AIRY RHYTHM: Use short, crisp sentences (5–14 words per sentence). Break every 1–2 sentences with a blank line (\\n\\n) so the post reads effortlessly on mobile screens. NEVER write dense 4-line blocks of text.',
+    '4. THREADS-NATIVE PURITY: NEVER put hashtags (#anything) inside any post text. NEVER put numbering prefixes like "1/5", "Thread:", "Post 1:", or "🧵" inside the post text (the UI handles numbering).',
+    '5. ZERO AI CLICHÉS: Strictly forbid "Di era digital", "Yuk simak!", "Jangan lupa like, komen, dan share", "Sobat...", "Tahukah kamu?", or stiff formal brochure Indonesian. Sound like a thoughtful human typing directly on Threads.',
+    '6. TOPIC TAG: Provide exactly ONE clean, natural `topicTag` (1–3 words, NO `#` symbol, e.g. "Marketing UMKM", "Personal Branding", "Konten Kreator").',
+    '7. Respect ALL Brand Brain voice rules, audience reality, doUse cues, and strictly avoid every avoidWord.',
+    '8. If source draft content is provided, preserve its real core insight/facts while completely rewriting its rhythm into a natural connected Threads micro-story (do NOT copy-paste Instagram caption format or slide headers).',
+  ].join('\n');
+
+  const userPrompt = [
+    formatBrandBrainContext(params.brand),
+    formatActiveAlgorithmRulesContext(params.activeAlgorithmRules),
+    params.topicOrPremise?.trim()
+      ? `USER STORY PREMISE / IDEA:\n${params.topicOrPremise.trim().slice(0, 2000)}`
+      : '',
+    params.sourceTitle?.trim() ? `SOURCE QUEUE DRAFT TITLE:\n${params.sourceTitle.trim()}` : '',
+    params.sourceBody?.trim()
+      ? `SOURCE QUEUE DRAFT CONTENT (ADAPT INTO CONNECTED THREADS STORY):\n${params.sourceBody.trim().slice(0, 6000)}`
+      : '',
+    `Target connected thread length: EXACTLY ${safePostCount} posts.`,
+    'Return valid JSON matching the schema.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const raw = await generateStructuredJson<ThreadsStoryOutput>({
+    agent: 'copywriter',
+    model: 'gemini-4-hydrogen',
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    systemInstruction,
+    userPrompt,
+    schema: threadsStorySchema,
+    primaryTimeoutMs: 28_000,
+    fallbackTimeoutMs: 20_000,
+    totalBudgetMs: 45_000,
+  });
+
+  const cleanPosts = (Array.isArray(raw.posts) ? raw.posts : [])
+    .map((p, idx) => {
+      const cleanedText = String(p?.text || '')
+        .replace(/^\s*(?:\[?Post\s*\d+(?:\/\d+)?\]?|\d+\/\d+|🧵)\s*[:\-–.]?\s*/i, '')
+        .replace(/(?:^|\s)#[A-Za-z0-9_]+/g, '')
+        .replace(/\r\n?/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+      const bounded =
+        cleanedText.length > THREADS_MAX_POST_CHARS
+          ? `${cleanedText.slice(0, THREADS_MAX_POST_CHARS - 1).trimEnd()}…`
+          : cleanedText;
+      return {
+        role: String(p?.role || `Post ${idx + 1}`).trim().slice(0, 48),
+        text: bounded,
+      };
+    })
+    .filter((p) => p.text.length > 0)
+    .slice(0, 8);
+
+  if (cleanPosts.length === 0) {
+    throw new Error('AI tidak menghasilkan kartu utas Threads. Coba tulis premis yang lebih spesifik.');
+  }
+
+  return {
+    title: String(raw.title || params.sourceTitle || params.topicOrPremise || 'Utas Threads')
+      .trim()
+      .slice(0, 90),
+    topicTag: String(raw.topicTag || '')
+      .replace(/^#+/, '')
+      .trim()
+      .slice(0, 45),
+    perspectiveUsed: String(
+      raw.perspectiveUsed ||
+        (resolvedPerspective === 'personal-aku'
+          ? 'Personal Storytelling ("Aku")'
+          : 'Cerita Kasus Praktisi')
+    ).trim(),
+    posts: cleanPosts,
+    suggestedBestTime: String(raw.suggestedBestTime || '20:00 WIB').trim(),
+    storyNotes: String(raw.storyNotes || '').trim(),
+  };
+}
+
 
 
 
