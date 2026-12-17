@@ -392,10 +392,22 @@ function wrapTextLines(
   return lines;
 }
 
+interface InlineStyledRun {
+  text: string;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+}
+
 type BodyRenderLine =
   | string
   | {
       kind: 'blank' | 'list-gap';
+    }
+  | {
+      kind: 'plain';
+      text: string;
+      runs?: InlineStyledRun[];
     }
   | {
       kind: 'list-first';
@@ -403,15 +415,429 @@ type BodyRenderLine =
       marker: string;
       indentPx: number;
       text: string;
+      runs?: InlineStyledRun[];
     }
   | {
       kind: 'list-cont';
       indentPx: number;
       text: string;
+      runs?: InlineStyledRun[];
     };
 
 const BULLET_LINE_RE = /^(?:[-*•–—▪◦])\s+(.+)$/;
 const NUMBERED_LINE_RE = /^(\d{1,2}[.)])\s+(.+)$/;
+
+function findClosingInlineDelim(
+  input: string,
+  fromIdx: number,
+  delim: '***' | '**' | '__' | '*'
+): number {
+  const len = input.length;
+  if (delim === '*') {
+    for (let j = fromIdx; j < len; j += 1) {
+      if (input[j] !== '*') continue;
+      // Skip double asterisks (**) so *italic with **bold** inside* finds its real closing *
+      if (input[j + 1] === '*') {
+        // If triple asterisk (***), allow closing the single * if preceded by non-space
+        if (input[j + 2] === '*' && j > fromIdx && !/\s/.test(input[j - 1])) {
+          return j;
+        }
+        j += 1;
+        continue;
+      }
+      if (j > fromIdx && !/\s/.test(input[j - 1])) {
+        return j;
+      }
+    }
+    return -1;
+  }
+
+  let searchFrom = fromIdx;
+  while (searchFrom < len) {
+    const pos = input.indexOf(delim, searchFrom);
+    if (pos === -1) return -1;
+    if (pos > fromIdx && !/\s/.test(input[pos - 1])) {
+      return pos;
+    }
+    searchFrom = pos + 1;
+  }
+  return -1;
+}
+
+function parseInlineStyledRuns(
+  input: string,
+  state: { bold: boolean; italic: boolean; underline: boolean } = {
+    bold: false,
+    italic: false,
+    underline: false,
+  }
+): InlineStyledRun[] {
+  if (!input) return [];
+  const runs: InlineStyledRun[] = [];
+  let plainBuf = '';
+
+  const flushPlain = () => {
+    if (!plainBuf) return;
+    const prev = runs[runs.length - 1];
+    if (
+      prev &&
+      prev.bold === state.bold &&
+      prev.italic === state.italic &&
+      prev.underline === state.underline
+    ) {
+      prev.text += plainBuf;
+    } else {
+      runs.push({ text: plainBuf, ...state });
+    }
+    plainBuf = '';
+  };
+
+  const appendNested = (nested: InlineStyledRun[]) => {
+    for (const r of nested) {
+      if (!r.text) continue;
+      const prev = runs[runs.length - 1];
+      if (
+        prev &&
+        prev.bold === r.bold &&
+        prev.italic === r.italic &&
+        prev.underline === r.underline
+      ) {
+        prev.text += r.text;
+      } else {
+        runs.push({ ...r });
+      }
+    }
+  };
+
+  let i = 0;
+  const len = input.length;
+  while (i < len) {
+    // 1. ***bold + italic***
+    if (
+      (!state.bold || !state.italic) &&
+      input.startsWith('***', i) &&
+      i + 3 < len &&
+      !/\s/.test(input[i + 3])
+    ) {
+      const closeIdx = findClosingInlineDelim(input, i + 3, '***');
+      if (closeIdx > i + 3) {
+        flushPlain();
+        appendNested(
+          parseInlineStyledRuns(input.slice(i + 3, closeIdx), {
+            ...state,
+            bold: true,
+            italic: true,
+          })
+        );
+        i = closeIdx + 3;
+        continue;
+      }
+    }
+
+    // 2. **bold**
+    if (
+      !state.bold &&
+      input.startsWith('**', i) &&
+      i + 2 < len &&
+      !/\s/.test(input[i + 2])
+    ) {
+      const closeIdx = findClosingInlineDelim(input, i + 2, '**');
+      if (closeIdx > i + 2) {
+        flushPlain();
+        appendNested(
+          parseInlineStyledRuns(input.slice(i + 2, closeIdx), {
+            ...state,
+            bold: true,
+          })
+        );
+        i = closeIdx + 2;
+        continue;
+      }
+    }
+
+    // 3. __underline__
+    if (
+      !state.underline &&
+      input.startsWith('__', i) &&
+      i + 2 < len &&
+      !/\s/.test(input[i + 2])
+    ) {
+      const closeIdx = findClosingInlineDelim(input, i + 2, '__');
+      if (closeIdx > i + 2) {
+        flushPlain();
+        appendNested(
+          parseInlineStyledRuns(input.slice(i + 2, closeIdx), {
+            ...state,
+            underline: true,
+          })
+        );
+        i = closeIdx + 2;
+        continue;
+      }
+    }
+
+    // 4. *italic* (single asterisk only)
+    if (
+      !state.italic &&
+      input[i] === '*' &&
+      input[i + 1] !== '*' &&
+      i + 1 < len &&
+      !/\s/.test(input[i + 1])
+    ) {
+      const closeIdx = findClosingInlineDelim(input, i + 1, '*');
+      if (closeIdx > i + 1) {
+        flushPlain();
+        appendNested(
+          parseInlineStyledRuns(input.slice(i + 1, closeIdx), {
+            ...state,
+            italic: true,
+          })
+        );
+        i = closeIdx + 1;
+        continue;
+      }
+    }
+
+    plainBuf += input[i];
+    i += 1;
+  }
+
+  flushPlain();
+  return runs;
+}
+
+function parseBaseFontStyle(baseFont: string): {
+  italic: boolean;
+  weight: string;
+  size: number;
+  family: string;
+} {
+  const italic = /\bitalic\b/i.test(baseFont);
+  const sizeMatch = /(\d+(?:\.\d+)?)px/.exec(baseFont);
+  const size = sizeMatch ? Number(sizeMatch[1]) : 28;
+  const family = sizeMatch
+    ? baseFont.slice(sizeMatch.index + sizeMatch[0].length).trim()
+    : 'sans-serif';
+  const beforeSize = sizeMatch ? baseFont.slice(0, sizeMatch.index) : baseFont;
+  const weightMatch = /\b([1-9]00|bold|normal)\b/i.exec(beforeSize);
+  const weight = weightMatch
+    ? weightMatch[1].toLowerCase() === 'bold'
+      ? '700'
+      : weightMatch[1].toLowerCase() === 'normal'
+        ? '400'
+        : weightMatch[1]
+    : '500';
+  return { italic, weight, size, family };
+}
+
+function resolveBoldWeight(baseWeight: string): string {
+  const num = Number(baseWeight);
+  if (Number.isFinite(num)) {
+    return num >= 600 ? '900' : '800';
+  }
+  return '800';
+}
+
+function buildInlineRunFont(
+  run: Pick<InlineStyledRun, 'bold' | 'italic'>,
+  fontSize: number,
+  fontFamily: string,
+  baseWeight: string,
+  baseItalic = false
+): string {
+  const isItalic = baseItalic || run.italic;
+  const weight = run.bold ? resolveBoldWeight(baseWeight) : baseWeight;
+  return `${isItalic ? 'italic ' : ''}${weight} ${fontSize}px ${fontFamily}`;
+}
+
+function measureInlineRunsWidth(
+  ctx: CanvasRenderingContext2D,
+  runs: InlineStyledRun[],
+  fontSize: number,
+  fontFamily: string,
+  baseWeight: string,
+  baseItalic = false
+): number {
+  let total = 0;
+  for (const run of runs) {
+    if (!run.text) continue;
+    ctx.font = buildInlineRunFont(run, fontSize, fontFamily, baseWeight, baseItalic);
+    total += ctx.measureText(run.text).width;
+  }
+  return total;
+}
+
+function mergeAdjacentInlineRuns(runs: InlineStyledRun[]): InlineStyledRun[] {
+  const out: InlineStyledRun[] = [];
+  for (const run of runs) {
+    if (!run.text) continue;
+    const prev = out[out.length - 1];
+    if (
+      prev &&
+      prev.bold === run.bold &&
+      prev.italic === run.italic &&
+      prev.underline === run.underline
+    ) {
+      prev.text += run.text;
+    } else {
+      out.push({ ...run });
+    }
+  }
+  return out;
+}
+
+function wrapInlineStyledLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number,
+  fontSize: number,
+  fontFamily: string,
+  baseWeight = '500'
+): Array<{ text: string; runs?: InlineStyledRun[] }> {
+  if (!text || maxLines <= 0) return [];
+  const hasMarkers = text.includes('*') || text.includes('__');
+  if (!hasMarkers) {
+    ctx.font = `${baseWeight} ${fontSize}px ${fontFamily}`;
+    return wrapWordsToMaxWidth(ctx, text, maxWidth, maxLines).map((ln) => ({ text: ln }));
+  }
+
+  const parsedRuns = parseInlineStyledRuns(text);
+  const anyStyled = parsedRuns.some((r) => r.bold || r.italic || r.underline);
+  if (!anyStyled) {
+    const plainJoined = parsedRuns.map((r) => r.text).join('');
+    ctx.font = `${baseWeight} ${fontSize}px ${fontFamily}`;
+    return wrapWordsToMaxWidth(ctx, plainJoined, maxWidth, maxLines).map((ln) => ({ text: ln }));
+  }
+
+  // Group into whitespace-separated word clusters so punctuation stays attached to styled words
+  // (e.g., "**500 follower**," stays one cluster and never orphans the comma on the next line).
+  const clusters: InlineStyledRun[][] = [];
+  let currentCluster: InlineStyledRun[] = [];
+
+  for (const run of parsedRuns) {
+    const parts = run.text.split(/(\s+)/);
+    for (const part of parts) {
+      if (!part) continue;
+      if (/^\s+$/.test(part)) {
+        if (currentCluster.length > 0) {
+          clusters.push(currentCluster);
+          currentCluster = [];
+        }
+      } else {
+        currentCluster.push({
+          text: part,
+          bold: run.bold,
+          italic: run.italic,
+          underline: run.underline,
+        });
+      }
+    }
+  }
+  if (currentCluster.length > 0) {
+    clusters.push(currentCluster);
+  }
+  if (clusters.length === 0) return [];
+
+  const clusterWidths = clusters.map((cluster) =>
+    measureInlineRunsWidth(ctx, cluster, fontSize, fontFamily, baseWeight)
+  );
+
+  const out: Array<{ text: string; runs: InlineStyledRun[] }> = [];
+  let lineRuns: InlineStyledRun[] = [...clusters[0]];
+  let lineW = clusterWidths[0];
+
+  for (let i = 1; i < clusters.length; i += 1) {
+    const prevRun = lineRuns[lineRuns.length - 1];
+    const nextFirst = clusters[i][0];
+    const spaceRun: InlineStyledRun = {
+      text: ' ',
+      bold: prevRun.bold && nextFirst.bold,
+      italic: prevRun.italic && nextFirst.italic,
+      underline: prevRun.underline && nextFirst.underline,
+    };
+    ctx.font = buildInlineRunFont(spaceRun, fontSize, fontFamily, baseWeight);
+    const spaceW = ctx.measureText(' ').width;
+    const nextW = clusterWidths[i];
+
+    if (lineW + spaceW + nextW <= maxWidth) {
+      lineRuns.push(spaceRun, ...clusters[i]);
+      lineW += spaceW + nextW;
+    } else {
+      const merged = mergeAdjacentInlineRuns(lineRuns);
+      out.push({ text: merged.map((r) => r.text).join(''), runs: merged });
+      if (out.length >= maxLines) return out;
+      lineRuns = [...clusters[i]];
+      lineW = nextW;
+    }
+  }
+
+  if (lineRuns.length > 0 && out.length < maxLines) {
+    const merged = mergeAdjacentInlineRuns(lineRuns);
+    out.push({ text: merged.map((r) => r.text).join(''), runs: merged });
+  }
+  return out;
+}
+
+function drawInlineStyledRuns(
+  ctx: CanvasRenderingContext2D,
+  runs: InlineStyledRun[],
+  x: number,
+  y: number,
+  align: CanvasTextAlign,
+  fontSize: number,
+  fontFamily: string,
+  baseWeight: string,
+  baseItalic: boolean
+): void {
+  const widths = runs.map((run) => {
+    ctx.font = buildInlineRunFont(run, fontSize, fontFamily, baseWeight, baseItalic);
+    return ctx.measureText(run.text).width;
+  });
+  const totalW = widths.reduce((sum, w) => sum + w, 0);
+  const startX =
+    align === 'center' ? x - totalW / 2 : align === 'right' || align === 'end' ? x - totalW : x;
+
+  const underlineThickness = Math.max(2, Math.round(fontSize * 0.065));
+  const baseline = ctx.textBaseline;
+  const underlineY =
+    baseline === 'middle'
+      ? Math.round(y + fontSize * 0.54)
+      : baseline === 'bottom'
+        ? Math.round(y - fontSize * 0.04)
+        : Math.round(y + fontSize * 1.03);
+
+  const prevAlign = ctx.textAlign;
+  ctx.textAlign = 'left';
+
+  let cursorX = startX;
+  let ulStartX: number | null = null;
+  let ulEndX = startX;
+
+  const flushUnderline = () => {
+    if (ulStartX !== null && ulEndX > ulStartX) {
+      ctx.fillRect(ulStartX, underlineY, ulEndX - ulStartX, underlineThickness);
+    }
+    ulStartX = null;
+  };
+
+  for (let i = 0; i < runs.length; i += 1) {
+    const run = runs[i];
+    const w = widths[i];
+    ctx.font = buildInlineRunFont(run, fontSize, fontFamily, baseWeight, baseItalic);
+    ctx.fillText(run.text, cursorX, y);
+
+    if (run.underline) {
+      if (ulStartX === null) ulStartX = cursorX;
+      ulEndX = cursorX + w;
+    } else {
+      flushUnderline();
+    }
+    cursorX += w;
+  }
+  flushUnderline();
+  ctx.textAlign = prevAlign;
+}
 
 function wrapWordsToMaxWidth(
   ctx: CanvasRenderingContext2D,
@@ -519,7 +945,15 @@ function wrapFormattedBodyLines(
           ? bulletIndent
           : numberRunIndent.get(i) ?? Math.round(fontSize * 1.35);
       const itemMaxW = Math.max(80, maxWidth - indentPx);
-      const wrapped = wrapWordsToMaxWidth(ctx, entry.content, itemMaxW, maxLines - visibleLineCount);
+      const wrapped = wrapInlineStyledLines(
+        ctx,
+        entry.content,
+        itemMaxW,
+        maxLines - visibleLineCount,
+        fontSize,
+        fontFamily,
+        fontWeight
+      );
       wrapped.forEach((ln, lineIdx) => {
         if (visibleLineCount >= maxLines) return;
         if (lineIdx === 0) {
@@ -528,13 +962,15 @@ function wrapFormattedBodyLines(
             listType: entry.type,
             marker: entry.marker,
             indentPx,
-            text: ln,
+            text: ln.text,
+            runs: ln.runs,
           });
         } else {
           out.push({
             kind: 'list-cont',
             indentPx,
-            text: ln,
+            text: ln.text,
+            runs: ln.runs,
           });
         }
         visibleLineCount += 1;
@@ -545,10 +981,22 @@ function wrapFormattedBodyLines(
     }
 
     // Plain paragraph line
-    const wrapped = wrapWordsToMaxWidth(ctx, entry.content, maxWidth, maxLines - visibleLineCount);
+    const wrapped = wrapInlineStyledLines(
+      ctx,
+      entry.content,
+      maxWidth,
+      maxLines - visibleLineCount,
+      fontSize,
+      fontFamily,
+      fontWeight
+    );
     for (const ln of wrapped) {
       if (visibleLineCount >= maxLines) break;
-      out.push(ln);
+      if (ln.runs) {
+        out.push({ kind: 'plain', text: ln.text, runs: ln.runs });
+      } else {
+        out.push(ln.text);
+      }
       visibleLineCount += 1;
     }
     prevWasListItem = false;
@@ -611,11 +1059,11 @@ function drawMultilineText(
   const baseAlign = ctx.textAlign;
   const baseFont = ctx.font;
   const baseFill = ctx.fillStyle;
-  const fontSizeMatch = /(\d+(?:\.\d+)?)px/.exec(baseFont);
-  const fontSize = options?.fontSize ?? (fontSizeMatch ? Number(fontSizeMatch[1]) : Math.round(lineHeight * 0.7));
-  const fontFamily =
-    options?.fontFamily ??
-    (fontSizeMatch ? baseFont.slice(fontSizeMatch.index + fontSizeMatch[0].length).trim() : 'sans-serif');
+  const parsedBase = parseBaseFontStyle(baseFont);
+  const fontSize = options?.fontSize ?? parsedBase.size;
+  const fontFamily = options?.fontFamily ?? parsedBase.family;
+  const baseWeight = parsedBase.weight;
+  const baseItalic = parsedBase.italic;
   const markerColor = options?.markerColor || baseFill;
 
   const isListEntry = (entry: BodyRenderLine): boolean =>
@@ -647,7 +1095,10 @@ function drawMultilineText(
       while (runEnd < lines.length && isListEntry(lines[runEnd])) {
         const entry = lines[runEnd];
         if (typeof entry !== 'string' && (entry.kind === 'list-first' || entry.kind === 'list-cont')) {
-          maxListW = Math.max(maxListW, entry.indentPx + ctx.measureText(entry.text).width);
+          const textW = entry.runs
+            ? measureInlineRunsWidth(ctx, entry.runs, fontSize, fontFamily, baseWeight, baseItalic)
+            : (ctx.font = baseFont, ctx.measureText(entry.text).width);
+          maxListW = Math.max(maxListW, entry.indentPx + textW);
         }
         runEnd += 1;
       }
@@ -690,13 +1141,41 @@ function drawMultilineText(
           }
           ctx.font = baseFont;
           ctx.fillStyle = baseFill;
-          ctx.fillText(entry.text, blockLeftX + entry.indentPx, y);
+          if (entry.runs) {
+            drawInlineStyledRuns(
+              ctx,
+              entry.runs,
+              blockLeftX + entry.indentPx,
+              y,
+              'left',
+              fontSize,
+              fontFamily,
+              baseWeight,
+              baseItalic
+            );
+          } else {
+            ctx.fillText(entry.text, blockLeftX + entry.indentPx, y);
+          }
           y += lineHeight;
         } else if (typeof entry !== 'string' && entry.kind === 'list-cont') {
           ctx.textAlign = 'left';
           ctx.font = baseFont;
           ctx.fillStyle = baseFill;
-          ctx.fillText(entry.text, blockLeftX + entry.indentPx, y);
+          if (entry.runs) {
+            drawInlineStyledRuns(
+              ctx,
+              entry.runs,
+              blockLeftX + entry.indentPx,
+              y,
+              'left',
+              fontSize,
+              fontFamily,
+              baseWeight,
+              baseItalic
+            );
+          } else {
+            ctx.fillText(entry.text, blockLeftX + entry.indentPx, y);
+          }
           y += lineHeight;
         }
       }
@@ -719,6 +1198,22 @@ function drawMultilineText(
     ctx.fillStyle = baseFill;
     if (typeof ln === 'string') {
       ctx.fillText(ln, x, y);
+    } else if (ln.kind === 'plain') {
+      if (ln.runs) {
+        drawInlineStyledRuns(
+          ctx,
+          ln.runs,
+          x,
+          y,
+          baseAlign,
+          fontSize,
+          fontFamily,
+          baseWeight,
+          baseItalic
+        );
+      } else {
+        ctx.fillText(ln.text, x, y);
+      }
     }
     y += lineHeight;
     i += 1;
@@ -2055,8 +2550,6 @@ function cleanSlideMultiline(raw: string): string {
         ''
       )
       .replace(/^#{1,6}\s+/, '')
-      .replace(/\*\*(.*?)\*\*/g, '$1')
-      .replace(/\*(.*?)\*/g, '$1')
       .replace(/`([^`]+)`/g, '$1')
       .replace(/#\S+/g, '')
       .replace(/\s+->\s+/g, ' → ')
@@ -2490,7 +2983,8 @@ function drawCoverImageInBox(
 
 interface RichWordToken {
   text: string;
-  style: 'normal' | 'bold' | 'accent-italic' | 'newline' | 'parabreak';
+  style: 'normal' | 'bold' | 'accent-italic' | 'bold-italic' | 'newline' | 'parabreak';
+  underline?: boolean;
 }
 
 function preserveRichSlideText(raw: string): string {
@@ -2518,24 +3012,19 @@ function tokenizeRichParagraph(raw: string): RichWordToken[] {
     if (sawContent && pendingBreak !== 'none') {
       tokens.push({ text: '', style: pendingBreak });
     }
-    const regex = /\*\*([^*]+)\*\*|\*([^*]+)\*|([^*]+)/g;
-    let match: RegExpExecArray | null;
-    while ((match = regex.exec(rawLine)) !== null) {
-      let segment = '';
-      let style: 'normal' | 'bold' | 'accent-italic' = 'normal';
-      if (match[1] !== undefined) {
-        segment = match[1];
-        style = 'bold';
-      } else if (match[2] !== undefined) {
-        segment = match[2];
-        style = 'accent-italic';
-      } else if (match[3] !== undefined) {
-        segment = match[3];
-        style = 'normal';
-      }
-      const words = segment.split(/\s+/).filter(Boolean);
+    const runs = parseInlineStyledRuns(rawLine);
+    for (const run of runs) {
+      const style: RichWordToken['style'] =
+        run.bold && run.italic
+          ? 'bold-italic'
+          : run.bold
+            ? 'bold'
+            : run.italic
+              ? 'accent-italic'
+              : 'normal';
+      const words = run.text.split(/\s+/).filter(Boolean);
       for (const w of words) {
-        tokens.push({ text: w, style });
+        tokens.push({ text: w, style, underline: run.underline || undefined });
         sawContent = true;
       }
     }
@@ -2552,6 +3041,7 @@ function getRichTokenFont(
   boldWeight = '800',
   italicWeight = '700'
 ): string {
+  if (style === 'bold-italic') return `italic ${boldWeight} ${size}px ${fontFamily}`;
   if (style === 'bold') return `${boldWeight} ${size}px ${fontFamily}`;
   if (style === 'accent-italic') return `italic ${italicWeight} ${size}px ${fontFamily}`;
   return `${normalWeight} ${size}px ${fontFamily}`;
@@ -2647,6 +3137,7 @@ function drawRichWrappedLines(
   const boldW = weights?.bold ?? '800';
   const italicW = weights?.italic ?? '700';
   const paraGap = Math.round(lineHeight * 0.55);
+  const underlineThickness = Math.max(2, Math.round(size * 0.065));
 
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
@@ -2671,18 +3162,35 @@ function drawRichWrappedLines(
 
     let cursorX =
       align === 'center' ? x - totalLineW / 2 : align === 'right' ? x - totalLineW : x;
+    const underlineY = Math.round(y + size * 1.03);
 
     for (let i = 0; i < line.length; i += 1) {
       const tok = line[i];
-      if (i > 0) cursorX += spaceW;
+      const prevTok = i > 0 ? line[i - 1] : null;
+      if (i > 0) {
+        if (prevTok?.underline && tok.underline) {
+          ctx.fillStyle =
+            tok.style === 'bold' || tok.style === 'bold-italic'
+              ? colors.bold
+              : tok.style === 'accent-italic'
+                ? colors.accentItalic
+                : colors.normal;
+          ctx.fillRect(cursorX, underlineY, spaceW + 1, underlineThickness);
+        }
+        cursorX += spaceW;
+      }
       ctx.font = getRichTokenFont(tok.style, size, fontFamily, normalW, boldW, italicW);
-      ctx.fillStyle =
-        tok.style === 'bold'
+      const tokColor =
+        tok.style === 'bold' || tok.style === 'bold-italic'
           ? colors.bold
           : tok.style === 'accent-italic'
             ? colors.accentItalic
             : colors.normal;
+      ctx.fillStyle = tokColor;
       ctx.fillText(tok.text, cursorX, y);
+      if (tok.underline) {
+        ctx.fillRect(cursorX, underlineY, widths[i], underlineThickness);
+      }
       cursorX += widths[i];
     }
     y += lineHeight;

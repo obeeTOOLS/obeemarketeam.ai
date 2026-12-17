@@ -2,6 +2,7 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  Bold,
   Briefcase,
   Camera,
   Check,
@@ -17,6 +18,7 @@ import {
   Globe,
   GripVertical,
   ImagePlus,
+  Italic,
   Layers,
   Link2,
   List,
@@ -32,6 +34,7 @@ import {
   Smartphone,
   Sparkles,
   Trash2,
+  Underline,
   Undo2,
   Upload,
   Wand2,
@@ -2534,6 +2537,259 @@ export function QueueVisualStudio({
     );
   }
 
+  function applyInlineEmphasisToTextarea(
+    textareaId: string,
+    rawValue: string,
+    style: 'bold' | 'italic' | 'underline',
+    onCommit: (nextValue: string) => void
+  ) {
+    const el = document.getElementById(textareaId) as HTMLTextAreaElement | null;
+    const text = rawValue.replace(/\r\n?/g, '\n');
+
+    const commitAndSelect = (nextValue: string, start: number, end: number) => {
+      onCommit(nextValue);
+      if (el) {
+        window.setTimeout(() => {
+          el.focus();
+          el.setSelectionRange(start, end);
+        }, 10);
+      }
+    };
+
+    const parseStyleFlags = (pre: string, post: string) => {
+      let p = pre;
+      let s = post;
+      let bold = false;
+      let italic = false;
+      let underline = false;
+      let changed = true;
+      while (changed) {
+        changed = false;
+        if (p.endsWith('__') && s.startsWith('__') && !underline) {
+          underline = true;
+          p = p.slice(0, -2);
+          s = s.slice(2);
+          changed = true;
+        } else if (p.endsWith('***') && s.startsWith('***') && (!bold || !italic)) {
+          bold = true;
+          italic = true;
+          p = p.slice(0, -3);
+          s = s.slice(3);
+          changed = true;
+        } else if (p.endsWith('**') && s.startsWith('**') && !bold) {
+          bold = true;
+          p = p.slice(0, -2);
+          s = s.slice(2);
+          changed = true;
+        } else if (
+          p.endsWith('*') &&
+          !p.endsWith('**') &&
+          s.startsWith('*') &&
+          !s.startsWith('**') &&
+          !italic
+        ) {
+          italic = true;
+          p = p.slice(0, -1);
+          s = s.slice(1);
+          changed = true;
+        }
+      }
+      return {
+        bold,
+        italic,
+        underline,
+        preConsumed: pre.length - p.length,
+        postConsumed: post.length - s.length,
+      };
+    };
+
+    const unwrapInnerFlags = (core: string) => {
+      let inner = core;
+      let bold = false;
+      let italic = false;
+      let underline = false;
+      let changed = true;
+      while (changed) {
+        changed = false;
+        if (inner.length > 4 && inner.startsWith('__') && inner.endsWith('__') && !underline) {
+          underline = true;
+          inner = inner.slice(2, -2);
+          changed = true;
+        } else if (
+          inner.length > 6 &&
+          inner.startsWith('***') &&
+          inner.endsWith('***') &&
+          (!bold || !italic)
+        ) {
+          bold = true;
+          italic = true;
+          inner = inner.slice(3, -3);
+          changed = true;
+        } else if (inner.length > 4 && inner.startsWith('**') && inner.endsWith('**') && !bold) {
+          bold = true;
+          inner = inner.slice(2, -2);
+          changed = true;
+        } else if (
+          inner.length > 2 &&
+          inner.startsWith('*') &&
+          !inner.startsWith('**') &&
+          inner.endsWith('*') &&
+          !inner.endsWith('**') &&
+          !italic
+        ) {
+          italic = true;
+          inner = inner.slice(1, -1);
+          changed = true;
+        }
+      }
+      return { inner, bold, italic, underline };
+    };
+
+    const buildDelimiters = (flags: { bold: boolean; italic: boolean; underline: boolean }) => {
+      const open = `${flags.underline ? '__' : ''}${flags.bold ? '**' : ''}${flags.italic ? '*' : ''}`;
+      const close = `${flags.italic ? '*' : ''}${flags.bold ? '**' : ''}${flags.underline ? '__' : ''}`;
+      return { open, close };
+    };
+
+    let selStart = el ? Math.min(text.length, el.selectionStart ?? text.length) : text.length;
+    let selEnd = el ? Math.min(text.length, el.selectionEnd ?? selStart) : text.length;
+
+    // If no text is selected, expand to the word under cursor (if any); otherwise insert starter placeholder
+    if (selStart === selEnd) {
+      const isWordChar = (ch: string | undefined) => Boolean(ch && /[^\s*_]/.test(ch));
+      if (isWordChar(text[selStart]) || isWordChar(text[selStart - 1])) {
+        let wStart = selStart;
+        let wEnd = selEnd;
+        while (wStart > 0 && isWordChar(text[wStart - 1])) wStart -= 1;
+        while (wEnd < text.length && isWordChar(text[wEnd])) wEnd += 1;
+        selStart = wStart;
+        selEnd = wEnd;
+      } else {
+        const placeholder =
+          style === 'bold'
+            ? 'teks tebal'
+            : style === 'italic'
+              ? 'teks miring'
+              : 'teks garis bawah';
+        const { open, close } = buildDelimiters({
+          bold: style === 'bold',
+          italic: style === 'italic',
+          underline: style === 'underline',
+        });
+        const inserted = `${open}${placeholder}${close}`;
+        const nextVal = text.slice(0, selStart) + inserted + text.slice(selEnd);
+        commitAndSelect(
+          nextVal,
+          selStart + open.length,
+          selStart + open.length + placeholder.length
+        );
+        return;
+      }
+    }
+
+    const selected = text.slice(selStart, selEnd);
+
+    // Multi-line selection: apply cleanly per line while keeping bullet/number prefixes outside markers
+    if (selected.includes('\n')) {
+      const listPrefixRe = /^(\s*(?:[-*•–—▪◦]|\d{1,2}[.)])\s+)?([\s\S]*)$/;
+      const lines = selected.split('\n');
+      const nonEmpty = lines.filter((l) => l.trim().length > 0);
+      const parsedPerLine = lines.map((line) => {
+        if (!line.trim()) return { empty: true as const, raw: line };
+        const m = listPrefixRe.exec(line);
+        const listPrefix = m?.[1] ?? '';
+        const rest = m?.[2] ?? line;
+        const leadWs = /^(\s*)/.exec(rest)?.[1] ?? '';
+        const trailWs = /(\s*)$/.exec(rest)?.[1] ?? '';
+        const core = rest.slice(leadWs.length, rest.length - trailWs.length);
+        const unwrapped = unwrapInnerFlags(core);
+        return {
+          empty: false as const,
+          listPrefix,
+          leadWs,
+          trailWs,
+          ...unwrapped,
+        };
+      });
+      const allAlreadyStyled =
+        nonEmpty.length > 0 &&
+        parsedPerLine.every((p) => p.empty || p[style]);
+
+      const nextSelected = parsedPerLine
+        .map((p) => {
+          if (p.empty) return p.raw;
+          const nextFlags = {
+            bold: style === 'bold' ? !allAlreadyStyled : p.bold,
+            italic: style === 'italic' ? !allAlreadyStyled : p.italic,
+            underline: style === 'underline' ? !allAlreadyStyled : p.underline,
+          };
+          const { open, close } = buildDelimiters(nextFlags);
+          return `${p.listPrefix}${p.leadWs}${open}${p.inner}${close}${p.trailWs}`;
+        })
+        .join('\n');
+
+      const nextVal = text.slice(0, selStart) + nextSelected + text.slice(selEnd);
+      commitAndSelect(nextVal, selStart, selStart + nextSelected.length);
+      return;
+    }
+
+    // Single-line selection: keep leading/trailing spaces outside markers
+    const leadWsLen = /^(\s*)/.exec(selected)?.[1].length ?? 0;
+    const trailWsLen = /(\s*)$/.exec(selected)?.[1].length ?? 0;
+    const coreStart = selStart + leadWsLen;
+    const coreEnd = selEnd - trailWsLen;
+    if (coreEnd <= coreStart) return;
+
+    const coreRaw = text.slice(coreStart, coreEnd);
+    const outerPreWindow = text.slice(Math.max(0, coreStart - 6), coreStart);
+    const outerPostWindow = text.slice(coreEnd, Math.min(text.length, coreEnd + 6));
+    const outer = parseStyleFlags(outerPreWindow, outerPostWindow);
+    const inner = unwrapInnerFlags(coreRaw);
+
+    const mergedFlags = {
+      bold: outer.bold || inner.bold,
+      italic: outer.italic || inner.italic,
+      underline: outer.underline || inner.underline,
+    };
+    const nextFlags = {
+      ...mergedFlags,
+      [style]: !mergedFlags[style],
+    };
+
+    const { open, close } = buildDelimiters(nextFlags);
+    const replaceFrom = coreStart - outer.preConsumed;
+    const replaceTo = coreEnd + outer.postConsumed;
+    const replacement = `${open}${inner.inner}${close}`;
+    const nextVal = text.slice(0, replaceFrom) + replacement + text.slice(replaceTo);
+
+    // Keep inner text highlighted so user can stack B + I + U or toggle off immediately
+    commitAndSelect(
+      nextVal,
+      replaceFrom + open.length,
+      replaceFrom + open.length + inner.inner.length
+    );
+  }
+
+  function handleEmphasisKeyDown(
+    e: React.KeyboardEvent<HTMLTextAreaElement>,
+    textareaId: string,
+    rawValue: string,
+    onCommit: (nextValue: string) => void
+  ) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const key = e.key.toLowerCase();
+    if (key === 'b') {
+      e.preventDefault();
+      applyInlineEmphasisToTextarea(textareaId, rawValue, 'bold', onCommit);
+    } else if (key === 'i') {
+      e.preventDefault();
+      applyInlineEmphasisToTextarea(textareaId, rawValue, 'italic', onCommit);
+    } else if (key === 'u') {
+      e.preventDefault();
+      applyInlineEmphasisToTextarea(textareaId, rawValue, 'underline', onCommit);
+    }
+  }
+
   function handleMoveCarouselSlide(fromIdx: number, toIdx: number) {
     if (
       fromIdx === toIdx ||
@@ -3549,24 +3805,70 @@ export function QueueVisualStudio({
                         ? 'Baris Sumber / Sub-Label Bawah'
                         : 'Sub-Copy / Poin Penawaran'}
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const formatted = formatCopyIntoParagraphs(subcopy);
-                      setSubcopy(formatted);
-                    }}
-                    title="Pisahkan teks panjang menjadi paragraf baru otomatis"
-                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded transition-colors"
-                  >
-                    <Pilcrow className="w-3 h-3 text-[#E87D1E]" />
-                    <span>Pisah Paragraf</span>
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <div className="inline-flex items-center bg-white border border-[#DDD4C7] rounded p-0.5">
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() =>
+                          applyInlineEmphasisToTextarea('vs-subcopy', subcopy, 'bold', setSubcopy)
+                        }
+                        title="Tebalkan teks terpilih (Ctrl+B)"
+                        aria-label="Bold"
+                        className="inline-flex items-center justify-center w-5 h-5 text-[#162A47] hover:bg-[#FAF6F0] rounded transition-colors"
+                      >
+                        <Bold className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() =>
+                          applyInlineEmphasisToTextarea('vs-subcopy', subcopy, 'italic', setSubcopy)
+                        }
+                        title="Miringkan teks terpilih (Ctrl+I)"
+                        aria-label="Italic"
+                        className="inline-flex items-center justify-center w-5 h-5 text-[#162A47] hover:bg-[#FAF6F0] rounded transition-colors"
+                      >
+                        <Italic className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() =>
+                          applyInlineEmphasisToTextarea(
+                            'vs-subcopy',
+                            subcopy,
+                            'underline',
+                            setSubcopy
+                          )
+                        }
+                        title="Garis bawahi teks terpilih (Ctrl+U)"
+                        aria-label="Underline"
+                        className="inline-flex items-center justify-center w-5 h-5 text-[#162A47] hover:bg-[#FAF6F0] rounded transition-colors"
+                      >
+                        <Underline className="w-3 h-3" />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const formatted = formatCopyIntoParagraphs(subcopy);
+                        setSubcopy(formatted);
+                      }}
+                      title="Pisahkan teks panjang menjadi paragraf baru otomatis"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded transition-colors"
+                    >
+                      <Pilcrow className="w-3 h-3 text-[#E87D1E]" />
+                      <span>Pisah Paragraf</span>
+                    </button>
+                  </div>
                 </div>
                 <textarea
                   id="vs-subcopy"
                   rows={4}
                   value={subcopy}
                   onChange={(e) => setSubcopy(e.target.value)}
+                  onKeyDown={(e) => handleEmphasisKeyDown(e, 'vs-subcopy', subcopy, setSubcopy)}
                   placeholder={
                     singlePhotoStyle === 'viral-hook'
                       ? 'Contoh: TELUR AYAM KAMPUNG atau TERNAK SENDIRI JADI BISNIS'
@@ -6644,18 +6946,79 @@ export function QueueVisualStudio({
                         onChange={(e) =>
                           handleUpdateCarouselSlide(safeIdx, { body: e.target.value })
                         }
-                        placeholder="Tulis teks penjelasan di sini. Tekan Enter untuk baris baru atau Enter 2× untuk paragraf baru..."
+                        onKeyDown={(e) =>
+                          handleEmphasisKeyDown(e, 'car-body', selectedSlide.body, (nextBody) =>
+                            handleUpdateCarouselSlide(safeIdx, { body: nextBody })
+                          )
+                        }
+                        placeholder="Tulis teks penjelasan di sini. Blok kata lalu tekan Ctrl+B / Ctrl+I / Ctrl+U untuk penekanan, atau Enter 2× untuk paragraf baru..."
                         className="w-full px-3 py-2 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none leading-relaxed"
                       />
 
-                      {/* Susunan, Daftar Poin & Paragraf Teks Penjelasan */}
+                      {/* Susunan, Penekanan, Daftar Poin & Paragraf Teks Penjelasan */}
                       <div className="p-2.5 bg-[#FAF6F0]/80 border border-[#E6DFD5] rounded-lg space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-1.5">
                           <span className="text-[11px] text-[#475569] leading-snug">
-                            <strong className="text-[#162A47]">Poin, Paragraf &amp; Auto-Fit:</strong>{' '}
-                            Blok baris lalu klik <strong>Bullet / Nomor</strong> (atau ketik <code className="px-1 bg-white border border-[#DDD4C7] rounded text-[10px]">- </code> / <code className="px-1 bg-white border border-[#DDD4C7] rounded text-[10px]">1. </code>) agar otomatis rata rapi.
+                            <strong className="text-[#162A47]">Format Teks, Poin &amp; Paragraf:</strong>{' '}
+                            Blok kata lalu klik <strong>B / I / U</strong> (Ctrl+B/I/U) untuk penekanan, atau klik <strong>Bullet / Nomor</strong> untuk daftar rapi.
                           </span>
                           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <div className="inline-flex items-center bg-white border border-[#DDD4C7] rounded-md p-0.5">
+                              <button
+                                type="button"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() =>
+                                  applyInlineEmphasisToTextarea(
+                                    'car-body',
+                                    selectedSlide.body,
+                                    'bold',
+                                    (nextBody) =>
+                                      handleUpdateCarouselSlide(safeIdx, { body: nextBody })
+                                  )
+                                }
+                                title="Tebalkan teks terpilih — Bold (Ctrl+B)"
+                                aria-label="Bold"
+                                className="inline-flex items-center justify-center w-6 h-5 text-[#162A47] hover:bg-[#F2EAE0] rounded transition-colors"
+                              >
+                                <Bold className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() =>
+                                  applyInlineEmphasisToTextarea(
+                                    'car-body',
+                                    selectedSlide.body,
+                                    'italic',
+                                    (nextBody) =>
+                                      handleUpdateCarouselSlide(safeIdx, { body: nextBody })
+                                  )
+                                }
+                                title="Miringkan teks terpilih — Italic (Ctrl+I)"
+                                aria-label="Italic"
+                                className="inline-flex items-center justify-center w-6 h-5 text-[#162A47] hover:bg-[#F2EAE0] rounded transition-colors"
+                              >
+                                <Italic className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() =>
+                                  applyInlineEmphasisToTextarea(
+                                    'car-body',
+                                    selectedSlide.body,
+                                    'underline',
+                                    (nextBody) =>
+                                      handleUpdateCarouselSlide(safeIdx, { body: nextBody })
+                                  )
+                                }
+                                title="Garis bawahi teks terpilih — Underline senada warna teks (Ctrl+U)"
+                                aria-label="Underline"
+                                className="inline-flex items-center justify-center w-6 h-5 text-[#162A47] hover:bg-[#F2EAE0] rounded transition-colors"
+                              >
+                                <Underline className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                             <button
                               type="button"
                               onMouseDown={(e) => e.preventDefault()}
