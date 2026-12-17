@@ -211,6 +211,7 @@ function computeCarouselSlideRenderHash(params: {
     role: slide.role,
     kicker: slide.kicker,
     headline: slide.headline,
+    subheadline: slide.subheadline || '',
     body: slide.body,
     photo: slide.photoDataUrl ? fastHashString(slide.photoDataUrl) : '',
     photo2: slide.secondaryPhotoDataUrl ? fastHashString(slide.secondaryPhotoDataUrl) : '',
@@ -1871,6 +1872,7 @@ export function QueueVisualStudio({
       const rebuilt = buildCarouselSlidesFromItem(item, activeBrand, nextCount);
       return rebuilt.map((slide, idx) => ({
         ...slide,
+        subheadline: prev[idx]?.subheadline,
         photoDataUrl: prev[idx]?.photoDataUrl,
         secondaryPhotoDataUrl: prev[idx]?.secondaryPhotoDataUrl,
         speakerName: prev[idx]?.speakerName,
@@ -1909,6 +1911,7 @@ export function QueueVisualStudio({
         CarouselSlideDraft,
         | 'kicker'
         | 'headline'
+        | 'subheadline'
         | 'body'
         | 'photoDataUrl'
         | 'secondaryPhotoDataUrl'
@@ -2221,6 +2224,7 @@ export function QueueVisualStudio({
         setCarouselSlides((prev) =>
           res.data.slides.map((aiSlide, idx) => ({
             ...aiSlide,
+            subheadline: prev[idx]?.subheadline,
             photoDataUrl: prev[idx]?.photoDataUrl,
             secondaryPhotoDataUrl: prev[idx]?.secondaryPhotoDataUrl,
             speakerName: prev[idx]?.speakerName,
@@ -2334,18 +2338,18 @@ export function QueueVisualStudio({
           : '';
       if (scope === 'single') {
         onNotify(
-          `Sub judul Slide 0${indices[0] + 1} diperbarui dengan mode ${modeLabel}${sourceNote}.`
+          `Teks penjelasan Slide 0${indices[0] + 1} diperbarui dengan mode ${modeLabel}${sourceNote}.`
         );
       } else {
         onNotify(
-          `Sub judul ${generated.length} slide berhasil dilengkapi (${modeLabel})${sourceNote} — judul & foto tetap utuh.`
+          `Teks penjelasan ${generated.length} slide berhasil dilengkapi (${modeLabel})${sourceNote} — judul & foto tetap utuh.`
         );
       }
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : 'Gagal membuat sub judul slide carousel. Coba lagi.'
+          : 'Gagal membuat teks penjelasan slide carousel. Coba lagi.'
       );
     } finally {
       setGeneratingSubtitleScope(null);
@@ -2366,7 +2370,7 @@ export function QueueVisualStudio({
       delete next[slideId];
       return next;
     });
-    onNotify(`Sub judul Slide 0${slideIdx + 1} dikembalikan ke teks sebelumnya.`);
+    onNotify(`Teks penjelasan Slide 0${slideIdx + 1} dikembalikan ke teks sebelumnya.`);
   }
 
   function normalizeSlideRoles(slides: CarouselSlideDraft[]): CarouselSlideDraft[] {
@@ -2461,7 +2465,18 @@ export function QueueVisualStudio({
         preservedSavedImageUrl: undefined,
       }))
     );
-    onNotify('Susunan sub judul diterapkan ke semua slide.');
+    onNotify('Susunan teks penjelasan diterapkan ke semua slide.');
+  }
+
+  function handleClearKickerAllSlides() {
+    setCarouselSlides((prev) =>
+      prev.map((s) => ({
+        ...s,
+        kicker: '',
+        preservedSavedImageUrl: undefined,
+      }))
+    );
+    onNotify('Label Atas (Kicker) dikosongkan di semua slide.');
   }
 
   function handleAddContentSlide(insertAtIdx?: number) {
@@ -2476,6 +2491,7 @@ export function QueueVisualStudio({
       role: 'content',
       kicker: `POIN 0${Math.max(1, targetIdx)}`,
       headline: `Poin Penting #${Math.max(1, targetIdx)}`,
+      subheadline: '',
       body: 'Tulis insight singkat atau studi kasus lapangan yang mendukung cerita utama Anda.',
       photoLayout: carouselSlides[activeSlideIndex]?.photoLayout,
     };
@@ -4270,7 +4286,7 @@ export function QueueVisualStudio({
                   type="button"
                   disabled={isOptimizingSlides || generatingSubtitleScope !== null}
                   onClick={() => void handleGenerateCarouselSubtitles('all')}
-                  title="Lengkapi atau perbarui sub judul di seluruh slide sekaligus sambil mengunci Judul Utama & Foto"
+                  title="Lengkapi atau perbarui teks penjelasan di seluruh slide sekaligus sambil mengunci Judul Utama & Foto"
                   className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-[#14634F] bg-[#E6F4F0] hover:bg-[#D5ECE6] border border-[#1A7A62]/35 rounded-lg disabled:opacity-60 whitespace-nowrap"
                 >
                   {generatingSubtitleScope === 'all' ? (
@@ -4285,8 +4301,8 @@ export function QueueVisualStudio({
                       ) : (
                         <Briefcase className="w-3.5 h-3.5 text-[#1A7A62] shrink-0" />
                       )}
-                      <span className="sm:hidden">Sub Judul AI</span>
-                      <span className="hidden sm:inline">Lengkapi Semua Sub Judul</span>
+                      <span className="sm:hidden">Penjelasan AI</span>
+                      <span className="hidden sm:inline">Lengkapi Semua Penjelasan</span>
                     </>
                   )}
                 </button>
@@ -6299,13 +6315,49 @@ export function QueueVisualStudio({
                       </div>
                     )}
 
+                    {/* 1. Label Atas (Kicker · Opsional) */}
                     <div>
-                      <label
-                        htmlFor="car-kicker"
-                        className="block text-xs font-semibold text-[#475569] mb-1"
-                      >
-                        Label Atas (Kicker)
-                      </label>
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
+                        <div className="flex items-center gap-1.5">
+                          <label
+                            htmlFor="car-kicker"
+                            className="text-xs font-semibold text-[#475569]"
+                          >
+                            1. Label Atas (Kicker)
+                          </label>
+                          <span className="px-1.5 py-0.5 text-[10px] font-medium text-[#64748B] bg-[#FAF6F0] border border-[#E6DFD5] rounded">
+                            Opsional
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {selectedSlide.kicker.trim() ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUpdateCarouselSlide(safeIdx, { kicker: '' })
+                              }
+                              title="Hapus Label Atas di slide ini agar benar-benar hilang tanpa badge/ruang kosong"
+                              className="text-[11px] font-semibold text-[#B45309] hover:text-[#92400E] hover:underline"
+                            >
+                              Kosongkan
+                            </button>
+                          ) : (
+                            <span className="text-[10px] font-semibold text-[#1A7A62]">
+                              Tersembunyi di slide
+                            </span>
+                          )}
+                          {carouselSlides.some((s) => s.kicker.trim().length > 0) && (
+                            <button
+                              type="button"
+                              onClick={handleClearKickerAllSlides}
+                              title="Kosongkan Label Atas di seluruh slide sekaligus"
+                              className="text-[10px] font-semibold text-[#64748B] hover:text-[#162A47] hover:underline"
+                            >
+                              Hapus di Semua Slide
+                            </button>
+                          )}
+                        </div>
+                      </div>
                       <input
                         id="car-kicker"
                         type="text"
@@ -6313,16 +6365,18 @@ export function QueueVisualStudio({
                         onChange={(e) =>
                           handleUpdateCarouselSlide(safeIdx, { kicker: e.target.value })
                         }
+                        placeholder="Kosongkan agar hilang total dari slide (tanpa badge / ruang kosong)"
                         className="w-full h-9 px-3 text-xs font-mono text-[#162A47] bg-[#FAF6F0]/50 border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
                       />
                     </div>
 
+                    {/* 2. Headline / Judul Utama */}
                     <div>
                       <label
                         htmlFor="car-headline"
                         className="block text-xs font-semibold text-[#475569] mb-1"
                       >
-                        Judul Utama Slide
+                        2. Headline / Judul Utama
                       </label>
                       <input
                         id="car-headline"
@@ -6335,6 +6389,45 @@ export function QueueVisualStudio({
                       />
                     </div>
 
+                    {/* 3. Sub Judul (Opsional) */}
+                    <div>
+                      <div className="flex items-center justify-between gap-1.5 mb-1">
+                        <div className="flex items-center gap-1.5">
+                          <label
+                            htmlFor="car-subheadline"
+                            className="text-xs font-semibold text-[#475569]"
+                          >
+                            3. Sub Judul
+                          </label>
+                          <span className="px-1.5 py-0.5 text-[10px] font-medium text-[#64748B] bg-[#FAF6F0] border border-[#E6DFD5] rounded">
+                            Opsional
+                          </span>
+                        </div>
+                        {(selectedSlide.subheadline || '').trim() && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdateCarouselSlide(safeIdx, { subheadline: '' })
+                            }
+                            className="text-[11px] font-semibold text-[#B45309] hover:text-[#92400E] hover:underline"
+                          >
+                            Kosongkan
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        id="car-subheadline"
+                        type="text"
+                        value={selectedSlide.subheadline || ''}
+                        onChange={(e) =>
+                          handleUpdateCarouselSlide(safeIdx, { subheadline: e.target.value })
+                        }
+                        placeholder="Opsional — kalimat penegas singkat tepat di bawah judul (kosongkan jika tidak perlu)"
+                        className="w-full h-9 px-3 text-xs font-medium text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
+                      />
+                    </div>
+
+                    {/* 4. Teks Penjelasan (Opsional) */}
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -6342,7 +6435,7 @@ export function QueueVisualStudio({
                             htmlFor="car-body"
                             className="text-xs font-semibold text-[#475569]"
                           >
-                            Teks Penjelasan Slide (Sub Judul)
+                            4. Teks Penjelasan
                           </label>
                           {!selectedSlide.body.trim() ? (
                             <span className="px-1.5 py-0.5 text-[10px] font-semibold text-[#B45309] bg-[#FFF7ED] border border-[#FED7AA] rounded">
@@ -6361,7 +6454,7 @@ export function QueueVisualStudio({
                           <div
                             className="flex-1 sm:flex-initial grid grid-cols-2 sm:inline-flex items-center p-0.5 bg-[#FAF6F0] border border-[#DDD4C7] rounded-md"
                             role="group"
-                            aria-label="Mode Generate Sub Judul"
+                            aria-label="Mode Generate Teks Penjelasan"
                           >
                             <button
                               type="button"
@@ -6401,7 +6494,7 @@ export function QueueVisualStudio({
                             onClick={() =>
                               void handleGenerateCarouselSubtitles('single', safeIdx)
                             }
-                            title="Buat atau perbarui sub judul khusus slide ini tanpa mengubah Judul Utama"
+                            title="Buat atau perbarui teks penjelasan khusus slide ini tanpa mengubah Judul Utama"
                             className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 h-8 sm:h-7 px-2.5 text-[11px] font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md transition-colors disabled:opacity-55 whitespace-nowrap"
                           >
                             {generatingSubtitleScope === 'single' ? (
@@ -6412,7 +6505,7 @@ export function QueueVisualStudio({
                             ) : (
                               <>
                                 <Sparkles className="w-3 h-3 text-[#5EEAD4] shrink-0" />
-                                <span>Buat Sub Judul AI</span>
+                                <span>Buat Penjelasan AI</span>
                               </>
                             )}
                           </button>
@@ -6423,7 +6516,7 @@ export function QueueVisualStudio({
                               onClick={() =>
                                 handleUndoSlideSubtitle(safeIdx, selectedSlide.id)
                               }
-                              title="Kembalikan ke teks sub judul sebelumnya"
+                              title="Kembalikan ke teks penjelasan sebelumnya"
                               className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold text-[#475569] hover:text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-md transition-colors whitespace-nowrap"
                             >
                               <Undo2 className="w-3 h-3" />
@@ -6440,11 +6533,11 @@ export function QueueVisualStudio({
                         onChange={(e) =>
                           handleUpdateCarouselSlide(safeIdx, { body: e.target.value })
                         }
-                        placeholder="Tulis sub judul penjelas di sini. Tekan Enter untuk baris baru atau Enter 2× untuk paragraf baru..."
+                        placeholder="Tulis teks penjelasan di sini. Tekan Enter untuk baris baru atau Enter 2× untuk paragraf baru..."
                         className="w-full px-3 py-2 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none leading-relaxed"
                       />
 
-                      {/* Susunan & Paragraf Sub Judul */}
+                      {/* Susunan & Paragraf Teks Penjelasan */}
                       <div className="p-2.5 bg-[#FAF6F0]/80 border border-[#E6DFD5] rounded-lg space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-1.5">
                           <span className="text-[11px] text-[#475569] leading-snug">
@@ -6458,7 +6551,7 @@ export function QueueVisualStudio({
                               onClick={() => {
                                 const nextBody = formatCopyIntoParagraphs(selectedSlide.body);
                                 handleUpdateCarouselSlide(safeIdx, { body: nextBody });
-                                onNotify('Sub judul dirapikan ke dalam beberapa paragraf.');
+                                onNotify('Teks penjelasan dirapikan ke dalam beberapa paragraf.');
                               }}
                               title="Pisah otomatis teks panjang menjadi paragraf baru agar lebih lega dibaca"
                               className="inline-flex items-center gap-1 h-6 px-2 text-[10px] font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-md disabled:opacity-40 transition-colors"
@@ -6480,7 +6573,7 @@ export function QueueVisualStudio({
                                   }, 10);
                                 }
                               }}
-                              title="Tambahkan paragraf baru di akhir teks sub judul"
+                              title="Tambahkan paragraf baru di akhir teks penjelasan"
                               className="inline-flex items-center gap-1 h-6 px-2 text-[10px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-md transition-colors"
                             >
                               <Plus className="w-3 h-3" />
@@ -6498,7 +6591,7 @@ export function QueueVisualStudio({
                           return (
                             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#E6DFD5]">
                               <div className="flex flex-wrap items-center gap-2">
-                                {/* Rata Sub Judul */}
+                                {/* Rata Teks Penjelasan */}
                                 <div className="inline-flex items-center gap-1">
                                   <span className="text-[10px] font-semibold text-[#64748B]">
                                     Rata:
@@ -6521,7 +6614,7 @@ export function QueueVisualStudio({
                                         <button
                                           key={opt.id}
                                           type="button"
-                                          title={`Rata sub judul: ${opt.label}`}
+                                          title={`Rata teks penjelasan: ${opt.label}`}
                                           onClick={() =>
                                             handleUpdateCarouselSlide(safeIdx, { bodyAlign: opt.id })
                                           }

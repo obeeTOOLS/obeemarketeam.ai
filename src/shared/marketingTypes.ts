@@ -1256,6 +1256,7 @@ export interface CarouselSlideDraft {
   role: 'cover' | 'content' | 'cta';
   kicker: string;
   headline: string;
+  subheadline?: string;
   body: string;
   photoDataUrl?: string;
   secondaryPhotoDataUrl?: string;

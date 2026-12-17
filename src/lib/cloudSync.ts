@@ -154,6 +154,9 @@ function sanitizeVisualDraftForCloud(
         headline: clampString(slide?.headline, 400),
         body: clampString(slide?.body, 1400),
       };
+      if (typeof slide?.subheadline === 'string' && slide.subheadline.trim()) {
+        slideClean.subheadline = clampString(slide.subheadline.trim(), 240);
+      }
       const safePhoto = sanitizeSyncImageUrl(slide?.photoDataUrl);
       if (safePhoto) slideClean.photoDataUrl = safePhoto;
       const safeSecondaryPhoto = sanitizeSyncImageUrl(slide?.secondaryPhotoDataUrl);
