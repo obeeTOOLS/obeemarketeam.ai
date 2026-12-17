@@ -392,42 +392,341 @@ function wrapTextLines(
   return lines;
 }
 
+type BodyRenderLine =
+  | string
+  | {
+      kind: 'blank' | 'list-gap';
+    }
+  | {
+      kind: 'list-first';
+      listType: 'bullet' | 'number';
+      marker: string;
+      indentPx: number;
+      text: string;
+    }
+  | {
+      kind: 'list-cont';
+      indentPx: number;
+      text: string;
+    };
+
+const BULLET_LINE_RE = /^(?:[-*•–—▪◦])\s+(.+)$/;
+const NUMBERED_LINE_RE = /^(\d{1,2}[.)])\s+(.+)$/;
+
+function wrapWordsToMaxWidth(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number
+): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length === 0 || maxLines <= 0) return [];
+  const out: string[] = [];
+  let current = words[0];
+  for (let i = 1; i < words.length; i += 1) {
+    const next = `${current} ${words[i]}`;
+    if (ctx.measureText(next).width <= maxWidth) {
+      current = next;
+    } else {
+      out.push(current);
+      if (out.length >= maxLines) return out;
+      current = words[i];
+    }
+  }
+  if (current && out.length < maxLines) {
+    out.push(current);
+  }
+  return out;
+}
+
+function wrapFormattedBodyLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number,
+  fontSize: number,
+  fontFamily: string,
+  fontWeight = '500'
+): BodyRenderLine[] {
+  if (!text || maxLines <= 0) return [];
+  const normalized = text.replace(/\r\n?/g, '\n').trim();
+  if (!normalized) return [];
+
+  const rawLines = normalized.split('\n');
+  const parsed = rawLines.map((raw) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return { type: 'blank' as const };
+    const bMatch = BULLET_LINE_RE.exec(trimmed);
+    if (bMatch) {
+      return { type: 'bullet' as const, marker: '•', content: bMatch[1].trim() };
+    }
+    const nMatch = NUMBERED_LINE_RE.exec(trimmed);
+    if (nMatch) {
+      return { type: 'number' as const, marker: nMatch[1], content: nMatch[2].trim() };
+    }
+    return { type: 'plain' as const, content: trimmed };
+  });
+
+  // Pre-compute consistent numbered indent width per contiguous numbered run so 1..10 align cleanly
+  const numberRunIndent = new Map<number, number>();
+  let idx = 0;
+  while (idx < parsed.length) {
+    if (parsed[idx].type !== 'number') {
+      idx += 1;
+      continue;
+    }
+    const runStart = idx;
+    let maxMarkerW = 0;
+    ctx.font = `700 ${fontSize}px ${fontFamily}`;
+    while (idx < parsed.length && parsed[idx].type === 'number') {
+      const item = parsed[idx];
+      if (item.type === 'number') {
+        maxMarkerW = Math.max(maxMarkerW, ctx.measureText(item.marker).width);
+      }
+      idx += 1;
+    }
+    const indent = Math.ceil(maxMarkerW + Math.round(fontSize * 0.44));
+    for (let k = runStart; k < idx; k += 1) {
+      numberRunIndent.set(k, indent);
+    }
+  }
+
+  const bulletIndent = Math.max(18, Math.round(fontSize * 1.05));
+  ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
+
+  const out: BodyRenderLine[] = [];
+  let visibleLineCount = 0;
+  let prevWasListItem = false;
+
+  for (let i = 0; i < parsed.length; i += 1) {
+    const entry = parsed[i];
+    if (entry.type === 'blank') {
+      const last = out[out.length - 1];
+      const lastIsBlank = last === '' || (typeof last !== 'string' && last?.kind === 'blank');
+      if (out.length > 0 && !lastIsBlank && visibleLineCount < maxLines) {
+        out.push({ kind: 'blank' });
+      }
+      prevWasListItem = false;
+      continue;
+    }
+
+    if (entry.type === 'bullet' || entry.type === 'number') {
+      if (prevWasListItem && visibleLineCount < maxLines) {
+        out.push({ kind: 'list-gap' });
+      }
+      const indentPx =
+        entry.type === 'bullet'
+          ? bulletIndent
+          : numberRunIndent.get(i) ?? Math.round(fontSize * 1.35);
+      const itemMaxW = Math.max(80, maxWidth - indentPx);
+      const wrapped = wrapWordsToMaxWidth(ctx, entry.content, itemMaxW, maxLines - visibleLineCount);
+      wrapped.forEach((ln, lineIdx) => {
+        if (visibleLineCount >= maxLines) return;
+        if (lineIdx === 0) {
+          out.push({
+            kind: 'list-first',
+            listType: entry.type,
+            marker: entry.marker,
+            indentPx,
+            text: ln,
+          });
+        } else {
+          out.push({
+            kind: 'list-cont',
+            indentPx,
+            text: ln,
+          });
+        }
+        visibleLineCount += 1;
+      });
+      prevWasListItem = true;
+      if (visibleLineCount >= maxLines) break;
+      continue;
+    }
+
+    // Plain paragraph line
+    const wrapped = wrapWordsToMaxWidth(ctx, entry.content, maxWidth, maxLines - visibleLineCount);
+    for (const ln of wrapped) {
+      if (visibleLineCount >= maxLines) break;
+      out.push(ln);
+      visibleLineCount += 1;
+    }
+    prevWasListItem = false;
+    if (visibleLineCount >= maxLines) break;
+  }
+
+  while (out.length > 0) {
+    const last = out[out.length - 1];
+    if (
+      last === '' ||
+      (typeof last !== 'string' && (last.kind === 'blank' || last.kind === 'list-gap'))
+    ) {
+      out.pop();
+    } else {
+      break;
+    }
+  }
+  return out;
+}
+
 function measureMultilineHeight(
-  lines: string[],
+  lines: BodyRenderLine[],
   lineHeight: number,
   paragraphGapFactor = 0.55
 ): number {
   if (lines.length === 0) return 0;
   const paraGap = Math.round(lineHeight * paragraphGapFactor);
+  const listGap = Math.max(4, Math.round(lineHeight * 0.28));
   let total = 0;
   for (const ln of lines) {
-    total += ln === '' ? paraGap : lineHeight;
+    if (ln === '' || (typeof ln !== 'string' && ln.kind === 'blank')) {
+      total += paraGap;
+    } else if (typeof ln !== 'string' && ln.kind === 'list-gap') {
+      total += listGap;
+    } else {
+      total += lineHeight;
+    }
   }
   return total;
 }
 
+interface DrawMultilineOptions {
+  paragraphGapFactor?: number;
+  markerColor?: string;
+  fontSize?: number;
+  fontFamily?: string;
+}
+
 function drawMultilineText(
   ctx: CanvasRenderingContext2D,
-  lines: string[],
+  lines: BodyRenderLine[],
   x: number,
   startY: number,
   lineHeight: number,
   maxBottomY?: number,
-  paragraphGapFactor = 0.55
+  options?: DrawMultilineOptions
 ): number {
-  const paraGap = Math.round(lineHeight * paragraphGapFactor);
+  const paraGap = Math.round(lineHeight * (options?.paragraphGapFactor ?? 0.55));
+  const listGap = Math.max(4, Math.round(lineHeight * 0.28));
+  const baseAlign = ctx.textAlign;
+  const baseFont = ctx.font;
+  const baseFill = ctx.fillStyle;
+  const fontSizeMatch = /(\d+(?:\.\d+)?)px/.exec(baseFont);
+  const fontSize = options?.fontSize ?? (fontSizeMatch ? Number(fontSizeMatch[1]) : Math.round(lineHeight * 0.7));
+  const fontFamily =
+    options?.fontFamily ??
+    (fontSizeMatch ? baseFont.slice(fontSizeMatch.index + fontSizeMatch[0].length).trim() : 'sans-serif');
+  const markerColor = options?.markerColor || baseFill;
+
+  const isListEntry = (entry: BodyRenderLine): boolean =>
+    typeof entry !== 'string' &&
+    (entry.kind === 'list-first' || entry.kind === 'list-cont' || entry.kind === 'list-gap');
+
   let y = startY;
-  for (const ln of lines) {
-    if (ln === '') {
+  let i = 0;
+
+  while (i < lines.length) {
+    const ln = lines[i];
+
+    if (ln === '' || (typeof ln !== 'string' && ln.kind === 'blank')) {
       y += paraGap;
+      i += 1;
       continue;
     }
+    if (typeof ln !== 'string' && ln.kind === 'list-gap') {
+      y += listGap;
+      i += 1;
+      continue;
+    }
+
+    // Handle contiguous list block so centered/right-aligned layouts keep optical alignment + crisp hanging indent
+    if (typeof ln !== 'string' && (ln.kind === 'list-first' || ln.kind === 'list-cont')) {
+      let runEnd = i;
+      let maxListW = 0;
+      ctx.font = baseFont;
+      while (runEnd < lines.length && isListEntry(lines[runEnd])) {
+        const entry = lines[runEnd];
+        if (typeof entry !== 'string' && (entry.kind === 'list-first' || entry.kind === 'list-cont')) {
+          maxListW = Math.max(maxListW, entry.indentPx + ctx.measureText(entry.text).width);
+        }
+        runEnd += 1;
+      }
+
+      const blockLeftX =
+        baseAlign === 'center'
+          ? Math.round(x - maxListW / 2)
+          : baseAlign === 'right'
+            ? Math.round(x - maxListW)
+            : x;
+
+      for (let k = i; k < runEnd; k += 1) {
+        const entry = lines[k];
+        if (typeof entry !== 'string' && entry.kind === 'list-gap') {
+          y += listGap;
+          continue;
+        }
+        if (typeof maxBottomY === 'number' && y + Math.round(lineHeight * 0.72) > maxBottomY) {
+          i = runEnd;
+          break;
+        }
+        if (typeof entry !== 'string' && entry.kind === 'list-first') {
+          ctx.textAlign = 'left';
+          if (entry.listType === 'bullet') {
+            const dotR = Math.max(3, Math.round(fontSize * 0.165));
+            const dotCx = blockLeftX + Math.max(dotR + 1, Math.round(fontSize * 0.28));
+            const dotCy = y + Math.round(fontSize * 0.56);
+            ctx.save();
+            ctx.fillStyle = markerColor;
+            ctx.beginPath();
+            ctx.arc(dotCx, dotCy, dotR, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          } else {
+            ctx.save();
+            ctx.font = `700 ${fontSize}px ${fontFamily}`;
+            ctx.fillStyle = markerColor;
+            ctx.fillText(entry.marker, blockLeftX, y);
+            ctx.restore();
+          }
+          ctx.font = baseFont;
+          ctx.fillStyle = baseFill;
+          ctx.fillText(entry.text, blockLeftX + entry.indentPx, y);
+          y += lineHeight;
+        } else if (typeof entry !== 'string' && entry.kind === 'list-cont') {
+          ctx.textAlign = 'left';
+          ctx.font = baseFont;
+          ctx.fillStyle = baseFill;
+          ctx.fillText(entry.text, blockLeftX + entry.indentPx, y);
+          y += lineHeight;
+        }
+      }
+      ctx.textAlign = baseAlign;
+      ctx.font = baseFont;
+      ctx.fillStyle = baseFill;
+      if (i < runEnd) {
+        i = runEnd;
+      } else {
+        break;
+      }
+      continue;
+    }
+
     if (typeof maxBottomY === 'number' && y + Math.round(lineHeight * 0.72) > maxBottomY) {
       break;
     }
-    ctx.fillText(ln, x, y);
+    ctx.textAlign = baseAlign;
+    ctx.font = baseFont;
+    ctx.fillStyle = baseFill;
+    if (typeof ln === 'string') {
+      ctx.fillText(ln, x, y);
+    }
     y += lineHeight;
+    i += 1;
   }
+
+  ctx.textAlign = baseAlign;
+  ctx.font = baseFont;
+  ctx.fillStyle = baseFill;
   return y;
 }
 
@@ -1001,17 +1300,21 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
       const bodyMaxW = isMinimal ? textW * 0.94 : textW;
       let bodySize = 28;
       let bodyLH = Math.round(bodySize * 1.42);
-      ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
-      let bodyLines = wrapTextLines(ctx, subcopy, bodyMaxW, 24);
+      const posterBodyFont = '"Public Sans", system-ui, sans-serif';
+      let bodyLines = wrapFormattedBodyLines(ctx, subcopy, bodyMaxW, 24, bodySize, posterBodyFont, '500');
       while (bodySize > 15 && measureMultilineHeight(bodyLines, bodyLH) > availH) {
         bodySize -= 2;
         bodyLH = Math.round(bodySize * 1.4);
-        ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
-        bodyLines = wrapTextLines(ctx, subcopy, bodyMaxW, 24);
+        bodyLines = wrapFormattedBodyLines(ctx, subcopy, bodyMaxW, 24, bodySize, posterBodyFont, '500');
       }
+      ctx.font = `500 ${bodySize}px ${posterBodyFont}`;
       ctx.fillStyle = bodyColor;
       ctx.textAlign = isMinimal ? 'center' : 'left';
-      drawMultilineText(ctx, bodyLines, isMinimal ? centerX : textLeft, cursorY, bodyLH, maxBodyBottom);
+      drawMultilineText(ctx, bodyLines, isMinimal ? centerX : textLeft, cursorY, bodyLH, maxBodyBottom, {
+        markerColor: posterAccentColor,
+        fontSize: bodySize,
+        fontFamily: posterBodyFont,
+      });
     }
 
     // 5. CTA Pill + Watermark strictly above safeBottom (never covered by Reels caption!)
@@ -1102,16 +1405,36 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
     if (subcopy.trim() && maxMinBodyBottom > subStartY + 24) {
       let bodySize = isWide ? 24 : isTall ? 34 : 30;
       let bodyLineHeight = Math.round(bodySize * 1.44);
-      ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
-      let bodyLines = wrapTextLines(ctx, subcopy, innerContentW * 0.92, 24);
+      const posterBodyFont = '"Public Sans", system-ui, sans-serif';
+      let bodyLines = wrapFormattedBodyLines(
+        ctx,
+        subcopy,
+        innerContentW * 0.92,
+        24,
+        bodySize,
+        posterBodyFont,
+        '500'
+      );
       while (bodySize > 15 && measureMultilineHeight(bodyLines, bodyLineHeight) > maxMinBodyBottom - subStartY) {
         bodySize -= 2;
         bodyLineHeight = Math.round(bodySize * 1.42);
-        ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
-        bodyLines = wrapTextLines(ctx, subcopy, innerContentW * 0.92, 24);
+        bodyLines = wrapFormattedBodyLines(
+          ctx,
+          subcopy,
+          innerContentW * 0.92,
+          24,
+          bodySize,
+          posterBodyFont,
+          '500'
+        );
       }
+      ctx.font = `500 ${bodySize}px ${posterBodyFont}`;
       ctx.fillStyle = bodyColor;
-      drawMultilineText(ctx, bodyLines, centerX, subStartY, bodyLineHeight, maxMinBodyBottom);
+      drawMultilineText(ctx, bodyLines, centerX, subStartY, bodyLineHeight, maxMinBodyBottom, {
+        markerColor: posterAccentColor,
+        fontSize: bodySize,
+        fontFamily: posterBodyFont,
+      });
     }
     ctx.font = `700 ${isWide ? 22 : 28}px "Plus Jakarta Sans", system-ui, sans-serif`;
     const ctaWidth = Math.min(innerContentW, ctx.measureText(cleanCta).width + 80);
@@ -1189,16 +1512,20 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
     if (subcopy.trim() && maxBoldBodyBottom > subStartY + 24) {
       let bodySize = isWide ? 26 : isTall ? 36 : 32;
       let bodyLineHeight = Math.round(bodySize * 1.42);
-      ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
-      let bodyLines = wrapTextLines(ctx, subcopy, contentWidth, 24);
+      const posterBodyFont = '"Public Sans", system-ui, sans-serif';
+      let bodyLines = wrapFormattedBodyLines(ctx, subcopy, contentWidth, 24, bodySize, posterBodyFont, '500');
       while (bodySize > 15 && measureMultilineHeight(bodyLines, bodyLineHeight) > maxBoldBodyBottom - subStartY) {
         bodySize -= 2;
         bodyLineHeight = Math.round(bodySize * 1.4);
-        ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
-        bodyLines = wrapTextLines(ctx, subcopy, contentWidth, 24);
+        bodyLines = wrapFormattedBodyLines(ctx, subcopy, contentWidth, 24, bodySize, posterBodyFont, '500');
       }
+      ctx.font = `500 ${bodySize}px ${posterBodyFont}`;
       ctx.fillStyle = bodyColor;
-      drawMultilineText(ctx, bodyLines, padX, subStartY, bodyLineHeight, maxBoldBodyBottom);
+      drawMultilineText(ctx, bodyLines, padX, subStartY, bodyLineHeight, maxBoldBodyBottom, {
+        markerColor: posterAccentColor,
+        fontSize: bodySize,
+        fontFamily: posterBodyFont,
+      });
     }
     ctx.font = `800 ${isWide ? 24 : 30}px "Plus Jakarta Sans", system-ui, sans-serif`;
     const ctaWidth = Math.min(contentWidth, ctx.measureText(cleanCta).width + 82);
@@ -1290,16 +1617,20 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
     if (subcopy.trim() && maxCardBodyBottom > subStartY + 24) {
       let bodySize = isWide ? 26 : isTall ? 36 : 32;
       let bodyLineHeight = Math.round(bodySize * 1.42);
-      ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
-      let bodyLines = wrapTextLines(ctx, subcopy, contentWidth, 24);
+      const posterBodyFont = '"Public Sans", system-ui, sans-serif';
+      let bodyLines = wrapFormattedBodyLines(ctx, subcopy, contentWidth, 24, bodySize, posterBodyFont, '500');
       while (bodySize > 15 && measureMultilineHeight(bodyLines, bodyLineHeight) > maxCardBodyBottom - subStartY) {
         bodySize -= 2;
         bodyLineHeight = Math.round(bodySize * 1.4);
-        ctx.font = `500 ${bodySize}px "Public Sans", system-ui, sans-serif`;
-        bodyLines = wrapTextLines(ctx, subcopy, contentWidth, 24);
+        bodyLines = wrapFormattedBodyLines(ctx, subcopy, contentWidth, 24, bodySize, posterBodyFont, '500');
       }
+      ctx.font = `500 ${bodySize}px ${posterBodyFont}`;
       ctx.fillStyle = bodyColor;
-      drawMultilineText(ctx, bodyLines, padX, subStartY, bodyLineHeight, maxCardBodyBottom);
+      drawMultilineText(ctx, bodyLines, padX, subStartY, bodyLineHeight, maxCardBodyBottom, {
+        markerColor: posterAccentColor,
+        fontSize: bodySize,
+        fontFamily: posterBodyFont,
+      });
     }
     ctx.font = `700 ${isWide ? 24 : 30}px "Plus Jakarta Sans", system-ui, sans-serif`;
     const ctaWidth = Math.min(contentWidth, ctx.measureText(cleanCta).width + 72);
@@ -1728,6 +2059,7 @@ function cleanSlideMultiline(raw: string): string {
       .replace(/\*(.*?)\*/g, '$1')
       .replace(/`([^`]+)`/g, '$1')
       .replace(/#\S+/g, '')
+      .replace(/\s+->\s+/g, ' → ')
       .replace(/[ \t]+/g, ' ')
       .trim();
     if (c) cleaned.push(c);
@@ -3000,18 +3332,25 @@ export function renderCarouselSlideOnCanvas(
     fontWeight = '500',
     lhRatio = bodyLineHeightRatio,
     maxLinesHardCap = 36
-  ): { size: number; lineHeight: number; lines: string[]; blockHeight: number } => {
+  ): { size: number; lineHeight: number; lines: BodyRenderLine[]; blockHeight: number } => {
     if (!text) {
       const lh = Math.round(baseSize * lhRatio);
       return { size: baseSize, lineHeight: lh, lines: [], blockHeight: 0 };
     }
     let size = Math.max(minSize, Math.round(baseSize));
-    let bestLines: string[] = [];
+    let bestLines: BodyRenderLine[] = [];
     let bestLH = Math.round(size * lhRatio);
     let bestH = 0;
     while (size >= minSize) {
-      ctx.font = `${fontWeight} ${size}px ${bodyFont}`;
-      const wrapped = wrapTextLines(ctx, text, maxW, maxLinesHardCap);
+      const wrapped = wrapFormattedBodyLines(
+        ctx,
+        text,
+        maxW,
+        maxLinesHardCap,
+        size,
+        bodyFont,
+        fontWeight
+      );
       const lh = Math.round(size * lhRatio);
       const h = measureMultilineHeight(wrapped, lh);
       bestLines = wrapped;
@@ -3364,7 +3703,11 @@ export function renderCarouselSlideOnCanvas(
         ctx.font = `500 ${fitted.size}px ${bodyFont}`;
         ctx.textAlign = bAlign;
         ctx.fillStyle = 'rgba(255,255,255,0.9)';
-        drawMultilineText(ctx, fitted.lines, bX, cursorY, fitted.lineHeight);
+        drawMultilineText(ctx, fitted.lines, bX, cursorY, fitted.lineHeight, undefined, {
+          markerColor: '#F8D48C',
+          fontSize: fitted.size,
+          fontFamily: bodyFont,
+        });
       }
       ctx.restore();
 
@@ -3487,7 +3830,19 @@ export function renderCarouselSlideOnCanvas(
         ctx.font = `500 ${fitted.size}px ${bodyFont}`;
         ctx.textAlign = bAlign;
         ctx.fillStyle = '#475569';
-        drawMultilineText(ctx, fitted.lines, bX, innerY, fitted.lineHeight, cardY + cardH - innerPad + 6);
+        drawMultilineText(
+          ctx,
+          fitted.lines,
+          bX,
+          innerY,
+          fitted.lineHeight,
+          cardY + cardH - innerPad + 6,
+          {
+            markerColor: storyAccent,
+            fontSize: fitted.size,
+            fontFamily: bodyFont,
+          }
+        );
       }
       ctx.restore();
 
@@ -3602,7 +3957,11 @@ export function renderCarouselSlideOnCanvas(
         ctx.font = `500 ${fitted.size}px ${bodyFont}`;
         ctx.textAlign = bAlign;
         ctx.fillStyle = qaSubInk;
-        drawMultilineText(ctx, fitted.lines, bX, cursorY, fitted.lineHeight);
+        drawMultilineText(ctx, fitted.lines, bX, cursorY, fitted.lineHeight, undefined, {
+          markerColor: slidePhotoImg ? '#F8D48C' : storyAccent,
+          fontSize: fitted.size,
+          fontFamily: bodyFont,
+        });
       }
 
       // Subtle footer handle above bottom safe zone (56%–79% stays 100% open for native Question Box!)
@@ -3726,7 +4085,11 @@ export function renderCarouselSlideOnCanvas(
         ctx.font = `500 ${bodySize}px ${bodyFont}`;
         ctx.textAlign = bAlign;
         ctx.fillStyle = fqSubInk;
-        drawMultilineText(ctx, bLines, bX, cursorY, bLineH, bottomSafeY - 36);
+        drawMultilineText(ctx, bLines, bX, cursorY, bLineH, bottomSafeY - 36, {
+          markerColor: slidePhotoImg ? '#F8D48C' : storyAccent,
+          fontSize: bodySize,
+          fontFamily: bodyFont,
+        });
       }
 
       // Clean editorial footer above bottom safe zone
@@ -4430,7 +4793,19 @@ export function renderCarouselSlideOnCanvas(
       ctx.textBaseline = 'top';
       ctx.font = `500 ${sourceSize}px ${bodyFont}`;
       ctx.fillStyle = subLabelHex;
-      drawMultilineText(ctx, sourceLines, sourceX, sourceY, sourceLH, height - Math.round(height * 0.03));
+      drawMultilineText(
+        ctx,
+        sourceLines,
+        sourceX,
+        sourceY,
+        sourceLH,
+        height - Math.round(height * 0.03),
+        {
+          markerColor: useLightScrim ? highlightBgHex : '#F8D48C',
+          fontSize: sourceSize,
+          fontFamily: bodyFont,
+        }
+      );
       ctx.restore();
     }
     return;
@@ -4523,7 +4898,7 @@ export function renderCarouselSlideOnCanvas(
     };
 
     const drawLines: ViralTextLine[] = [];
-    let longCaptionLines: string[] = [];
+    let longCaptionLines: BodyRenderLine[] = [];
     let longCaptionSize = Math.round((isWide ? 22 : isTall ? 28 : 26) * effectiveBodyScale);
     let longCaptionLH = Math.round(longCaptionSize * bodyLineHeightRatio);
     let longCaptionBlockH = 0;
@@ -4884,7 +5259,19 @@ export function renderCarouselSlideOnCanvas(
       ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
       ctx.shadowBlur = 12;
       ctx.shadowOffsetY = 2;
-      drawMultilineText(ctx, longCaptionLines, capX, capStartY, longCaptionLH, height - Math.round(height * 0.05));
+      drawMultilineText(
+        ctx,
+        longCaptionLines,
+        capX,
+        capStartY,
+        longCaptionLH,
+        height - Math.round(height * 0.05),
+        {
+          markerColor: highlightHex,
+          fontSize: longCaptionSize,
+          fontFamily: bodyFont,
+        }
+      );
       ctx.restore();
     }
 
@@ -5114,7 +5501,19 @@ export function renderCarouselSlideOnCanvas(
         ctx.fillStyle = bodyHex;
         ctx.font = `400 ${bodySize}px ${bodyFont}`;
         ctx.textAlign = efBodyAlign;
-        drawMultilineText(ctx, bodyLines, efBodyX, bodyStartY, bodyLH, height - Math.round(height * 0.03));
+        drawMultilineText(
+          ctx,
+          bodyLines,
+          efBodyX,
+          bodyStartY,
+          bodyLH,
+          height - Math.round(height * 0.03),
+          {
+            markerColor: accentHex,
+            fontSize: bodySize,
+            fontFamily: bodyFont,
+          }
+        );
       }
       return;
     }
@@ -5207,7 +5606,19 @@ export function renderCarouselSlideOnCanvas(
       ctx.fillStyle = bodyHex;
       ctx.font = `400 ${bodySize}px ${bodyFont}`;
       ctx.textAlign = efBodyAlign;
-      bodyBottomY = drawMultilineText(ctx, bodyLines, efBodyX, bodyStartY, bodyLH, Math.round(height * 0.76));
+      bodyBottomY = drawMultilineText(
+        ctx,
+        bodyLines,
+        efBodyX,
+        bodyStartY,
+        bodyLH,
+        Math.round(height * 0.76),
+        {
+          markerColor: accentHex,
+          fontSize: bodySize,
+          fontFamily: bodyFont,
+        }
+      );
     }
 
     // 5. Full-width bottom photo with seamless feathered top gradient fade into surfaceHex
@@ -5591,7 +6002,19 @@ export function renderCarouselSlideOnCanvas(
       ctx.textAlign = baSubAlign;
       ctx.font = `500 ${subSize}px ${bodyFont}`;
       ctx.fillStyle = subHex;
-      drawMultilineText(ctx, subLines, baSubX, subY, subLH, height - Math.round(height * 0.03));
+      drawMultilineText(
+        ctx,
+        subLines,
+        baSubX,
+        subY,
+        subLH,
+        height - Math.round(height * 0.03),
+        {
+          markerColor: useLightBar ? accentHex : '#F8D48C',
+          fontSize: subSize,
+          fontFamily: bodyFont,
+        }
+      );
     }
     ctx.restore();
     return;
@@ -5908,7 +6331,11 @@ export function renderCarouselSlideOnCanvas(
       ctx.fillStyle = bodyInk;
       ctx.textAlign = scBodyAlign;
       ctx.textBaseline = 'top';
-      drawMultilineText(ctx, bodyLines, bx, bodyStartY, bodyLH, maxScBodyBottom);
+      drawMultilineText(ctx, bodyLines, bx, bodyStartY, bodyLH, maxScBodyBottom, {
+        markerColor: accentHex,
+        fontSize: bodySize,
+        fontFamily: bodyFont,
+      });
       ctx.restore();
     }
 
@@ -6227,7 +6654,19 @@ export function renderCarouselSlideOnCanvas(
       ctx.textAlign = bsBodyAlign;
       ctx.font = `400 ${bodySize}px ${bodyFont}`;
       ctx.fillStyle = bodyInk;
-      drawMultilineText(ctx, bodyLines, bsBodyX, bY, bodyLH, height - Math.round(height * 0.055));
+      drawMultilineText(
+        ctx,
+        bodyLines,
+        bsBodyX,
+        bY,
+        bodyLH,
+        height - Math.round(height * 0.055),
+        {
+          markerColor: accentHex,
+          fontSize: bodySize,
+          fontFamily: bodyFont,
+        }
+      );
       ctx.textAlign = bsCentered ? 'center' : 'left';
     }
 
@@ -6825,7 +7264,7 @@ export function renderCarouselSlideOnCanvas(
     _maxLines: number,
     lineHeightRatio = bodyLineHeightRatio,
     maxHeightPx?: number
-  ): { size: number; lineHeight: number; lines: string[]; blockHeight: number } => {
+  ): { size: number; lineHeight: number; lines: BodyRenderLine[]; blockHeight: number } => {
     if (!text) {
       return {
         size: baseSize,
@@ -7043,7 +7482,11 @@ export function renderCarouselSlideOnCanvas(
       ctx.font = `500 ${bodySize}px ${bodyFont}`;
       ctx.fillStyle = effectiveBodyColor;
       ctx.textAlign = bAlign;
-      drawMultilineText(ctx, bodyLines, bX, bodyStartY, bodyLH, maxBottomLimit);
+      drawMultilineText(ctx, bodyLines, bX, bodyStartY, bodyLH, maxBottomLimit, {
+        markerColor: palette.accent,
+        fontSize: bodySize,
+        fontFamily: bodyFont,
+      });
     }
   } else if (isNewsCardPhoto) {
     // FLOATING NEWS CARD LAYOUT (@gnfi): Crisp full photo + elevated solid/glass editorial card
@@ -7174,7 +7617,11 @@ export function renderCarouselSlideOnCanvas(
       ctx.font = `500 ${bodySize}px ${bodyFont}`;
       ctx.fillStyle = palette.bodyColor;
       ctx.textAlign = bAlign;
-      drawMultilineText(ctx, bodyLines, bX, bodyStartY, bodyLH, maxCardBottom);
+      drawMultilineText(ctx, bodyLines, bX, bodyStartY, bodyLH, maxCardBottom, {
+        markerColor: palette.accent,
+        fontSize: bodySize,
+        fontFamily: bodyFont,
+      });
     }
   } else if (isGalleryFramePhoto) {
     // GALLERY / POLAROID EDITORIAL FRAME (@pesona.indonesia + Personal Brand)
@@ -7365,7 +7812,11 @@ export function renderCarouselSlideOnCanvas(
       ctx.font = `500 ${bodySize}px ${bodyFont}`;
       ctx.fillStyle = effectiveBodyColor;
       ctx.textAlign = bAlign;
-      drawMultilineText(ctx, bodyLines, bX, bodyStartY, bodyLH, maxLimitY);
+      drawMultilineText(ctx, bodyLines, bX, bodyStartY, bodyLH, maxLimitY, {
+        markerColor: palette.accent,
+        fontSize: bodySize,
+        fontFamily: bodyFont,
+      });
     }
   } else if (isSplitSidePhoto) {
     // VERTICAL SPLIT SIDE (FOTO / PANEL BRAND KIRI · TEKS KANAN — @gnfi infographic & portrait style)
@@ -7499,7 +7950,11 @@ export function renderCarouselSlideOnCanvas(
       ctx.font = `500 ${bodySize}px ${bodyFont}`;
       ctx.fillStyle = effectiveBodyColor;
       ctx.textAlign = bAlign;
-      drawMultilineText(ctx, bodyLines, bX, bodyStartY, bodyLH, zoneBottomY + 8);
+      drawMultilineText(ctx, bodyLines, bX, bodyStartY, bodyLH, zoneBottomY + 8, {
+        markerColor: palette.accent,
+        fontSize: bodySize,
+        fontFamily: bodyFont,
+      });
     }
   } else if (isFullBgPhoto || isBrightVignettePhoto) {
     // FULL-BLEED CINEMATIC (full-bg) OR BRIGHT VIGNETTE (@pesona.indonesia)
@@ -7622,7 +8077,11 @@ export function renderCarouselSlideOnCanvas(
       ctx.font = `500 ${bodySize}px ${bodyFont}`;
       ctx.fillStyle = effectiveBodyColor;
       ctx.textAlign = bAlign;
-      drawMultilineText(ctx, bodyLines, bX, bodyStartY, bodyLH, footerY - 24);
+      drawMultilineText(ctx, bodyLines, bX, bodyStartY, bodyLH, footerY - 24, {
+        markerColor: effectiveAccentColor,
+        fontSize: bodySize,
+        fontFamily: bodyFont,
+      });
     }
   } else {
     // PURE EDITORIAL TYPOGRAPHY LAYOUT (no photo) — respects top / center / bottom textPosition
@@ -7732,7 +8191,11 @@ export function renderCarouselSlideOnCanvas(
       ctx.font = `500 ${bodySize}px ${bodyFont}`;
       ctx.fillStyle = effectiveBodyColor;
       ctx.textAlign = bAlign;
-      drawMultilineText(ctx, bodyLines, bX, bodyStartY, bodyLH, footerY - 24);
+      drawMultilineText(ctx, bodyLines, bX, bodyStartY, bodyLH, footerY - 24, {
+        markerColor: palette.accent,
+        fontSize: bodySize,
+        fontFamily: bodyFont,
+      });
     }
   }
 

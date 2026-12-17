@@ -19,6 +19,8 @@ import {
   ImagePlus,
   Layers,
   Link2,
+  List,
+  ListOrdered,
   Loader2,
   Maximize2,
   Palette,
@@ -2421,6 +2423,115 @@ export function QueueVisualStudio({
     }
     if (buffer) paragraphs.push(buffer);
     return paragraphs.join('\n\n');
+  }
+
+  function applyListFormatToBody(
+    slideIdx: number,
+    rawBody: string,
+    mode: 'bullet' | 'number'
+  ) {
+    const bulletPrefixRe = /^\s*(?:[-*•–—▪◦])\s+/;
+    const numberPrefixRe = /^\s*\d{1,2}[.)]\s+/;
+    const anyListPrefixRe = /^\s*(?:[-*•–—▪◦]|\d{1,2}[.)])\s+/;
+    const normalized = rawBody.replace(/\r\n?/g, '\n');
+
+    const el = document.getElementById('car-body') as HTMLTextAreaElement | null;
+    const focusAndSelect = (nextText: string, start: number, end: number) => {
+      handleUpdateCarouselSlide(slideIdx, { body: nextText });
+      if (el) {
+        window.setTimeout(() => {
+          el.focus();
+          el.setSelectionRange(start, end);
+        }, 10);
+      }
+    };
+
+    if (!normalized.trim()) {
+      const starter = mode === 'bullet' ? '• ' : '1. ';
+      focusAndSelect(starter, starter.length, starter.length);
+      onNotify(
+        mode === 'bullet'
+          ? 'Format bullet siap diisi — tekan Enter untuk poin berikutnya.'
+          : 'Format penomoran siap diisi — tekan Enter untuk poin berikutnya.'
+      );
+      return;
+    }
+
+    const hasFocus = Boolean(el && document.activeElement === el);
+    const rawSelStart = el ? Math.min(normalized.length, el.selectionStart ?? 0) : 0;
+    const rawSelEnd = el ? Math.min(normalized.length, el.selectionEnd ?? rawSelStart) : 0;
+
+    let rangeStart = 0;
+    let rangeEnd = normalized.length;
+
+    if (rawSelEnd > rawSelStart) {
+      // Expand explicit selection to full line boundaries
+      const prevNl = normalized.lastIndexOf('\n', Math.max(0, rawSelStart - 1));
+      rangeStart = prevNl === -1 ? 0 : prevNl + 1;
+      const nextNl = normalized.indexOf('\n', rawSelEnd);
+      rangeEnd = nextNl === -1 ? normalized.length : nextNl;
+    } else if (hasFocus || normalized.includes('\n\n')) {
+      // Target the paragraph block containing the cursor (so closing paragraphs stay untouched)
+      const cursor = hasFocus ? rawSelStart : 0;
+      const beforeBlockSep = normalized.lastIndexOf('\n\n', Math.max(0, cursor - 1));
+      rangeStart = beforeBlockSep === -1 ? 0 : beforeBlockSep + 2;
+      const afterBlockSep = normalized.indexOf('\n\n', cursor);
+      rangeEnd = afterBlockSep === -1 ? normalized.length : afterBlockSep;
+    }
+
+    const segment = normalized.slice(rangeStart, rangeEnd);
+    let lines = segment.split('\n');
+    const nonEmpty = lines.filter((l) => l.trim().length > 0);
+
+    // If the target block is a single unformatted paragraph with 2+ sentences, split sentences into list points cleanly
+    if (
+      nonEmpty.length === 1 &&
+      !anyListPrefixRe.test(nonEmpty[0])
+    ) {
+      const splitSentences = nonEmpty[0]
+        .trim()
+        .split(/(?<=[.!?])\s+(?=[A-ZÀ-ÖØ-Þ0-9"“'(])/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (splitSentences.length >= 2) {
+        lines = splitSentences;
+      }
+    }
+
+    const activeNonEmpty = lines.filter((l) => l.trim().length > 0);
+    const allMatchMode =
+      activeNonEmpty.length > 0 &&
+      activeNonEmpty.every((l) =>
+        mode === 'bullet' ? bulletPrefixRe.test(l) : numberPrefixRe.test(l)
+      );
+
+    let counter = 1;
+    const transformed = lines.map((line) => {
+      if (!line.trim()) return '';
+      const stripped = line.replace(anyListPrefixRe, '').trim();
+      if (allMatchMode) {
+        return stripped;
+      }
+      if (mode === 'bullet') {
+        return `• ${stripped}`;
+      }
+      const numbered = `${counter}. ${stripped}`;
+      counter += 1;
+      return numbered;
+    });
+
+    const replacedSegment = transformed.join('\n');
+    const nextBody =
+      normalized.slice(0, rangeStart) + replacedSegment + normalized.slice(rangeEnd);
+
+    focusAndSelect(nextBody, rangeStart, rangeStart + replacedSegment.length);
+    onNotify(
+      allMatchMode
+        ? 'Format daftar dikembalikan ke teks biasa.'
+        : mode === 'bullet'
+          ? 'Format Bullet (•) diterapkan dengan perataan gantung otomatis.'
+          : 'Format Numbering (1. 2. 3.) diterapkan dengan perataan gantung otomatis.'
+    );
   }
 
   function handleMoveCarouselSlide(fromIdx: number, toIdx: number) {
@@ -6537,14 +6648,38 @@ export function QueueVisualStudio({
                         className="w-full px-3 py-2 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none leading-relaxed"
                       />
 
-                      {/* Susunan & Paragraf Teks Penjelasan */}
+                      {/* Susunan, Daftar Poin & Paragraf Teks Penjelasan */}
                       <div className="p-2.5 bg-[#FAF6F0]/80 border border-[#E6DFD5] rounded-lg space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-1.5">
                           <span className="text-[11px] text-[#475569] leading-snug">
-                            <strong className="text-[#162A47]">Paragraf &amp; Auto-Fit:</strong>{' '}
-                            Tekan <kbd className="px-1 py-0.5 bg-white border border-[#DDD4C7] rounded text-[10px] font-mono">Enter</kbd> 2× untuk paragraf baru — ukuran teks menyesuaikan otomatis agar tidak terpotong.
+                            <strong className="text-[#162A47]">Poin, Paragraf &amp; Auto-Fit:</strong>{' '}
+                            Blok baris lalu klik <strong>Bullet / Nomor</strong> (atau ketik <code className="px-1 bg-white border border-[#DDD4C7] rounded text-[10px]">- </code> / <code className="px-1 bg-white border border-[#DDD4C7] rounded text-[10px]">1. </code>) agar otomatis rata rapi.
                           </span>
-                          <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() =>
+                                applyListFormatToBody(safeIdx, selectedSlide.body, 'bullet')
+                              }
+                              title="Ubah baris yang dipilih (atau blok paragraf aktif) menjadi daftar Bullet rapi (klik lagi untuk matikan)"
+                              className="inline-flex items-center gap-1 h-6 px-2 text-[10px] font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-md transition-colors"
+                            >
+                              <List className="w-3 h-3 text-[#1A7A62]" />
+                              <span>Bullet</span>
+                            </button>
+                            <button
+                              type="button"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() =>
+                                applyListFormatToBody(safeIdx, selectedSlide.body, 'number')
+                              }
+                              title="Ubah baris yang dipilih (atau blok paragraf aktif) menjadi daftar bernomor 1. 2. 3. (klik lagi untuk matikan)"
+                              className="inline-flex items-center gap-1 h-6 px-2 text-[10px] font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-md transition-colors"
+                            >
+                              <ListOrdered className="w-3 h-3 text-[#1A7A62]" />
+                              <span>Nomor</span>
+                            </button>
                             <button
                               type="button"
                               disabled={!selectedSlide.body.trim()}
