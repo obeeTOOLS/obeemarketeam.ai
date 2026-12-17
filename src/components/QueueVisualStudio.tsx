@@ -2790,6 +2790,165 @@ export function QueueVisualStudio({
     }
   }
 
+  function transformTextCase(
+    raw: string,
+    mode: 'upper' | 'title' | 'sentence'
+  ): string {
+    if (!raw) return raw;
+    if (mode === 'upper') {
+      return raw.toUpperCase();
+    }
+
+    const PRESERVED_ACRONYMS = new Set([
+      'IG', 'WA', 'DM', 'CTA', 'AI', 'SEO', 'SEM', 'UMKM', 'ROI', 'KPI', 'CRM',
+      'B2B', 'B2C', 'HR', 'PR', 'CS', 'SOP', 'COD', 'FB', 'YT', 'TV', 'HP',
+      'QR', 'VIP', 'CEO', 'CFO', 'CTO', 'OK', 'ID', 'WIB', 'WITA', 'WIT',
+      'USD', 'IDR', 'API', 'URL', 'PDF', 'PNG', 'JPG', 'MP4', 'FPS', 'UX',
+      'UI', 'ROAS', 'CTR', 'CPC', 'CPM', 'FAQ', 'KOL', 'UGC', 'SKU', 'POS', 'DP',
+    ]);
+
+    const formatSubWord = (part: string, capitalizeFirst: boolean): string => {
+      if (!part) return part;
+      if (/^[@#]/.test(part) || /^(?:https?:\/\/|www\.)/i.test(part)) {
+        return part;
+      }
+      const match = /^([^A-Za-zÀ-ÖØ-öø-ÿ0-9]*)([A-Za-zÀ-ÖØ-öø-ÿ0-9]+)([^A-Za-zÀ-ÖØ-öø-ÿ0-9]*)$/.exec(
+        part
+      );
+      if (!match) return part;
+      const [, lead, core, trail] = match;
+      const upperCore = core.toUpperCase();
+      if (PRESERVED_ACRONYMS.has(upperCore)) {
+        return `${lead}${upperCore}${trail}`;
+      }
+      if (/^rp\d/i.test(core)) {
+        return `${lead}Rp${core.slice(2).toLowerCase()}${trail}`;
+      }
+      if (core.toLowerCase() === 'rp') {
+        return `${lead}Rp${trail}`;
+      }
+      const lower = core.toLowerCase();
+      if (!capitalizeFirst) {
+        return `${lead}${lower}${trail}`;
+      }
+      const firstLetterIdx = lower.search(/[a-zà-öø-ÿ]/i);
+      if (firstLetterIdx === -1) {
+        return `${lead}${lower}${trail}`;
+      }
+      const capped =
+        lower.slice(0, firstLetterIdx) +
+        lower.charAt(firstLetterIdx).toUpperCase() +
+        lower.slice(firstLetterIdx + 1);
+      return `${lead}${capped}${trail}`;
+    };
+
+    if (mode === 'title') {
+      return raw
+        .split(/(\s+)/)
+        .map((token) => {
+          if (!token || /^\s+$/.test(token)) return token;
+          return token
+            .split('-')
+            .map((sub) => formatSubWord(sub, true))
+            .join('-');
+        })
+        .join('');
+    }
+
+    // Sentence case: capitalize first letter of text, each new line, and after sentence-ending punctuation
+    return raw
+      .split('\n')
+      .map((line) => {
+        let expectCap = true;
+        return line
+          .split(/(\s+)/)
+          .map((token) => {
+            if (!token || /^\s+$/.test(token)) return token;
+            const parts = token.split('-');
+            const transformed = parts
+              .map((sub, idx) => {
+                const cap = expectCap && idx === 0;
+                const res = formatSubWord(sub, cap);
+                if (cap && /[A-Za-zÀ-ÖØ-öø-ÿ]/.test(sub)) {
+                  expectCap = false;
+                }
+                return res;
+              })
+              .join('-');
+            // Next word starts a new sentence if this token ends with ., !, or ? (excluding trailing ellipsis "...")
+            if (/(?:(?<!\.)\.|[!?])["'”’)\]*_]*$/.test(token)) {
+              expectCap = true;
+            }
+            return transformed;
+          })
+          .join('');
+      })
+      .join('\n');
+  }
+
+  function renderTextCaseControls(
+    value: string,
+    onApply: (nextValue: string) => void
+  ) {
+    const trimmed = value.trim();
+    const isUpper = Boolean(trimmed && value === transformTextCase(value, 'upper') && /[A-Z]/.test(trimmed));
+    const isTitle = Boolean(trimmed && !isUpper && value === transformTextCase(value, 'title'));
+    const isSentence = Boolean(
+      trimmed && !isUpper && !isTitle && value === transformTextCase(value, 'sentence')
+    );
+
+    const options: Array<{
+      mode: 'upper' | 'title' | 'sentence';
+      label: string;
+      title: string;
+      active: boolean;
+    }> = [
+      {
+        mode: 'upper',
+        label: 'AA',
+        title: 'UPPERCASE — Semua huruf kapital',
+        active: isUpper,
+      },
+      {
+        mode: 'title',
+        label: 'Aa',
+        title: 'Title Case — Kapital setiap awal kata',
+        active: isTitle,
+      },
+      {
+        mode: 'sentence',
+        label: 'Aa.',
+        title: 'Sentence case — Kapital hanya awal kalimat',
+        active: isSentence,
+      },
+    ];
+
+    return (
+      <div
+        className="inline-flex items-center bg-white border border-[#DDD4C7] rounded-md p-0.5 shrink-0"
+        role="group"
+        aria-label="Ubah format huruf besar/kecil"
+      >
+        {options.map((opt) => (
+          <button
+            key={opt.mode}
+            type="button"
+            disabled={!trimmed}
+            onClick={() => onApply(transformTextCase(value, opt.mode))}
+            title={opt.title}
+            className={`inline-flex items-center justify-center h-5 px-1.5 text-[10px] font-bold rounded transition-colors disabled:opacity-40 ${
+              opt.active
+                ? 'bg-[#162A47] text-white'
+                : 'text-[#475569] hover:text-[#162A47] hover:bg-[#FAF6F0]'
+            }`}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+    );
+  }
+
   function handleMoveCarouselSlide(fromIdx: number, toIdx: number) {
     if (
       fromIdx === toIdx ||
@@ -3777,11 +3936,14 @@ export function QueueVisualStudio({
               </div>
 
               <div>
-                <label htmlFor="vs-headline" className="block text-xs font-semibold text-[#162A47] mb-1">
-                  {singlePhotoStyle === 'viral-hook'
-                    ? 'Baris Hook Atas (Headline Utama)'
-                    : 'Headline Utama (Hook)'}
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label htmlFor="vs-headline" className="block text-xs font-semibold text-[#162A47]">
+                    {singlePhotoStyle === 'viral-hook'
+                      ? 'Baris Hook Atas (Headline Utama)'
+                      : 'Headline Utama (Hook)'}
+                  </label>
+                  {renderTextCaseControls(headline, setHeadline)}
+                </div>
                 <input
                   id="vs-headline"
                   type="text"
@@ -3797,7 +3959,7 @@ export function QueueVisualStudio({
               </div>
 
               <div>
-                <div className="flex items-center justify-between gap-2 mb-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                   <label htmlFor="vs-subcopy" className="block text-xs font-semibold text-[#162A47]">
                     {singlePhotoStyle === 'viral-hook'
                       ? 'Baris Hook Bawah (Kontras Warna · Opsional)'
@@ -3805,7 +3967,8 @@ export function QueueVisualStudio({
                         ? 'Baris Sumber / Sub-Label Bawah'
                         : 'Sub-Copy / Poin Penawaran'}
                   </label>
-                  <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1">
+                    {renderTextCaseControls(subcopy, setSubcopy)}
                     <div className="inline-flex items-center bg-white border border-[#DDD4C7] rounded p-0.5">
                       <button
                         type="button"
@@ -6785,12 +6948,17 @@ export function QueueVisualStudio({
 
                     {/* 2. Headline / Judul Utama */}
                     <div>
-                      <label
-                        htmlFor="car-headline"
-                        className="block text-xs font-semibold text-[#475569] mb-1"
-                      >
-                        2. Headline / Judul Utama
-                      </label>
+                      <div className="flex items-center justify-between gap-1.5 mb-1">
+                        <label
+                          htmlFor="car-headline"
+                          className="text-xs font-semibold text-[#475569]"
+                        >
+                          2. Headline / Judul Utama
+                        </label>
+                        {renderTextCaseControls(selectedSlide.headline, (nextHeadline) =>
+                          handleUpdateCarouselSlide(safeIdx, { headline: nextHeadline })
+                        )}
+                      </div>
                       <input
                         id="car-headline"
                         type="text"
@@ -6816,17 +6984,26 @@ export function QueueVisualStudio({
                             Opsional
                           </span>
                         </div>
-                        {(selectedSlide.subheadline || '').trim() && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleUpdateCarouselSlide(safeIdx, { subheadline: '' })
-                            }
-                            className="text-[11px] font-semibold text-[#B45309] hover:text-[#92400E] hover:underline"
-                          >
-                            Kosongkan
-                          </button>
-                        )}
+                        <div className="flex items-center gap-2">
+                          {renderTextCaseControls(
+                            selectedSlide.subheadline || '',
+                            (nextSubheadline) =>
+                              handleUpdateCarouselSlide(safeIdx, {
+                                subheadline: nextSubheadline,
+                              })
+                          )}
+                          {(selectedSlide.subheadline || '').trim() && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUpdateCarouselSlide(safeIdx, { subheadline: '' })
+                              }
+                              className="text-[11px] font-semibold text-[#B45309] hover:text-[#92400E] hover:underline"
+                            >
+                              Kosongkan
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <input
                         id="car-subheadline"

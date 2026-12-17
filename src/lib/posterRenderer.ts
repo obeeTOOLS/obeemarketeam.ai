@@ -253,9 +253,6 @@ function getHeadingWeight(fontStyle: VisualFontStyle): string {
   return '800';
 }
 
-function shouldUppercaseHeadline(fontStyle: VisualFontStyle): boolean {
-  return fontStyle === 'bold-promo' || fontStyle === 'cinema-condensed';
-}
 
 export function extractCreativeCopy(item: ContentQueueItem, brand: BrandBrain) {
   const body = item.body || '';
@@ -1544,9 +1541,7 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
 
   const headingFont = getHeadingFontFamily(fontStyle);
   const headingWeight = getHeadingWeight(fontStyle);
-  const renderedHeadline = shouldUppercaseHeadline(fontStyle)
-    ? (headline || activeBrand.brandName).toUpperCase()
-    : headline || activeBrand.brandName;
+  const renderedHeadline = headline || activeBrand.brandName;
   const watermarkText = (
     brandVisual.watermarkHandle ||
     activeBrand.industryNiche ||
@@ -5435,12 +5430,12 @@ export function renderCarouselSlideOnCanvas(
       minSize: number,
       maxLines: number
     ): { size: number; lines: string[] } => {
-      const upper = text.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
-      if (!upper) return { size: baseSize, lines: [] };
+      const cleaned = text.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
+      if (!cleaned) return { size: baseSize, lines: [] };
       let size = baseSize;
       while (size >= minSize) {
         ctx.font = `${vhFontWeight} ${size}px ${vhFontFamily}`;
-        const wrapped = wrapTextLines(ctx, upper, vhMaxW, maxLines + 2);
+        const wrapped = wrapTextLines(ctx, cleaned, vhMaxW, maxLines + 2);
         const widest = wrapped.reduce((m, ln) => Math.max(m, ctx.measureText(ln).width), 0);
         if (wrapped.length <= maxLines && widest <= vhMaxW) {
           return { size, lines: wrapped };
@@ -5448,7 +5443,7 @@ export function renderCarouselSlideOnCanvas(
         size -= 3;
       }
       ctx.font = `${vhFontWeight} ${minSize}px ${vhFontFamily}`;
-      return { size: minSize, lines: wrapTextLines(ctx, upper, vhMaxW, maxLines) };
+      return { size: minSize, lines: wrapTextLines(ctx, cleaned, vhMaxW, maxLines) };
     };
 
     const baseHeroSize = Math.round(
@@ -5458,7 +5453,7 @@ export function renderCarouselSlideOnCanvas(
 
     if (hasExplicitMarkers) {
       // Manual **highlight** mode
-      const tokens = tokenizeHighlightHeadline(rawHead.toUpperCase(), 'middle');
+      const tokens = tokenizeHighlightHeadline(rawHead, 'middle');
       let size = baseHeroSize;
       let wrapped = wrapHighlightTokens(
         ctx,
@@ -7733,9 +7728,7 @@ export function renderCarouselSlideOnCanvas(
   const hasKicker = kickerText.length > 0;
   const noPhotoStamp = hasKicker ? kickerText : activeBrand.brandName.toUpperCase();
   const headlineRaw = cleanSlideSentence(slide.headline.trim()) || activeBrand.brandName;
-  const renderedHeadline = shouldUppercaseHeadline(fontStyle)
-    ? headlineRaw.toUpperCase()
-    : headlineRaw;
+  const renderedHeadline = headlineRaw;
   const bodyRaw = cleanSlideMultiline(slide.body.trim());
 
   const footerY = height - padY - 56;
