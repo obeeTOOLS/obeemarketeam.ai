@@ -80,6 +80,39 @@ function normalizeBrandNameKey(name: string): string {
   return name.trim().toLowerCase();
 }
 
+function normalizeTitleCompare(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function ensureUniqueThreadsTitle(
+  baseTitle: string,
+  existingThreads: ContentQueueItem[],
+  excludeId?: string | null
+): string {
+  const cleanBase = baseTitle.trim() || 'Utas Threads Baru';
+  const existingKeys = new Set(
+    existingThreads
+      .filter((it) => !excludeId || it.id !== excludeId)
+      .map((it) => normalizeTitleCompare(it.title))
+  );
+  if (!existingKeys.has(normalizeTitleCompare(cleanBase))) {
+    return cleanBase;
+  }
+  let suffix = 2;
+  while (suffix < 100) {
+    const candidate = `${cleanBase} (${suffix})`;
+    if (!existingKeys.has(normalizeTitleCompare(candidate))) {
+      return candidate;
+    }
+    suffix += 1;
+  }
+  return `${cleanBase} (${Date.now().toString().slice(-4)})`;
+}
+
 export function ThreadsStudioPanel({
   brands,
   activeBrand,
@@ -188,7 +221,8 @@ export function ThreadsStudioPanel({
   const [isGenerating, setIsGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
 
-  // Copy & delete UI states
+  // Copy, dirty & delete UI states
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -206,6 +240,7 @@ export function ThreadsStudioPanel({
     setSelectedSourceId(incomingSourceItem.id);
     setPremiseInput('');
     setDraftTitle(incomingSourceItem.title);
+    setHasUnsavedChanges(false);
     setGenError(null);
     setStoryNotes('');
     onConsumeIncomingSource?.();
@@ -241,6 +276,7 @@ export function ThreadsStudioPanel({
     setDraftStatus('Draft');
     setStoryNotes('');
     setPerspectiveUsed('');
+    setHasUnsavedChanges(false);
     setConfirmDeleteId(null);
     setGenError(null);
   }
@@ -251,6 +287,7 @@ export function ThreadsStudioPanel({
     setSelectedSourceId('');
     setConfirmDeleteId(null);
     setEditingQueueId(null);
+    setHasUnsavedChanges(false);
   }
 
   function loadSavedThreadsItem(item: ContentQueueItem) {
@@ -270,6 +307,7 @@ export function ThreadsStudioPanel({
     setDraftStatus(item.status);
     setStoryNotes('');
     setPerspectiveUsed('');
+    setHasUnsavedChanges(false);
     setConfirmDeleteId(null);
     setGenError(null);
   }
@@ -303,21 +341,61 @@ export function ThreadsStudioPanel({
       });
 
       const out = res.data;
-      setDraftTitle(out.title);
-      setTopicTag(out.topicTag);
+      const generatedPosts: ThreadsPostDraft[] = out.posts.map((p, idx) => ({
+        id: `tp_ai_${Date.now()}_${idx}`,
+        role: p.role || `Post ${idx + 1}`,
+        text: p.text,
+      }));
+      const nextDate = getDefaultScheduleDateYmd();
+      const nextTime = normalizeBestTimeToHHMM(out.suggestedBestTime);
+      const uniqueTitle = ensureUniqueThreadsTitle(
+        out.title || `Utas Threads · ${studioBrand.brandName}`,
+        brandThreadsItems
+      );
+      const cleanTopicTag = (out.topicTag || '').replace(/^#+/, '').trim();
+
+      setDraftTitle(uniqueTitle);
+      setTopicTag(cleanTopicTag);
       setPerspectiveUsed(out.perspectiveUsed);
       setStoryNotes(out.storyNotes);
-      setScheduledTime(normalizeBestTimeToHHMM(out.suggestedBestTime));
-      setPosts(
-        out.posts.map((p, idx) => ({
-          id: `tp_ai_${Date.now()}_${idx}`,
-          role: p.role || `Post ${idx + 1}`,
-          text: p.text,
-        }))
-      );
-      onNotify(
-        `Utas Threads ${out.posts.length} post siap dipoles untuk ${studioBrand.brandName}.`
-      );
+      setScheduledDate(nextDate);
+      setScheduledTime(nextTime);
+      setDraftStatus('Draft');
+      setPosts(generatedPosts);
+      setConfirmDeleteId(null);
+
+      // Always save newly generated thread as a SEPARATE draft in Arsip Threads so previous threads are never overwritten
+      if (!isViewer && generatedPosts.some((p) => p.text.trim().length > 0)) {
+        const nowIso = new Date().toISOString();
+        const serializedBody = serializeThreadsPostsToBody(generatedPosts, cleanTopicTag);
+        const newItem: ContentQueueItem = {
+          id: `q_threads_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          brandName: studioBrand.brandName,
+          agentSource: 'copywriter',
+          channel: 'Threads',
+          contentType: `Threads Story (${generatedPosts.length} Post)`,
+          title: uniqueTitle,
+          body: serializedBody,
+          metadataSummary: `${generatedPosts.length} Post · Topic: ${cleanTopicTag || 'Umum'}`,
+          scheduledFor: nextDate,
+          scheduledTime: nextTime,
+          status: 'Draft',
+          revisionCount: 0,
+          updatedAt: nowIso,
+        };
+        onAddQueueItems([newItem]);
+        setEditingQueueId(newItem.id);
+        setHasUnsavedChanges(false);
+        onNotify(
+          `Utas baru "${uniqueTitle}" (${generatedPosts.length} post) otomatis tersimpan di Arsip Threads — utas sebelumnya tetap aman.`
+        );
+      } else {
+        setEditingQueueId(null);
+        setHasUnsavedChanges(true);
+        onNotify(
+          `Utas Threads ${generatedPosts.length} post siap dipoles untuk ${studioBrand.brandName}.`
+        );
+      }
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Gagal menyusun utas Threads dengan AI.';
@@ -329,10 +407,12 @@ export function ThreadsStudioPanel({
 
   function handleUpdatePostText(id: string, text: string) {
     setPosts((prev) => prev.map((p) => (p.id === id ? { ...p, text } : p)));
+    setHasUnsavedChanges(true);
   }
 
   function handleUpdatePostRole(id: string, role: string) {
     setPosts((prev) => prev.map((p) => (p.id === id ? { ...p, role } : p)));
+    setHasUnsavedChanges(true);
   }
 
   function handleInsertPostAfter(index: number) {
@@ -341,6 +421,7 @@ export function ThreadsStudioPanel({
       next.splice(index + 1, 0, createEmptyPost(index + 1, 'Lanjutan'));
       return next;
     });
+    setHasUnsavedChanges(true);
   }
 
   function handleMovePost(index: number, delta: -1 | 1) {
@@ -352,10 +433,12 @@ export function ThreadsStudioPanel({
       next.splice(target, 0, moved);
       return next;
     });
+    setHasUnsavedChanges(true);
   }
 
   function handleRemovePost(index: number) {
     setPosts((prev) => (prev.length <= 1 ? prev : prev.filter((_, idx) => idx !== index)));
+    setHasUnsavedChanges(true);
   }
 
   async function copyText(text: string, key: string, label: string) {
@@ -370,7 +453,7 @@ export function ThreadsStudioPanel({
     }
   }
 
-  function handleSaveToQueue(statusOverride?: QueueStatus) {
+  function handleSaveToQueue(statusOverride?: QueueStatus, forceCreateNew = false) {
     if (isViewer) {
       onNotify('Mode Viewer hanya dapat melihat & menyalin utas Threads.');
       return;
@@ -382,14 +465,14 @@ export function ThreadsStudioPanel({
     }
 
     const serializedBody = serializeThreadsPostsToBody(cleanPosts, topicTag);
-    const computedTitle =
+    const rawTitle =
       draftTitle.trim() ||
       cleanPosts[0].text.split('\n')[0].trim().slice(0, 68) ||
       `Utas Threads · ${studioBrand.brandName}`;
     const finalStatus = statusOverride ?? draftStatus;
     const nowIso = new Date().toISOString();
 
-    if (editingQueueId) {
+    if (editingQueueId && !forceCreateNew) {
       const existing = allQueueItems.find((it) => it.id === editingQueueId);
       if (existing) {
         onUpdateQueueItem({
@@ -397,7 +480,7 @@ export function ThreadsStudioPanel({
           brandName: studioBrand.brandName,
           channel: 'Threads',
           contentType: `Threads Story (${cleanPosts.length} Post)`,
-          title: computedTitle,
+          title: rawTitle,
           body: serializedBody,
           metadataSummary: `${cleanPosts.length} Post · Topic: ${topicTag.trim() || 'Umum'}`,
           scheduledFor: scheduledDate || existing.scheduledFor,
@@ -409,22 +492,24 @@ export function ThreadsStudioPanel({
           updatedAt: nowIso,
         });
         setDraftStatus(finalStatus);
+        setHasUnsavedChanges(false);
         onNotify(
           finalStatus === 'Published'
-            ? `Utas "${computedTitle}" ditandai sudah tayang.`
-            : `Perubahan utas "${computedTitle}" tersimpan ke Antrean Threads.`
+            ? `Utas "${rawTitle}" ditandai sudah tayang.`
+            : `Perubahan utas "${rawTitle}" tersimpan ke Arsip Threads.`
         );
         return;
       }
     }
 
+    const uniqueTitle = ensureUniqueThreadsTitle(rawTitle, brandThreadsItems);
     const newItem: ContentQueueItem = {
       id: `q_threads_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       brandName: studioBrand.brandName,
       agentSource: 'copywriter',
       channel: 'Threads',
       contentType: `Threads Story (${cleanPosts.length} Post)`,
-      title: computedTitle,
+      title: uniqueTitle,
       body: serializedBody,
       metadataSummary: `${cleanPosts.length} Post · Topic: ${topicTag.trim() || 'Umum'}`,
       scheduledFor: scheduledDate || getDefaultScheduleDateYmd(),
@@ -436,9 +521,10 @@ export function ThreadsStudioPanel({
     };
     onAddQueueItems([newItem]);
     setEditingQueueId(newItem.id);
-    setDraftTitle(computedTitle);
+    setDraftTitle(uniqueTitle);
     setDraftStatus(finalStatus);
-    onNotify(`Utas "${computedTitle}" disimpan ke Antrean (Kanal: Threads).`);
+    setHasUnsavedChanges(false);
+    onNotify(`Utas baru "${uniqueTitle}" disimpan ke Arsip Threads.`);
   }
 
   function handleConfirmDeleteSaved() {
@@ -593,12 +679,21 @@ export function ThreadsStudioPanel({
                     key={item.id}
                     type="button"
                     onClick={() => loadSavedThreadsItem(item)}
-                    className={`w-full text-left p-3.5 transition-colors space-y-1.5 ${
-                      isSelected ? 'bg-[#E6F4F0]/60' : 'hover:bg-[#FAF6F0]'
+                    className={`w-full text-left p-3.5 transition-colors space-y-1.5 border-l-2 ${
+                      isSelected
+                        ? 'bg-[#E6F4F0]/60 border-[#1A7A62]'
+                        : 'border-transparent hover:bg-[#FAF6F0]'
                     }`}
                   >
-                    <div className="text-xs font-semibold text-[#162A47] line-clamp-1">
-                      {item.title}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-semibold text-[#162A47] line-clamp-1">
+                        {item.title}
+                      </div>
+                      {isSelected && (
+                        <span className="text-[10px] font-bold text-[#1A7A62] shrink-0">
+                          Dibuka
+                        </span>
+                      )}
                     </div>
                     {parsed.posts[0]?.text && (
                       <p className="text-[11px] text-[#475569] line-clamp-2 leading-relaxed">
@@ -829,6 +924,36 @@ export function ThreadsStudioPanel({
 
           {/* Connected Thread Card Editor */}
           <div className="bg-white border border-[#E6DFD5] rounded-xl p-4 sm:p-5 space-y-5">
+            {/* Save & Archive Status Header */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className={`font-semibold ${
+                    editingQueueId
+                      ? hasUnsavedChanges
+                        ? 'text-[#B45309]'
+                        : 'text-[#1A7A62]'
+                      : 'text-[#64748B]'
+                  }`}
+                >
+                  {editingQueueId
+                    ? hasUnsavedChanges
+                      ? 'Mengedit arsip · Ada perubahan belum disimpan'
+                      : 'Tersimpan di Arsip Threads (klik arsip di kiri kapan saja untuk membuka ulang)'
+                    : 'Draft baru · Klik Simpan ke Antrean atau Susun dengan AI (otomatis tersimpan sebagai arsip baru)'}
+                </span>
+              </div>
+              {editingQueueId && (
+                <button
+                  type="button"
+                  onClick={resetToNewThread}
+                  className="text-[11px] font-semibold text-[#1A7A62] hover:underline whitespace-nowrap shrink-0"
+                >
+                  + Kosongkan untuk Utas Baru
+                </button>
+              )}
+            </div>
+
             {/* Metadata & Scheduling Row */}
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pb-4 border-b border-[#E6DFD5]">
               <div className="sm:col-span-5">
@@ -842,7 +967,10 @@ export function ThreadsStudioPanel({
                   id="threads-draft-title"
                   type="text"
                   value={draftTitle}
-                  onChange={(e) => setDraftTitle(e.target.value)}
+                  onChange={(e) => {
+                    setDraftTitle(e.target.value);
+                    setHasUnsavedChanges(true);
+                  }}
                   placeholder="Contoh: 500 Follower Bisa Jadi Modal"
                   className="w-full h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
                 />
@@ -859,7 +987,10 @@ export function ThreadsStudioPanel({
                   id="threads-topic-tag"
                   type="text"
                   value={topicTag}
-                  onChange={(e) => setTopicTag(e.target.value.replace(/^#+/, ''))}
+                  onChange={(e) => {
+                    setTopicTag(e.target.value.replace(/^#+/, ''));
+                    setHasUnsavedChanges(true);
+                  }}
                   placeholder="Marketing UMKM"
                   className="w-full h-9 px-3 text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
                 />
@@ -874,20 +1005,29 @@ export function ThreadsStudioPanel({
                     type="date"
                     aria-label="Tanggal jadwal Threads"
                     value={scheduledDate}
-                    onChange={(e) => setScheduledDate(e.target.value)}
+                    onChange={(e) => {
+                      setScheduledDate(e.target.value);
+                      setHasUnsavedChanges(true);
+                    }}
                     className="h-9 px-2 text-[11px] font-mono tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
                   />
                   <input
                     type="time"
                     aria-label="Jam jadwal Threads"
                     value={scheduledTime}
-                    onChange={(e) => setScheduledTime(e.target.value)}
+                    onChange={(e) => {
+                      setScheduledTime(e.target.value);
+                      setHasUnsavedChanges(true);
+                    }}
                     className="h-9 px-2 text-[11px] font-mono tabular-nums text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
                   />
                   <select
                     aria-label="Status utas Threads"
                     value={draftStatus}
-                    onChange={(e) => setDraftStatus(e.target.value as QueueStatus)}
+                    onChange={(e) => {
+                      setDraftStatus(e.target.value as QueueStatus);
+                      setHasUnsavedChanges(true);
+                    }}
                     className="h-9 px-1.5 text-[11px] font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
                   >
                     <option value="Draft">Draft</option>
@@ -1122,6 +1262,19 @@ export function ThreadsStudioPanel({
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>Tandai Tayang</span>
+                  </button>
+                )}
+
+                {!isViewer && editingQueueId && (
+                  <button
+                    type="button"
+                    disabled={nonEmptyPostCount === 0}
+                    onClick={() => handleSaveToQueue(undefined, true)}
+                    title="Simpan isi editor ini sebagai arsip Threads baru tanpa menimpa utas yang sedang dibuka"
+                    className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#FAF6F0] border border-[#DDD4C7] disabled:opacity-40 rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-[#1A7A62]" />
+                    <span>Simpan sebagai Baru</span>
                   </button>
                 )}
 
