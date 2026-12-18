@@ -184,6 +184,8 @@ import {
 } from './lib/googleDriveAuth';
 import {
   buildWorkspaceBackupSnapshot,
+  clearAllLocalWorkspaceData,
+  getLocalWorkspaceOwnerUid,
   loadActiveBrandId,
   loadBrands,
   loadCalendarsByBrand,
@@ -205,9 +207,12 @@ import {
   saveWebhookLogs,
   saveWebhookProfiles,
   saveWorkspaceActiveBrandId,
+  setLocalWorkspaceOwnerUid,
   type WorkspaceBackupSnapshot,
 } from './lib/storage';
 import {
+  createDefaultResearchRadarStore,
+  createNeutralStarterBrand,
   extractActiveAlgorithmRuleStrings,
   type ActiveAlgorithmPlaybook,
   type AlgorithmRadarOutput,
@@ -605,34 +610,72 @@ export default function App() {
     }
   }, [isBrandRestrictedAssistant, visibleBrands, activeBrandId]);
 
-  // Mirror workspace collections to localStorage ONLY when viewing the user's own workspace
-  useEffect(() => {
-    if (isOwnWorkspace) saveBrands(brands);
-  }, [brands, isOwnWorkspace]);
+  const previousSignedInUidRef = useRef<string | null>(null);
+
+  function resetWorkspaceMemoryToClean(ownerDisplayName?: string) {
+    const starter = createNeutralStarterBrand(ownerDisplayName);
+    const emptyWebhooks: WebhookProfilesStore = {
+      shared: { provider: 'make', url: '', authHeader: 'none', accountTag: '' },
+      byBrand: {},
+    };
+    setBrands([starter]);
+    setActiveBrandId(starter.id);
+    setCampaigns([]);
+    setActiveCampaignId(null);
+    queueItemsRef.current = [];
+    setQueueItems([]);
+    setCalendarsByBrand({});
+    setPerformanceReports([]);
+    setResearchRadarStore(createDefaultResearchRadarStore());
+    setWebhookProfiles(emptyWebhooks);
+    setWebhookLogs([]);
+    setAuthTokensByScope({});
+    latestBundleRef.current = {
+      brands: [starter],
+      activeBrandId: starter.id,
+      campaigns: [],
+      queue: [],
+      calendarsByBrand: {},
+      performanceReports: [],
+      webhookProfiles: emptyWebhooks,
+      webhookLogs: [],
+    };
+  }
+
+  // Mirror workspace collections to localStorage ONLY when viewing the authenticated user's own
+  // synced workspace, stamped with their UID so data can never bleed into another account on this browser.
+  const canMirrorOwnLocalCache = Boolean(cloudUser && isOwnWorkspace && cloudStatus === 'synced');
 
   useEffect(() => {
-    if (isOwnWorkspace) saveActiveBrandId(activeBrandId);
+    if (canMirrorOwnLocalCache && cloudUser) {
+      setLocalWorkspaceOwnerUid(cloudUser.uid);
+      saveBrands(brands);
+    }
+  }, [brands, canMirrorOwnLocalCache, cloudUser]);
+
+  useEffect(() => {
+    if (canMirrorOwnLocalCache) saveActiveBrandId(activeBrandId);
     const wsKey = effectiveWorkspaceId || 'local';
-    if (activeBrandId) {
+    if (activeBrandId && cloudUser) {
       saveWorkspaceActiveBrandId(wsKey, activeBrandId);
     }
-  }, [activeBrandId, effectiveWorkspaceId, isOwnWorkspace]);
+  }, [activeBrandId, effectiveWorkspaceId, canMirrorOwnLocalCache, cloudUser]);
 
   useEffect(() => {
-    if (isOwnWorkspace) saveCampaigns(campaigns);
-  }, [campaigns, isOwnWorkspace]);
+    if (canMirrorOwnLocalCache) saveCampaigns(campaigns);
+  }, [campaigns, canMirrorOwnLocalCache]);
 
   useEffect(() => {
-    if (isOwnWorkspace) saveQueue(queueItems);
-  }, [queueItems, isOwnWorkspace]);
+    if (canMirrorOwnLocalCache) saveQueue(queueItems);
+  }, [queueItems, canMirrorOwnLocalCache]);
 
   useEffect(() => {
-    if (isOwnWorkspace) saveCalendarsByBrand(calendarsByBrand);
-  }, [calendarsByBrand, isOwnWorkspace]);
+    if (canMirrorOwnLocalCache) saveCalendarsByBrand(calendarsByBrand);
+  }, [calendarsByBrand, canMirrorOwnLocalCache]);
 
   useEffect(() => {
-    if (isOwnWorkspace) savePerformanceReports(performanceReports);
-  }, [performanceReports, isOwnWorkspace]);
+    if (canMirrorOwnLocalCache) savePerformanceReports(performanceReports);
+  }, [performanceReports, canMirrorOwnLocalCache]);
 
   const activeAlgorithmRuleStrings = useMemo(
     () => extractActiveAlgorithmRuleStrings(researchRadarStore.playbook),
@@ -644,16 +687,16 @@ export default function App() {
   }, [activeAlgorithmRuleStrings]);
 
   useEffect(() => {
-    if (isOwnWorkspace) saveResearchRadarStore(researchRadarStore);
-  }, [researchRadarStore, isOwnWorkspace]);
+    if (canMirrorOwnLocalCache) saveResearchRadarStore(researchRadarStore);
+  }, [researchRadarStore, canMirrorOwnLocalCache]);
 
   useEffect(() => {
-    if (isOwnWorkspace) saveWebhookProfiles(webhookProfiles);
-  }, [webhookProfiles, isOwnWorkspace]);
+    if (canMirrorOwnLocalCache) saveWebhookProfiles(webhookProfiles);
+  }, [webhookProfiles, canMirrorOwnLocalCache]);
 
   useEffect(() => {
-    if (isOwnWorkspace) saveWebhookLogs(webhookLogs);
-  }, [webhookLogs, isOwnWorkspace]);
+    if (canMirrorOwnLocalCache) saveWebhookLogs(webhookLogs);
+  }, [webhookLogs, canMirrorOwnLocalCache]);
 
   function clearDebouncedTimers() {
     for (const entry of debouncedTimersRef.current.values()) {
@@ -778,9 +821,15 @@ export default function App() {
       clearDebouncedTimers();
 
       if (!user) {
+        const hadSignedInUser = previousSignedInUidRef.current !== null;
+        previousSignedInUidRef.current = null;
         clearKnownCloudTimestamps();
         pendingQueueUpdatesRef.current.clear();
         pendingBrandUpsertsRef.current.clear();
+        if (hadSignedInUser) {
+          clearAllLocalWorkspaceData();
+          resetWorkspaceMemoryToClean();
+        }
         setCloudUser(null);
         setActiveWorkspaceId(null);
         setUserSubscription(null);
@@ -798,6 +847,21 @@ export default function App() {
       }
 
       const identity = resolveUserIdentity(user);
+      const prevLocalOwnerUid = getLocalWorkspaceOwnerUid();
+      const switchedAccount = Boolean(
+        (previousSignedInUidRef.current && previousSignedInUidRef.current !== user.uid) ||
+          (prevLocalOwnerUid && prevLocalOwnerUid !== user.uid)
+      );
+      previousSignedInUidRef.current = user.uid;
+
+      if (switchedAccount) {
+        clearKnownCloudTimestamps();
+        pendingQueueUpdatesRef.current.clear();
+        pendingBrandUpsertsRef.current.clear();
+        clearAllLocalWorkspaceData();
+        resetWorkspaceMemoryToClean(identity.displayName || undefined);
+      }
+
       setCloudUser(user);
       try {
         setExplicitOwnWorkspace(
@@ -807,7 +871,7 @@ export default function App() {
         setExplicitOwnWorkspace(false);
       }
       setActiveWorkspaceId((prev) => {
-        if (prev) return prev;
+        if (prev && !switchedAccount) return prev;
         try {
           const saved = window.localStorage.getItem(`marketeam_active_workspace_v1_${user.uid}`);
           if (saved && saved.trim()) return saved.trim();
@@ -816,10 +880,8 @@ export default function App() {
         }
         return user.uid;
       });
-      setOwnWorkspaceName((prev) =>
-        prev === 'Workspace Studio Saya' && identity.displayName
-          ? `Studio ${identity.displayName}`
-          : prev
+      setOwnWorkspaceName(
+        identity.displayName ? `Studio ${identity.displayName}` : 'Workspace Studio Saya'
       );
 
       if (!identity.isVerified || !identity.email) {
@@ -1218,7 +1280,10 @@ export default function App() {
             const initResult = await ensureCloudWorkspaceInitialized(
               targetWsId,
               latestBundleRef.current,
-              { isSuperAdmin }
+              {
+                isSuperAdmin,
+                ownerDisplayName: cloudIdentity.displayName || undefined,
+              }
             );
             if (cancelled) return;
 
@@ -1469,10 +1534,15 @@ export default function App() {
   async function handleCloudSignOut() {
     setIsCloudBusy(true);
     try {
+      flushDebouncedCloudWrites();
       clearDebouncedTimers();
       clearKnownCloudTimestamps();
       await signOutGoogleDrive();
-      notify('Cloud Sync dinonaktifkan di perangkat ini. Data lokal tetap tersimpan aman.');
+      clearAllLocalWorkspaceData();
+      resetWorkspaceMemoryToClean();
+      notify(
+        'Berhasil keluar dari akun Google. Cache lokal perangkat dibersihkan agar aman saat ganti akun.'
+      );
     } catch (err) {
       console.error('Sign out error:', err);
       notify('Gagal keluar dari akun Google. Coba lagi.');
@@ -2036,9 +2106,10 @@ export default function App() {
   // and seeds the 9-post Grid 3x3 launch kit once per workspace in "In Production" status.
   const obeeSyncInFlightRef = useRef(false);
   useEffect(() => {
+    if (!isSuperAdmin || !isOwnWorkspace) return;
     if (activeWorkspaceRole !== 'owner') return;
-    if (cloudStatus !== 'synced' && cloudStatus !== 'signed-out') return;
-    if (cloudStatus === 'synced' && (!cloudUser || !cloudIdentity.isVerified || !effectiveWorkspaceId)) {
+    if (cloudStatus !== 'synced') return;
+    if (!cloudUser || !cloudIdentity.isVerified || !effectiveWorkspaceId) {
       return;
     }
     if (obeeSyncInFlightRef.current) return;
@@ -2172,6 +2243,8 @@ export default function App() {
     cloudStatus,
     cloudUser,
     effectiveWorkspaceId,
+    isOwnWorkspace,
+    isSuperAdmin,
     queueItems,
   ]);
 
@@ -2274,9 +2347,10 @@ export default function App() {
   // for the workspace owner (respecting quota & never re-seeding if intentionally deleted later).
   const buktiSyncInFlightRef = useRef(false);
   useEffect(() => {
+    if (!isSuperAdmin || !isOwnWorkspace) return;
     if (activeWorkspaceRole !== 'owner') return;
-    if (cloudStatus !== 'synced' && cloudStatus !== 'signed-out') return;
-    if (cloudStatus === 'synced' && (!cloudUser || !cloudIdentity.isVerified || !effectiveWorkspaceId)) {
+    if (cloudStatus !== 'synced') return;
+    if (!cloudUser || !cloudIdentity.isVerified || !effectiveWorkspaceId) {
       return;
     }
     if (buktiSyncInFlightRef.current) return;
@@ -2375,6 +2449,7 @@ export default function App() {
     cloudStatus,
     cloudUser,
     effectiveWorkspaceId,
+    isOwnWorkspace,
     isSuperAdmin,
     queueItems,
     subscriptionAccess.maxBrands,
@@ -3834,61 +3909,91 @@ export default function App() {
               campaigns: visibleCampaigns.length,
               queue: visibleQueueItems.length,
             }}
-            garvinoesStarterReady={{
-              hasBrand: visibleBrands.some((b) => b.id === GARVINOES_BRAND_ID),
-              missingItemCount: GARVINOES_STARTER_QUEUE_IDS.filter(
-                (id) => !visibleQueueItems.some((q) => q.id === id)
-              ).length,
-              needsResearchUpgrade: needsGarvinoesResearchUpgrade(
-                visibleBrands.find((b) => b.id === GARVINOES_BRAND_ID)
-              ),
-            }}
-            onInstallGarvinoesStarterKit={handleInstallGarvinoesStarterKit}
-            marketeamStarterReady={{
-              hasBrand: visibleBrands.some((b) => b.id === MARKETEAM_BRAND_ID),
-              missingCarouselCount: MARKETEAM_STARTER_QUEUE_IDS.filter(
-                (id) => !visibleQueueItems.some((q) => q.id === id)
-              ).length,
-              needsEcosystemUpgrade: needsMarketeamEcosystemUpgrade(
-                visibleBrands.find((b) => b.id === MARKETEAM_BRAND_ID)
-              ),
-            }}
-            onInstallMarketeamStarterKit={handleInstallMarketeamStarterKit}
-            feedKreatifStarterReady={{
-              hasBrand: visibleBrands.some((b) => b.id === FEEDKREATIF_BRAND_ID),
-              missingCarouselCount: FEEDKREATIF_STARTER_QUEUE_IDS.filter(
-                (id) => !visibleQueueItems.some((q) => q.id === id)
-              ).length,
-            }}
-            onInstallFeedKreatifStarterKit={handleInstallFeedKreatifStarterKit}
-            obeeAcademyStarterReady={{
-              hasBrand: visibleBrands.some(
-                (b) =>
-                  b.id === OBEE_ACADEMY_BRAND_ID ||
-                  b.brandName.trim().toLowerCase().includes('obeeacademy')
-              ),
-              missingCarouselCount: OBEE_ACADEMY_GRID9_QUEUE_IDS.filter(
-                (id) => !visibleQueueItems.some((q) => q.id === id)
-              ).length,
-              needsVisualUpgrade: needsObeeAcademyVisualUpgrade(
-                visibleBrands.find(
-                  (b) =>
-                    b.id === OBEE_ACADEMY_BRAND_ID ||
-                    b.brandName.trim().toLowerCase().includes('obeeacademy')
-                )
-              ),
-            }}
-            onInstallObeeAcademyStarterKit={handleInstallObeeAcademyStarterKit}
-            buktiIndonesiaStarterReady={{
-              hasBrand: visibleBrands.some((b) => isBuktiIndonesiaBrand(b)),
-              missingQueueCount: BUKTI_INDONESIA_STARTER_QUEUE_IDS.filter(
-                (id) => !visibleQueueItems.some((q) => q.id === id)
-              ).length,
-              needsBlueprintUpgrade: needsBuktiIndonesiaUpgrade(
-                visibleBrands.find((b) => isBuktiIndonesiaBrand(b))
-              ),
-            }}
-            onInstallBuktiIndonesiaStarterKit={handleInstallBuktiIndonesiaStarterKit}
+            garvinoesStarterReady={
+              isSuperAdmin && isOwnWorkspace
+                ? {
+                    hasBrand: visibleBrands.some((b) => b.id === GARVINOES_BRAND_ID),
+                    missingItemCount: GARVINOES_STARTER_QUEUE_IDS.filter(
+                      (id) => !visibleQueueItems.some((q) => q.id === id)
+                    ).length,
+                    needsResearchUpgrade: needsGarvinoesResearchUpgrade(
+                      visibleBrands.find((b) => b.id === GARVINOES_BRAND_ID)
+                    ),
+                  }
+                : undefined
+            }
+            onInstallGarvinoesStarterKit={
+              isSuperAdmin && isOwnWorkspace ? handleInstallGarvinoesStarterKit : undefined
+            }
+            marketeamStarterReady={
+              isSuperAdmin && isOwnWorkspace
+                ? {
+                    hasBrand: visibleBrands.some((b) => b.id === MARKETEAM_BRAND_ID),
+                    missingCarouselCount: MARKETEAM_STARTER_QUEUE_IDS.filter(
+                      (id) => !visibleQueueItems.some((q) => q.id === id)
+                    ).length,
+                    needsEcosystemUpgrade: needsMarketeamEcosystemUpgrade(
+                      visibleBrands.find((b) => b.id === MARKETEAM_BRAND_ID)
+                    ),
+                  }
+                : undefined
+            }
+            onInstallMarketeamStarterKit={
+              isSuperAdmin && isOwnWorkspace ? handleInstallMarketeamStarterKit : undefined
+            }
+            feedKreatifStarterReady={
+              isSuperAdmin && isOwnWorkspace
+                ? {
+                    hasBrand: visibleBrands.some((b) => b.id === FEEDKREATIF_BRAND_ID),
+                    missingCarouselCount: FEEDKREATIF_STARTER_QUEUE_IDS.filter(
+                      (id) => !visibleQueueItems.some((q) => q.id === id)
+                    ).length,
+                  }
+                : undefined
+            }
+            onInstallFeedKreatifStarterKit={
+              isSuperAdmin && isOwnWorkspace ? handleInstallFeedKreatifStarterKit : undefined
+            }
+            obeeAcademyStarterReady={
+              isSuperAdmin && isOwnWorkspace
+                ? {
+                    hasBrand: visibleBrands.some(
+                      (b) =>
+                        b.id === OBEE_ACADEMY_BRAND_ID ||
+                        b.brandName.trim().toLowerCase().includes('obeeacademy')
+                    ),
+                    missingCarouselCount: OBEE_ACADEMY_GRID9_QUEUE_IDS.filter(
+                      (id) => !visibleQueueItems.some((q) => q.id === id)
+                    ).length,
+                    needsVisualUpgrade: needsObeeAcademyVisualUpgrade(
+                      visibleBrands.find(
+                        (b) =>
+                          b.id === OBEE_ACADEMY_BRAND_ID ||
+                          b.brandName.trim().toLowerCase().includes('obeeacademy')
+                      )
+                    ),
+                  }
+                : undefined
+            }
+            onInstallObeeAcademyStarterKit={
+              isSuperAdmin && isOwnWorkspace ? handleInstallObeeAcademyStarterKit : undefined
+            }
+            buktiIndonesiaStarterReady={
+              isSuperAdmin && isOwnWorkspace
+                ? {
+                    hasBrand: visibleBrands.some((b) => isBuktiIndonesiaBrand(b)),
+                    missingQueueCount: BUKTI_INDONESIA_STARTER_QUEUE_IDS.filter(
+                      (id) => !visibleQueueItems.some((q) => q.id === id)
+                    ).length,
+                    needsBlueprintUpgrade: needsBuktiIndonesiaUpgrade(
+                      visibleBrands.find((b) => isBuktiIndonesiaBrand(b))
+                    ),
+                  }
+                : undefined
+            }
+            onInstallBuktiIndonesiaStarterKit={
+              isSuperAdmin && isOwnWorkspace ? handleInstallBuktiIndonesiaStarterKit : undefined
+            }
             onSyncDriveFolderId={handleSyncDriveFolderId}
             onSelectBrand={(id) => handleSelectBrand(id, false)}
             onSaveBrand={handleSaveBrand}

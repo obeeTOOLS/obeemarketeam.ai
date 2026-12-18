@@ -1,6 +1,7 @@
 import {
-  BRAND_BRAIN_PRESETS,
+  NEUTRAL_STARTER_BRAND_ID,
   createDefaultResearchRadarStore,
+  createNeutralStarterBrand,
   type BrandBrain,
   type BrandWebhookOverride,
   type CampaignKit,
@@ -24,7 +25,50 @@ const STORAGE_KEYS = {
   webhookConfig: 'marketeam_ai_webhook_config_v1',
   webhookProfiles: 'marketeam_ai_webhook_profiles_v2',
   webhookLogs: 'marketeam_ai_webhook_logs_v1',
+  localOwnerUid: 'marketeam_ai_local_owner_uid_v1',
+  cloudSyncedUid: 'marketeam_ai_cloud_synced_uid_v1',
 };
+
+const DRIVE_STORAGE_KEYS = [
+  'marketeam_drive_folder_id_v1',
+  'marketeam_drive_saved_folders_v1',
+  'marketeam_drive_brand_subfolders_v1',
+];
+
+export function getLocalWorkspaceOwnerUid(): string | null {
+  try {
+    const explicit = window.localStorage.getItem(STORAGE_KEYS.localOwnerUid)?.trim();
+    if (explicit) return explicit;
+    // Legacy fallback: detect prior account from the cloud-synced UID marker already present on existing browsers
+    const legacySynced = window.localStorage.getItem(STORAGE_KEYS.cloudSyncedUid)?.trim();
+    return legacySynced || null;
+  } catch {
+    return null;
+  }
+}
+
+export function setLocalWorkspaceOwnerUid(uid: string): void {
+  const clean = uid.trim();
+  if (!clean) return;
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.localOwnerUid, clean);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearAllLocalWorkspaceData(): void {
+  try {
+    for (const key of Object.values(STORAGE_KEYS)) {
+      window.localStorage.removeItem(key);
+    }
+    for (const key of DRIVE_STORAGE_KEYS) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function safeRead<T>(key: string, fallback: T): T {
   try {
@@ -49,7 +93,7 @@ export function loadBrands(): BrandBrain[] {
   if (Array.isArray(stored) && stored.length > 0) {
     return stored;
   }
-  return BRAND_BRAIN_PRESETS;
+  return [createNeutralStarterBrand()];
 }
 
 export function saveBrands(brands: BrandBrain[]): void {
@@ -61,7 +105,7 @@ export function loadActiveBrandId(brands: BrandBrain[]): string {
   if (stored && brands.some((b) => b.id === stored)) {
     return stored;
   }
-  return brands[0]?.id ?? BRAND_BRAIN_PRESETS[0].id;
+  return brands[0]?.id ?? NEUTRAL_STARTER_BRAND_ID;
 }
 
 export function saveActiveBrandId(id: string): void {

@@ -78,6 +78,7 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [userFilter, setUserFilter] = useState<UserFilterMode>('all');
   const [editingUid, setEditingUid] = useState<string | null>(null);
+  const [confirmDeleteUid, setConfirmDeleteUid] = useState<string | null>(null);
   const [editPlanId, setEditPlanId] = useState<SubscriptionPlanId>('starter');
   const [editCycle, setEditCycle] = useState<SubscriptionBillingCycle>('monthly');
   const [editCreditLimit, setEditCreditLimit] = useState(120);
@@ -382,6 +383,23 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Gagal membersihkan catatan trial asisten.');
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleDeleteCustomerSubscription(sub: UserSubscriptionRecord) {
+    setBusyKey(`del-client-${sub.uid}`);
+    try {
+      await adminDeleteUserSubscription(sub.uid);
+      setConfirmDeleteUid(null);
+      if (editingUid === sub.uid) setEditingUid(null);
+      await loadAdminData();
+      onNotify(
+        `Pelanggan ${sub.email || sub.displayName} dihapus dari daftar Manajemen Pelanggan. Jika email ini login lagi nanti, sistem akan menganggapnya pengguna baru (gunakan Suspend bila ingin mengunci akses).`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal menghapus catatan pelanggan.');
     } finally {
       setBusyKey(null);
     }
@@ -698,11 +716,13 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
                     {filteredSubscriptions.map((sub) => {
                       const evalRes = evaluateSubscriptionAccess(sub, false);
                       const isEditing = editingUid === sub.uid;
+                      const isConfirmingDelete = confirmDeleteUid === sub.uid;
                       const isRowBusy =
                         busyKey === `ext-${sub.uid}` ||
                         busyKey === `rst-${sub.uid}` ||
                         busyKey === `sus-${sub.uid}` ||
-                        busyKey === `save-${sub.uid}`;
+                        busyKey === `save-${sub.uid}` ||
+                        busyKey === `del-client-${sub.uid}`;
 
                       return (
                         <tr key={sub.uid} className="hover:bg-[#FAF6F0]/50 align-top">
@@ -765,44 +785,89 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
                           </td>
                           <td className="py-3 px-3.5 text-right">
                             {!isEditing ? (
-                              <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                <button
-                                  type="button"
-                                  disabled={isRowBusy}
-                                  onClick={() => openEditUserRow(sub)}
-                                  className="h-7 px-2.5 text-[11px] font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-md whitespace-nowrap"
-                                >
-                                  Ubah Paket
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isRowBusy}
-                                  onClick={() => void handleQuickExtend(sub, 30)}
-                                  className="h-7 px-2 text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-md whitespace-nowrap"
-                                >
-                                  +30 Hr
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isRowBusy}
-                                  onClick={() => void handleQuickResetCredits(sub)}
-                                  className="h-7 px-2 text-[11px] font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-md whitespace-nowrap"
-                                >
-                                  Reset Kredit
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isRowBusy}
-                                  onClick={() => void handleToggleSuspend(sub)}
-                                  className={`h-7 px-2 text-[11px] font-semibold rounded-md whitespace-nowrap ${
-                                    sub.status === 'suspended'
-                                      ? 'text-[#1A7A62] bg-[#E6F4F0]'
-                                      : 'text-[#B91C1C] bg-[#FEF2F0] hover:bg-[#FDE4DF]'
-                                  }`}
-                                >
-                                  {sub.status === 'suspended' ? 'Aktifkan' : 'Suspend'}
-                                </button>
-                              </div>
+                              isConfirmingDelete ? (
+                                <div className="inline-flex flex-col items-end gap-1.5 p-2.5 bg-[#FEF2F0] border border-[#FECACA] rounded-lg text-right max-w-[280px]">
+                                  <div className="text-[11px] text-[#991B1B] leading-snug">
+                                    Hapus dari daftar? Jika login ulang nanti akan dianggap akun baru.
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      disabled={isRowBusy}
+                                      onClick={() => setConfirmDeleteUid(null)}
+                                      className="h-7 px-2.5 text-[11px] font-semibold text-[#475569] bg-white border border-[#DDD4C7] rounded-md"
+                                    >
+                                      Batal
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isRowBusy}
+                                      onClick={() => void handleDeleteCustomerSubscription(sub)}
+                                      className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-bold text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-md disabled:opacity-60 whitespace-nowrap"
+                                    >
+                                      {busyKey === `del-client-${sub.uid}` ? (
+                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                      ) : (
+                                        <Trash2 className="w-3 h-3" />
+                                      )}
+                                      <span>Konfirmasi Hapus</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={isRowBusy}
+                                    onClick={() => {
+                                      setConfirmDeleteUid(null);
+                                      openEditUserRow(sub);
+                                    }}
+                                    className="h-7 px-2.5 text-[11px] font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-md whitespace-nowrap"
+                                  >
+                                    Ubah Paket
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isRowBusy}
+                                    onClick={() => void handleQuickExtend(sub, 30)}
+                                    className="h-7 px-2 text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-md whitespace-nowrap"
+                                  >
+                                    +30 Hr
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isRowBusy}
+                                    onClick={() => void handleQuickResetCredits(sub)}
+                                    className="h-7 px-2 text-[11px] font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-md whitespace-nowrap"
+                                  >
+                                    Reset Kredit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isRowBusy}
+                                    onClick={() => void handleToggleSuspend(sub)}
+                                    className={`h-7 px-2 text-[11px] font-semibold rounded-md whitespace-nowrap ${
+                                      sub.status === 'suspended'
+                                        ? 'text-[#1A7A62] bg-[#E6F4F0]'
+                                        : 'text-[#B91C1C] bg-[#FEF2F0] hover:bg-[#FDE4DF]'
+                                    }`}
+                                  >
+                                    {sub.status === 'suspended' ? 'Aktifkan' : 'Suspend'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isRowBusy}
+                                    onClick={() => setConfirmDeleteUid(sub.uid)}
+                                    title="Hapus catatan pelanggan dari daftar (gunakan Suspend jika ingin mengunci akun agar tidak mendapat Trial ulang)"
+                                    aria-label={`Hapus ${sub.email || sub.displayName}`}
+                                    className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold text-[#991B1B] bg-white hover:bg-[#FEF2F0] border border-[#FECACA] rounded-md whitespace-nowrap"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                    <span>Hapus</span>
+                                  </button>
+                                </div>
+                              )
                             ) : (
                               <div className="text-left p-3 bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg space-y-2.5 min-w-[290px]">
                                 <div className="grid grid-cols-2 gap-2">

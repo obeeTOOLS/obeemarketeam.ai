@@ -2123,6 +2123,40 @@ export const BRAND_BRAIN_PRESETS: BrandBrain[] = [
   },
 ];
 
+export const NEUTRAL_STARTER_BRAND_ID = 'brand_starter_1';
+
+export function createNeutralStarterBrand(ownerDisplayName?: string): BrandBrain {
+  const cleanName = (ownerDisplayName || '').trim();
+  const label = cleanName ? `Brand ${cleanName.split(/\s+/)[0]}` : 'Brand Saya';
+  return {
+    id: NEUTRAL_STARTER_BRAND_ID,
+    brandName: label.slice(0, 60),
+    brandMode: 'business',
+    industryNiche: 'Lengkapi kategori industri atau bidang bisnis Anda di tab Brand Brain',
+    productDetails:
+      'Tuliskan produk atau layanan utama, keunggulan nyata, rentang harga, serta cara pelanggan membeli agar seluruh agen AI menulis konten yang akurat sesuai bisnis Anda.',
+    usp: 'Keunggulan utama yang membedakan brand Anda dari kompetitor di mata calon pembeli.',
+    targetAudience: {
+      demographics: 'Siapa target pembeli utama Anda (usia, kota, profesi, atau segmen bisnis)',
+      psychographics:
+        'Kebiasaan, aspirasi, dan pertimbangan utama calon pembeli sebelum memutuskan membeli.',
+      corePainPoints: [
+        'Masalah utama #1 yang sering dialami calon pembeli sebelum memakai produk/jasa Anda',
+        'Keraguan atau hambatan yang biasanya membuat calon pembeli menunda transaksi',
+      ],
+    },
+    toneOfVoice: {
+      style: 'Jelas, hangat, terpercaya, dan relevan seperti berbicara langsung dengan calon pelanggan',
+      doUse: ['Bahasa sehari-hari yang mudah dipahami', 'Contoh manfaat nyata dan bukti konkret'],
+      avoidWords: ['Klaim berlebihan tanpa bukti', 'Jargon teknis yang membingungkan'],
+    },
+    competitors: [],
+    defaultLanguage: 'id',
+    visualIdentity: { ...DEFAULT_BRAND_VISUAL_IDENTITY },
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 export const SAMPLE_METRICS_PRESETS: CampaignMetricsInput[] = [
   {
     campaignTitle: 'Meta Ads — Promo Akhir Tahun Diskon 35%',

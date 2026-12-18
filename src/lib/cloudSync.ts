@@ -19,6 +19,8 @@ import {
 } from 'firebase/firestore';
 import {
   BRAND_BRAIN_PRESETS,
+  NEUTRAL_STARTER_BRAND_ID,
+  createNeutralStarterBrand,
   type ActiveAlgorithmPlaybook,
   type AlgorithmRadarOutput,
   type AlgorithmRadarPlatform,
@@ -44,6 +46,7 @@ import {
   saveDriveFolderId,
 } from './googleDriveAssets';
 import type { MediaVaultAsset, MediaVaultCategory } from './mediaVault';
+import { getLocalWorkspaceOwnerUid, setLocalWorkspaceOwnerUid } from './storage';
 
 // Track original Firestore createdAt timestamps so updates preserve immutable createdAt verbatim
 const knownCreatedAt = new Map<string, Timestamp>();
@@ -852,10 +855,15 @@ function hasConfiguredWebhooks(profiles?: WebhookProfilesStore): boolean {
 export async function ensureCloudWorkspaceInitialized(
   uid: string,
   localData: LocalWorkspaceBundle,
-  options?: { isSuperAdmin?: boolean }
+  options?: { isSuperAdmin?: boolean; ownerDisplayName?: string; blockLocalMigration?: boolean }
 ): Promise<{ migratedFromLocal: boolean; mergedFromLocal: boolean; itemCount: number }> {
   const rootPath = `workspaces/${uid}`;
   const rootRef = doc(db, 'workspaces', uid);
+
+  const localOwnerUid = getLocalWorkspaceOwnerUid();
+  const isCrossAccountLocalResidue = Boolean(
+    options?.blockLocalMigration || (localOwnerUid && localOwnerUid !== uid)
+  );
 
   let existingRootSnap;
   try {
@@ -883,13 +891,16 @@ export async function ensureCloudWorkspaceInitialized(
       }
     }
 
-    // If this browser/device has already synced with this account before, Cloud is authoritative
-    // so deletions performed on other devices are never resurrected.
-    if (hasDeviceSyncedUid(uid)) {
+    // If this browser/device has already synced with this account before, OR if local storage
+    // contains data from a different user account (or non-SuperAdmin returning user), Cloud is
+    // strictly authoritative so data from another account can NEVER bleed across workspaces.
+    if (hasDeviceSyncedUid(uid) || isCrossAccountLocalResidue || !options?.isSuperAdmin) {
+      markDeviceSyncedUid(uid);
+      setLocalWorkspaceOwnerUid(uid);
       return { migratedFromLocal: false, mergedFromLocal: false, itemCount: 0 };
     }
 
-    // First-time sign-in on a new device (e.g. Office Laptop signing in AFTER an empty Home device):
+    // First-time sign-in for Super Admin on a new device:
     // non-destructively merge any local Brands, Campaigns, Queue items, Calendars, and Webhooks
     // that do not yet exist in Cloud so ZERO local work is lost!
     const existingCloud = await fetchExistingCloudIdsAndTimestamps(uid);
@@ -898,6 +909,9 @@ export async function ensureCloudWorkspaceInitialized(
 
     const brandsToMerge = localData.brands.filter((brand) => {
       const safeId = sanitizeFirestoreId(brand.id, 'brand');
+      if (safeId === NEUTRAL_STARTER_BRAND_ID && existingCloud.brandIds.size > 0) {
+        return false;
+      }
       if (!existingCloud.brandIds.has(safeId)) {
         return existingCloud.brandIds.size === 0 || !isUntouchedStarterPreset(brand);
       }
@@ -949,7 +963,8 @@ export async function ensureCloudWorkspaceInitialized(
     const shouldUpdateActiveBrand =
       (STARTER_PRESET_BY_ID.has(cloudActiveBrandId) || !cloudActiveBrandId) &&
       Boolean(localActiveBrandId) &&
-      !STARTER_PRESET_BY_ID.has(localActiveBrandId);
+      !STARTER_PRESET_BY_ID.has(localActiveBrandId) &&
+      localActiveBrandId !== NEUTRAL_STARTER_BRAND_ID;
 
     if (shouldMergeWebhooks || shouldUpdateActiveBrand) {
       await saveCloudWorkspaceMeta(uid, {
@@ -967,6 +982,7 @@ export async function ensureCloudWorkspaceInitialized(
     }
 
     markDeviceSyncedUid(uid);
+    setLocalWorkspaceOwnerUid(uid);
     return {
       migratedFromLocal: false,
       mergedFromLocal: uploaded > 0 || shouldMergeWebhooks || shouldUpdateActiveBrand,
@@ -974,9 +990,63 @@ export async function ensureCloudWorkspaceInitialized(
     };
   }
 
-  // First time signing in on this account: migrate existing local device data into Firestore
+  // Brand-new Cloud Workspace:
+  // For non-SuperAdmin SaaS users (Trial/Starter/Pro/Agensi) OR any cross-account browser state,
+  // ALWAYS provision a strictly clean, isolated 1-brand workspace (zero queue/campaign/webhook/Drive bleed).
+  if (!options?.isSuperAdmin || isCrossAccountLocalResidue) {
+    const starterBrand = createNeutralStarterBrand(options?.ownerDisplayName);
+    const cleanBundle: LocalWorkspaceBundle = {
+      brands: [starterBrand],
+      activeBrandId: starterBrand.id,
+      campaigns: [],
+      queue: [],
+      calendarsByBrand: {},
+      performanceReports: [],
+      webhookProfiles: {
+        shared: { provider: 'make', url: '', authHeader: 'none', accountTag: '' },
+        byBrand: {},
+      },
+      webhookLogs: [],
+    };
+
+    const rootPayload: Record<string, unknown> = {
+      ownerId: uid,
+      activeBrandId: starterBrand.id,
+      webhookProfiles: stripUndefinedDeep(cleanBundle.webhookProfiles),
+      webhookLogs: [],
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (options?.isSuperAdmin) {
+      rootPayload.isSuperAdminWorkspace = true;
+      knownSuperAdminWorkspaceUids.add(uid);
+    }
+
+    try {
+      await setDoc(rootRef, rootPayload);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, rootPath);
+    }
+
+    try {
+      const fresh = await getDoc(rootRef);
+      const createdTs = fresh.data()?.createdAt;
+      if (createdTs instanceof Timestamp) {
+        knownCreatedAt.set(rootPath, createdTs);
+      }
+    } catch {
+      // will be populated by onSnapshot immediately
+    }
+
+    await uploadBundleItemsToCloud(uid, cleanBundle, { skipTimestampPrime: true });
+    markDeviceSyncedUid(uid);
+    setLocalWorkspaceOwnerUid(uid);
+    return { migratedFromLocal: false, mergedFromLocal: false, itemCount: 0 };
+  }
+
+  // First time signing in as Super Admin on a brand-new workspace: migrate local device data
   const safeActiveBrandId = sanitizeFirestoreId(
-    localData.activeBrandId || localData.brands[0]?.id || 'brand_default',
+    localData.activeBrandId || localData.brands[0]?.id || NEUTRAL_STARTER_BRAND_ID,
     'brand'
   );
 
@@ -986,13 +1056,11 @@ export async function ensureCloudWorkspaceInitialized(
     driveFolderId: clampString(loadSavedDriveFolderId() || DEFAULT_GOOGLE_DRIVE_FOLDER_ID, 128),
     webhookProfiles: stripUndefinedDeep(localData.webhookProfiles),
     webhookLogs: stripUndefinedDeep((localData.webhookLogs ?? []).slice(0, 40)),
+    isSuperAdminWorkspace: true,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
-  if (options?.isSuperAdmin) {
-    rootPayload.isSuperAdminWorkspace = true;
-    knownSuperAdminWorkspaceUids.add(uid);
-  }
+  knownSuperAdminWorkspaceUids.add(uid);
 
   try {
     await setDoc(rootRef, rootPayload);
@@ -1000,7 +1068,6 @@ export async function ensureCloudWorkspaceInitialized(
     handleFirestoreError(err, OperationType.CREATE, rootPath);
   }
 
-  // Re-fetch createdAt timestamp for root so future updates keep it immutable
   try {
     const fresh = await getDoc(rootRef);
     const createdTs = fresh.data()?.createdAt;
@@ -1013,6 +1080,7 @@ export async function ensureCloudWorkspaceInitialized(
 
   const uploaded = await uploadBundleItemsToCloud(uid, localData, { skipTimestampPrime: true });
   markDeviceSyncedUid(uid);
+  setLocalWorkspaceOwnerUid(uid);
   return { migratedFromLocal: true, mergedFromLocal: false, itemCount: uploaded };
 }
 
