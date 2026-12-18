@@ -1,10 +1,14 @@
 import {
+  AlertCircle,
   Check,
   CheckCircle2,
   Clapperboard,
+  Cloud,
   Copy,
   Download,
   Loader2,
+  RefreshCw,
+  Save,
   Send,
   Users,
   Webhook,
@@ -41,6 +45,12 @@ interface WebhookPublishPanelProps {
   onSendReelsStructureTest: () => Promise<void>;
   onSendActiveBrandReady: () => Promise<void>;
   onSendAllClientsAutoRoute: () => Promise<void>;
+  isCloudConnected?: boolean;
+  syncStatus?: 'idle' | 'saving' | 'saved' | 'error';
+  syncError?: string | null;
+  lastSyncedAt?: string | null;
+  onSaveToCloudNow?: () => Promise<void>;
+  onReloadFromCloud?: () => Promise<void>;
 }
 
 const PROVIDERS: Array<{ id: WebhookProvider; label: string; placeholder: string; note: string }> = [
@@ -102,6 +112,12 @@ export function WebhookPublishPanel({
   onSendReelsStructureTest,
   onSendActiveBrandReady,
   onSendAllClientsAutoRoute,
+  isCloudConnected = false,
+  syncStatus = 'idle',
+  syncError = null,
+  lastSyncedAt = null,
+  onSaveToCloudNow,
+  onReloadFromCloud,
 }: WebhookPublishPanelProps) {
   const [showSamplePayload, setShowSamplePayload] = useState(false);
   const [guideTab, setGuideTab] = useState<'make' | 'n8n' | 'zapier'>('make');
@@ -157,6 +173,12 @@ export function WebhookPublishPanel({
   const tokenScopeKey = isDedicated ? activeBrand.id : '__shared__';
   const activeAuthToken = authTokensByScope[tokenScopeKey] ?? '';
   const activeProvider = PROVIDERS.find((p) => p.id === effectiveConfig.provider) ?? PROVIDERS[0];
+  const hasEffectiveUrl = Boolean(effectiveConfig.url.trim());
+  const isEffectiveUrlHttps = /^https:\/\/.+/i.test(effectiveConfig.url.trim());
+  const lastKnownLogHost = useMemo(() => {
+    const recentOk = logs.find((l) => l.ok && l.urlHost?.trim());
+    return recentOk?.urlHost?.trim() || logs.find((l) => l.urlHost?.trim())?.urlHost?.trim() || '';
+  }, [logs]);
 
   const activeReadyWithVisualCount = activeBrandReadyItems.filter((item) =>
     Boolean(item.imageUrl || item.videoUrl)
@@ -445,6 +467,11 @@ export function WebhookPublishPanel({
               type="url"
               value={effectiveConfig.url}
               onChange={(e) => updateEffectiveField({ url: e.target.value })}
+              onBlur={() => {
+                if (isCloudConnected && onSaveToCloudNow && effectiveConfig.url.trim()) {
+                  void onSaveToCloudNow();
+                }
+              }}
               placeholder={activeProvider.placeholder}
               className="w-full h-10 px-3 font-mono text-xs text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#1A7A62] focus:outline-none"
             />
@@ -489,10 +516,105 @@ export function WebhookPublishPanel({
           </div>
         </div>
 
+        {/* Cloud Sync Persistence Bar & Recovery Guidance */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 bg-white border border-[#E6DFD5] rounded-lg">
+          <div className="flex items-start sm:items-center gap-2 text-xs min-w-0">
+            {syncStatus === 'saving' ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1A7A62] shrink-0 mt-0.5 sm:mt-0" />
+                <span className="text-[#162A47] font-medium">
+                  Menyimpan pengaturan Webhook ke Cloud...
+                </span>
+              </>
+            ) : syncStatus === 'error' ? (
+              <>
+                <AlertCircle className="w-3.5 h-3.5 text-[#DF5B42] shrink-0 mt-0.5 sm:mt-0" />
+                <span className="text-[#991B1B] font-medium">
+                  Gagal simpan ke Cloud: {syncError || 'Coba klik Simpan ke Cloud ulang.'}
+                </span>
+              </>
+            ) : syncStatus === 'saved' && hasEffectiveUrl ? (
+              <>
+                <Cloud className="w-3.5 h-3.5 text-[#1A7A62] shrink-0 mt-0.5 sm:mt-0" />
+                <span className="text-[#14634F] font-semibold">
+                  URL Webhook tersimpan permanen di Cloud — aman saat logout atau pindah perangkat.
+                  {lastSyncedAt && (
+                    <span className="font-normal text-[#64748B] ml-1">
+                      ({new Date(lastSyncedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB)
+                    </span>
+                  )}
+                </span>
+              </>
+            ) : !hasEffectiveUrl ? (
+              <>
+                <AlertCircle className="w-3.5 h-3.5 text-[#E87D1E] shrink-0 mt-0.5 sm:mt-0" />
+                <span className="text-[#475569]">
+                  Tempel URL Webhook HTTPS dari {activeProvider.label} di atas lalu klik{' '}
+                  <strong className="text-[#162A47]">Simpan ke Cloud</strong> untuk mengaktifkan Tes Ping &amp; jadwal baru.
+                  {lastKnownLogHost && (
+                    <>
+                      {' '}
+                      (Host terakhir tercatat: <code className="font-mono text-[#162A47]">{lastKnownLogHost}</code>)
+                    </>
+                  )}
+                </span>
+              </>
+            ) : !isEffectiveUrlHttps ? (
+              <>
+                <AlertCircle className="w-3.5 h-3.5 text-[#DF5B42] shrink-0 mt-0.5 sm:mt-0" />
+                <span className="text-[#991B1B] font-medium">
+                  URL Webhook wajib diawali <code className="font-mono">https://</code> agar diterima server.
+                </span>
+              </>
+            ) : (
+              <>
+                <Cloud className="w-3.5 h-3.5 text-[#64748B] shrink-0 mt-0.5 sm:mt-0" />
+                <span className="text-[#475569]">
+                  {isCloudConnected
+                    ? 'Siap disimpan permanen ke Cloud agar tidak hilang saat logout / ganti akun.'
+                    : 'Masuk dengan akun Google untuk menyinkronkan URL Webhook ke Cloud.'}
+                </span>
+              </>
+            )}
+          </div>
+
+          {isCloudConnected && (
+            <div className="flex items-center gap-2 shrink-0">
+              {onReloadFromCloud && (
+                <button
+                  type="button"
+                  disabled={syncStatus === 'saving'}
+                  onClick={() => void onReloadFromCloud()}
+                  title="Tarik ulang pengaturan URL Webhook terbaru langsung dari server Cloud"
+                  className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold text-[#475569] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg disabled:opacity-50 whitespace-nowrap"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'saving' ? 'animate-spin' : ''}`} />
+                  <span>Muat dari Cloud</span>
+                </button>
+              )}
+              {onSaveToCloudNow && (
+                <button
+                  type="button"
+                  disabled={syncStatus === 'saving' || !hasEffectiveUrl || !isEffectiveUrlHttps}
+                  onClick={() => void onSaveToCloudNow()}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-50 whitespace-nowrap"
+                >
+                  {syncStatus === 'saving' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5" />
+                  )}
+                  <span>Simpan ke Cloud</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#E6DFD5]">
           <span className="text-xs text-[#64748B]">
-            URL disimpan per klien di browser Anda; token auth hanya di memori sesi.{' '}
+            URL disinkronkan ke Cloud per workspace; token auth hanya di memori sesi.{' '}
             {activeBrandReadyItems.length > 0 && (
               <strong className="text-[#162A47]">
                 ({activeReadyWithVisualCount}/{activeBrandReadyItems.length} item {activeBrand.brandName} sudah punya poster / video)
@@ -503,7 +625,8 @@ export function WebhookPublishPanel({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={isSending || !effectiveConfig.url.trim()}
+              disabled={isSending || !hasEffectiveUrl}
+              title={!hasEffectiveUrl ? 'Isi kolom URL Webhook HTTPS di atas terlebih dahulu untuk mengaktifkan Tes Ping' : undefined}
               onClick={onSendTestPing}
               className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg disabled:opacity-50 whitespace-nowrap shrink-0"
             >

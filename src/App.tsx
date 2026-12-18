@@ -93,10 +93,13 @@ import {
   deleteCloudQueueItem,
   deleteCloudQueueItems,
   ensureCloudWorkspaceInitialized,
+  fetchCloudWebhookProfiles,
   patchCloudQueueVisualDraft,
   runCloudSyncSelfVerification,
   saveCloudAlgorithmPlaybook,
   saveCloudDriveFolderId,
+  saveCloudWebhookLogs,
+  saveCloudWebhookProfiles,
   saveCloudWorkspaceMeta,
   submitCloudQueueItemReview,
   subscribeCloudWorkspace,
@@ -311,6 +314,11 @@ export default function App() {
     loadWebhookProfiles()
   );
   const [webhookLogs, setWebhookLogs] = useState<WebhookDispatchLog[]>(() => loadWebhookLogs());
+  const [webhookSyncStatus, setWebhookSyncStatus] = useState<
+    'idle' | 'saving' | 'saved' | 'error'
+  >('idle');
+  const [webhookSyncError, setWebhookSyncError] = useState<string | null>(null);
+  const [webhookLastSyncedAt, setWebhookLastSyncedAt] = useState<string | null>(null);
   // Auth tokens per scope ('__shared__' or brandId) kept strictly in React session memory
   const [authTokensByScope, setAuthTokensByScope] = useState<Record<string, string>>({});
   const [pendingSeoQueueItemId, setPendingSeoQueueItemId] = useState<string | null>(null);
@@ -629,6 +637,9 @@ export default function App() {
     setResearchRadarStore(createDefaultResearchRadarStore());
     setWebhookProfiles(emptyWebhooks);
     setWebhookLogs([]);
+    setWebhookSyncStatus('idle');
+    setWebhookSyncError(null);
+    setWebhookLastSyncedAt(null);
     setAuthTokensByScope({});
     latestBundleRef.current = {
       brands: [starter],
@@ -706,15 +717,23 @@ export default function App() {
   }
 
   function flushDebouncedCloudWrites() {
+    void flushDebouncedCloudWritesAsync();
+  }
+
+  async function flushDebouncedCloudWritesAsync(): Promise<void> {
     if (debouncedTimersRef.current.size === 0) return;
     const pendingEntries = Array.from(debouncedTimersRef.current.entries());
     debouncedTimersRef.current.clear();
-    for (const [, entry] of pendingEntries) {
-      window.clearTimeout(entry.timerId);
-      void entry.run().catch((err) => {
-        console.error('Cloud sync flush write error:', err);
-      });
-    }
+    await Promise.allSettled(
+      pendingEntries.map(async ([, entry]) => {
+        window.clearTimeout(entry.timerId);
+        try {
+          await entry.run();
+        } catch (err) {
+          console.error('Cloud sync flush write error:', err);
+        }
+      })
+    );
   }
 
   useEffect(() => {
@@ -1308,6 +1327,16 @@ export default function App() {
             }
             if (meta.webhookProfiles) {
               setWebhookProfiles(meta.webhookProfiles);
+              const hasAnyCloudUrl =
+                Boolean(meta.webhookProfiles.shared?.url?.trim()) ||
+                Object.values(meta.webhookProfiles.byBrand || {}).some((ov) =>
+                  Boolean(ov?.url?.trim())
+                );
+              if (hasAnyCloudUrl) {
+                setWebhookSyncStatus('saved');
+                setWebhookSyncError(null);
+                setWebhookLastSyncedAt((prev) => prev || new Date().toISOString());
+              }
             }
             if (meta.webhookLogs) {
               setWebhookLogs(meta.webhookLogs);
@@ -1534,7 +1563,7 @@ export default function App() {
   async function handleCloudSignOut() {
     setIsCloudBusy(true);
     try {
-      flushDebouncedCloudWrites();
+      await flushDebouncedCloudWritesAsync();
       clearDebouncedTimers();
       clearKnownCloudTimestamps();
       await signOutGoogleDrive();
@@ -3033,20 +3062,95 @@ export default function App() {
       const next = updater(prev);
       if (cloudUser && cloudIdentity.isVerified && isOwnWorkspace) {
         const uid = cloudUser.uid;
+        setWebhookSyncStatus('saving');
+        setWebhookSyncError(null);
         scheduleDebouncedCloudWrite(
           'meta:webhooks',
-          () =>
-            saveCloudWorkspaceMeta(uid, {
-              activeBrandId: latestBundleRef.current.activeBrandId,
-              workspaceName: ownWorkspaceName,
-              webhookProfiles: next,
-              webhookLogs: latestBundleRef.current.webhookLogs,
-            }),
-          500
+          async () => {
+            try {
+              await saveCloudWebhookProfiles(
+                uid,
+                next,
+                latestBundleRef.current.activeBrandId
+              );
+              setWebhookSyncStatus('saved');
+              setWebhookSyncError(null);
+              setWebhookLastSyncedAt(new Date().toISOString());
+            } catch (err) {
+              const msg = formatCloudErrorMessage(err);
+              setWebhookSyncStatus('error');
+              setWebhookSyncError(msg);
+              throw err;
+            }
+          },
+          600
         );
       }
       return next;
     });
+  }
+
+  async function handleSaveWebhookProfilesNow(): Promise<void> {
+    if (!guardCanEdit(true)) return;
+    if (!cloudUser || !cloudIdentity.isVerified || !isOwnWorkspace) {
+      notify('Masuk dengan akun Google pemilik workspace untuk menyimpan Webhook ke Cloud.');
+      return;
+    }
+    const pending = debouncedTimersRef.current.get('meta:webhooks');
+    if (pending) {
+      window.clearTimeout(pending.timerId);
+      debouncedTimersRef.current.delete('meta:webhooks');
+    }
+    setWebhookSyncStatus('saving');
+    setWebhookSyncError(null);
+    try {
+      const saved = await saveCloudWebhookProfiles(
+        cloudUser.uid,
+        latestBundleRef.current.webhookProfiles,
+        latestBundleRef.current.activeBrandId
+      );
+      setWebhookProfiles(saved);
+      setWebhookSyncStatus('saved');
+      setWebhookSyncError(null);
+      setWebhookLastSyncedAt(new Date().toISOString());
+      notify('URL Webhook berhasil disimpan permanen ke Cloud!');
+    } catch (err) {
+      const msg = formatCloudErrorMessage(err);
+      setWebhookSyncStatus('error');
+      setWebhookSyncError(msg);
+      notify(`Gagal menyimpan URL Webhook ke Cloud: ${msg}`);
+    }
+  }
+
+  async function handleReloadWebhookProfilesFromCloud(): Promise<void> {
+    if (!cloudUser || !cloudIdentity.isVerified || !effectiveWorkspaceId) {
+      notify('Masuk dengan akun Google untuk memuat pengaturan Webhook dari Cloud.');
+      return;
+    }
+    setWebhookSyncStatus('saving');
+    setWebhookSyncError(null);
+    try {
+      const res = await fetchCloudWebhookProfiles(effectiveWorkspaceId);
+      setWebhookProfiles(res.webhookProfiles);
+      if (res.webhookLogs.length > 0) {
+        setWebhookLogs(res.webhookLogs);
+      }
+      const hasAnyUrl =
+        Boolean(res.webhookProfiles.shared?.url?.trim()) ||
+        Object.values(res.webhookProfiles.byBrand || {}).some((ov) => Boolean(ov?.url?.trim()));
+      setWebhookSyncStatus(hasAnyUrl ? 'saved' : 'idle');
+      setWebhookLastSyncedAt(hasAnyUrl ? new Date().toISOString() : null);
+      notify(
+        hasAnyUrl
+          ? 'Pengaturan URL Webhook berhasil dimuat ulang dari Cloud!'
+          : 'Di Cloud belum ada URL Webhook tersimpan. Tempel URL Make.com Anda lalu klik "Simpan ke Cloud".'
+      );
+    } catch (err) {
+      const msg = formatCloudErrorMessage(err);
+      setWebhookSyncStatus('error');
+      setWebhookSyncError(msg);
+      notify(`Gagal memuat Webhook dari Cloud: ${msg}`);
+    }
   }
 
   function handleAppendWebhookLog(entry: WebhookDispatchLog) {
@@ -3054,14 +3158,7 @@ export default function App() {
     setWebhookLogs((prev) => {
       const next = [entry, ...prev].slice(0, 20);
       if (isOwnWorkspace) {
-        runImmediateCloudWrite((uid) =>
-          saveCloudWorkspaceMeta(uid, {
-            activeBrandId: latestBundleRef.current.activeBrandId,
-            workspaceName: ownWorkspaceName,
-            webhookProfiles: latestBundleRef.current.webhookProfiles,
-            webhookLogs: next,
-          })
-        );
+        runImmediateCloudWrite((uid) => saveCloudWebhookLogs(uid, next));
       }
       return next;
     });
@@ -4078,6 +4175,11 @@ export default function App() {
             onSaveCalendar={handleSaveCalendar}
             webhookProfiles={webhookProfiles}
             onChangeWebhookProfiles={handleChangeWebhookProfiles}
+            webhookSyncStatus={webhookSyncStatus}
+            webhookSyncError={webhookSyncError}
+            webhookLastSyncedAt={webhookLastSyncedAt}
+            onSaveWebhookProfilesNow={handleSaveWebhookProfilesNow}
+            onReloadWebhookProfilesFromCloud={handleReloadWebhookProfilesFromCloud}
             authTokensByScope={authTokensByScope}
             onChangeAuthToken={(scopeKey, token) =>
               setAuthTokensByScope((prev) => ({ ...prev, [scopeKey]: token }))

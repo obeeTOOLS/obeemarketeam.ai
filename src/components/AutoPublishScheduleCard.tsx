@@ -258,7 +258,26 @@ export const AutoPublishScheduleCard: React.FC<AutoPublishScheduleCardProps> = (
             </div>
           )}
 
-          {!webhookReady && (
+          {!webhookReady && isCloudArmed && (
+            <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-[#FFF7ED] border border-[#F59E3F]/50 rounded-lg text-xs text-[#9A3412]">
+              <div className="flex items-start gap-2">
+                <Cloud className="w-4 h-4 shrink-0 mt-0.5 text-[#E87D1E]" />
+                <span>
+                  <strong>Jadwal Cloud 24/7 item ini tetap aktif &amp; akan terposting otomatis.</strong>{' '}
+                  Tempel ulang URL Webhook <strong>{item.brandName}</strong> agar bisa menjadwalkan konten baru &amp; Tes Ping.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenWebhookTab}
+                className="text-xs font-bold underline hover:text-[#7C2D12] whitespace-nowrap"
+              >
+                Pasang URL Webhook →
+              </button>
+            </div>
+          )}
+
+          {!webhookReady && !isCloudArmed && (
             <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-[#FEF2F2] border border-[#DF5B42]/40 rounded-lg text-xs text-[#991B1B]">
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0 text-[#DF5B42]" />

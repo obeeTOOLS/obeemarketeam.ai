@@ -151,6 +151,11 @@ interface ContentQueueViewProps {
   onChangeWebhookProfiles: (
     updater: (prev: WebhookProfilesStore) => WebhookProfilesStore
   ) => void;
+  webhookSyncStatus?: 'idle' | 'saving' | 'saved' | 'error';
+  webhookSyncError?: string | null;
+  webhookLastSyncedAt?: string | null;
+  onSaveWebhookProfilesNow?: () => Promise<void>;
+  onReloadWebhookProfilesFromCloud?: () => Promise<void>;
   authTokensByScope: Record<string, string>;
   onChangeAuthToken: (scopeKey: string, token: string) => void;
   webhookLogs: WebhookDispatchLog[];
@@ -452,6 +457,11 @@ export function ContentQueueView({
   onSaveCalendar,
   webhookProfiles,
   onChangeWebhookProfiles,
+  webhookSyncStatus = 'idle',
+  webhookSyncError = null,
+  webhookLastSyncedAt = null,
+  onSaveWebhookProfilesNow,
+  onReloadWebhookProfilesFromCloud,
   authTokensByScope,
   onChangeAuthToken,
   webhookLogs,
@@ -2090,6 +2100,12 @@ export function ContentQueueView({
             onSendReelsStructureTest={handleSendReelsStructureTest}
             onSendActiveBrandReady={handleSendActiveBrandReady}
             onSendAllClientsAutoRoute={handleSendAllClientsAutoRoute}
+            isCloudConnected={Boolean(cloudWorkspaceId)}
+            syncStatus={webhookSyncStatus}
+            syncError={webhookSyncError}
+            lastSyncedAt={webhookLastSyncedAt}
+            onSaveToCloudNow={onSaveWebhookProfilesNow}
+            onReloadFromCloud={onReloadWebhookProfilesFromCloud}
           />
         )}
 

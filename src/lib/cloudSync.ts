@@ -895,6 +895,21 @@ export async function ensureCloudWorkspaceInitialized(
     // contains data from a different user account (or non-SuperAdmin returning user), Cloud is
     // strictly authoritative so data from another account can NEVER bleed across workspaces.
     if (hasDeviceSyncedUid(uid) || isCrossAccountLocalResidue || !options?.isSuperAdmin) {
+      // Safe auto-promotion: if this SAME owner has configured webhooks locally that never made it
+      // to Cloud yet, push them to Cloud atomically so switching devices/logging out won't lose them.
+      const cloudWebhooks = data?.webhookProfiles as WebhookProfilesStore | undefined;
+      if (
+        !isCrossAccountLocalResidue &&
+        localOwnerUid === uid &&
+        !hasConfiguredWebhooks(cloudWebhooks) &&
+        hasConfiguredWebhooks(localData.webhookProfiles)
+      ) {
+        try {
+          await saveCloudWebhookProfiles(uid, localData.webhookProfiles);
+        } catch (err) {
+          console.warn('Auto-promote local webhookProfiles to Cloud skipped:', err);
+        }
+      }
       markDeviceSyncedUid(uid);
       setLocalWorkspaceOwnerUid(uid);
       return { migratedFromLocal: false, mergedFromLocal: false, itemCount: 0 };
@@ -1219,6 +1234,125 @@ export async function uploadBundleItemsToCloud(
   return committedCount;
 }
 
+export function normalizeWebhookProfilesForCloud(
+  raw?: Partial<WebhookProfilesStore> | null
+): WebhookProfilesStore {
+  const validProvider = (p: unknown): WebhookProfilesStore['shared']['provider'] =>
+    p === 'n8n' || p === 'zapier' || p === 'custom' ? p : 'make';
+  const validAuth = (a: unknown): WebhookProfilesStore['shared']['authHeader'] =>
+    a === 'Authorization' || a === 'X-API-Key' || a === 'X-Webhook-Secret' ? a : 'none';
+
+  const sharedRaw = raw?.shared;
+  const shared: WebhookProfilesStore['shared'] = {
+    provider: validProvider(sharedRaw?.provider),
+    url: clampString(typeof sharedRaw?.url === 'string' ? sharedRaw.url.trim() : '', 1000),
+    authHeader: validAuth(sharedRaw?.authHeader),
+    accountTag: clampString(
+      typeof sharedRaw?.accountTag === 'string' ? sharedRaw.accountTag.trim() : '',
+      120
+    ),
+  };
+
+  const byBrand: WebhookProfilesStore['byBrand'] = {};
+  if (raw?.byBrand && typeof raw.byBrand === 'object') {
+    for (const [brandId, entry] of Object.entries(raw.byBrand)) {
+      if (!brandId || !entry || typeof entry !== 'object') continue;
+      byBrand[clampString(brandId, 128)] = {
+        mode: entry.mode === 'dedicated' ? 'dedicated' : 'shared',
+        provider: validProvider(entry.provider),
+        url: clampString(typeof entry.url === 'string' ? entry.url.trim() : '', 1000),
+        authHeader: validAuth(entry.authHeader),
+        accountTag: clampString(
+          typeof entry.accountTag === 'string' ? entry.accountTag.trim() : '',
+          120
+        ),
+      };
+    }
+  }
+
+  return { shared, byBrand };
+}
+
+export async function saveCloudWebhookProfiles(
+  uid: string,
+  profiles: WebhookProfilesStore,
+  fallbackActiveBrandId?: string
+): Promise<WebhookProfilesStore> {
+  const rootPath = `workspaces/${uid}`;
+  const rootRef = doc(db, 'workspaces', uid);
+  const cleanProfiles = stripUndefinedDeep(normalizeWebhookProfilesForCloud(profiles));
+
+  try {
+    await updateDoc(rootRef, {
+      webhookProfiles: cleanProfiles,
+      updatedAt: serverTimestamp(),
+    });
+    return cleanProfiles;
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    // Only fall back to creating the workspace root if it truly does not exist yet
+    if (code === 'not-found') {
+      await saveCloudWorkspaceMeta(uid, {
+        activeBrandId: fallbackActiveBrandId || NEUTRAL_STARTER_BRAND_ID,
+        webhookProfiles: cleanProfiles,
+      });
+      return cleanProfiles;
+    }
+    handleFirestoreError(err, OperationType.UPDATE, rootPath);
+  }
+}
+
+export async function saveCloudWebhookLogs(
+  uid: string,
+  logs: WebhookDispatchLog[]
+): Promise<void> {
+  const rootPath = `workspaces/${uid}`;
+  const rootRef = doc(db, 'workspaces', uid);
+  const cleanLogs = stripUndefinedDeep(logs.slice(0, 40));
+
+  try {
+    await updateDoc(rootRef, {
+      webhookLogs: cleanLogs,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, rootPath);
+  }
+}
+
+export async function fetchCloudWebhookProfiles(
+  uid: string
+): Promise<{
+  webhookProfiles: WebhookProfilesStore;
+  webhookLogs: WebhookDispatchLog[];
+  exists: boolean;
+}> {
+  const rootPath = `workspaces/${uid}`;
+  const rootRef = doc(db, 'workspaces', uid);
+  try {
+    const snap = await getDocFromServer(rootRef);
+    if (!snap.exists()) {
+      return {
+        webhookProfiles: normalizeWebhookProfilesForCloud(null),
+        webhookLogs: [],
+        exists: false,
+      };
+    }
+    const data = snap.data();
+    return {
+      webhookProfiles: normalizeWebhookProfilesForCloud(
+        data?.webhookProfiles as Partial<WebhookProfilesStore> | undefined
+      ),
+      webhookLogs: Array.isArray(data?.webhookLogs)
+        ? (data.webhookLogs as WebhookDispatchLog[])
+        : [],
+      exists: true,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, rootPath);
+  }
+}
+
 export async function saveCloudWorkspaceMeta(
   uid: string,
   meta: WorkspaceMetaCloudData
@@ -1227,9 +1361,20 @@ export async function saveCloudWorkspaceMeta(
   const rootRef = doc(db, 'workspaces', uid);
   let createdTs = knownCreatedAt.get(rootPath);
   let existingAlgorithmPlaybook: ActiveAlgorithmPlaybook | undefined = meta.algorithmPlaybook;
+  let existingWebhookProfiles: WebhookProfilesStore | undefined = meta.webhookProfiles;
+  let existingWebhookLogs: WebhookDispatchLog[] | undefined = meta.webhookLogs;
   let fetchedFresh = false;
 
-  if (!createdTs || !knownSuperAdminWorkspaceUids.has(uid) || !existingAlgorithmPlaybook) {
+  const needsCloudWebhookPreservation =
+    !meta.webhookProfiles || !hasConfiguredWebhooks(meta.webhookProfiles);
+
+  if (
+    !createdTs ||
+    !knownSuperAdminWorkspaceUids.has(uid) ||
+    !existingAlgorithmPlaybook ||
+    needsCloudWebhookPreservation ||
+    !existingWebhookLogs
+  ) {
     fetchedFresh = true;
     try {
       const snap = await getDoc(rootRef);
@@ -1244,6 +1389,23 @@ export async function saveCloudWorkspaceMeta(
         }
         if (!existingAlgorithmPlaybook && d?.algorithmPlaybook && typeof d.algorithmPlaybook === 'object') {
           existingAlgorithmPlaybook = d.algorithmPlaybook as ActiveAlgorithmPlaybook;
+        }
+        // Never let an unrelated metadata write (e.g. brand creation/starter kit) wipe an
+        // already-configured Cloud webhookProfiles with empty/stale local state!
+        const cloudWh = d?.webhookProfiles as WebhookProfilesStore | undefined;
+        if (
+          cloudWh &&
+          typeof cloudWh === 'object' &&
+          (!existingWebhookProfiles ||
+            (!hasConfiguredWebhooks(existingWebhookProfiles) && hasConfiguredWebhooks(cloudWh)))
+        ) {
+          existingWebhookProfiles = normalizeWebhookProfilesForCloud(cloudWh);
+        }
+        if (
+          Array.isArray(d?.webhookLogs) &&
+          (!existingWebhookLogs || (existingWebhookLogs.length === 0 && d.webhookLogs.length > 0))
+        ) {
+          existingWebhookLogs = d.webhookLogs as WebhookDispatchLog[];
         }
       }
     } catch (err) {
@@ -1267,11 +1429,13 @@ export async function saveCloudWorkspaceMeta(
     if (typeof meta.workspaceName === 'string' && meta.workspaceName.trim()) {
       payload.workspaceName = clampString(meta.workspaceName.trim(), 120);
     }
-    if (meta.webhookProfiles) {
-      payload.webhookProfiles = stripUndefinedDeep(meta.webhookProfiles);
+    if (existingWebhookProfiles) {
+      payload.webhookProfiles = stripUndefinedDeep(
+        normalizeWebhookProfilesForCloud(existingWebhookProfiles)
+      );
     }
-    if (meta.webhookLogs) {
-      payload.webhookLogs = stripUndefinedDeep(meta.webhookLogs.slice(0, 40));
+    if (existingWebhookLogs) {
+      payload.webhookLogs = stripUndefinedDeep(existingWebhookLogs.slice(0, 40));
     }
     if (existingAlgorithmPlaybook) {
       payload.algorithmPlaybook = sanitizeAlgorithmPlaybookForCloud(existingAlgorithmPlaybook);
@@ -1296,6 +1460,21 @@ export async function saveCloudWorkspaceMeta(
           if (d?.isSuperAdminWorkspace === true) knownSuperAdminWorkspaceUids.add(uid);
           if (!existingAlgorithmPlaybook && d?.algorithmPlaybook && typeof d.algorithmPlaybook === 'object') {
             existingAlgorithmPlaybook = d.algorithmPlaybook as ActiveAlgorithmPlaybook;
+          }
+          const cloudWh = d?.webhookProfiles as WebhookProfilesStore | undefined;
+          if (
+            cloudWh &&
+            typeof cloudWh === 'object' &&
+            (!existingWebhookProfiles ||
+              (!hasConfiguredWebhooks(existingWebhookProfiles) && hasConfiguredWebhooks(cloudWh)))
+          ) {
+            existingWebhookProfiles = normalizeWebhookProfilesForCloud(cloudWh);
+          }
+          if (
+            Array.isArray(d?.webhookLogs) &&
+            (!existingWebhookLogs || (existingWebhookLogs.length === 0 && d.webhookLogs.length > 0))
+          ) {
+            existingWebhookLogs = d.webhookLogs as WebhookDispatchLog[];
           }
           await setDoc(rootRef, buildRootPayload(freshCreated));
           return;
@@ -2467,7 +2646,12 @@ export function subscribeCloudWorkspace(
           workspaceName:
             typeof data?.workspaceName === 'string' ? data.workspaceName : undefined,
           driveFolderId: normalizedDriveId,
-          webhookProfiles: data?.webhookProfiles as WebhookProfilesStore | undefined,
+          webhookProfiles:
+            data?.webhookProfiles && typeof data.webhookProfiles === 'object'
+              ? normalizeWebhookProfilesForCloud(
+                  data.webhookProfiles as Partial<WebhookProfilesStore>
+                )
+              : undefined,
           webhookLogs: Array.isArray(data?.webhookLogs)
             ? (data.webhookLogs as WebhookDispatchLog[])
             : undefined,
