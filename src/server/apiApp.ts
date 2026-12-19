@@ -23,6 +23,7 @@ import {
   type AuthenticatedApiRequest,
 } from './firebaseAuthGuard.ts';
 import { requireActiveSubscriptionAndCredits } from './subscriptionGuard.ts';
+import { isSuperAdminEmail } from '../shared/saasTypes.ts';
 import {
   GeminiApiError,
   runAdsFromAnalysis,
@@ -571,6 +572,11 @@ export function createApiApp(): Express {
     requireFirebaseAuth,
     webhookRateLimiter,
     requireActiveSubscriptionAndCredits
+  );
+  app.use(
+    '/api/webhook/recover-scheduled',
+    requireFirebaseAuth,
+    webhookRateLimiter
   );
 
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -3664,6 +3670,564 @@ export function createApiApp(): Express {
       });
     }
   });
+
+  function sanitizeRecoveredHttpsUrl(raw: unknown): string {
+    if (typeof raw !== 'string') return '';
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.length > 2048) return '';
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== 'https:') return '';
+      if (parsed.username || parsed.password) return '';
+      const host = parsed.hostname.toLowerCase();
+      if (
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host === '0.0.0.0' ||
+        host === '::1' ||
+        host.endsWith('.local') ||
+        host.endsWith('.internal') ||
+        !host.includes('.')
+      ) {
+        return '';
+      }
+      if (isIP(host) && isPrivateOrReservedIp(host)) return '';
+      return parsed.toString();
+    } catch {
+      return '';
+    }
+  }
+
+  function decodeQStashPayloadBody(rawBody: unknown, rawBodyBase64?: unknown): Record<string, unknown> | null {
+    const candidates: string[] = [];
+    if (typeof rawBody === 'string' && rawBody.trim()) {
+      candidates.push(rawBody.trim());
+    }
+    if (typeof rawBodyBase64 === 'string' && rawBodyBase64.trim()) {
+      candidates.push(rawBodyBase64.trim());
+    }
+
+    for (const candidate of candidates) {
+      // 1. Try direct JSON parse
+      if (candidate.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(candidate) as unknown;
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            return parsed as Record<string, unknown>;
+          }
+        } catch {
+          // continue to base64 attempt
+        }
+      }
+      // 2. Try Base64 decode -> JSON parse (Upstash QStash v2 often base64-encodes event bodies)
+      try {
+        const decoded = Buffer.from(candidate, 'base64').toString('utf8').trim();
+        if (decoded.startsWith('{')) {
+          const parsed = JSON.parse(decoded) as unknown;
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            return parsed as Record<string, unknown>;
+          }
+        }
+      } catch {
+        // ignore invalid base64
+      }
+    }
+    return null;
+  }
+
+  function toWibDateAndTime(isoOrMs: string | number): { dateYmd: string; timeHm: string; iso: string } {
+    const ms = typeof isoOrMs === 'number' ? isoOrMs : Date.parse(isoOrMs);
+    if (!Number.isFinite(ms)) {
+      return { dateYmd: '', timeHm: '', iso: '' };
+    }
+    const wibMs = ms + 7 * 60 * 60 * 1000;
+    const d = new Date(wibMs);
+    const yyyy = d.getUTCFullYear();
+    const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(d.getUTCDate()).padStart(2, '0');
+    const hh = String(d.getUTCHours()).padStart(2, '0');
+    const mi = String(d.getUTCMinutes()).padStart(2, '0');
+    return {
+      dateYmd: `${yyyy}-${mm}-${dd}`,
+      timeHm: `${hh}:${mi}`,
+      iso: new Date(ms).toISOString(),
+    };
+  }
+
+  app.post(
+    '/api/webhook/recover-scheduled',
+    async (req: AuthenticatedApiRequest, res: Response) => {
+      try {
+        const callerEmail = req.firebaseUser?.email;
+        if (!isSuperAdminEmail(callerEmail)) {
+          res.status(403).json({
+            error: 'Pemulihan jadwal Cloud QStash hanya dapat diakses oleh Super Admin.',
+          });
+          return;
+        }
+
+        const qstash = resolveQStashConfig();
+        if (!qstash.configured) {
+          res.status(503).json({
+            error: 'Cloud Auto-Publish 24/7 (Upstash QStash) belum dikonfigurasi di server.',
+            code: 'QSTASH_NOT_CONFIGURED',
+          });
+          return;
+        }
+
+        interface RawQStashEvent {
+          time?: number;
+          messageId?: string;
+          state?: string;
+          body?: string;
+          bodyBase64?: string;
+          notBefore?: number;
+        }
+
+        interface MessageTracker {
+          messageId: string;
+          latestState: string;
+          latestTime: number;
+          earliestTime: number;
+          eventBody?: string;
+          eventBodyBase64?: string;
+          notBeforeMs?: number;
+        }
+
+        const trackers = new Map<string, MessageTracker>();
+        let cursor = '';
+        let scannedEvents = 0;
+        const maxPages = 6;
+
+        for (let page = 0; page < maxPages; page += 1) {
+          const url = new URL(`${qstash.baseUrl}/v2/events`);
+          url.searchParams.set('count', '100');
+          if (cursor) {
+            url.searchParams.set('cursor', cursor);
+          }
+
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 10_000);
+          let payload: { cursor?: unknown; events?: unknown } = {};
+          try {
+            const upstream = await fetch(url.toString(), {
+              method: 'GET',
+              headers: {
+                Authorization: `Bearer ${qstash.token}`,
+              },
+              redirect: 'error',
+              signal: controller.signal,
+            });
+            if (!upstream.ok) {
+              res.status(502).json({
+                error: `Gagal membaca riwayat jadwal dari Upstash QStash (${upstream.status}).`,
+              });
+              return;
+            }
+            payload = (await upstream.json().catch(() => ({}))) as {
+              cursor?: unknown;
+              events?: unknown;
+            };
+          } finally {
+            clearTimeout(timeoutId);
+          }
+
+          const events = Array.isArray(payload.events) ? (payload.events as RawQStashEvent[]) : [];
+          scannedEvents += events.length;
+
+          for (const ev of events) {
+            const msgId = typeof ev.messageId === 'string' ? ev.messageId.trim() : '';
+            if (!msgId || !QSTASH_MESSAGE_ID_RE.test(msgId)) continue;
+            const evTime = typeof ev.time === 'number' && Number.isFinite(ev.time) ? ev.time : 0;
+            const evState = typeof ev.state === 'string' ? ev.state.trim().toUpperCase() : '';
+            const rawNotBefore =
+              typeof ev.notBefore === 'number' && Number.isFinite(ev.notBefore) && ev.notBefore > 0
+                ? ev.notBefore > 1e12
+                  ? ev.notBefore
+                  : ev.notBefore * 1000
+                : undefined;
+
+            const existing = trackers.get(msgId);
+            if (!existing) {
+              trackers.set(msgId, {
+                messageId: msgId,
+                latestState: evState || 'CREATED',
+                latestTime: evTime,
+                earliestTime: evTime,
+                eventBody: typeof ev.body === 'string' && ev.body.trim() ? ev.body : undefined,
+                eventBodyBase64:
+                  typeof ev.bodyBase64 === 'string' && ev.bodyBase64.trim()
+                    ? ev.bodyBase64
+                    : undefined,
+                notBeforeMs: rawNotBefore,
+              });
+            } else {
+              if (evTime >= existing.latestTime && evState) {
+                existing.latestState = evState;
+                existing.latestTime = evTime;
+              }
+              if (evTime > 0 && (existing.earliestTime === 0 || evTime < existing.earliestTime)) {
+                existing.earliestTime = evTime;
+              }
+              if (!existing.eventBody && typeof ev.body === 'string' && ev.body.trim()) {
+                existing.eventBody = ev.body;
+              }
+              if (
+                !existing.eventBodyBase64 &&
+                typeof ev.bodyBase64 === 'string' &&
+                ev.bodyBase64.trim()
+              ) {
+                existing.eventBodyBase64 = ev.bodyBase64;
+              }
+              if (!existing.notBeforeMs && rawNotBefore) {
+                existing.notBeforeMs = rawNotBefore;
+              }
+            }
+          }
+
+          const nextCursor = typeof payload.cursor === 'string' ? payload.cursor.trim() : '';
+          if (!nextCursor || events.length === 0) break;
+          cursor = nextCursor;
+        }
+
+        // Filter out explicitly cancelled messages; prioritize pending first, then recently delivered/failed
+        const candidateTrackers = Array.from(trackers.values())
+          .filter((t) => t.latestState !== 'CANCELED' && t.latestState !== 'CANCELLED')
+          .sort((a, b) => b.latestTime - a.latestTime);
+
+        const PENDING_STATES = new Set(['CREATED', 'ACTIVE', 'RETRY']);
+
+        // Fetch full message payloads from /v2/messages/{id} when pending or when event body is missing
+        const trackersNeedingMessageLookup = candidateTrackers
+          .filter(
+            (t) =>
+              PENDING_STATES.has(t.latestState) ||
+              (!t.eventBody && !t.eventBodyBase64)
+          )
+          .slice(0, 45);
+
+        const fetchedMessages = new Map<
+          string,
+          { body?: string; bodyBase64?: string; notBeforeMs?: number }
+        >();
+
+        const CONCURRENCY = 5;
+        for (let i = 0; i < trackersNeedingMessageLookup.length; i += CONCURRENCY) {
+          const batch = trackersNeedingMessageLookup.slice(i, i + CONCURRENCY);
+          await Promise.all(
+            batch.map(async (tracker) => {
+              const controller = new AbortController();
+              const timeoutId = setTimeout(() => controller.abort(), 7_000);
+              try {
+                const resp = await fetch(
+                  `${qstash.baseUrl}/v2/messages/${encodeURIComponent(tracker.messageId)}`,
+                  {
+                    method: 'GET',
+                    headers: {
+                      Authorization: `Bearer ${qstash.token}`,
+                    },
+                    redirect: 'error',
+                    signal: controller.signal,
+                  }
+                );
+                if (!resp.ok) return;
+                const msgJson = (await resp.json().catch(() => null)) as {
+                  body?: unknown;
+                  bodyBase64?: unknown;
+                  notBefore?: unknown;
+                } | null;
+                if (!msgJson) return;
+                const rawNb =
+                  typeof msgJson.notBefore === 'number' && Number.isFinite(msgJson.notBefore)
+                    ? msgJson.notBefore > 1e12
+                      ? msgJson.notBefore
+                      : msgJson.notBefore * 1000
+                    : undefined;
+                fetchedMessages.set(tracker.messageId, {
+                  body: typeof msgJson.body === 'string' ? msgJson.body : undefined,
+                  bodyBase64:
+                    typeof msgJson.bodyBase64 === 'string' ? msgJson.bodyBase64 : undefined,
+                  notBeforeMs: rawNb,
+                });
+              } catch {
+                // ignore individual message fetch failures
+              } finally {
+                clearTimeout(timeoutId);
+              }
+            })
+          );
+        }
+
+        interface RecoveredItemRecord {
+          messageId: string;
+          qstashState: 'pending' | 'delivered' | 'failed';
+          scheduledAtIso: string;
+          itemId: string;
+          brandName: string;
+          title: string;
+          channel: string;
+          contentType: string;
+          body: string;
+          metadataSummary: string;
+          scheduledFor: string;
+          scheduledTime: string;
+          imageUrl?: string;
+          carouselImageUrls?: string[];
+          videoUrl?: string;
+          videoDurationSec?: number;
+          mediaType?: 'image' | 'carousel' | 'video';
+          imageAspectRatio?: ImageAspectRatio;
+          leadCtaKeyword?: string;
+          tiktokCaption?: string;
+          publishTargets?: VideoPublishTarget[];
+          instagramUserTags?: Array<{ username: string; x: number; y: number }>;
+          instagramCollaborators?: string[];
+          latestEventTime: number;
+        }
+
+        const recoveredByItemKey = new Map<string, RecoveredItemRecord>();
+
+        for (const tracker of candidateTrackers) {
+          const fetched = fetchedMessages.get(tracker.messageId);
+          const parsedPayload =
+            decodeQStashPayloadBody(fetched?.body, fetched?.bodyBase64) ||
+            decodeQStashPayloadBody(tracker.eventBody, tracker.eventBodyBase64);
+
+          if (!parsedPayload) continue;
+          const isMarketeamPublish =
+            parsedPayload.source === 'Marketeam' ||
+            parsedPayload.event === 'marketeam.content.publish';
+          if (!isMarketeamPublish || parsedPayload.event === 'marketeam.webhook.test') continue;
+
+          const items = Array.isArray(parsedPayload.items) ? parsedPayload.items : [];
+          if (items.length === 0) continue;
+          const rawItem = items[0] as Record<string, unknown>;
+          if (!rawItem || typeof rawItem !== 'object') continue;
+
+          const itemId = typeof rawItem.id === 'string' ? rawItem.id.trim().slice(0, 140) : '';
+          const title = typeof rawItem.title === 'string' ? rawItem.title.trim().slice(0, 260) : '';
+          if (!itemId && !title) continue;
+
+          const brandName =
+            (typeof rawItem.brandName === 'string' && rawItem.brandName.trim()) ||
+            (typeof parsedPayload.brandName === 'string' && parsedPayload.brandName.trim()) ||
+            'Brand';
+
+          const channelLabel =
+            (typeof rawItem.channelLabel === 'string' && rawItem.channelLabel.trim()) ||
+            (typeof rawItem.channel === 'string' && rawItem.channel.trim()) ||
+            'Instagram';
+
+          const contentType =
+            (typeof rawItem.contentType === 'string' && rawItem.contentType.trim()) || 'Content';
+
+          const body = typeof rawItem.body === 'string' ? rawItem.body : '';
+          const metadataSummary =
+            typeof rawItem.metadataSummary === 'string' ? rawItem.metadataSummary : '';
+
+          const rawCarousel = Array.isArray(rawItem.carouselImageUrls)
+            ? rawItem.carouselImageUrls
+                .map((u) => sanitizeRecoveredHttpsUrl(u))
+                .filter(Boolean)
+                .slice(0, 10)
+            : [];
+          const sanitizedImage =
+            sanitizeRecoveredHttpsUrl(rawItem.imageUrl) ||
+            sanitizeRecoveredHttpsUrl(rawItem.coverImageUrl) ||
+            rawCarousel[0] ||
+            '';
+          const sanitizedVideo = sanitizeRecoveredHttpsUrl(rawItem.videoUrl);
+
+          const rawMediaType =
+            rawItem.mediaType === 'video' ||
+            rawItem.mediaType === 'carousel' ||
+            rawItem.mediaType === 'image'
+              ? rawItem.mediaType
+              : sanitizedVideo
+                ? 'video'
+                : rawCarousel.length > 1
+                  ? 'carousel'
+                  : 'image';
+
+          const rawAspect =
+            typeof rawItem.imageAspectRatio === 'string' &&
+            VALID_ASPECT_RATIOS.has(rawItem.imageAspectRatio)
+              ? (rawItem.imageAspectRatio as ImageAspectRatio)
+              : undefined;
+
+          const rawDuration = Number(rawItem.videoDurationSec);
+          const videoDurationSec =
+            Number.isFinite(rawDuration) && rawDuration > 0
+              ? Math.min(3600, Math.round(rawDuration))
+              : undefined;
+
+          const leadCtaKeyword =
+            typeof rawItem.leadCtaKeyword === 'string' && rawItem.leadCtaKeyword.trim()
+              ? rawItem.leadCtaKeyword.trim().slice(0, 80)
+              : undefined;
+
+          const tiktokCaption =
+            typeof rawItem.tiktokCaption === 'string' && rawItem.tiktokCaption.trim()
+              ? rawItem.tiktokCaption.trim().slice(0, 2200)
+              : undefined;
+
+          const publishTargets = Array.isArray(rawItem.publishTargets)
+            ? (rawItem.publishTargets.filter(
+                (t): t is VideoPublishTarget => t === 'instagram_reels' || t === 'tiktok'
+              ) as VideoPublishTarget[])
+            : undefined;
+
+          const rawTags = Array.isArray(rawItem.userTags)
+            ? rawItem.userTags
+            : Array.isArray(rawItem.instagramUserTags)
+              ? rawItem.instagramUserTags
+              : [];
+          const instagramUserTags = rawTags
+            .map((entry) => {
+              if (!entry || typeof entry !== 'object') return null;
+              const rec = entry as Record<string, unknown>;
+              const username = String(rec.username ?? '')
+                .trim()
+                .replace(/^@+/, '')
+                .replace(/[^a-zA-Z0-9._]/g, '')
+                .slice(0, 30);
+              if (!username) return null;
+              const x = Math.round(Math.max(0.05, Math.min(0.95, Number(rec.x) || 0.5)) * 100) / 100;
+              const y = Math.round(Math.max(0.05, Math.min(0.95, Number(rec.y) || 0.5)) * 100) / 100;
+              return { username, x, y };
+            })
+            .filter((x): x is { username: string; x: number; y: number } => Boolean(x))
+            .slice(0, 20);
+
+          const rawCollabs = Array.isArray(rawItem.collaborators)
+            ? rawItem.collaborators
+            : Array.isArray(rawItem.instagramCollaborators)
+              ? rawItem.instagramCollaborators
+              : [];
+          const instagramCollaborators = rawCollabs
+            .map((h) =>
+              String(h ?? '')
+                .trim()
+                .replace(/^@+/, '')
+                .replace(/[^a-zA-Z0-9._]/g, '')
+                .slice(0, 30)
+            )
+            .filter(Boolean)
+            .slice(0, 3);
+
+          // Resolve exact schedule date/time (WIB)
+          const payloadDate =
+            (typeof rawItem.scheduledDateWib === 'string' && rawItem.scheduledDateWib.trim()) ||
+            (typeof rawItem.scheduledFor === 'string' && rawItem.scheduledFor.trim()) ||
+            '';
+          const payloadTime =
+            (typeof rawItem.scheduledTimeWib === 'string' && rawItem.scheduledTimeWib.trim()) ||
+            (typeof rawItem.scheduledTime === 'string' && rawItem.scheduledTime.trim()) ||
+            '';
+          const payloadIso =
+            (typeof rawItem.scheduledAtIso === 'string' && rawItem.scheduledAtIso.trim()) ||
+            (typeof parsedPayload.sentAt === 'string' && parsedPayload.sentAt.trim()) ||
+            '';
+
+          const fallbackFromNotBefore = toWibDateAndTime(
+            fetched?.notBeforeMs || tracker.notBeforeMs || payloadIso || tracker.latestTime
+          );
+          const scheduledFor =
+            /^\d{4}-\d{2}-\d{2}$/.test(payloadDate)
+              ? payloadDate
+              : fallbackFromNotBefore.dateYmd;
+          const scheduledTime =
+            /^\d{2}:\d{2}$/.test(payloadTime)
+              ? payloadTime
+              : fallbackFromNotBefore.timeHm || '09:00';
+          const scheduledAtIso =
+            payloadIso ||
+            fallbackFromNotBefore.iso ||
+            (scheduledFor ? `${scheduledFor}T${scheduledTime}:00+07:00` : '');
+
+          const qstashState: 'pending' | 'delivered' | 'failed' = PENDING_STATES.has(
+            tracker.latestState
+          )
+            ? 'pending'
+            : tracker.latestState === 'DELIVERED'
+              ? 'delivered'
+              : 'failed';
+
+          const dedupKey = itemId || `${brandName.toLowerCase()}::${title.toLowerCase()}`;
+          const candidate: RecoveredItemRecord = {
+            messageId: tracker.messageId,
+            qstashState,
+            scheduledAtIso,
+            itemId: itemId || `recovered_${tracker.messageId.slice(-10)}`,
+            brandName,
+            title: title || 'Konten Terjadwal',
+            channel: channelLabel,
+            contentType,
+            body,
+            metadataSummary,
+            scheduledFor,
+            scheduledTime,
+            imageUrl: sanitizedImage || undefined,
+            carouselImageUrls: rawCarousel.length > 0 ? rawCarousel : undefined,
+            videoUrl: sanitizedVideo || undefined,
+            videoDurationSec,
+            mediaType: rawMediaType,
+            imageAspectRatio: rawAspect,
+            leadCtaKeyword,
+            tiktokCaption,
+            publishTargets: publishTargets && publishTargets.length > 0 ? publishTargets : undefined,
+            instagramUserTags: instagramUserTags.length > 0 ? instagramUserTags : undefined,
+            instagramCollaborators:
+              instagramCollaborators.length > 0 ? instagramCollaborators : undefined,
+            latestEventTime: tracker.latestTime,
+          };
+
+          const prev = recoveredByItemKey.get(dedupKey);
+          if (!prev) {
+            recoveredByItemKey.set(dedupKey, candidate);
+          } else {
+            // Prefer 'pending' over 'delivered'/'failed', otherwise prefer newer event
+            const rank = (s: 'pending' | 'delivered' | 'failed') =>
+              s === 'pending' ? 3 : s === 'delivered' ? 2 : 1;
+            if (
+              rank(candidate.qstashState) > rank(prev.qstashState) ||
+              (rank(candidate.qstashState) === rank(prev.qstashState) &&
+                candidate.latestEventTime > prev.latestEventTime)
+            ) {
+              recoveredByItemKey.set(dedupKey, candidate);
+            }
+          }
+        }
+
+        const recoveredItems = Array.from(recoveredByItemKey.values())
+          .sort((a, b) => {
+            const aTime = Date.parse(a.scheduledAtIso || '') || 0;
+            const bTime = Date.parse(b.scheduledAtIso || '') || 0;
+            return aTime - bTime;
+          })
+          .map(({ latestEventTime: _ignored, ...rest }) => rest);
+
+        const pendingCount = recoveredItems.filter((r) => r.qstashState === 'pending').length;
+        const deliveredCount = recoveredItems.filter((r) => r.qstashState === 'delivered').length;
+
+        res.json({
+          data: {
+            items: recoveredItems,
+            scannedEvents,
+            pendingCount,
+            deliveredCount,
+          },
+        });
+      } catch (err) {
+        res.status(500).json({
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Pemulihan jadwal Cloud QStash gagal diproses.',
+        });
+      }
+    }
+  );
 
   app.post('/api/webhook/publish', async (req: Request, res: Response) => {
     try {

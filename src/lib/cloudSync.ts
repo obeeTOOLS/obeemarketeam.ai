@@ -2402,6 +2402,42 @@ export async function upsertCloudQueueItems(
   }
 }
 
+/**
+ * Strictly non-destructive insert for starter-kit / template Content Queue items:
+ * Checks Firestore FIRST for each item ID and ONLY writes documents that truly do not exist yet.
+ * Guarantees an existing edited/scheduled/published post can NEVER be overwritten by a template.
+ */
+export async function insertCloudQueueItemsIfMissing(
+  uid: string,
+  items: ContentQueueItem[]
+): Promise<number> {
+  if (items.length === 0) return 0;
+
+  let insertedCount = 0;
+  const CONCURRENCY = 6;
+  for (let i = 0; i < items.length; i += CONCURRENCY) {
+    const slice = items.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      slice.map(async (item) => {
+        const safeId = sanitizeFirestoreId(item.id, 'q');
+        const ref = doc(db, 'workspaces', uid, 'queue', safeId);
+        try {
+          const snap = await getDoc(ref);
+          if (snap.exists()) {
+            return;
+          }
+        } catch {
+          // If existence check fails, refuse to risk overwriting an existing user document
+          return;
+        }
+        await upsertCloudQueueItem(uid, item);
+        insertedCount += 1;
+      })
+    );
+  }
+  return insertedCount;
+}
+
 export async function deleteCloudQueueItem(uid: string, itemId: string): Promise<void> {
   const safeId = sanitizeFirestoreId(itemId, 'q');
   const path = `workspaces/${uid}/queue/${safeId}`;

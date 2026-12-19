@@ -13,6 +13,7 @@ import {
   Clapperboard,
   ClipboardList,
   Clock,
+  CloudDownload,
   Copy,
   CopyPlus,
   Download,
@@ -108,6 +109,7 @@ import { InstagramTagCollabPanel } from './InstagramTagCollabPanel';
 import { MobileHandoffModal } from './MobileHandoffModal';
 import { NewsToContentModal } from './NewsToContentModal';
 import { ProductionBriefModal } from './ProductionBriefModal';
+import { QStashRecoveryModal } from './QStashRecoveryModal';
 import { QuickDailyStoryModal } from './QuickDailyStoryModal';
 import { QueueActionMenu } from './QueueActionMenu';
 import { extractScheduledYmd, QueueCalendarGrid } from './QueueCalendarGrid';
@@ -166,6 +168,7 @@ interface ContentQueueViewProps {
   onSyncDriveFolderId?: (folderId: string) => void;
   initialSelectedItemId?: string | null;
   onConsumeInitialSelectedItem?: () => void;
+  isSuperAdmin?: boolean;
   onNotify: (message: string) => void;
 }
 
@@ -472,6 +475,7 @@ export function ContentQueueView({
   onSyncDriveFolderId,
   initialSelectedItemId,
   onConsumeInitialSelectedItem,
+  isSuperAdmin = false,
   onNotify,
 }: ContentQueueViewProps) {
   const isViewer = workspaceRole === 'viewer';
@@ -517,6 +521,7 @@ export function ContentQueueView({
     useState<TeleprompterStudioTab>('prompter');
   const [repurposeItem, setRepurposeItem] = useState<ContentQueueItem | null>(null);
   const [briefModalOpen, setBriefModalOpen] = useState(false);
+  const [recoveryModalOpen, setRecoveryModalOpen] = useState(false);
   const [newsModalOpen, setNewsModalOpen] = useState(false);
   const [youtubeModalOpen, setYoutubeModalOpen] = useState(false);
   const [quickStoryModalOpen, setQuickStoryModalOpen] = useState(false);
@@ -1791,6 +1796,16 @@ export function ContentQueueView({
                 <ClipboardList className="w-3.5 h-3.5 text-[#5EEAD4] shrink-0" />
                 <span>Brief Produksi</span>
               </button>
+              {isSuperAdmin && canEdit && cloudScheduleMode.configured && (
+                <button
+                  type="button"
+                  onClick={() => setRecoveryModalOpen(true)}
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#FEF3C7] bg-[#92400E] hover:bg-[#78350F] border border-[#F59E0B]/45 rounded-lg whitespace-nowrap col-span-2"
+                >
+                  <CloudDownload className="w-3.5 h-3.5 text-[#FDE68A] shrink-0" />
+                  <span>Pulihkan Jadwal Cloud</span>
+                </button>
+              )}
               <button
                 type="button"
                 disabled={filteredItems.length === 0}
@@ -1907,6 +1922,16 @@ export function ContentQueueView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {isSuperAdmin && canEdit && cloudScheduleMode.configured && (
+                <button
+                  type="button"
+                  onClick={() => setRecoveryModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#FEF3C7] bg-[#92400E] hover:bg-[#78350F] border border-[#F59E0B]/45 rounded-lg whitespace-nowrap shadow-xs"
+                >
+                  <CloudDownload className="w-3.5 h-3.5 text-[#FDE68A]" />
+                  <span>Pulihkan Jadwal Cloud</span>
+                </button>
+              )}
               <button
                 type="button"
                 disabled={items.length === 0}
@@ -5210,6 +5235,25 @@ export function ContentQueueView({
           </div>
         );
       })()}
+      {recoveryModalOpen && isSuperAdmin && (
+        <QStashRecoveryModal
+          existingItems={items}
+          onRestoreItems={({ updatedItems, newItems }) => {
+            if (updatedItems.length > 0) {
+              if (onBulkUpdateItems) {
+                onBulkUpdateItems(updatedItems);
+              } else {
+                updatedItems.forEach((it) => onUpdateItem(it));
+              }
+            }
+            if (newItems.length > 0) {
+              onAddItems(newItems);
+            }
+          }}
+          onNotify={onNotify}
+          onClose={() => setRecoveryModalOpen(false)}
+        />
+      )}
     </div>
   );
 }

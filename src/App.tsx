@@ -94,6 +94,7 @@ import {
   deleteCloudQueueItems,
   ensureCloudWorkspaceInitialized,
   fetchCloudWebhookProfiles,
+  insertCloudQueueItemsIfMissing,
   patchCloudQueueVisualDraft,
   runCloudSyncSelfVerification,
   saveCloudAlgorithmPlaybook,
@@ -1782,7 +1783,7 @@ export default function App() {
           isSuperAdminWorkspace: isOwnWorkspace && isSuperAdmin,
         });
         if (missingItems.length > 0) {
-          await upsertCloudQueueItems(uid, missingItems);
+          await insertCloudQueueItemsIfMissing(uid, missingItems);
         }
         queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
         setCloudStatus('synced');
@@ -1877,7 +1878,7 @@ export default function App() {
           isSuperAdminWorkspace: isOwnWorkspace && isSuperAdmin,
         });
         if (itemsToSync.length > 0) {
-          await upsertCloudQueueItems(uid, itemsToSync);
+          await insertCloudQueueItemsIfMissing(uid, itemsToSync);
         }
         queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
         setCloudStatus('synced');
@@ -1964,7 +1965,7 @@ export default function App() {
           isSuperAdminWorkspace: isOwnWorkspace && isSuperAdmin,
         });
         if (missingItems.length > 0) {
-          await upsertCloudQueueItems(uid, missingItems);
+          await insertCloudQueueItemsIfMissing(uid, missingItems);
         }
         queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
         setCloudStatus('synced');
@@ -2090,8 +2091,11 @@ export default function App() {
             deprecatedItems.map((it) => it.id)
           );
         }
-        if (itemsToUpsert.length > 0) {
-          await upsertCloudQueueItems(uid, itemsToUpsert);
+        if (missingItems.length > 0) {
+          await insertCloudQueueItemsIfMissing(uid, missingItems);
+        }
+        if (updatedExistingItems.length > 0) {
+          await upsertCloudQueueItems(uid, updatedExistingItems);
         }
         queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
         setCloudStatus('synced');
@@ -2130,152 +2134,10 @@ export default function App() {
     );
   }
 
-  // Automatic direct-positioning, Grid 3x3 seeding & queue hygiene sync for existing obeeAcademy workspaces:
-  // upgrades Brand Brain, removes deprecated rebrand/gaptek/superseded items (including Scheduled),
-  // and seeds the 9-post Grid 3x3 launch kit once per workspace in "In Production" status.
-  const obeeSyncInFlightRef = useRef(false);
-  useEffect(() => {
-    if (!isSuperAdmin || !isOwnWorkspace) return;
-    if (activeWorkspaceRole !== 'owner') return;
-    if (cloudStatus !== 'synced') return;
-    if (!cloudUser || !cloudIdentity.isVerified || !effectiveWorkspaceId) {
-      return;
-    }
-    if (obeeSyncInFlightRef.current) return;
-
-    const obeeBrand = brands.find(
-      (b) => b.id === OBEE_ACADEMY_BRAND_ID || b.brandName.trim().toLowerCase().includes('obeeacademy')
-    );
-    if (!obeeBrand) return;
-
-    const shouldUpgradeBrand = needsObeeAcademyVisualUpgrade(obeeBrand);
-    const deprecatedItems = queueItems.filter(isDeprecatedObeeRebrandQueueItem);
-    const deprecatedIds = new Set(deprecatedItems.map((it) => it.id));
-
-    const updatedQueueItems: ContentQueueItem[] = [];
-    const cleanedQueue: ContentQueueItem[] = [];
-    for (const item of queueItems) {
-      if (deprecatedIds.has(item.id)) continue;
-      const { updated, changed } = sanitizeObeeAcademyQueueItem(item);
-      cleanedQueue.push(updated);
-      if (changed) updatedQueueItems.push(updated);
-    }
-
-    const seedKey = `marketeam_obee_grid9_seeded_v1:${effectiveWorkspaceId || 'local'}`;
-    let grid9AlreadySeeded = false;
-    try {
-      grid9AlreadySeeded = window.localStorage.getItem(seedKey) === '1';
-    } catch {
-      grid9AlreadySeeded = false;
-    }
-
-    const existingIds = new Set(cleanedQueue.map((q) => q.id));
-    const missingGrid9Items = grid9AlreadySeeded
-      ? []
-      : buildObeeAcademyGrid9Queue().filter((it) => !existingIds.has(it.id));
-
-    if (
-      !shouldUpgradeBrand &&
-      deprecatedItems.length === 0 &&
-      updatedQueueItems.length === 0 &&
-      missingGrid9Items.length === 0
-    ) {
-      if (!grid9AlreadySeeded) {
-        try {
-          window.localStorage.setItem(seedKey, '1');
-        } catch {
-          // ignore storage errors
-        }
-      }
-      return;
-    }
-
-    obeeSyncInFlightRef.current = true;
-    const upgradedBrand = shouldUpgradeBrand ? applyObeeAcademyVisualUpgrade(obeeBrand) : null;
-
-    if (upgradedBrand) {
-      setBrands((prev) => prev.map((b) => (b.id === upgradedBrand.id ? upgradedBrand : b)));
-    }
-
-    const nextQueue = [...missingGrid9Items, ...cleanedQueue];
-    if (
-      deprecatedItems.length > 0 ||
-      updatedQueueItems.length > 0 ||
-      missingGrid9Items.length > 0
-    ) {
-      deprecatedItems.forEach((item) => {
-        pendingQueueUpdatesRef.current.delete(item.id);
-        if (item.cloudScheduleMessageId) {
-          void requestCancelCloudWebhookSchedule(item.cloudScheduleMessageId).catch(() => undefined);
-        }
-      });
-      queueItemsRef.current = nextQueue;
-      setQueueItems(nextQueue);
-    }
-
-    try {
-      window.localStorage.setItem(seedKey, '1');
-    } catch {
-      // ignore storage errors
-    }
-
-    const itemsToUpsert = [...missingGrid9Items, ...updatedQueueItems];
-    const brandToken = upgradedBrand ? registerPendingBrandUpsert(upgradedBrand) : null;
-    const queueTokens = itemsToUpsert.map((it) => ({
-      id: it.id,
-      token: registerPendingQueueUpdate(it),
-    }));
-
-    if (cloudStatus === 'synced' && cloudUser && cloudIdentity.isVerified && effectiveWorkspaceId) {
-      runImmediateCloudWrite(async (uid) => {
-        try {
-          if (upgradedBrand) {
-            await upsertCloudBrand(uid, upgradedBrand);
-          }
-          if (brandToken !== null && upgradedBrand) {
-            clearPendingBrandUpsert(upgradedBrand.id, brandToken);
-          }
-          if (deprecatedItems.length > 0) {
-            await deleteCloudQueueItems(
-              uid,
-              deprecatedItems.map((it) => it.id)
-            );
-          }
-          if (itemsToUpsert.length > 0) {
-            await upsertCloudQueueItems(uid, itemsToUpsert);
-          }
-          queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
-        } finally {
-          obeeSyncInFlightRef.current = false;
-        }
-      });
-    } else {
-      obeeSyncInFlightRef.current = false;
-    }
-
-    const summaryParts: string[] = [];
-    if (upgradedBrand) summaryParts.push('Brand Brain & Palet B2C');
-    if (missingGrid9Items.length > 0) {
-      summaryParts.push(`${missingGrid9Items.length} Konten Grid 3x3 dimasukkan`);
-    }
-    if (deprecatedItems.length > 0) {
-      summaryParts.push(`${deprecatedItems.length} draf lama dihapus`);
-    }
-    if (updatedQueueItems.length > 0) {
-      summaryParts.push(`${updatedQueueItems.length} draf diperhalus`);
-    }
-    notify(`Sinkronisasi obeeAcademy selesai: ${summaryParts.join(', ')}.`);
-  }, [
-    activeWorkspaceRole,
-    brands,
-    cloudIdentity.isVerified,
-    cloudStatus,
-    cloudUser,
-    effectiveWorkspaceId,
-    isOwnWorkspace,
-    isSuperAdmin,
-    queueItems,
-  ]);
+  // NOTE: Automatic background starter-kit seeding for obeeAcademy has been permanently disabled
+  // to prevent race conditions before Cloud Content Queue finishes loading from ever overwriting
+  // user-edited, Visual-Studio-rendered, or scheduled posts. Starter kits only run when explicitly
+  // triggered by the user and strictly check Firestore non-existence first.
 
   function handleInstallBuktiIndonesiaStarterKit(openQueueAfter = false) {
     if (!guardCanEdit(true)) return;
@@ -2344,7 +2206,7 @@ export default function App() {
           isSuperAdminWorkspace: isOwnWorkspace && isSuperAdmin,
         });
         if (missingItems.length > 0) {
-          await upsertCloudQueueItems(uid, missingItems);
+          await insertCloudQueueItemsIfMissing(uid, missingItems);
         }
         queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
         setCloudStatus('synced');
@@ -2372,117 +2234,8 @@ export default function App() {
     );
   }
 
-  // Automatic one-time installation of Bukti Indonesia Brand Brain & 9 Grid 3x3 Launch Posts
-  // for the workspace owner (respecting quota & never re-seeding if intentionally deleted later).
-  const buktiSyncInFlightRef = useRef(false);
-  useEffect(() => {
-    if (!isSuperAdmin || !isOwnWorkspace) return;
-    if (activeWorkspaceRole !== 'owner') return;
-    if (cloudStatus !== 'synced') return;
-    if (!cloudUser || !cloudIdentity.isVerified || !effectiveWorkspaceId) {
-      return;
-    }
-    if (buktiSyncInFlightRef.current) return;
-
-    const seedKey = `marketeam_bukti_indonesia_seeded_v2:${effectiveWorkspaceId || 'local'}`;
-    let alreadySeeded = false;
-    try {
-      alreadySeeded = window.localStorage.getItem(seedKey) === '1';
-    } catch {
-      alreadySeeded = false;
-    }
-
-    const existingBrand = brands.find((b) => isBuktiIndonesiaBrand(b));
-    if (alreadySeeded && !existingBrand) return;
-
-    const needsBrandInstall = !existingBrand;
-    if (needsBrandInstall && cloudUser && !isSuperAdmin && brands.length >= subscriptionAccess.maxBrands) {
-      return;
-    }
-
-    const shouldUpgradeBrand = existingBrand ? needsBuktiIndonesiaUpgrade(existingBrand) : false;
-    const existingIds = new Set(queueItems.map((q) => q.id));
-    const missingItems = alreadySeeded
-      ? []
-      : buildBuktiIndonesiaStarterQueue().filter((it) => !existingIds.has(it.id));
-
-    if (!needsBrandInstall && !shouldUpgradeBrand && missingItems.length === 0) {
-      if (!alreadySeeded) {
-        try {
-          window.localStorage.setItem(seedKey, '1');
-        } catch {
-          // ignore storage errors
-        }
-      }
-      return;
-    }
-
-    buktiSyncInFlightRef.current = true;
-    const nextBrand = existingBrand
-      ? shouldUpgradeBrand
-        ? applyBuktiIndonesiaUpgrade(existingBrand)
-        : existingBrand
-      : buildBuktiIndonesiaBrandBrain();
-
-    if (needsBrandInstall) {
-      setBrands((prev) => [nextBrand, ...prev]);
-    } else if (shouldUpgradeBrand) {
-      setBrands((prev) => prev.map((b) => (b.id === nextBrand.id ? nextBrand : b)));
-    }
-
-    if (missingItems.length > 0) {
-      const nextQueue = [...missingItems, ...queueItems];
-      queueItemsRef.current = nextQueue;
-      setQueueItems(nextQueue);
-    }
-
-    try {
-      window.localStorage.setItem(seedKey, '1');
-    } catch {
-      // ignore storage errors
-    }
-
-    const brandToken =
-      needsBrandInstall || shouldUpgradeBrand ? registerPendingBrandUpsert(nextBrand) : null;
-    const queueTokens = missingItems.map((it) => ({
-      id: it.id,
-      token: registerPendingQueueUpdate(it),
-    }));
-
-    if (cloudStatus === 'synced' && cloudUser && cloudIdentity.isVerified) {
-      runImmediateCloudWrite(async (uid) => {
-        try {
-          if (needsBrandInstall || shouldUpgradeBrand) {
-            await upsertCloudBrand(uid, nextBrand);
-          }
-          if (brandToken !== null) clearPendingBrandUpsert(nextBrand.id, brandToken);
-          if (missingItems.length > 0) {
-            await upsertCloudQueueItems(uid, missingItems);
-          }
-          queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
-        } finally {
-          buktiSyncInFlightRef.current = false;
-        }
-      });
-    } else {
-      buktiSyncInFlightRef.current = false;
-    }
-
-    notify(
-      `Brand Brain Bukti Indonesia (Earthy Nusantara + ${missingItems.length} Konten Awal) berhasil diaktifkan di workspace.`
-    );
-  }, [
-    activeWorkspaceRole,
-    brands,
-    cloudIdentity.isVerified,
-    cloudStatus,
-    cloudUser,
-    effectiveWorkspaceId,
-    isOwnWorkspace,
-    isSuperAdmin,
-    queueItems,
-    subscriptionAccess.maxBrands,
-  ]);
+  // NOTE: Automatic background starter-kit seeding for Bukti Indonesia has been permanently disabled
+  // so existing user-edited/scheduled Content Queue posts can never be overwritten during Cloud load.
 
   function handleDeleteBrand(id: string) {
     if (!guardCanEdit(true)) return;
@@ -4194,6 +3947,7 @@ export default function App() {
             onSyncDriveFolderId={handleSyncDriveFolderId}
             initialSelectedItemId={pendingQueueVisualItemId}
             onConsumeInitialSelectedItem={() => setPendingQueueVisualItemId(null)}
+            isSuperAdmin={isSuperAdmin && isOwnWorkspace}
             onNotify={notify}
           />
         )}

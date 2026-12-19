@@ -73,6 +73,7 @@ import type {
   ThreadsStoryStyle,
   UploadedMediaResult,
   UrlIngestResult,
+  VideoPublishTarget,
   VisualIdentityExtractResult,
   VisualIdentityRecommendationsResult,
   VoiceoverDialogueTurn,
@@ -773,6 +774,43 @@ export function requestCloudWebhookSchedule(params: {
 
 export function requestCancelCloudWebhookSchedule(messageId: string) {
   return postJson<CloudWebhookCancelResult>('/api/webhook/schedule-cancel', { messageId });
+}
+
+export interface RecoveredCloudScheduledItem {
+  messageId: string;
+  qstashState: 'pending' | 'delivered' | 'failed';
+  scheduledAtIso: string;
+  itemId: string;
+  brandName: string;
+  title: string;
+  channel: string;
+  contentType: string;
+  body: string;
+  metadataSummary: string;
+  scheduledFor: string;
+  scheduledTime: string;
+  imageUrl?: string;
+  carouselImageUrls?: string[];
+  videoUrl?: string;
+  videoDurationSec?: number;
+  mediaType?: 'image' | 'carousel' | 'video';
+  imageAspectRatio?: ImageAspectRatio;
+  leadCtaKeyword?: string;
+  tiktokCaption?: string;
+  publishTargets?: VideoPublishTarget[];
+  instagramUserTags?: Array<{ username: string; x: number; y: number }>;
+  instagramCollaborators?: string[];
+}
+
+export interface RecoverCloudScheduledResponse {
+  items: RecoveredCloudScheduledItem[];
+  scannedEvents: number;
+  pendingCount: number;
+  deliveredCount: number;
+}
+
+export function requestRecoverCloudScheduledItems() {
+  return postJson<RecoverCloudScheduledResponse>('/api/webhook/recover-scheduled', {});
 }
 
 export function uploadQueueVisualMedia(params: {
