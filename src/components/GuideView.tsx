@@ -1,8 +1,9 @@
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Bot, CheckCircle2, Clock, ShieldCheck, Sparkles } from 'lucide-react';
 import type { WorkspaceTab } from './TopNav';
 
 interface GuideViewProps {
   onNavigate: (tab: WorkspaceTab) => void;
+  isSuperAdmin?: boolean;
 }
 
 const WORKFLOW_STEPS: Array<{
@@ -80,8 +81,8 @@ const WORKFLOW_STEPS: Array<{
     howTo: [
       'Pantau antrean harian lewat panel "Fokus Hari Ini" di atas Content Queue: lihat jadwal hari ini, konten yang masih perlu visual, konten siap upload HP, serta brand yang belum punya IG Story hari ini.',
       'Untuk IG Story atau upload manual dengan stiker/musik asli Instagram, klik "Buka di HP (QR)" → scan QR dengan kamera HP → simpan semua frame ke galeri → salin teks stiker & caption 1 tap → klik "Tandai Sudah Published" agar sinkron real-time ke laptop.',
-      'Untuk auto-publish Feed, Carousel, & Reels: pasang URL Webhook HTTPS Make.com di tab Webhook Auto-Publish dengan 3 cabang per akun (Foto Tunggal, Carousel, Reels) dan aktifkan jadwal jam WIB.',
-      'Status konten otomatis menjadi Published begitu Webhook sukses atau setelah ditandai Published dari layar HP.',
+      'Untuk auto-publish Feed, Carousel, & Reels: pasang URL Webhook HTTPS Make.com di tab Webhook Auto-Publish dengan 3 cabang per akun (Foto Tunggal, Carousel, Reels) dan aktifkan jadwal jam WIB (seluruh tanggal/jam aplikasi terkunci ke Asia/Jakarta GMT+7).',
+      'Status konten Cloud 24/7 baru berubah menjadi Published setelah konfirmasi Delivered asli dari server QStash (atau setelah ditandai Published dari layar HP). Konten Published otomatis masuk tab Arsip setelah 7/14/30 hari agar tabel tetap ringkas, sementara Kalender Pantau tetap menampilkannya utuh.',
     ],
     actionLabel: 'Buka Content Queue & Fokus Hari Ini',
     targetTab: 'queue',
@@ -353,7 +354,88 @@ const DAILY_PRODUCTION_PLAYBOOK: Array<{
   },
 ];
 
-export function GuideView({ onNavigate }: GuideViewProps) {
+const HERMES_ROADMAP_PHASES: Array<{
+  phase: string;
+  status: 'done' | 'next' | 'planned';
+  statusLabel: string;
+  title: string;
+  summary: string;
+  items: string[];
+}> = [
+  {
+    phase: 'Tahap 01',
+    status: 'done',
+    statusLabel: 'SELESAI',
+    title: 'Fondasi Data, Memori Riset & Pengaman Operasional',
+    summary:
+      'Memastikan seluruh data agensi aman, konsisten pada WIB (GMT+7), dan riset tiap brand tersimpan permanen untuk dipakai semua agen AI.',
+    items: [
+      'Cloud Queue Daily Auto-Snapshot Backup (otomatis 1x/hari WIB) + Restore Aman tanpa menimpa visual atau jadwal aktif.',
+      'Memori Riset per Brand (kompetitor, suara audiens, aturan algoritma) otomatis disuntikkan ke seluruh agen AI.',
+      'Konfirmasi Delivered asli dari server QStash untuk status Published, Auto-Arsip 7/14/30 hari (Kalender Pantau tetap utuh), penguncian penuh zona waktu WIB, dan pengaman Visual Studio agar slide jadi tidak tertimpa draf lama.',
+    ],
+  },
+  {
+    phase: 'Tahap 02',
+    status: 'done',
+    statusLabel: 'SELESAI',
+    title: 'Agency Hub, Jalur Telegram & Hermes Agent Bridge',
+    summary:
+      'Membangun jembatan server yang aman agar Hermes Agent dapat memanggil kemampuan riset & produksi MARKETEAM serta mengirim laporan ke Telegram.',
+    items: [
+      'Panel khusus Super Admin "Agency Hub & Hermes" di Content Queue (tab Backup, Memori & Telegram, serta Hermes Bridge).',
+      'Endpoint API Bridge aman (/api/agent-bridge/*) dengan autentikasi Bearer key terverifikasi (timing-safe) dan rate limiter.',
+      'Ekspor 1-klik brands-context.json dan file SKILL.md siap pasang di workspace Hermes, ditambah fitur Impor Draf JSON dari Hermes langsung masuk ke Content Queue.',
+    ],
+  },
+  {
+    phase: 'Tahap 03',
+    status: 'next',
+    statusLabel: 'TAHAP BERIKUTNYA',
+    title: 'Menghubungkan & Mengaktifkan Hermes Agent Sungguhan',
+    summary:
+      'Mengaktifkan kunci environment server, menguji bot Telegram + Bridge, lalu menjadwalkan rutinitas otomatis (cron) di Hermes Agent.',
+    items: [
+      'Pasang 3 Environment Variables di server/Vercel MARKETEAM: HERMES_AGENT_API_KEY, TELEGRAM_BOT_TOKEN, dan TELEGRAM_CHAT_ID.',
+      'Verifikasi status hijau & kirim "Tes Alert Telegram" dari modal Agency Hub & Hermes di MARKETEAM.',
+      'Unduh brands-context.json + SKILL.md, pasang ke workspace Hermes (lokal/VPS), lalu setel MARKETEAM_HERMES_API_KEY di sisi Hermes.',
+      'Uji panggil GET /api/agent-bridge/capabilities dan aktifkan jadwal rutin Hermes: Morning Brief 07:30 WIB ke Telegram, Radar Algoritma/Kompetitor mingguan, serta produksi draf harian.',
+    ],
+  },
+  {
+    phase: 'Tahap 04',
+    status: 'planned',
+    statusLabel: 'RENCANA LANJUTAN',
+    title: 'Ekspansi Skenario Bisnis & Closed-Loop Otomatis',
+    summary:
+      'Setelah mesin agensi internal stabil berjalan bersama Hermes, kembangkan ke skenario komersial dan otomatisasi lanjutan.',
+    items: [
+      'Skenario 2 — Paket Retainer "AI Agency Ops": hadirkan laporan riset mingguan + brief pagi + draf konten siap review sebagai layanan bernilai tambah untuk klien.',
+      'Skenario 3 — Push Draf Langsung ke Cloud Queue: buka jalur masuk terverifikasi dari Hermes langsung ke status Draft (manusia tetap pegang penuh tombol Approve & Schedule).',
+      'Skenario 4 — Self-Learning Loop: umpankan temuan audit Post-Publish Lab (Paid Ads & Organik) kembali ke Hermes agar riset & hook minggu berikutnya makin tajam.',
+    ],
+  },
+];
+
+const HERMES_GUARDRAIL_PRINCIPLES = [
+  {
+    code: '01',
+    title: 'Manusia Pegang Kendali Approve & Publish',
+    desc: 'Hermes hanya melakukan riset, menyusun draf, dan mengirim ringkasan ke Telegram. Jadwal tayang QStash/Make.com dan hasil Visual Studio tidak pernah diubah otomatis.',
+  },
+  {
+    code: '02',
+    title: 'Kunci API & Token Hanya di Environment Server',
+    desc: 'HERMES_AGENT_API_KEY, TELEGRAM_BOT_TOKEN, dan TELEGRAM_CHAT_ID wajib disimpan di Environment Variables server/Vercel dan lokal Hermes — tidak pernah ditulis di kode atau browser.',
+  },
+  {
+    code: '03',
+    title: 'Satu Sumber Kebenaran Brand Brain',
+    desc: 'Setiap kali ada pembaruan besar di Brand Brain atau Memori Riset, cukup ekspor ulang brands-context.json dari Agency Hub agar Hermes selalu memakai data terbaru.',
+  },
+];
+
+export function GuideView({ onNavigate, isSuperAdmin = false }: GuideViewProps) {
   return (
     <div className="w-full space-y-6">
       {/* Main Ecosystem Navy-Header Feature Card */}
@@ -941,6 +1023,117 @@ export function GuideView({ onNavigate }: GuideViewProps) {
               </table>
             </div>
           </div>
+          {/* Super Admin Internal Roadmap & Playbook: Hermes Agent & Agency Engine */}
+          {isSuperAdmin && (
+            <div className="pt-6 border-t border-[#E6DFD5] space-y-5">
+              <div className="bg-[#162A47] text-white rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold text-[#5EEAD4]">
+                    <Bot className="w-3.5 h-3.5" />
+                    <span>DOKUMEN INTERNAL SUPER ADMIN · ROADMAP HERMES AGENT</span>
+                  </div>
+                  <h2 className="text-base sm:text-lg font-bold tracking-tight">
+                    Roadmap &amp; Playbook Integrasi Hermes Agent (Mesin Agensi Internal)
+                  </h2>
+                  <p className="text-xs text-slate-300 leading-relaxed max-w-3xl">
+                    Catatan permanen peta jalan integrasi MARKETEAM × Hermes Agent agar progres, urutan eksekusi, dan skenario lanjutan selalu terjaga rapi lintas sesi. Fokus aktif saat ini: <strong>Skenario 1 — Memperkuat Mesin Agensi Internal Sendiri</strong>.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('queue')}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#162A47] bg-[#5EEAD4] hover:bg-[#2DD4BF] rounded-lg transition-colors whitespace-nowrap shrink-0 self-start sm:self-center"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Buka Agency Hub &amp; Hermes</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {HERMES_ROADMAP_PHASES.map((item) => {
+                  const isDone = item.status === 'done';
+                  const isNext = item.status === 'next';
+                  const borderClass = isDone
+                    ? 'border-[#1A7A62]/45 bg-white'
+                    : isNext
+                      ? 'border-[#E87D1E]/70 bg-[#FFFBF5]'
+                      : 'border-[#CBD5E1] bg-white';
+                  const badgeClass = isDone
+                    ? 'bg-[#EEF7F4] text-[#14634F] border-[#B6DDD2]'
+                    : isNext
+                      ? 'bg-[#FEF3C7] text-[#92400E] border-[#F59E0B]'
+                      : 'bg-[#F1F5F9] text-[#475569] border-[#CBD5E1]';
+                  const barClass = isDone
+                    ? 'bg-[#1A7A62]'
+                    : isNext
+                      ? 'bg-[#E87D1E]'
+                      : 'bg-[#64748B]';
+
+                  return (
+                    <div
+                      key={item.phase}
+                      className={`border ${borderClass} rounded-xl p-5 flex flex-col justify-between gap-3`}
+                    >
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span
+                              aria-hidden="true"
+                              className={`block w-7 h-1.5 rounded-full ${barClass}`}
+                            />
+                            <span className="font-mono text-xs font-bold text-[#162A47]">
+                              {item.phase}
+                            </span>
+                          </div>
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-mono font-bold rounded border ${badgeClass}`}
+                          >
+                            {isDone ? (
+                              <CheckCircle2 className="w-3 h-3" />
+                            ) : (
+                              <Clock className="w-3 h-3" />
+                            )}
+                            <span>{item.statusLabel}</span>
+                          </span>
+                        </div>
+                        <h3 className="text-sm font-bold text-[#162A47] leading-snug">
+                          {item.title}
+                        </h3>
+                        <p className="text-xs text-[#475569] leading-relaxed">{item.summary}</p>
+                        <ul className="space-y-1.5 text-xs text-[#162A47] pt-1">
+                          {item.items.map((point, idx) => (
+                            <li key={idx} className="leading-relaxed">
+                              • {point}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {HERMES_GUARDRAIL_PRINCIPLES.map((rule) => (
+                  <div
+                    key={rule.code}
+                    className="p-3.5 bg-[#FAF6F0]/90 border border-[#E6DFD5] rounded-xl space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#162A47]">
+                        <ShieldCheck className="w-3.5 h-3.5 text-[#1A7A62] shrink-0" />
+                        <span>{rule.title}</span>
+                      </span>
+                      <span className="font-mono text-[11px] font-semibold text-[#1A7A62] tabular-nums">
+                        {rule.code}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#475569] leading-relaxed">{rule.desc}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </section>
     </div>

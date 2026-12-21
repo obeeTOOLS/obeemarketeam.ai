@@ -4062,7 +4062,12 @@ export default function App() {
 
         {activeTab === 'blueprint' && <BlueprintView />}
 
-        {activeTab === 'guide' && <GuideView onNavigate={setActiveTab} />}
+        {activeTab === 'guide' && (
+          <GuideView
+            onNavigate={setActiveTab}
+            isSuperAdmin={isSuperAdmin && isOwnWorkspace}
+          />
+        )}
 
         {activeTab === 'admin' && isSuperAdmin && (
           <SaasAdminView billingConfig={billingConfig} onNotify={notify} />
