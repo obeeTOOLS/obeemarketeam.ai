@@ -164,15 +164,19 @@ function isIgStoryQueueItem(item: ContentQueueItem): boolean {
   return /\b(ig\s*story|instagram\s*story|story\s*series)\b/i.test(haystack);
 }
 
+function getSafeSavedCarouselUrls(item: ContentQueueItem): string[] {
+  if (!Array.isArray(item.carouselImageUrls)) return [];
+  return item.carouselImageUrls.filter((u) => isSafeImageSrc(u));
+}
+
 function resolveDefaultVisualMode(item: ContentQueueItem): 'studio' | 'carousel' {
+  if (getSafeSavedCarouselUrls(item).length > 1) {
+    return 'carousel';
+  }
   if (item.visualDraft?.mode === 'carousel' || item.visualDraft?.mode === 'studio') {
     return item.visualDraft.mode;
   }
-  if (
-    (Array.isArray(item.carouselImageUrls) && item.carouselImageUrls.length > 1) ||
-    item.mediaType === 'carousel' ||
-    isIgStoryQueueItem(item)
-  ) {
+  if (item.mediaType === 'carousel' || isIgStoryQueueItem(item)) {
     return 'carousel';
   }
   return 'studio';
@@ -301,23 +305,101 @@ function backfillSavedRenderHashes(
   };
 }
 
+function isCarouselDraftMismatchedWithSaved(
+  draft: QueueVisualDraft | null | undefined,
+  item: ContentQueueItem
+): boolean {
+  const savedUrls = getSafeSavedCarouselUrls(item);
+  if (savedUrls.length < 2) return false;
+
+  const slides = draft?.carousel?.slides;
+  if (!Array.isArray(slides) || slides.length < 2) return true;
+
+  const savedUrlSet = new Set(savedUrls);
+  const matchingUrlCount = slides.filter(
+    (s) =>
+      (s.renderedImageUrl && savedUrlSet.has(s.renderedImageUrl)) ||
+      (s.preservedSavedImageUrl && savedUrlSet.has(s.preservedSavedImageUrl))
+  ).length;
+
+  // Draft already links directly to current saved carousel URLs (compatible even during in-progress slide edits)
+  if (matchingUrlCount > 0) return false;
+
+  // Draft recorded renderedImageUrls from a DIFFERENT older render -> stale
+  const hasAnyRenderedUrl = slides.some((s) => isSafeImageSrc(s.renderedImageUrl));
+  if (hasAnyRenderedUrl) return true;
+
+  // Slide count differs with zero URL overlap -> mismatched draft (e.g., 5-slide starter template vs 6 saved slides)
+  if (slides.length !== savedUrls.length) return true;
+
+  // Un-timestamped starter-kit template while real saved carousel images exist -> stale template
+  if (!draft?.savedAt) return true;
+
+  // Text-only draft with no photos/preserved images whose savedAt is older than item.updatedAt -> stale template
+  const hasAnyVisualAsset = slides.some(
+    (s) =>
+      Boolean(s.photoDataUrl) ||
+      Boolean(s.secondaryPhotoDataUrl) ||
+      Boolean(s.preservedSavedImageUrl)
+  );
+  const draftMs = Date.parse(draft.savedAt);
+  const itemMs = item.updatedAt ? Date.parse(item.updatedAt) : Number.NaN;
+  if (
+    !hasAnyVisualAsset &&
+    Number.isFinite(draftMs) &&
+    Number.isFinite(itemMs) &&
+    draftMs + 5000 < itemMs
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+function buildPreservedSavedCarouselSlides(
+  item: ContentQueueItem,
+  activeBrand: BrandBrain
+): CarouselSlideDraft[] {
+  const savedUrls = getSafeSavedCarouselUrls(item);
+  if (savedUrls.length === 0) {
+    return buildCarouselSlidesFromItem(item, activeBrand, 5);
+  }
+  const baseSlides = buildCarouselSlidesFromItem(
+    item,
+    activeBrand,
+    Math.max(3, Math.min(8, savedUrls.length))
+  );
+  const total = savedUrls.length;
+  return savedUrls.map((savedUrl, idx) => {
+    const fallbackSlide = baseSlides[idx];
+    const role: CarouselSlideDraft['role'] =
+      idx === 0 ? 'cover' : idx === total - 1 ? 'cta' : 'content';
+    return {
+      ...(fallbackSlide ?? {
+        id: `saved-slide-${idx + 1}`,
+        role,
+        kicker: `SLIDE ${String(idx + 1).padStart(2, '0')}`,
+        headline: item.title || `Slide ${idx + 1}`,
+        body: '',
+      }),
+      id: fallbackSlide?.id || `saved-slide-${idx + 1}`,
+      role,
+      preservedSavedImageUrl: savedUrl,
+      renderedImageUrl: savedUrl,
+    };
+  });
+}
+
 function buildBaselineCarouselSlides(
   item: ContentQueueItem,
   activeBrand: BrandBrain,
   count: number
 ): CarouselSlideDraft[] {
-  const baseSlides = buildCarouselSlidesFromItem(item, activeBrand, count);
-  const savedUrls =
-    Array.isArray(item.carouselImageUrls) && item.carouselImageUrls.length > 1
-      ? item.carouselImageUrls
-      : null;
-  if (!savedUrls) return baseSlides;
-  return baseSlides.map((slide, idx) => {
-    const savedUrl = savedUrls[idx];
-    return isSafeImageSrc(savedUrl)
-      ? { ...slide, preservedSavedImageUrl: savedUrl }
-      : slide;
-  });
+  const savedUrls = getSafeSavedCarouselUrls(item);
+  if (savedUrls.length > 1) {
+    return buildPreservedSavedCarouselSlides(item, activeBrand);
+  }
+  return buildCarouselSlidesFromItem(item, activeBrand, count);
 }
 
 export function QueueVisualStudio({
@@ -335,13 +417,17 @@ export function QueueVisualStudio({
   onNotify,
 }: QueueVisualStudioProps) {
   const brandVisual = useMemo(() => getBrandVisualIdentity(activeBrand), [activeBrand]);
-  const initialDraft = item.visualDraft;
+  const savedCarouselUrlsInit = getSafeSavedCarouselUrls(item);
+  const initialDraft =
+    item.visualDraft && !isCarouselDraftMismatchedWithSaved(item.visualDraft, item)
+      ? item.visualDraft
+      : undefined;
   const initialCopy = extractCreativeCopy(item, activeBrand);
   const initialCarouselCount =
-    initialDraft?.carousel?.slides && initialDraft.carousel.slides.length >= 3
+    initialDraft?.carousel?.slides && initialDraft.carousel.slides.length >= 2
       ? initialDraft.carousel.slides.length
-      : Array.isArray(item.carouselImageUrls) && item.carouselImageUrls.length >= 3
-        ? Math.min(7, item.carouselImageUrls.length)
+      : savedCarouselUrlsInit.length >= 2
+        ? Math.min(10, savedCarouselUrlsInit.length)
         : 5;
 
   const [mode, setMode] = useState<'studio' | 'carousel' | 'upload' | 'url'>(() =>
@@ -435,12 +521,17 @@ export function QueueVisualStudio({
       '4:5'
   );
   const [carouselSlideCount, setCarouselSlideCount] = useState<number>(() =>
-    !initialDraft?.carousel?.slides && isIgStoryQueueItem(item) ? 4 : initialCarouselCount
+    !initialDraft?.carousel?.slides && savedCarouselUrlsInit.length < 2 && isIgStoryQueueItem(item)
+      ? 4
+      : initialCarouselCount
   );
   const [carouselSlides, setCarouselSlides] = useState<CarouselSlideDraft[]>(() => {
-    if (initialDraft?.carousel?.slides && initialDraft.carousel.slides.length >= 3) {
+    if (initialDraft?.carousel?.slides && initialDraft.carousel.slides.length >= 2) {
       const normalized = backfillSavedRenderHashes(initialDraft, item, activeBrand, brandVisual);
       return normalized.carousel?.slides ?? initialDraft.carousel.slides;
+    }
+    if (savedCarouselUrlsInit.length >= 2) {
+      return buildPreservedSavedCarouselSlides(item, activeBrand);
     }
     if (isIgStoryQueueItem(item)) {
       return buildIgStorySlidesFromItem(item, activeBrand);
@@ -614,7 +705,15 @@ export function QueueVisualStudio({
       setBgTextTone(draft.single.bgTextTone ?? 'auto');
     }
     let nextSlideCount = carouselSlides.length;
-    if (draft.carousel && Array.isArray(draft.carousel.slides) && draft.carousel.slides.length >= 3) {
+    const savedUrls = getSafeSavedCarouselUrls(item);
+    if (savedUrls.length >= 2 && isCarouselDraftMismatchedWithSaved(draft, item)) {
+      const preservedSlides = buildPreservedSavedCarouselSlides(item, activeBrand);
+      nextSlideCount = preservedSlides.length;
+      setMode('carousel');
+      setCarouselRatio(item.imageAspectRatio || draft.carousel?.aspectRatio || '4:5');
+      setCarouselSlideCount(preservedSlides.length);
+      setCarouselSlides(preservedSlides);
+    } else if (draft.carousel && Array.isArray(draft.carousel.slides) && draft.carousel.slides.length >= 2) {
       const normalizedDraft = backfillSavedRenderHashes(draft, item, activeBrand, brandVisual);
       const nextSlides = normalizedDraft.carousel?.slides ?? draft.carousel.slides;
       nextSlideCount = nextSlides.length;
@@ -769,7 +868,11 @@ export function QueueVisualStudio({
     setPreviousSubtitleBySlideId({});
     setError(null);
 
-    const cloudDraft = item.visualDraft;
+    const rawCloudDraft = item.visualDraft;
+    const cloudDraft =
+      rawCloudDraft && !isCarouselDraftMismatchedWithSaved(rawCloudDraft, item)
+        ? rawCloudDraft
+        : undefined;
     if (hasNewerRemoteDraft && cloudDraft) {
       applyDraftToEditorState(cloudDraft, { preserveSlideIndex: true });
       lastSavedAtRef.current = cloudDraft.savedAt;
@@ -786,6 +889,7 @@ export function QueueVisualStudio({
     }
 
     // Immediate synchronous baseline before checking IndexedDB
+    const savedUrls = getSafeSavedCarouselUrls(item);
     if (cloudDraft) {
       applyDraftToEditorState(cloudDraft, { preserveSlideIndex: !isNewItem });
       lastSavedAtRef.current = cloudDraft.savedAt;
@@ -793,9 +897,7 @@ export function QueueVisualStudio({
       const nextCopy = extractCreativeCopy(item, activeBrand);
       const defaultMode = resolveDefaultVisualMode(item);
       const nextCount =
-        Array.isArray(item.carouselImageUrls) && item.carouselImageUrls.length >= 3
-          ? Math.min(7, item.carouselImageUrls.length)
-          : 5;
+        savedUrls.length >= 2 ? Math.min(10, savedUrls.length) : isIgStoryQueueItem(item) ? 4 : 5;
       setMode(defaultMode);
       setBadgeText(item.channel.toUpperCase());
       setHeadline(nextCopy.headline);
@@ -816,29 +918,41 @@ export function QueueVisualStudio({
       setLayoutStyle(brandVisual.layoutStyle);
       setFontStyle(brandVisual.fontStyle);
       setCarouselRatio(
-        Array.isArray(item.carouselImageUrls) && item.carouselImageUrls.length > 1
+        savedUrls.length > 1
           ? item.imageAspectRatio || '4:5'
-          : '4:5'
+          : isIgStoryQueueItem(item)
+            ? '9:16'
+            : '4:5'
       );
       setCarouselSlideCount(nextCount);
-      setCarouselSlides(buildBaselineCarouselSlides(item, activeBrand, nextCount));
+      setCarouselSlides(
+        savedUrls.length >= 2
+          ? buildPreservedSavedCarouselSlides(item, activeBrand)
+          : isIgStoryQueueItem(item)
+            ? buildIgStorySlidesFromItem(item, activeBrand)
+            : buildBaselineCarouselSlides(item, activeBrand, nextCount)
+      );
       setActiveSlideIndex(0);
       lastSavedAtRef.current = undefined;
     }
 
-    // Check IndexedDB for any newer local auto-saved draft (including unsaved edits/photos)
-    void loadLocalVisualDraft(item.id).then((localDraft) => {
+    // Check IndexedDB for any newer local auto-saved draft (ignoring any draft mismatched with current saved carousel)
+    void loadLocalVisualDraft(item.id).then((rawLocalDraft) => {
       if (cancelled) return;
+      const localDraft =
+        rawLocalDraft && !isCarouselDraftMismatchedWithSaved(rawLocalDraft, item)
+          ? rawLocalDraft
+          : null;
       const cloudTime = cloudDraft?.savedAt ? Date.parse(cloudDraft.savedAt) : 0;
       const itemUpdatedTime = item.updatedAt ? Date.parse(item.updatedAt) : 0;
       const localTime = localDraft?.savedAt ? Date.parse(localDraft.savedAt) : 0;
-      const hasLegacySavedCarousel =
-        !cloudDraft &&
-        Array.isArray(item.carouselImageUrls) &&
-        item.carouselImageUrls.length > 1;
+      const hasLegacySavedCarousel = !cloudDraft && savedUrls.length > 1;
       const localCarouselHasAssets = Boolean(
         localDraft?.carousel?.slides?.some(
-          (s) => Boolean(s.photoDataUrl) || Boolean(s.preservedSavedImageUrl)
+          (s) =>
+            Boolean(s.photoDataUrl) ||
+            Boolean(s.preservedSavedImageUrl) ||
+            Boolean(s.renderedImageUrl)
         )
       );
       const shouldUseLocalDraft = Boolean(
@@ -1954,6 +2068,44 @@ export function QueueVisualStudio({
           'preservedSavedImageUrl' in patch ? patch.preservedSavedImageUrl : undefined;
         return { ...s, ...patch, preservedSavedImageUrl: nextPreserved };
       })
+    );
+  }
+
+  function handleLoadAllSavedCarouselImagesToEditor() {
+    const savedUrls = getSafeSavedCarouselUrls(item);
+    if (savedUrls.length < 2) return;
+    const preservedSlides = buildPreservedSavedCarouselSlides(item, activeBrand);
+    const targetRatio = item.imageAspectRatio || carouselRatio || '4:5';
+    const nowIso = new Date().toISOString();
+    const healedDraft: QueueVisualDraft = {
+      ...buildDraftSnapshot('carousel', preservedSlides, bgPhotoSrc, nowIso),
+      carousel: {
+        aspectRatio: targetRatio,
+        slides: preservedSlides,
+      },
+    };
+    setMode('carousel');
+    setCarouselRatio(targetRatio);
+    setCarouselSlideCount(preservedSlides.length);
+    setCarouselSlides(preservedSlides);
+    setActiveSlideIndex(0);
+    setError(null);
+    lastSavedAtRef.current = nowIso;
+    ownSavedAtSetRef.current.add(nowIso);
+    lastPersistedSignatureRef.current = JSON.stringify({
+      mode: healedDraft.mode,
+      theme: healedDraft.theme,
+      layoutStyle: healedDraft.layoutStyle,
+      fontStyle: healedDraft.fontStyle,
+      single: healedDraft.single,
+      carousel: healedDraft.carousel,
+    });
+    void saveLocalVisualDraft(item.id, healedDraft);
+    if (cloudWorkspaceId && onSyncVisualDraftRef.current) {
+      onSyncVisualDraftRef.current(healedDraft);
+    }
+    onNotify(
+      `Semua ${preservedSlides.length} slide hasil simpan terakhir dimuat utuh ke editor & preview (aman tidak tertimpa).`
     );
   }
 
@@ -3465,25 +3617,61 @@ export function QueueVisualStudio({
             </div>
           </div>
 
-          {item.carouselImageUrls && item.carouselImageUrls.length > 1 && (
-            <div className="pt-2 border-t border-[#F0EAE0] space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <span className="font-semibold text-[#475569]">
-                  Hasil Simpan Carousel Terakhir ({item.carouselImageUrls.length} Slide):
-                </span>
-                {item.visualDraft?.carousel?.slides?.length ? (
-                  <span className="text-[#1A7A62] font-semibold">
-                    Draft desain (foto, layout &amp; warna) otomatis dimuat ke editor di bawah
+          {item.carouselImageUrls && item.carouselImageUrls.length > 1 && (() => {
+            const safeSavedUrls = getSafeSavedCarouselUrls(item);
+            const savedUrlSet = new Set(safeSavedUrls);
+            const allEditorSlidesPreserved =
+              carouselSlides.length === safeSavedUrls.length &&
+              carouselSlides.every(
+                (s, i) => s.preservedSavedImageUrl === safeSavedUrls[i]
+              );
+            const editorMatchesSavedCarousel =
+              carouselSlides.length === safeSavedUrls.length &&
+              carouselSlides.some(
+                (s) =>
+                  (s.preservedSavedImageUrl && savedUrlSet.has(s.preservedSavedImageUrl)) ||
+                  (s.renderedImageUrl && savedUrlSet.has(s.renderedImageUrl))
+              );
+            const isOutOfSyncWithSaved =
+              safeSavedUrls.length > 1 && !editorMatchesSavedCarousel;
+
+            return (
+              <div className="pt-2 border-t border-[#F0EAE0] space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="font-semibold text-[#475569]">
+                    Hasil Simpan Carousel Terakhir ({safeSavedUrls.length} Slide):
                   </span>
-                ) : (
-                  <span className="text-[#1A7A62] font-semibold">
-                    Seluruh slide terakhir otomatis dimuat berjejer di bawah — cukup edit slide yang ingin diubah tanpa mengulang slide lain.
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                {item.carouselImageUrls.map((url, idx) =>
-                  isSafeImageSrc(url) ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isOutOfSyncWithSaved ? (
+                      <span className="text-[#B45309] font-semibold">
+                        Editor sedang menampilkan draf berbeda ({carouselSlides.length} slide)
+                      </span>
+                    ) : allEditorSlidesPreserved ? (
+                      <span className="text-[#1A7A62] font-semibold">
+                        Seluruh {safeSavedUrls.length} slide jadi otomatis dimuat utuh ke editor &amp; preview (aman tidak tertimpa)
+                      </span>
+                    ) : (
+                      <span className="text-[#1A7A62] font-semibold">
+                        Draft desain (foto, layout &amp; warna) otomatis dimuat ke editor di bawah
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleLoadAllSavedCarouselImagesToEditor}
+                      title="Muat ulang seluruh gambar slide hasil simpan terakhir ke editor & preview"
+                      className={`inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors ${
+                        isOutOfSyncWithSaved
+                          ? 'bg-[#FEF3C7] text-[#92400E] border-[#F59E0B] hover:bg-[#FDE68A]'
+                          : 'bg-[#EEF7F4] text-[#14634F] border-[#B6DDD2] hover:bg-[#DDF1EA]'
+                      }`}
+                    >
+                      <Undo2 className="w-3 h-3" />
+                      <span>Muat Semua Gambar Tersimpan</span>
+                    </button>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                  {safeSavedUrls.map((url, idx) => (
                     <button
                       key={`${url}-${idx}`}
                       type="button"
@@ -3507,11 +3695,11 @@ export function QueueVisualStudio({
                         0{idx + 1}
                       </span>
                     </button>
-                  ) : null
-                )}
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
       )}
 
