@@ -177,9 +177,39 @@ interface ContentQueueViewProps {
   onNotify: (message: string) => void;
 }
 
-type StatusFilterOption = 'All' | 'PendingProduction' | QueueStatus;
+type StatusFilterOption = 'All' | 'PendingProduction' | QueueStatus | 'Archived';
 type DateHorizonOption = 'all' | 'today' | 'week' | 'unscheduled';
 type ScheduleSortOption = 'updated-desc' | 'schedule-asc' | 'schedule-desc';
+type AutoArchiveDaysOption = 7 | 14 | 30 | 0;
+
+const AUTO_ARCHIVE_STORAGE_KEY = 'marketeam_queue_auto_archive_days';
+
+function loadAutoArchiveDaysPreference(): AutoArchiveDaysOption {
+  try {
+    const raw = localStorage.getItem(AUTO_ARCHIVE_STORAGE_KEY);
+    if (raw === '0') return 0;
+    if (raw === '14') return 14;
+    if (raw === '30') return 30;
+    if (raw === '7') return 7;
+  } catch {
+    // ignore storage errors
+  }
+  return 7;
+}
+
+function isItemAutoArchived(
+  item: ContentQueueItem,
+  autoArchiveDays: AutoArchiveDaysOption,
+  nowMs: number
+): boolean {
+  if (autoArchiveDays <= 0 || item.status !== 'Published') return false;
+  const pubMs = item.publishedAt ? Date.parse(item.publishedAt) : Number.NaN;
+  const schedMs = buildScheduledWibInfo(item.scheduledFor, item.scheduledTime)?.ms ?? Number.NaN;
+  const updMs = item.updatedAt ? Date.parse(item.updatedAt) : Number.NaN;
+  const refMs = Number.isFinite(pubMs) ? pubMs : Number.isFinite(schedMs) ? schedMs : updMs;
+  if (!Number.isFinite(refMs)) return false;
+  return nowMs - refMs >= autoArchiveDays * 24 * 60 * 60 * 1000;
+}
 
 function getItemScheduleSortKey(item: ContentQueueItem): string | null {
   const ymd = extractScheduledYmd(item.scheduledFor);
@@ -210,6 +240,7 @@ const STATUS_FILTERS: Array<{ id: StatusFilterOption; label: string }> = [
   { id: 'Approved', label: 'Approved' },
   { id: 'Scheduled', label: 'Scheduled' },
   { id: 'Published', label: 'Published' },
+  { id: 'Archived', label: 'Arsip' },
 ];
 
 function formatShortDate(iso?: string): string {
@@ -496,6 +527,9 @@ export function ContentQueueView({
   );
   const [queueDisplayMode, setQueueDisplayMode] = useState<'table' | 'calendar'>('table');
   const [statusFilter, setStatusFilter] = useState<StatusFilterOption>('All');
+  const [autoArchiveDays, setAutoArchiveDays] = useState<AutoArchiveDaysOption>(() =>
+    loadAutoArchiveDaysPreference()
+  );
   const [dateHorizon, setDateHorizon] = useState<DateHorizonOption>('all');
   const [scheduleSort, setScheduleSort] = useState<ScheduleSortOption>('updated-desc');
   const [channelFilter, setChannelFilter] = useState<string>('All');
@@ -1287,12 +1321,32 @@ export function ContentQueueView({
   const todayYmd = getTodayYmd();
   const weekEndYmd = getOffsetYmd(7);
 
+  const autoArchiveReferenceNowMs = autoPublishScheduler.lastCheckedAt || Date.now();
+
+  const archivedIdSet = useMemo(() => {
+    const set = new Set<string>();
+    if (autoArchiveDays <= 0) return set;
+    for (const item of items) {
+      if (isItemAutoArchived(item, autoArchiveDays, autoArchiveReferenceNowMs)) {
+        set.add(item.id);
+      }
+    }
+    return set;
+  }, [items, autoArchiveDays, autoArchiveReferenceNowMs]);
+
   const baseFilteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
-      if (statusFilter === 'PendingProduction') {
+      const isArchived = archivedIdSet.has(item.id);
+      if (statusFilter === 'Archived') {
+        if (!isArchived) return false;
+      } else if (statusFilter === 'All') {
+        if (isArchived) return false;
+      } else if (statusFilter === 'PendingProduction') {
         if (item.status !== 'Draft' && item.status !== 'In Production') return false;
-      } else if (statusFilter !== 'All' && item.status !== statusFilter) {
+      } else if (statusFilter === 'Published') {
+        if (item.status !== 'Published' || isArchived) return false;
+      } else if (item.status !== statusFilter) {
         return false;
       }
       if (channelFilter !== 'All' && item.channel !== channelFilter) return false;
@@ -1311,7 +1365,7 @@ export function ContentQueueView({
       }
       return true;
     });
-  }, [items, statusFilter, channelFilter, brandFilter, searchQuery, activeBrandLookup]);
+  }, [items, statusFilter, channelFilter, brandFilter, searchQuery, activeBrandLookup, archivedIdSet]);
 
   const calendarItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1402,16 +1456,21 @@ export function ContentQueueView({
   const counts = useMemo((): Record<StatusFilterOption, number> => {
     const draft = items.filter((i) => i.status === 'Draft').length;
     const inProd = items.filter((i) => i.status === 'In Production').length;
+    const archivedCount = archivedIdSet.size;
+    const activePublishedCount = items.filter(
+      (i) => i.status === 'Published' && !archivedIdSet.has(i.id)
+    ).length;
     return {
-      All: items.length,
+      All: Math.max(0, items.length - archivedCount),
       PendingProduction: draft + inProd,
       Draft: draft,
       'In Production': inProd,
       Approved: items.filter((i) => i.status === 'Approved').length,
       Scheduled: items.filter((i) => i.status === 'Scheduled').length,
-      Published: items.filter((i) => i.status === 'Published').length,
+      Published: activePublishedCount,
+      Archived: archivedCount,
     };
-  }, [items]);
+  }, [items, archivedIdSet]);
 
   const selectedItem = items.find((i) => i.id === selectedId) ?? null;
   const selectedItemBrand = selectedItem
@@ -2255,8 +2314,59 @@ export function ContentQueueView({
                 </option>
               ))}
             </select>
+
+            <select
+              value={String(autoArchiveDays)}
+              onChange={(e) => {
+                const raw = Number(e.target.value);
+                const next: AutoArchiveDaysOption =
+                  raw === 0 || raw === 14 || raw === 30 ? raw : 7;
+                setAutoArchiveDays(next);
+                try {
+                  localStorage.setItem(AUTO_ARCHIVE_STORAGE_KEY, String(next));
+                } catch {
+                  // ignore storage errors
+                }
+                if (next === 0 && statusFilter === 'Archived') {
+                  setStatusFilter('All');
+                }
+                onNotify(
+                  next === 0
+                    ? 'Auto-Arsip dimatikan — semua konten Published tampil di antrean utama.'
+                    : `Auto-Arsip aktif: konten Published > ${next} hari otomatis dipindah ke tab Arsip.`
+                );
+              }}
+              aria-label="Pengaturan Auto-Arsip Published"
+              title="Konten Published yang lebih lama dari batas hari ini otomatis pindah ke tab Arsip (tidak dihapus)"
+              className="h-9 px-3 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg focus:border-[#E87D1E] focus:outline-none"
+            >
+              <option value="7">Auto-Arsip: 7 Hari</option>
+              <option value="14">Auto-Arsip: 14 Hari</option>
+              <option value="30">Auto-Arsip: 30 Hari</option>
+              <option value="0">Auto-Arsip: Mati</option>
+            </select>
           </div>
         </div>
+
+        {statusFilter === 'Archived' && (
+          <div className="px-6 py-2.5 bg-slate-50 border-b border-[#E6DFD5] flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
+            <div>
+              <span className="font-bold text-[#162A47]">
+                Arsip Otomatis ({counts.Archived} konten Published &ge; {autoArchiveDays} hari):
+              </span>{' '}
+              <span>
+                Seluruh konten, caption, dan Visual Studio tetap tersimpan aman untuk Repurpose, audit, atau dijadwalkan ulang kapan saja.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStatusFilter('All')}
+              className="h-7 px-2.5 text-[11px] font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-md hover:bg-[#FAF6F0] whitespace-nowrap"
+            >
+              Kembali ke Antrean Aktif
+            </button>
+          </div>
+        )}
 
         {brandFilter === ARCHIVED_BRAND_FILTER && archivedBrandSummary.count > 0 && (
           <div className="px-6 py-2.5 bg-[#FFF7ED] border-b border-[#F3D8B6] flex flex-wrap items-center justify-between gap-2 text-xs text-[#9A3412]">
