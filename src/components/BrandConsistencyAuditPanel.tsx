@@ -27,6 +27,9 @@ import {
 } from '../lib/imageUploadCompress';
 import {
   getBrandVisualIdentity,
+  getWibDateParts,
+  getWibOffsetYmd,
+  getWibTodayYmd,
   type BrandBrain,
   type BrandConsistencyAuditResult,
   type BrandConsistencyContentSample,
@@ -68,10 +71,10 @@ function resolvePeriodPreset(preset: Exclude<PeriodPreset, 'custom'>): {
   endDate: string;
   label: string;
 } {
-  const now = new Date();
+  const wib = getWibDateParts();
   if (preset === 'this-month') {
-    const start = new Date(now.getFullYear(), now.getMonth(), 1);
-    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    const start = new Date(wib.year, wib.monthIndex, 1);
+    const end = new Date(wib.year, wib.monthIndex + 1, 0);
     return {
       startDate: formatYmd(start),
       endDate: formatYmd(end),
@@ -79,19 +82,17 @@ function resolvePeriodPreset(preset: Exclude<PeriodPreset, 'custom'>): {
     };
   }
   if (preset === 'last-month') {
-    const start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    const end = new Date(now.getFullYear(), now.getMonth(), 0);
+    const start = new Date(wib.year, wib.monthIndex - 1, 1);
+    const end = new Date(wib.year, wib.monthIndex, 0);
     return {
       startDate: formatYmd(start),
       endDate: formatYmd(end),
       label: getMonthLabelId(start),
     };
   }
-  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const start = new Date(end.getTime() - 29 * 86_400_000);
   return {
-    startDate: formatYmd(start),
-    endDate: formatYmd(end),
+    startDate: getWibOffsetYmd(-29),
+    endDate: getWibTodayYmd(),
     label: '30 Hari Terakhir',
   };
 }

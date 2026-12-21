@@ -71,6 +71,7 @@ import {
 import {
   ALGORITHM_RADAR_PLATFORMS,
   BRAND_BRAIN_PRESETS,
+  getWibTodayYmd,
   parseCanonicalYoutubeUrl,
   resolveVideoPublishTargets,
   sanitizeCampaignChannelMix,
@@ -2336,7 +2337,7 @@ export function createApiApp(): Express {
       const safeStartDate =
         typeof startDate === 'string' && startDate.trim().length > 0
           ? startDate.trim().slice(0, 20)
-          : new Date().toISOString().slice(0, 10);
+          : getWibTodayYmd();
       const safeEndDate =
         typeof endDate === 'string' && endDate.trim().length > 0
           ? endDate.trim().slice(0, 20)
@@ -2970,7 +2971,7 @@ export function createApiApp(): Express {
       const data = await runContentCalendarGenerator({
         brand,
         monthTheme: monthTheme.trim(),
-        startDate: typeof startDate === 'string' ? startDate : new Date().toISOString().slice(0, 10),
+        startDate: typeof startDate === 'string' ? startDate : getWibTodayYmd(),
         totalSlots: Number(totalSlots) || 15,
         channels: safeChannels,
         campaignContext: typeof campaignContext === 'string' ? campaignContext : undefined,

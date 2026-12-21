@@ -28,6 +28,8 @@ import {
 import {
   ALGORITHM_RADAR_PLATFORMS,
   extractActiveAlgorithmRuleStrings,
+  getWibTodayYmd,
+  WIB_TIME_ZONE,
   type ActiveAlgorithmPlaybook,
   type AlgorithmRadarOutput,
   type AlgorithmRadarPlatform,
@@ -68,15 +70,12 @@ function formatScannedTime(iso?: string): string {
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    timeZone: WIB_TIME_ZONE,
   });
 }
 
 function getTodayYmd(): string {
-  const now = new Date();
-  const yyyy = now.getFullYear();
-  const mm = String(now.getMonth() + 1).padStart(2, '0');
-  const dd = String(now.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
+  return getWibTodayYmd();
 }
 
 function getStatusMeta(status: 'official' | 'observation' | 'myth_debunked') {

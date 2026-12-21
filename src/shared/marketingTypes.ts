@@ -1386,6 +1386,68 @@ export function buildScheduledWibInfo(
   };
 }
 
+export const WIB_TIME_ZONE = 'Asia/Jakarta';
+const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+export function getWibDateParts(nowMs = Date.now()): {
+  year: number;
+  monthIndex: number;
+  day: number;
+  ymd: string;
+  hour: number;
+  minute: number;
+} {
+  const shifted = new Date(nowMs + WIB_OFFSET_MS);
+  const year = shifted.getUTCFullYear();
+  const monthIndex = shifted.getUTCMonth();
+  const day = shifted.getUTCDate();
+  const hour = shifted.getUTCHours();
+  const minute = shifted.getUTCMinutes();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return {
+    year,
+    monthIndex,
+    day,
+    ymd: `${year}-${pad(monthIndex + 1)}-${pad(day)}`,
+    hour,
+    minute,
+  };
+}
+
+export function getWibTodayYmd(nowMs = Date.now()): string {
+  return getWibDateParts(nowMs).ymd;
+}
+
+export function getWibOffsetYmd(daysAhead: number, nowMs = Date.now()): string {
+  return getWibDateParts(nowMs + daysAhead * 24 * 60 * 60 * 1000).ymd;
+}
+
+export function formatWibDateTime(isoOrDate?: string | number | Date): string {
+  if (isoOrDate === undefined || isoOrDate === null || isoOrDate === '') return '';
+  const d = isoOrDate instanceof Date ? isoOrDate : new Date(isoOrDate);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('id-ID', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    timeZone: WIB_TIME_ZONE,
+  });
+}
+
+export function formatWibTime(isoOrDate?: string | number | Date): string {
+  if (isoOrDate === undefined || isoOrDate === null || isoOrDate === '') return '';
+  const d = isoOrDate instanceof Date ? isoOrDate : new Date(isoOrDate);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: WIB_TIME_ZONE,
+  });
+}
+
 export function formatScheduledCountdown(targetMs: number, nowMs = Date.now()): string {
   const diffMs = targetMs - nowMs;
   if (diffMs <= 0) {

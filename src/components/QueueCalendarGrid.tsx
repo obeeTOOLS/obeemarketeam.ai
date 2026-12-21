@@ -18,6 +18,7 @@ import {
   extractScheduledTimeFromString,
   extractScheduledYmdDate,
   getBrandVisualIdentity,
+  getWibDateParts,
   normalizeScheduledTime,
   type BrandBrain,
   type ContentQueueItem,
@@ -198,12 +199,12 @@ export function QueueCalendarGrid({
   onAddForDate,
   onMarkPublished,
 }: QueueCalendarGridProps) {
-  const today = useMemo(() => new Date(), []);
-  const todayYmd = useMemo(() => toYmd(today), [today]);
-  const nowMs = today.getTime();
+  const nowMs = useMemo(() => Date.now(), []);
+  const todayWib = useMemo(() => getWibDateParts(nowMs), [nowMs]);
+  const todayYmd = todayWib.ymd;
 
-  const [viewYear, setViewYear] = useState(today.getFullYear());
-  const [viewMonth, setViewMonth] = useState(today.getMonth());
+  const [viewYear, setViewYear] = useState(todayWib.year);
+  const [viewMonth, setViewMonth] = useState(todayWib.monthIndex);
   const [focusedDateYmd, setFocusedDateYmd] = useState<string>(todayYmd);
   const [statusFocus, setStatusFocus] = useState<CalendarStatusFocus>('all');
   const [draggingItemId, setDraggingItemId] = useState<string | null>(null);
@@ -367,9 +368,10 @@ export function QueueCalendarGrid({
   }
 
   function goToday() {
-    setViewYear(today.getFullYear());
-    setViewMonth(today.getMonth());
-    setFocusedDateYmd(todayYmd);
+    const freshWib = getWibDateParts();
+    setViewYear(freshWib.year);
+    setViewMonth(freshWib.monthIndex);
+    setFocusedDateYmd(freshWib.ymd);
   }
 
   function handleDropOnDate(targetYmd: string) {

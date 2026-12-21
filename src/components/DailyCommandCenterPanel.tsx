@@ -13,7 +13,10 @@ import { useMemo, useState } from 'react';
 import { isStoryQueueItem } from '../lib/mobileHandoff';
 import {
   extractScheduledTimeFromString,
+  getWibOffsetYmd,
+  getWibTodayYmd,
   normalizeScheduledTime,
+  WIB_TIME_ZONE,
   type BrandBrain,
   type ContentQueueItem,
 } from '../shared/marketingTypes';
@@ -32,16 +35,11 @@ interface DailyCommandCenterPanelProps {
 }
 
 function getLocalTodayYmd(): string {
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  return getWibTodayYmd();
 }
 
 function getOffsetLocalYmd(daysAhead: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + daysAhead);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return getWibOffsetYmd(daysAhead);
 }
 
 function hasVisualAsset(item: ContentQueueItem): boolean {
@@ -184,6 +182,7 @@ export function DailyCommandCenterPanel({
       weekday: 'long',
       day: 'numeric',
       month: 'long',
+      timeZone: WIB_TIME_ZONE,
     });
   }, []);
 

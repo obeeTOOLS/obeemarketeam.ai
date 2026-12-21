@@ -20,6 +20,7 @@ import { useMemo, useState } from 'react';
 import { requestQuickDailyStory } from '../lib/apiClient';
 import {
   getBrandVisualIdentity,
+  getWibDateParts,
   isCommunityBrand,
   isPersonalBrand,
   type BrandBrain,
@@ -130,13 +131,10 @@ function getQuickTopicChips(brand: BrandBrain): string[] {
 }
 
 function buildTodayStorySchedule(): { scheduledFor: string; scheduledTime: string } {
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const ymd = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  const hour = now.getHours();
-  const timeStr = hour < 10 ? '10:00' : hour < 15 ? '16:30' : '19:30';
+  const wib = getWibDateParts();
+  const timeStr = wib.hour < 10 ? '10:00' : wib.hour < 15 ? '16:30' : '19:30';
   return {
-    scheduledFor: `${ymd}T${timeStr}`,
+    scheduledFor: `${wib.ymd}T${timeStr}`,
     scheduledTime: timeStr,
   };
 }

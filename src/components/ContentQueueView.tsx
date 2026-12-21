@@ -79,6 +79,8 @@ import {
   formatVideoDuration,
   getBrandModeLabel,
   getBrandVisualIdentity,
+  getWibOffsetYmd,
+  getWibTodayYmd,
   normalizeScheduledTime,
   resolveBrandMode,
   resolveVideoPublishTargets,
@@ -220,16 +222,11 @@ function getItemScheduleSortKey(item: ContentQueueItem): string | null {
 }
 
 function getTodayYmd(): string {
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  return getWibTodayYmd();
 }
 
 function getOffsetYmd(daysAhead: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + daysAhead);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return getWibOffsetYmd(daysAhead);
 }
 
 const STATUS_FILTERS: Array<{ id: StatusFilterOption; label: string }> = [

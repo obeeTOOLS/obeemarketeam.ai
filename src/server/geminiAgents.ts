@@ -9,11 +9,13 @@ import {
 import {
   DEFAULT_BRAND_VISUAL_IDENTITY,
   getBrandVisualIdentity,
+  getWibDateParts,
   isCommunityBrand,
   isPersonalBrand,
   parseCanonicalYoutubeUrl,
   sanitizeCampaignChannelMix,
   sanitizeHexColor,
+  WIB_TIME_ZONE,
   type AbTestRecommendation,
   type AdObjective,
   type AgentKey,
@@ -725,19 +727,21 @@ async function invokeGroundedGeneration(params: {
 
 function buildTemporalContext(language: OutputLanguage, marketRegion?: string): string {
   const now = new Date();
+  const wib = getWibDateParts(now.getTime());
   const locale = language === 'id' ? 'id-ID' : 'en-US';
   const formattedDate = now.toLocaleDateString(locale, {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
+    timeZone: WIB_TIME_ZONE,
   });
-  const quarter = `Q${Math.floor(now.getMonth() / 3) + 1} ${now.getFullYear()}`;
+  const quarter = `Q${Math.floor(wib.monthIndex / 3) + 1} ${wib.year}`;
   const region = marketRegion?.trim() || (language === 'id' ? 'Indonesia' : 'Global');
 
   return [
     '=== TEMPORAL & REGIONAL CONTEXT ===',
-    `Current Date: ${formattedDate} (${quarter})`,
+    `Current Date (WIB / Asia/Jakarta GMT+7): ${formattedDate} (${quarter})`,
     `Primary Market Region / Geography: ${region}`,
     'Use this real calendar date and market region to make seasonal timing, cultural hooks, buyer urgency, and trend observations immediately relevant.',
     '=== END TEMPORAL & REGIONAL CONTEXT ===',

@@ -1,6 +1,7 @@
 import { CalendarClock, Check, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
+  getWibOffsetYmd,
   INSTAGRAM_PRIME_TIMES,
   normalizeScheduledTime,
   type ContentQueueItem,
@@ -20,9 +21,7 @@ function pad2(n: number): string {
 }
 
 function getTomorrowYmd(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  return getWibOffsetYmd(1);
 }
 
 function addDaysYmd(baseYmd: string, offsetDays: number): string {

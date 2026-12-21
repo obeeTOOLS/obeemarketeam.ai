@@ -16,16 +16,18 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { downloadMakeScenarioBlueprint, type MakeBlueprintMode } from '../lib/makeBlueprint';
-import type {
-  BrandBrain,
-  BrandWebhookOverride,
-  ContentQueueItem,
-  WebhookAuthHeader,
-  WebhookConfig,
-  WebhookDispatchLog,
-  WebhookProfilesStore,
-  WebhookProvider,
-  WebhookRoutingMode,
+import {
+  formatWibDateTime,
+  formatWibTime,
+  type BrandBrain,
+  type BrandWebhookOverride,
+  type ContentQueueItem,
+  type WebhookAuthHeader,
+  type WebhookConfig,
+  type WebhookDispatchLog,
+  type WebhookProfilesStore,
+  type WebhookProvider,
+  type WebhookRoutingMode,
 } from '../shared/marketingTypes';
 
 interface WebhookPublishPanelProps {
@@ -540,7 +542,7 @@ export function WebhookPublishPanel({
                   URL Webhook tersimpan permanen di Cloud — aman saat logout atau pindah perangkat.
                   {lastSyncedAt && (
                     <span className="font-normal text-[#64748B] ml-1">
-                      ({new Date(lastSyncedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB)
+                      ({formatWibTime(lastSyncedAt)} WIB)
                     </span>
                   )}
                 </span>
@@ -974,7 +976,7 @@ export function WebhookPublishPanel({
                 {filteredLogs.map((log) => (
                   <tr key={log.id} className="hover:bg-[#FAF6F0]/70">
                     <td className="py-2.5 px-4 font-mono tabular-nums text-[#475569] whitespace-nowrap">
-                      {new Date(log.sentAt).toLocaleString('id-ID')}
+                      {formatWibDateTime(log.sentAt)} WIB
                     </td>
                     <td className="py-2.5 px-4 font-semibold text-[#162A47] whitespace-nowrap">
                       {log.brandName || 'Umum'}
@@ -1012,7 +1014,7 @@ export function WebhookPublishPanel({
                       <button
                         type="button"
                         onClick={() => {
-                          const detail = `[${new Date(log.sentAt).toLocaleString('id-ID')}] ${log.brandName || 'Umum'} · ${log.provider} (${log.urlHost}) · ${log.ok ? `HTTP ${log.statusCode}` : `ERROR ${log.statusCode || ''}`}\n${log.message}`;
+                          const detail = `[${formatWibDateTime(log.sentAt)} WIB] ${log.brandName || 'Umum'} · ${log.provider} (${log.urlHost}) · ${log.ok ? `HTTP ${log.statusCode}` : `ERROR ${log.statusCode || ''}`}\n${log.message}`;
                           navigator.clipboard?.writeText(detail);
                           setCopiedLogId(log.id);
                           setTimeout(() => setCopiedLogId(null), 1500);

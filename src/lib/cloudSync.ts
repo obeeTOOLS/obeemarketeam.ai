@@ -21,6 +21,7 @@ import {
   BRAND_BRAIN_PRESETS,
   NEUTRAL_STARTER_BRAND_ID,
   createNeutralStarterBrand,
+  getWibTodayYmd,
   type ActiveAlgorithmPlaybook,
   type AlgorithmRadarOutput,
   type AlgorithmRadarPlatform,
@@ -762,12 +763,13 @@ function buildCalendarPayload(
 ): Record<string, unknown> {
   const safeBrandId = sanitizeFirestoreId(brandId, 'brand');
   const slots = Array.isArray(cal.slots) ? cal.slots.slice(0, 60) : [];
-  const derivedStartDate = slots[0]?.scheduledDate || new Date().toISOString().slice(0, 10);
+  const todayWib = getWibTodayYmd();
+  const derivedStartDate = slots[0]?.scheduledDate || todayWib;
   return {
     brandId: safeBrandId,
     ownerId: uid,
     monthTheme: clampNonEmpty(cal.monthTheme, 300, 'Kalender Konten'),
-    startDate: clampNonEmpty(derivedStartDate, 32, new Date().toISOString().slice(0, 10)),
+    startDate: clampNonEmpty(derivedStartDate, 32, todayWib),
     strategyNote: clampString(cal.strategySummary, 2000),
     slots: stripUndefinedDeep(slots),
     createdAt: existingCreated ?? serverTimestamp(),

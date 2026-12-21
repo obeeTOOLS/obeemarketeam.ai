@@ -3,14 +3,15 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { requestContentCalendar } from '../lib/apiClient';
 import { exportQueueToCsv } from '../lib/exporters';
 import { generateAndUploadAutoPoster } from '../lib/posterRenderer';
-import type {
-  BrandBrain,
-  CalendarSlot,
-  CampaignKit,
-  ContentCalendarOutput,
-  ContentEvidenceAngle,
-  ContentQueueItem,
-  OutputLanguage,
+import {
+  getWibTodayYmd,
+  type BrandBrain,
+  type CalendarSlot,
+  type CampaignKit,
+  type ContentCalendarOutput,
+  type ContentEvidenceAngle,
+  type ContentQueueItem,
+  type OutputLanguage,
 } from '../shared/marketingTypes';
 import {
   ContentEvidencePackCard,
@@ -37,11 +38,7 @@ const SLOT_CADENCES = [
 ];
 
 function todayIsoDate(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return getWibTodayYmd();
 }
 
 function defaultThemeForBrand(brand: BrandBrain, latestCampaign?: CampaignKit): string {
