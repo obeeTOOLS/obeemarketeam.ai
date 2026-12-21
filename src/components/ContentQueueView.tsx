@@ -5,6 +5,7 @@ import {
   ArrowUp,
   ArrowUpDown,
   AtSign,
+  Bot,
   CalendarClock,
   CalendarDays,
   Check,
@@ -103,6 +104,7 @@ import {
   transformQueueItemForBrandTransfer,
   type BulkTransferBrandOptions,
 } from './BulkTransferBrandModal';
+import { AgencyHubModal } from './AgencyHubModal';
 import { ContentCalendarPanel } from './ContentCalendarPanel';
 import { DailyCommandCenterPanel } from './DailyCommandCenterPanel';
 import { InstagramTagCollabPanel } from './InstagramTagCollabPanel';
@@ -121,6 +123,7 @@ import { ThreadsStudioPanel } from './ThreadsStudioPanel';
 import { VideoReelsStudioPanel } from './VideoReelsStudioPanel';
 import { WebhookPublishPanel } from './WebhookPublishPanel';
 import { YoutubeToContentModal } from './YoutubeToContentModal';
+import type { ResearchRadarStore } from '../shared/marketingTypes';
 
 interface ContentQueueViewProps {
   brands: BrandBrain[];
@@ -168,6 +171,8 @@ interface ContentQueueViewProps {
   onSyncDriveFolderId?: (folderId: string) => void;
   initialSelectedItemId?: string | null;
   onConsumeInitialSelectedItem?: () => void;
+  researchRadarStore?: ResearchRadarStore;
+  onSyncAllBrandsResearchMemory?: () => number;
   isSuperAdmin?: boolean;
   onNotify: (message: string) => void;
 }
@@ -475,6 +480,8 @@ export function ContentQueueView({
   onSyncDriveFolderId,
   initialSelectedItemId,
   onConsumeInitialSelectedItem,
+  researchRadarStore,
+  onSyncAllBrandsResearchMemory,
   isSuperAdmin = false,
   onNotify,
 }: ContentQueueViewProps) {
@@ -522,6 +529,7 @@ export function ContentQueueView({
   const [repurposeItem, setRepurposeItem] = useState<ContentQueueItem | null>(null);
   const [briefModalOpen, setBriefModalOpen] = useState(false);
   const [recoveryModalOpen, setRecoveryModalOpen] = useState(false);
+  const [agencyHubModalOpen, setAgencyHubModalOpen] = useState(false);
   const [newsModalOpen, setNewsModalOpen] = useState(false);
   const [youtubeModalOpen, setYoutubeModalOpen] = useState(false);
   const [quickStoryModalOpen, setQuickStoryModalOpen] = useState(false);
@@ -1806,6 +1814,16 @@ export function ContentQueueView({
                   <span>Pulihkan Jadwal Cloud</span>
                 </button>
               )}
+              {isSuperAdmin && canEdit && (
+                <button
+                  type="button"
+                  onClick={() => setAgencyHubModalOpen(true)}
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#4C1D95] hover:bg-[#3B0764] border border-[#C4B5FD]/40 rounded-lg whitespace-nowrap col-span-2"
+                >
+                  <Bot className="w-3.5 h-3.5 text-[#DDD6FE] shrink-0" />
+                  <span>Agency Hub &amp; Hermes</span>
+                </button>
+              )}
               <button
                 type="button"
                 disabled={filteredItems.length === 0}
@@ -1930,6 +1948,16 @@ export function ContentQueueView({
                 >
                   <CloudDownload className="w-3.5 h-3.5 text-[#FDE68A]" />
                   <span>Pulihkan Jadwal Cloud</span>
+                </button>
+              )}
+              {isSuperAdmin && canEdit && (
+                <button
+                  type="button"
+                  onClick={() => setAgencyHubModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#4C1D95] hover:bg-[#3B0764] border border-[#C4B5FD]/40 rounded-lg whitespace-nowrap shadow-xs"
+                >
+                  <Bot className="w-3.5 h-3.5 text-[#DDD6FE]" />
+                  <span>Agency Hub &amp; Hermes</span>
                 </button>
               )}
               <button
@@ -5252,6 +5280,31 @@ export function ContentQueueView({
           }}
           onNotify={onNotify}
           onClose={() => setRecoveryModalOpen(false)}
+        />
+      )}
+      {agencyHubModalOpen && isSuperAdmin && (
+        <AgencyHubModal
+          cloudWorkspaceId={cloudWorkspaceId ?? null}
+          brands={brands}
+          activeBrand={activeBrand}
+          items={items}
+          researchRadarStore={researchRadarStore}
+          onSyncAllBrandsResearchMemory={onSyncAllBrandsResearchMemory}
+          onRestoreItems={({ updatedItems, newItems }) => {
+            if (updatedItems.length > 0) {
+              if (onBulkUpdateItems) {
+                onBulkUpdateItems(updatedItems);
+              } else {
+                updatedItems.forEach((it) => onUpdateItem(it));
+              }
+            }
+            if (newItems.length > 0) {
+              onAddItems(newItems);
+            }
+          }}
+          onAddItems={onAddItems}
+          onNotify={onNotify}
+          onClose={() => setAgencyHubModalOpen(false)}
         />
       )}
     </div>

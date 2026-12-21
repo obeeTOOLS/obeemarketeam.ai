@@ -813,6 +813,33 @@ export function requestRecoverCloudScheduledItems() {
   return postJson<RecoverCloudScheduledResponse>('/api/webhook/recover-scheduled', {});
 }
 
+export type CloudScheduleDeliveryState =
+  | 'pending'
+  | 'delivered'
+  | 'failed'
+  | 'canceled'
+  | 'unknown';
+
+export interface CloudScheduleDeliveryStatusItem {
+  state: CloudScheduleDeliveryState;
+  rawState?: string;
+  deliveredAtIso?: string;
+  statusCode?: number;
+  error?: string;
+  retryCount?: number;
+}
+
+export interface CloudScheduleStatusResponse {
+  configured: boolean;
+  statuses: Record<string, CloudScheduleDeliveryStatusItem>;
+}
+
+export function requestCloudScheduleStatuses(messageIds: string[]) {
+  return postJson<CloudScheduleStatusResponse>('/api/webhook/schedule-status', {
+    messageIds,
+  });
+}
+
 export function uploadQueueVisualMedia(params: {
   dataUrl: string;
   aspectRatio: ImageAspectRatio;
@@ -1122,6 +1149,38 @@ export function requestThreadsStory(params: {
 }) {
   return postJson<ThreadsStoryOutput>('/api/agents/threads-story', params);
 }
+
+export interface AgencyBridgeStatusInfo {
+  telegramConfigured: boolean;
+  hermesBridgeConfigured: boolean;
+  qstashConfigured: boolean;
+  publicBaseUrl: string;
+}
+
+export async function fetchAgencyBridgeStatus(): Promise<AgencyBridgeStatusInfo> {
+  const token = await getFirebaseBearerToken();
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const response = await fetch('/api/agency/status', {
+    method: 'GET',
+    headers,
+  });
+  const payload = (await response.json().catch(() => ({}))) as {
+    data?: AgencyBridgeStatusInfo;
+    error?: string;
+  };
+  if (!response.ok || !payload.data) {
+    throw new Error(payload.error || 'Gagal memeriksa status Agency Hub & Hermes.');
+  }
+  return payload.data;
+}
+
+export function requestSendTelegramTestAlert() {
+  return postJson<{ sent: boolean; sentAt: string }>('/api/agency/telegram-test', {});
+}
+
 
 
 

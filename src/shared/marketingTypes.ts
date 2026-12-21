@@ -527,6 +527,18 @@ export interface BrandValuePropositionArchitecture {
   fourTouchpoints: VpFourTouchpointsCopy;
 }
 
+export interface BrandResearchMemory {
+  updatedAt: string;
+  competitorOverview?: string;
+  competitorBlindspots: string[];
+  winningGapAngles: string[];
+  audienceVerbatimPhrases: string[];
+  audienceTopQuestions: string[];
+  risingTopics: string[];
+  algorithmRules: string[];
+  sourcesCount?: number;
+}
+
 export interface BrandBrain {
   id: string;
   brandName: string;
@@ -536,6 +548,7 @@ export interface BrandBrain {
   characterAssets?: BrandCharacterAsset[];
   knowledgeDocs?: BrandKnowledgeDocument[];
   valuePropositionArchitecture?: BrandValuePropositionArchitecture;
+  researchMemory?: BrandResearchMemory;
   industryNiche: string;
   productDetails: string;
   usp: string;
@@ -2813,6 +2826,134 @@ export function extractActiveAlgorithmRuleStrings(
     .filter((r) => r && r.active && typeof r.rule === 'string' && r.rule.trim().length > 0)
     .slice(0, 15)
     .map((r) => `[${r.platform}] ${r.rule.trim()}`);
+}
+
+export function buildBrandResearchMemory(params: {
+  competitorReport?: CompetitorGapOutput | null;
+  audienceReport?: AudienceVoiceOutput | null;
+  algorithmReports?: Partial<Record<AlgorithmRadarPlatform, AlgorithmRadarOutput>>;
+  playbook?: ActiveAlgorithmPlaybook | null;
+  existing?: BrandResearchMemory | null;
+}): BrandResearchMemory | null {
+  const { competitorReport, audienceReport, algorithmReports, playbook, existing } = params;
+
+  const dedupeClip = (values: string[], maxItems: number, maxLen: number): string[] => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const raw of values) {
+      const clean = String(raw ?? '').trim().slice(0, maxLen);
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(clean);
+      if (out.length >= maxItems) break;
+    }
+    return out;
+  };
+
+  const competitorBlindspots = competitorReport
+    ? dedupeClip(
+        (competitorReport.competitorPatterns ?? []).map(
+          (p) => `${p.competitor}: ${p.weaknessOrBlindspot}`
+        ),
+        6,
+        220
+      )
+    : existing?.competitorBlindspots ?? [];
+
+  const winningGapAngles = competitorReport
+    ? dedupeClip(
+        (competitorReport.contentGaps ?? []).map(
+          (g) => `${g.title} — ${g.angle} (Hook: ${g.hook})`
+        ),
+        6,
+        260
+      )
+    : existing?.winningGapAngles ?? [];
+
+  const competitorOverview =
+    competitorReport?.marketOverview?.trim().slice(0, 480) || existing?.competitorOverview;
+
+  const audienceVerbatimPhrases = audienceReport
+    ? dedupeClip(
+        [
+          ...(audienceReport.exactVocabulary ?? []),
+          ...(audienceReport.voiceItems ?? []).map((v) => v.rawAudiencePhrase),
+        ],
+        10,
+        140
+      )
+    : existing?.audienceVerbatimPhrases ?? [];
+
+  const audienceTopQuestions = audienceReport
+    ? dedupeClip(
+        (audienceReport.voiceItems ?? []).map(
+          (v) => `[${v.intentType}] ${v.questionOrPain} -> Angle: ${v.contentAngle}`
+        ),
+        8,
+        240
+      )
+    : existing?.audienceTopQuestions ?? [];
+
+  const risingTopics = audienceReport
+    ? dedupeClip(audienceReport.risingTopics ?? [], 8, 120)
+    : existing?.risingTopics ?? [];
+
+  const algoRuleCandidates: string[] = [
+    ...extractActiveAlgorithmRuleStrings(playbook),
+  ];
+  if (algorithmReports) {
+    Object.entries(algorithmReports).forEach(([platform, rep]) => {
+      if (!rep) return;
+      (rep.suggestedActiveRules ?? []).slice(0, 3).forEach((rule) => {
+        algoRuleCandidates.push(`[${platform}] ${rule}`);
+      });
+    });
+  }
+  const algorithmRules =
+    algoRuleCandidates.length > 0
+      ? dedupeClip(algoRuleCandidates, 8, 220)
+      : existing?.algorithmRules ?? [];
+
+  const hasAnyInsight =
+    Boolean(competitorOverview) ||
+    competitorBlindspots.length > 0 ||
+    winningGapAngles.length > 0 ||
+    audienceVerbatimPhrases.length > 0 ||
+    audienceTopQuestions.length > 0 ||
+    risingTopics.length > 0 ||
+    algorithmRules.length > 0;
+
+  if (!hasAnyInsight) return null;
+
+  const sourcesCount =
+    (competitorReport?.sources?.length ?? 0) +
+    (audienceReport?.sources?.length ?? 0) +
+    Object.values(algorithmReports ?? {}).reduce((acc, r) => acc + (r?.sources?.length ?? 0), 0);
+
+  return {
+    updatedAt: new Date().toISOString(),
+    competitorOverview,
+    competitorBlindspots,
+    winningGapAngles,
+    audienceVerbatimPhrases,
+    audienceTopQuestions,
+    risingTopics,
+    algorithmRules,
+    sourcesCount: sourcesCount > 0 ? sourcesCount : existing?.sourcesCount,
+  };
+}
+
+export interface QueueSnapshotRecord {
+  id: string;
+  dateYmd: string;
+  label: string;
+  trigger: 'auto-daily' | 'manual';
+  itemCount: number;
+  items: ContentQueueItem[];
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface FacebookEditorialSummaryOutput {

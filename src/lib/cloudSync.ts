@@ -28,11 +28,13 @@ import {
   type AudienceVoiceOutput,
   type BrandBrain,
   type BrandCharacterAsset,
+  type BrandResearchMemory,
   type CampaignKit,
   type CompetitorGapOutput,
   type ContentCalendarOutput,
   type ContentQueueItem,
   type PerformanceReportRecord,
+  type QueueSnapshotRecord,
   type QueueVisualDraft,
   type ResearchRadarStore,
   type WebhookDispatchLog,
@@ -484,6 +486,37 @@ function buildBrandPayload(
             ),
           }
         : undefined,
+    });
+  }
+  if (brand.researchMemory && typeof brand.researchMemory === 'object') {
+    const rm = brand.researchMemory;
+    payload.researchMemory = stripUndefinedDeep({
+      updatedAt: clampNonEmpty(rm.updatedAt, 64, new Date().toISOString()),
+      competitorOverview: rm.competitorOverview
+        ? clampString(rm.competitorOverview, 500)
+        : undefined,
+      competitorBlindspots: Array.isArray(rm.competitorBlindspots)
+        ? rm.competitorBlindspots.map((s) => clampString(s, 220)).filter(Boolean).slice(0, 6)
+        : [],
+      winningGapAngles: Array.isArray(rm.winningGapAngles)
+        ? rm.winningGapAngles.map((s) => clampString(s, 260)).filter(Boolean).slice(0, 6)
+        : [],
+      audienceVerbatimPhrases: Array.isArray(rm.audienceVerbatimPhrases)
+        ? rm.audienceVerbatimPhrases.map((s) => clampString(s, 140)).filter(Boolean).slice(0, 10)
+        : [],
+      audienceTopQuestions: Array.isArray(rm.audienceTopQuestions)
+        ? rm.audienceTopQuestions.map((s) => clampString(s, 240)).filter(Boolean).slice(0, 8)
+        : [],
+      risingTopics: Array.isArray(rm.risingTopics)
+        ? rm.risingTopics.map((s) => clampString(s, 120)).filter(Boolean).slice(0, 8)
+        : [],
+      algorithmRules: Array.isArray(rm.algorithmRules)
+        ? rm.algorithmRules.map((s) => clampString(s, 220)).filter(Boolean).slice(0, 8)
+        : [],
+      sourcesCount:
+        typeof rm.sourcesCount === 'number' && Number.isFinite(rm.sourcesCount)
+          ? Math.max(0, Math.min(500, Math.round(rm.sourcesCount)))
+          : undefined,
     });
   }
   if (brand.visualIdentity) {
@@ -2731,6 +2764,10 @@ export function subscribeCloudWorkspace(
               d.valuePropositionArchitecture && typeof d.valuePropositionArchitecture === 'object'
                 ? d.valuePropositionArchitecture
                 : undefined,
+            researchMemory:
+              d.researchMemory && typeof d.researchMemory === 'object'
+                ? (d.researchMemory as BrandResearchMemory)
+                : undefined,
             industryNiche: String(d.industryNiche || ''),
             productDetails: String(d.productDetails || ''),
             usp: String(d.usp || ''),
@@ -3321,3 +3358,203 @@ export async function runCloudSyncSelfVerification(
     checks,
   };
 }
+
+function getTodayWibYmd(): string {
+  const wib = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  const yyyy = wib.getUTCFullYear();
+  const mm = String(wib.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(wib.getUTCDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function sanitizeQueueItemForSnapshot(item: ContentQueueItem): ContentQueueItem {
+  const safeCarousel = Array.isArray(item.carouselImageUrls)
+    ? item.carouselImageUrls
+        .filter((u) => typeof u === 'string' && !u.startsWith('data:'))
+        .slice(0, 12)
+    : undefined;
+  const safeImageUrl =
+    typeof item.imageUrl === 'string' && !item.imageUrl.startsWith('data:')
+      ? item.imageUrl.slice(0, 2000)
+      : undefined;
+  const safeVideoUrl =
+    typeof item.videoUrl === 'string' && !item.videoUrl.startsWith('data:')
+      ? item.videoUrl.slice(0, 2000)
+      : undefined;
+
+  return stripUndefinedDeep({
+    id: clampNonEmpty(item.id, 128, `q_${Date.now()}`),
+    campaignId: item.campaignId ? clampString(item.campaignId, 128) : undefined,
+    brandName: clampNonEmpty(item.brandName, 120, 'Brand'),
+    title: clampNonEmpty(item.title, 300, 'Konten'),
+    agentSource: VALID_AGENTS.has(item.agentSource) ? item.agentSource : 'copywriter',
+    channel: clampNonEmpty(item.channel, 100, 'Instagram'),
+    contentType: clampNonEmpty(item.contentType, 160, 'Post'),
+    body: clampString(item.body, 8000),
+    metadataSummary: clampString(item.metadataSummary, 400),
+    status: VALID_STATUSES.has(item.status) ? item.status : 'Draft',
+    scheduledFor: clampString(item.scheduledFor, 64),
+    scheduledTime: item.scheduledTime ? clampString(item.scheduledTime, 10) : undefined,
+    autoPublishEnabled:
+      typeof item.autoPublishEnabled === 'boolean' ? item.autoPublishEnabled : undefined,
+    cloudScheduleMessageId: item.cloudScheduleMessageId
+      ? clampString(item.cloudScheduleMessageId, 128)
+      : undefined,
+    cloudScheduleAtIso: item.cloudScheduleAtIso
+      ? clampString(item.cloudScheduleAtIso, 64)
+      : undefined,
+    publishedAt: item.publishedAt ? clampString(item.publishedAt, 64) : undefined,
+    publishedUrl: item.publishedUrl ? clampString(item.publishedUrl, 500) : undefined,
+    mediaType:
+      item.mediaType === 'image' || item.mediaType === 'video' || item.mediaType === 'carousel'
+        ? item.mediaType
+        : undefined,
+    imageUrl: safeImageUrl,
+    carouselImageUrls: safeCarousel && safeCarousel.length > 0 ? safeCarousel : undefined,
+    imageAspectRatio:
+      item.imageAspectRatio && VALID_RATIOS.has(item.imageAspectRatio)
+        ? item.imageAspectRatio
+        : undefined,
+    videoUrl: safeVideoUrl,
+    videoDurationSec:
+      typeof item.videoDurationSec === 'number' && Number.isFinite(item.videoDurationSec)
+        ? Math.max(0, Math.min(3600, Math.round(item.videoDurationSec)))
+        : undefined,
+    leadCtaKeyword: item.leadCtaKeyword ? clampString(item.leadCtaKeyword, 80) : undefined,
+    publishTargets: Array.isArray(item.publishTargets) ? item.publishTargets.slice(0, 4) : undefined,
+    tiktokCaption: item.tiktokCaption ? clampString(item.tiktokCaption, 2200) : undefined,
+    instagramUserTags: Array.isArray(item.instagramUserTags)
+      ? item.instagramUserTags.slice(0, 20)
+      : undefined,
+    instagramCollaborators: Array.isArray(item.instagramCollaborators)
+      ? item.instagramCollaborators.slice(0, 3)
+      : undefined,
+    revisionCount:
+      typeof item.revisionCount === 'number' && Number.isFinite(item.revisionCount)
+        ? Math.max(0, Math.min(10000, Math.round(item.revisionCount)))
+        : 0,
+    updatedAt: clampNonEmpty(item.updatedAt, 64, new Date().toISOString()),
+  }) as ContentQueueItem;
+}
+
+export async function saveCloudQueueSnapshot(
+  uid: string,
+  items: ContentQueueItem[],
+  options?: { trigger?: 'auto-daily' | 'manual'; label?: string }
+): Promise<QueueSnapshotRecord> {
+  const trigger: 'auto-daily' | 'manual' = options?.trigger ?? 'manual';
+  const dateYmd = getTodayWibYmd();
+  const snapshotId =
+    trigger === 'auto-daily'
+      ? `auto_${dateYmd.replace(/-/g, '')}`
+      : `manual_${dateYmd.replace(/-/g, '')}_${Date.now().toString(36)}`;
+  const safeId = sanitizeFirestoreId(snapshotId, 'snap');
+  const defaultLabel =
+    trigger === 'auto-daily'
+      ? `Auto-Backup Harian (${dateYmd} WIB)`
+      : `Snapshot Manual (${dateYmd} WIB)`;
+  const label = clampNonEmpty(options?.label || defaultLabel, 160, defaultLabel);
+
+  // Prioritize Scheduled/Approved/Published items first, then most recently updated, while keeping total under Firestore 1 MB cap
+  const priorityScore = (it: ContentQueueItem) =>
+    it.status === 'Scheduled'
+      ? 4
+      : it.status === 'Approved'
+        ? 3
+        : it.status === 'Published'
+          ? 2
+          : 1;
+  const sorted = [...items].sort((a, b) => {
+    const diff = priorityScore(b) - priorityScore(a);
+    if (diff !== 0) return diff;
+    return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+  });
+
+  const packed: ContentQueueItem[] = [];
+  let approxBytes = 4096;
+  const MAX_SNAPSHOT_BYTES = 720_000;
+  for (const raw of sorted.slice(0, 450)) {
+    const clean = sanitizeQueueItemForSnapshot(raw);
+    const est = JSON.stringify(clean).length + 32;
+    if (approxBytes + est > MAX_SNAPSHOT_BYTES) break;
+    packed.push(clean);
+    approxBytes += est;
+  }
+
+  const ref = doc(db, 'workspaces', uid, 'queueSnapshots', safeId);
+  const existingSnap = await getDoc(ref).catch(() => null);
+  const existingCreated =
+    existingSnap?.exists() && existingSnap.data()?.createdAt instanceof Timestamp
+      ? (existingSnap.data()?.createdAt as Timestamp)
+      : undefined;
+
+  const payload = {
+    id: safeId,
+    ownerId: uid,
+    dateYmd,
+    label,
+    trigger,
+    itemCount: packed.length,
+    items: packed,
+    createdAt: existingCreated ?? serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  await setDoc(ref, payload);
+
+  // Best-effort retention: keep max 14 daily auto-snapshots so storage stays lean
+  if (trigger === 'auto-daily') {
+    void getDocs(
+      query(collection(db, 'workspaces', uid, 'queueSnapshots'), where('ownerId', '==', uid))
+    )
+      .then((snap) => {
+        const autoDocs = snap.docs
+          .filter((d) => d.data()?.trigger === 'auto-daily')
+          .sort((a, b) => String(b.data()?.dateYmd || '').localeCompare(String(a.data()?.dateYmd || '')));
+        const toPrune = autoDocs.slice(14);
+        return Promise.all(toPrune.map((d) => deleteDoc(d.ref).catch(() => undefined)));
+      })
+      .catch(() => undefined);
+  }
+
+  const nowIso = new Date().toISOString();
+  return {
+    id: safeId,
+    dateYmd,
+    label,
+    trigger,
+    itemCount: packed.length,
+    items: packed,
+    createdAt: existingCreated ? existingCreated.toDate().toISOString() : nowIso,
+    updatedAt: nowIso,
+  };
+}
+
+export async function listCloudQueueSnapshots(uid: string): Promise<QueueSnapshotRecord[]> {
+  const snap = await getDocs(
+    query(collection(db, 'workspaces', uid, 'queueSnapshots'), where('ownerId', '==', uid))
+  );
+  const list: QueueSnapshotRecord[] = [];
+  snap.forEach((docSnap) => {
+    const d = docSnap.data();
+    const rawItems = Array.isArray(d.items) ? (d.items as ContentQueueItem[]) : [];
+    list.push({
+      id: String(d.id || docSnap.id),
+      dateYmd: String(d.dateYmd || ''),
+      label: String(d.label || 'Backup Content Queue'),
+      trigger: d.trigger === 'auto-daily' ? 'auto-daily' : 'manual',
+      itemCount: typeof d.itemCount === 'number' ? d.itemCount : rawItems.length,
+      items: rawItems,
+      createdAt: timestampToIso(d.createdAt),
+      updatedAt: timestampToIso(d.updatedAt),
+    });
+  });
+  list.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return list;
+}
+
+export async function deleteCloudQueueSnapshot(uid: string, snapshotId: string): Promise<void> {
+  const safeId = sanitizeFirestoreId(snapshotId, 'snap');
+  await deleteDoc(doc(db, 'workspaces', uid, 'queueSnapshots', safeId));
+}
+

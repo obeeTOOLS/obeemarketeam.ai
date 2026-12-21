@@ -99,6 +99,7 @@ import {
   runCloudSyncSelfVerification,
   saveCloudAlgorithmPlaybook,
   saveCloudDriveFolderId,
+  saveCloudQueueSnapshot,
   saveCloudWebhookLogs,
   saveCloudWebhookProfiles,
   saveCloudWorkspaceMeta,
@@ -215,6 +216,7 @@ import {
   type WorkspaceBackupSnapshot,
 } from './lib/storage';
 import {
+  buildBrandResearchMemory,
   createDefaultResearchRadarStore,
   createNeutralStarterBrand,
   extractActiveAlgorithmRuleStrings,
@@ -1319,6 +1321,7 @@ export default function App() {
           }
         }
 
+        cloudQueueHydratedRef.current = false;
         unsubCloud = subscribeCloudWorkspace(targetWsId, {
           onMeta: (meta) => {
             if (cancelled) return;
@@ -1407,6 +1410,7 @@ export default function App() {
               return pending.item;
             });
             setQueueItems(mergedQueue);
+            cloudQueueHydratedRef.current = true;
             setCloudStatus('synced');
             setCloudError(null);
           },
@@ -2538,12 +2542,101 @@ export default function App() {
     });
   }
 
+  const cloudQueueHydratedRef = useRef(false);
+  const autoSnapshotRunningRef = useRef(false);
+
+  // Silent daily Cloud Queue auto-snapshot (1x/day WIB, strictly read-only on queue/*)
+  useEffect(() => {
+    if (
+      !cloudQueueHydratedRef.current ||
+      !cloudUser ||
+      !cloudIdentity.isVerified ||
+      !isOwnWorkspace ||
+      !effectiveWorkspaceId ||
+      isSubscriptionLocked ||
+      queueItems.length === 0 ||
+      autoSnapshotRunningRef.current
+    ) {
+      return;
+    }
+
+    const wibNow = new Date(Date.now() + 7 * 60 * 60 * 1000);
+    const todayWibYmd = `${wibNow.getUTCFullYear()}-${String(wibNow.getUTCMonth() + 1).padStart(
+      2,
+      '0'
+    )}-${String(wibNow.getUTCDate()).padStart(2, '0')}`;
+    const storageKey = `marketeam_queue_auto_snapshot_ymd:${effectiveWorkspaceId}`;
+
+    try {
+      if (localStorage.getItem(storageKey) === todayWibYmd) return;
+    } catch {
+      return;
+    }
+
+    autoSnapshotRunningRef.current = true;
+    const snapshotTargetUid = effectiveWorkspaceId;
+    const snapshotItems = queueItems;
+    void saveCloudQueueSnapshot(snapshotTargetUid, snapshotItems, {
+      trigger: 'auto-daily',
+    })
+      .then(() => {
+        try {
+          localStorage.setItem(storageKey, todayWibYmd);
+        } catch {
+          // ignore localStorage write errors
+        }
+      })
+      .catch((err) => {
+        console.warn('Auto-snapshot harian dilewati:', err);
+      })
+      .finally(() => {
+        autoSnapshotRunningRef.current = false;
+      });
+  }, [
+    cloudUser,
+    cloudIdentity.isVerified,
+    isOwnWorkspace,
+    effectiveWorkspaceId,
+    isSubscriptionLocked,
+    queueItems,
+  ]);
+
+  function syncResearchMemoryToBrand(brandId: string, storeSnapshot: ResearchRadarStore) {
+    const targetBrand = brands.find((b) => b.id === brandId);
+    if (!targetBrand) return false;
+    const memory = buildBrandResearchMemory({
+      competitorReport: storeSnapshot.competitorGapByBrand[brandId],
+      audienceReport: storeSnapshot.audienceVoiceByBrand[brandId],
+      algorithmReports: storeSnapshot.algorithmByPlatform,
+      playbook: storeSnapshot.playbook,
+      existing: targetBrand.researchMemory,
+    });
+    if (!memory) return false;
+    handleSaveBrand({
+      ...targetBrand,
+      researchMemory: memory,
+    });
+    return true;
+  }
+
+  function handleSyncAllBrandsResearchMemory(): number {
+    if (!guardCanEdit(false)) return 0;
+    let updatedCount = 0;
+    for (const brand of brands) {
+      if (syncResearchMemoryToBrand(brand.id, researchRadarStore)) {
+        updatedCount += 1;
+      }
+    }
+    return updatedCount;
+  }
+
   function handleUpdateAlgorithmPlaybook(nextPlaybook: ActiveAlgorithmPlaybook) {
     if (!guardCanEdit(false)) return;
-    setResearchRadarStore((prev) => ({
-      ...prev,
+    const nextStore: ResearchRadarStore = {
+      ...researchRadarStore,
       playbook: nextPlaybook,
-    }));
+    };
+    setResearchRadarStore(nextStore);
     if (cloudUser && cloudIdentity.isVerified && effectiveWorkspaceId) {
       const targetWs = effectiveWorkspaceId;
       void saveCloudAlgorithmPlaybook(targetWs, nextPlaybook)
@@ -2555,19 +2648,21 @@ export default function App() {
           console.error('Cloud sync algorithm playbook error:', err);
         });
     }
+    syncResearchMemoryToBrand(activeBrand.id, nextStore);
   }
 
   function handleSaveAlgorithmReport(
     platform: AlgorithmRadarPlatform,
     report: AlgorithmRadarOutput
   ) {
-    setResearchRadarStore((prev) => ({
-      ...prev,
+    const nextStore: ResearchRadarStore = {
+      ...researchRadarStore,
       algorithmByPlatform: {
-        ...prev.algorithmByPlatform,
+        ...researchRadarStore.algorithmByPlatform,
         [platform]: report,
       },
-    }));
+    };
+    setResearchRadarStore(nextStore);
     if (
       cloudUser &&
       cloudIdentity.isVerified &&
@@ -2584,16 +2679,20 @@ export default function App() {
         console.error('Cloud sync algorithm report error:', err);
       });
     }
+    if (effectiveWorkspaceRole !== 'viewer' && !isSubscriptionLocked) {
+      syncResearchMemoryToBrand(activeBrand.id, nextStore);
+    }
   }
 
   function handleSaveCompetitorReport(brandId: string, report: CompetitorGapOutput) {
-    setResearchRadarStore((prev) => ({
-      ...prev,
+    const nextStore: ResearchRadarStore = {
+      ...researchRadarStore,
       competitorGapByBrand: {
-        ...prev.competitorGapByBrand,
+        ...researchRadarStore.competitorGapByBrand,
         [brandId]: report,
       },
-    }));
+    };
+    setResearchRadarStore(nextStore);
     if (
       cloudUser &&
       cloudIdentity.isVerified &&
@@ -2610,16 +2709,20 @@ export default function App() {
         console.error('Cloud sync competitor report error:', err);
       });
     }
+    if (effectiveWorkspaceRole !== 'viewer' && !isSubscriptionLocked) {
+      syncResearchMemoryToBrand(brandId, nextStore);
+    }
   }
 
   function handleSaveAudienceReport(brandId: string, report: AudienceVoiceOutput) {
-    setResearchRadarStore((prev) => ({
-      ...prev,
+    const nextStore: ResearchRadarStore = {
+      ...researchRadarStore,
       audienceVoiceByBrand: {
-        ...prev.audienceVoiceByBrand,
+        ...researchRadarStore.audienceVoiceByBrand,
         [brandId]: report,
       },
-    }));
+    };
+    setResearchRadarStore(nextStore);
     if (
       cloudUser &&
       cloudIdentity.isVerified &&
@@ -2635,6 +2738,9 @@ export default function App() {
       }).catch((err) => {
         console.error('Cloud sync audience voice report error:', err);
       });
+    }
+    if (effectiveWorkspaceRole !== 'viewer' && !isSubscriptionLocked) {
+      syncResearchMemoryToBrand(brandId, nextStore);
     }
   }
 
@@ -3947,6 +4053,8 @@ export default function App() {
             onSyncDriveFolderId={handleSyncDriveFolderId}
             initialSelectedItemId={pendingQueueVisualItemId}
             onConsumeInitialSelectedItem={() => setPendingQueueVisualItemId(null)}
+            researchRadarStore={researchRadarStore}
+            onSyncAllBrandsResearchMemory={handleSyncAllBrandsResearchMemory}
             isSuperAdmin={isSuperAdmin && isOwnWorkspace}
             onNotify={notify}
           />

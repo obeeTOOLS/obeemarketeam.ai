@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { requestWebhookPublish } from '../lib/apiClient';
+import { requestCloudScheduleStatuses, requestWebhookPublish } from '../lib/apiClient';
 import { claimScheduledQueueItemForPublish } from '../lib/cloudSync';
 import {
   BrandBrain,
@@ -74,6 +74,9 @@ export interface AutoPublishSchedulerState {
 
 const POLL_INTERVAL_MS = 20_000;
 const ERROR_RETRY_COOLDOWN_MS = 5 * 60_000;
+const CLOUD_STATUS_POLL_COOLDOWN_MS = 60_000;
+const CLOUD_VERIFY_GRACE_MS = 20_000;
+const CLOUD_UNKNOWN_EXPIRE_MS = 72 * 60 * 60 * 1000;
 
 export function useAutoPublishScheduler({
   items,
@@ -116,6 +119,8 @@ export function useAutoPublishScheduler({
 
   const inFlightIdsRef = useRef<Set<string>>(new Set());
   const failedAtRef = useRef<Map<string, number>>(new Map());
+  const cloudStatusCheckedAtRef = useRef<Map<string, number>>(new Map());
+  const cloudStatusCheckingRef = useRef(false);
   const runningLoopRef = useRef(false);
 
   const dispatchSingleScheduledItem = useCallback(async (item: ContentQueueItem): Promise<boolean> => {
@@ -267,56 +272,159 @@ export function useAutoPublishScheduler({
       const currentMs = Date.now();
       setNowMs(currentMs);
 
-      // Reconcile items that were armed in 24/7 Cloud (Upstash QStash) and whose schedule already passed (>90s ago)
-      const CLOUD_RECONCILE_GRACE_MS = 90_000;
+      // Verify real Upstash QStash delivery confirmation for elapsed Cloud 24/7 items before marking Published
       const elapsedCloudItems = itemsRef.current.filter((item) => {
-        if (!item.autoPublishEnabled || !item.cloudScheduleMessageId?.trim()) return false;
+        const msgId = item.cloudScheduleMessageId?.trim();
+        if (!item.autoPublishEnabled || !msgId) return false;
         if (item.status !== 'Approved' && item.status !== 'Scheduled') return false;
         const cloudMs = item.cloudScheduleAtIso
           ? Date.parse(item.cloudScheduleAtIso)
           : buildScheduledWibInfo(item.scheduledFor, item.scheduledTime)?.ms ?? Number.NaN;
-        return Number.isFinite(cloudMs) && currentMs >= cloudMs + CLOUD_RECONCILE_GRACE_MS;
+        if (!Number.isFinite(cloudMs) || currentMs < cloudMs + CLOUD_VERIFY_GRACE_MS) {
+          return false;
+        }
+        if (!ignoreCooldown) {
+          const lastChecked = cloudStatusCheckedAtRef.current.get(msgId);
+          if (lastChecked && currentMs - lastChecked < CLOUD_STATUS_POLL_COOLDOWN_MS) {
+            return false;
+          }
+        }
+        return true;
       });
 
-      if (elapsedCloudItems.length > 0) {
-        const nowIso = new Date(currentMs).toISOString();
-        for (const item of elapsedCloudItems) {
-          const resolved = resolveWebhookTargetForBrandName(
-            brandsRef.current,
-            profilesRef.current,
-            item.brandName
-          );
-          let urlHost = resolved.url || 'cloud-qstash';
-          try {
-            if (resolved.url) urlHost = new URL(resolved.url).host;
-          } catch {
-            // keep fallback
+      if (elapsedCloudItems.length > 0 && !cloudStatusCheckingRef.current) {
+        cloudStatusCheckingRef.current = true;
+        try {
+          const idsToCheck = elapsedCloudItems
+            .map((it) => it.cloudScheduleMessageId?.trim() || '')
+            .filter(Boolean)
+            .slice(0, 25);
+          idsToCheck.forEach((id) => cloudStatusCheckedAtRef.current.set(id, currentMs));
+
+          const statusRes = await requestCloudScheduleStatuses(idsToCheck);
+          if (statusRes.data?.configured && statusRes.data.statuses) {
+            const nowIso = new Date().toISOString();
+            for (const item of elapsedCloudItems) {
+              const msgId = item.cloudScheduleMessageId?.trim();
+              if (!msgId) continue;
+              const verified = statusRes.data.statuses[msgId];
+              if (!verified) continue;
+
+              const resolved = resolveWebhookTargetForBrandName(
+                brandsRef.current,
+                profilesRef.current,
+                item.brandName
+              );
+              let urlHost = resolved.url || 'cloud-qstash';
+              try {
+                if (resolved.url) urlHost = new URL(resolved.url).host;
+              } catch {
+                // keep fallback
+              }
+
+              if (verified.state === 'delivered') {
+                cloudStatusCheckedAtRef.current.delete(msgId);
+                const confirmedAt = verified.deliveredAtIso || item.cloudScheduleAtIso || nowIso;
+                onUpdateRef.current({
+                  ...item,
+                  status: 'Published',
+                  autoPublishEnabled: false,
+                  autoPublishError: undefined,
+                  autoPublishLockId: undefined,
+                  autoPublishLockedUntil: 0,
+                  cloudScheduleMessageId: undefined,
+                  cloudScheduleAtIso: undefined,
+                  publishedAt: item.publishedAt || confirmedAt,
+                  updatedAt: nowIso,
+                });
+                onLogRef.current({
+                  id: `wh_cloud_ok_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                  sentAt: confirmedAt,
+                  brandName: resolved.brandName,
+                  provider: resolved.provider,
+                  urlHost,
+                  itemCount: 1,
+                  isTest: false,
+                  ok: true,
+                  statusCode: verified.statusCode ?? 200,
+                  message: `[Cloud 24/7 Terkonfirmasi Delivered] ${item.title.slice(0, 80)}`,
+                });
+                onNotifyRef.current(
+                  `Cloud Auto-Publish terkonfirmasi terkirim! "${item.title}" [${resolved.brandName}] diterima Webhook.`
+                );
+              } else if (verified.state === 'failed') {
+                cloudStatusCheckedAtRef.current.delete(msgId);
+                const failReason =
+                  verified.error || 'Server Cloud QStash gagal mengirim ke Webhook.';
+                onUpdateRef.current({
+                  ...item,
+                  autoPublishEnabled: false,
+                  autoPublishError: `Cloud QStash gagal: ${failReason}`.slice(0, 300),
+                  autoPublishLockId: undefined,
+                  autoPublishLockedUntil: 0,
+                  cloudScheduleMessageId: undefined,
+                  cloudScheduleAtIso: undefined,
+                  updatedAt: nowIso,
+                });
+                onLogRef.current({
+                  id: `wh_cloud_fail_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                  sentAt: nowIso,
+                  brandName: resolved.brandName,
+                  provider: resolved.provider,
+                  urlHost,
+                  itemCount: 1,
+                  isTest: false,
+                  ok: false,
+                  statusCode: verified.statusCode ?? 0,
+                  message: `[Cloud 24/7 GAGAL] ${item.title.slice(0, 60)} — ${failReason.slice(0, 120)}`,
+                });
+                onNotifyRef.current(
+                  `Cloud Auto-Publish "${item.title}" GAGAL terkirim: ${failReason}`
+                );
+              } else if (verified.state === 'canceled') {
+                cloudStatusCheckedAtRef.current.delete(msgId);
+                onUpdateRef.current({
+                  ...item,
+                  autoPublishEnabled: false,
+                  autoPublishError: 'Jadwal dibatalkan di server Cloud QStash (tidak terkirim).',
+                  autoPublishLockId: undefined,
+                  autoPublishLockedUntil: 0,
+                  cloudScheduleMessageId: undefined,
+                  cloudScheduleAtIso: undefined,
+                  updatedAt: nowIso,
+                });
+              } else if (verified.state === 'pending' && verified.error) {
+                const retryNote = `Cloud QStash sedang mencoba ulang (${verified.error})`.slice(0, 300);
+                if (item.autoPublishError !== retryNote) {
+                  onUpdateRef.current({
+                    ...item,
+                    autoPublishError: retryNote,
+                    updatedAt: nowIso,
+                  });
+                }
+              } else if (verified.state === 'unknown') {
+                const cloudMs = item.cloudScheduleAtIso
+                  ? Date.parse(item.cloudScheduleAtIso)
+                  : buildScheduledWibInfo(item.scheduledFor, item.scheduledTime)?.ms ?? Number.NaN;
+                if (Number.isFinite(cloudMs) && currentMs - cloudMs > CLOUD_UNKNOWN_EXPIRE_MS) {
+                  cloudStatusCheckedAtRef.current.delete(msgId);
+                  onUpdateRef.current({
+                    ...item,
+                    autoPublishEnabled: false,
+                    autoPublishError:
+                      'Log QStash sudah kedaluwarsa (>72 jam) tanpa konfirmasi Delivered — cek langsung di Make.com.',
+                    cloudScheduleMessageId: undefined,
+                    cloudScheduleAtIso: undefined,
+                    updatedAt: nowIso,
+                  });
+                }
+              }
+            }
           }
-          const firedAt = item.cloudScheduleAtIso || nowIso;
-          onUpdateRef.current({
-            ...item,
-            status: 'Published',
-            autoPublishEnabled: false,
-            autoPublishError: undefined,
-            autoPublishLockId: undefined,
-            autoPublishLockedUntil: 0,
-            cloudScheduleMessageId: undefined,
-            cloudScheduleAtIso: undefined,
-            publishedAt: item.publishedAt || firedAt,
-            updatedAt: nowIso,
-          });
-          onLogRef.current({
-            id: `wh_cloud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-            sentAt: firedAt,
-            brandName: resolved.brandName,
-            provider: resolved.provider,
-            urlHost,
-            itemCount: 1,
-            isTest: false,
-            ok: true,
-            statusCode: 200,
-            message: `[Auto-Publish Cloud 24/7] ${item.title.slice(0, 80)}`,
-          });
+        } catch {
+          // Non-fatal: keep item as Scheduled and retry verification on next poll cycle
+        } finally {
+          cloudStatusCheckingRef.current = false;
         }
       }
 

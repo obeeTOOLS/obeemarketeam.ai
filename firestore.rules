@@ -376,6 +376,7 @@ service cloud.firestore {
           'characterAssets',
           'knowledgeDocs',
           'valuePropositionArchitecture',
+          'researchMemory',
           'industryNiche',
           'productDetails',
           'usp',
@@ -398,6 +399,7 @@ service cloud.firestore {
         && isOptionalBoundedList(data, 'characterAssets', 8)
         && isOptionalBoundedList(data, 'knowledgeDocs', 10)
         && isOptionalMap(data, 'valuePropositionArchitecture')
+        && isOptionalMap(data, 'researchMemory')
         && data.industryNiche is string && data.industryNiche.size() <= 300
         && data.productDetails is string && data.productDetails.size() <= 4000
         && data.usp is string && data.usp.size() <= 2000
@@ -407,6 +409,43 @@ service cloud.firestore {
         && (data.competitors.size() == 0 || data.competitors[0] is string)
         && data.defaultLanguage in ['id', 'en']
         && isOptionalMap(data, 'visualIdentity')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQueueSnapshot(data, userId, snapshotId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'dateYmd',
+          'label',
+          'trigger',
+          'itemCount',
+          'items',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'dateYmd',
+          'label',
+          'trigger',
+          'itemCount',
+          'items',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == snapshotId
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.dateYmd is string && data.dateYmd.size() >= 8 && data.dateYmd.size() <= 16
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 160
+        && data.trigger in ['auto-daily', 'manual']
+        && data.itemCount is number && data.itemCount >= 0 && data.itemCount <= 500
+        && data.items is list && data.items.size() <= 500
+        && (data.items.size() == 0 || data.items[0] is map)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -1526,6 +1565,8 @@ service cloud.firestore {
                   'showcaseProjects',
                   'characterAssets',
                   'knowledgeDocs',
+                  'valuePropositionArchitecture',
+                  'researchMemory',
                   'industryNiche',
                   'productDetails',
                   'usp',
@@ -1855,6 +1896,32 @@ service cloud.firestore {
           && hasActiveWorkspaceEntitlement(userId)
           && isValidId(reportId)
           && existing().ownerId == userId
+          && workspaceExists(userId);
+      }
+
+      // --- Subcollection: Daily Auto-Snapshot Backups of Content Queue (Read-Only Point-In-Time Safety Net) ---
+      match /queueSnapshots/{snapshotId} {
+        allow get: if canReadWorkspace(userId) && isValidId(snapshotId) && (resource == null || existing().ownerId == userId);
+        allow list: if canReadWorkspace(userId) && resource.data.ownerId == userId;
+        allow create: if isVerifiedOwner(userId)
+          && hasActiveWorkspaceEntitlement(userId)
+          && isValidId(snapshotId)
+          && isValidQueueSnapshot(incoming(), userId, snapshotId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && workspaceExistsOrCreated(userId);
+        allow update: if isVerifiedOwner(userId)
+          && hasActiveWorkspaceEntitlement(userId)
+          && isValidId(snapshotId)
+          && isValidQueueSnapshot(incoming(), userId, snapshotId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && workspaceExists(userId);
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(snapshotId)
+          && existing().ownerId == request.auth.uid
           && workspaceExists(userId);
       }
     }

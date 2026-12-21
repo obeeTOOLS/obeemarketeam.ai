@@ -5,7 +5,7 @@ import {
   type HandleUploadBody,
   type HandleUploadPresignedBody,
 } from '@vercel/blob/client';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import { lookup as dnsLookup } from 'dns/promises';
 import express, { type Express, type Request, type Response } from 'express';
 import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'fs/promises';
@@ -513,6 +513,122 @@ async function pruneOldMediaFiles(): Promise<void> {
   }
 }
 
+interface TelegramAlertConfig {
+  configured: boolean;
+  botToken: string;
+  chatId: string;
+}
+
+function resolveTelegramConfig(): TelegramAlertConfig {
+  const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim() || '';
+  const chatId = process.env.TELEGRAM_CHAT_ID?.trim() || '';
+  const validToken = /^[0-9]{6,14}:[A-Za-z0-9_-]{20,80}$/.test(botToken);
+  const validChatId = /^-?[0-9]{4,20}$/.test(chatId) || /^@[a-zA-Z0-9_]{4,64}$/.test(chatId);
+  return {
+    configured: validToken && validChatId,
+    botToken: validToken ? botToken : '',
+    chatId: validChatId ? chatId : '',
+  };
+}
+
+async function sendServerTelegramAlert(
+  message: string
+): Promise<{ sent: boolean; error?: string; statusCode?: number }> {
+  const cfg = resolveTelegramConfig();
+  if (!cfg.configured) {
+    return { sent: false, error: 'Telegram Bot belum dikonfigurasi di server.' };
+  }
+  const cleanText = String(message || '')
+    .replace(/\u0000/g, '')
+    .trim()
+    .slice(0, 3800);
+  if (!cleanText) {
+    return { sent: false, error: 'Pesan Telegram kosong.' };
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 6_000);
+  try {
+    const resp = await fetch(`https://api.telegram.org/bot${cfg.botToken}/sendMessage`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        chat_id: cfg.chatId,
+        text: cleanText,
+        disable_web_page_preview: true,
+      }),
+      redirect: 'error',
+      signal: controller.signal,
+    });
+    if (!resp.ok) {
+      const preview = (await resp.text().catch(() => '')).trim().slice(0, 180);
+      return {
+        sent: false,
+        statusCode: resp.status,
+        error: `Telegram API merespons ${resp.status}${preview ? `: ${preview}` : ''}`,
+      };
+    }
+    return { sent: true, statusCode: resp.status };
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    return {
+      sent: false,
+      error: isAbort
+        ? 'Koneksi ke Telegram API melewati batas waktu (6 detik).'
+        : 'Gagal menghubungi server Telegram API.',
+    };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+function resolveHermesBridgeKey(): string {
+  const raw = process.env.HERMES_AGENT_API_KEY?.trim() || '';
+  return raw.length >= 24 ? raw : '';
+}
+
+function verifyHermesAgentApiKey(providedKey: string, expectedKey: string): boolean {
+  if (!providedKey || !expectedKey || expectedKey.length < 24) return false;
+  const a = createHash('sha256').update(providedKey, 'utf8').digest();
+  const b = createHash('sha256').update(expectedKey, 'utf8').digest();
+  return timingSafeEqual(a, b);
+}
+
+function requireHermesAgentKey(req: Request, res: Response, next: () => void): void {
+  const expectedKey = resolveHermesBridgeKey();
+  if (!expectedKey) {
+    res.status(503).json({
+      error:
+        'Hermes Agent Bridge belum aktif di server. Atur environment variable HERMES_AGENT_API_KEY (minimal 24 karakter) terlebih dahulu.',
+      code: 'HERMES_BRIDGE_NOT_CONFIGURED',
+    });
+    return;
+  }
+
+  const rawAuth = typeof req.headers.authorization === 'string' ? req.headers.authorization.trim() : '';
+  const bearerMatch = /^bearer\s+(.+)$/i.exec(rawAuth);
+  const rawHeaderKey = req.headers['x-agent-api-key'];
+  const headerKey =
+    typeof rawHeaderKey === 'string'
+      ? rawHeaderKey.trim()
+      : Array.isArray(rawHeaderKey)
+        ? (rawHeaderKey[0] || '').trim()
+        : '';
+  const providedKey = bearerMatch ? bearerMatch[1].trim() : headerKey;
+
+  if (!verifyHermesAgentApiKey(providedKey, expectedKey)) {
+    res.status(401).json({
+      error: 'Kunci autentikasi Hermes Agent Bridge tidak valid atau tidak ditemukan.',
+      code: 'HERMES_UNAUTHORIZED',
+    });
+    return;
+  }
+
+  next();
+}
+
 export function createApiApp(): Express {
   const app = express();
   app.set('trust proxy', true);
@@ -535,6 +651,12 @@ export function createApiApp(): Express {
     maxRequests: 25,
     keyPrefix: 'webhook',
     message: 'Batas pengiriman webhook per menit tercapai.',
+  });
+  const agentBridgeRateLimiter = createSlidingWindowRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 20,
+    keyPrefix: 'agent-bridge',
+    message: 'Batas permintaan Hermes Agent Bridge per menit tercapai.',
   });
 
   // Protect all AI orchestration, agent generation, and outbound webhook routes with verified Firebase Auth, SaaS quota/entitlement guard & rate limits
@@ -574,9 +696,24 @@ export function createApiApp(): Express {
     requireActiveSubscriptionAndCredits
   );
   app.use(
+    '/api/webhook/schedule-status',
+    requireFirebaseAuth,
+    webhookRateLimiter
+  );
+  app.use(
     '/api/webhook/recover-scheduled',
     requireFirebaseAuth,
     webhookRateLimiter
+  );
+  app.use(
+    '/api/agency',
+    requireFirebaseAuth,
+    webhookRateLimiter
+  );
+  app.use(
+    '/api/agent-bridge',
+    agentBridgeRateLimiter,
+    requireHermesAgentKey
   );
 
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -3597,6 +3734,12 @@ export function createApiApp(): Express {
             typeof parsedJson.error === 'string' && parsedJson.error.trim()
               ? parsedJson.error.trim().slice(0, 240)
               : rawText.trim().slice(0, 240) || upstream.statusText || 'Error';
+          const firstScheduleItem = itemList[0] as Record<string, unknown> | undefined;
+          const scheduleTitle =
+            typeof firstScheduleItem?.title === 'string' ? firstScheduleItem.title.slice(0, 120) : 'Konten';
+          void sendServerTelegramAlert(
+            `[MARKETEAM ALERT] Gagal mendaftarkan jadwal Cloud QStash\nBrand: ${String(brandName || 'Brand')}\nKonten: ${scheduleTitle}\nTarget: ${scheduledIsoUtc}\nStatus: ${upstream.status} (${reason})`
+          );
           res.status(502).json({
             error: `Gagal mendaftarkan jadwal ke Upstash QStash (${upstream.status}): ${reason}`,
           });
@@ -3615,6 +3758,12 @@ export function createApiApp(): Express {
         });
       } catch (fetchErr) {
         const isAbort = fetchErr instanceof Error && fetchErr.name === 'AbortError';
+        const firstScheduleItem = itemList[0] as Record<string, unknown> | undefined;
+        const scheduleTitle =
+          typeof firstScheduleItem?.title === 'string' ? firstScheduleItem.title.slice(0, 120) : 'Konten';
+        void sendServerTelegramAlert(
+          `[MARKETEAM ALERT] Koneksi Cloud QStash gagal\nBrand: ${String(brandName || 'Brand')}\nKonten: ${scheduleTitle}\nAlasan: ${isAbort ? 'Timeout 10 detik' : 'Gagal menghubungi server QStash'}`
+        );
         res.status(502).json({
           error: isAbort
             ? 'Koneksi ke Upstash QStash melewati batas waktu (10 detik).'
@@ -3670,6 +3819,213 @@ export function createApiApp(): Express {
       });
     }
   });
+
+  app.post(
+    '/api/webhook/schedule-status',
+    async (req: AuthenticatedApiRequest, res: Response) => {
+      try {
+        const rawIds: unknown[] = Array.isArray(req.body?.messageIds) ? req.body.messageIds : [];
+        const messageIds: string[] = Array.from(
+          new Set<string>(
+            rawIds
+              .filter((v): v is string => typeof v === 'string')
+              .map((v) => v.trim())
+              .filter((v) => QSTASH_MESSAGE_ID_RE.test(v))
+          )
+        ).slice(0, 25);
+
+        const qstash = resolveQStashConfig();
+        if (!qstash.configured) {
+          res.json({
+            data: {
+              configured: false,
+              statuses: {},
+            },
+          });
+          return;
+        }
+
+        if (messageIds.length === 0) {
+          res.json({
+            data: {
+              configured: true,
+              statuses: {},
+            },
+          });
+          return;
+        }
+
+        interface RawQStashStatusEvent {
+          time?: number;
+          state?: string;
+          error?: string;
+          responseStatus?: number;
+          responseBody?: string;
+          retried?: number;
+        }
+
+        type VerifiedQStashState = 'pending' | 'delivered' | 'failed' | 'canceled' | 'unknown';
+        interface VerifiedQStashItemStatus {
+          state: VerifiedQStashState;
+          rawState?: string;
+          deliveredAtIso?: string;
+          statusCode?: number;
+          error?: string;
+          retryCount?: number;
+        }
+
+        const statuses: Record<string, VerifiedQStashItemStatus> = {};
+        const CONCURRENCY = 5;
+
+        for (let i = 0; i < messageIds.length; i += CONCURRENCY) {
+          const batch = messageIds.slice(i, i + CONCURRENCY);
+          await Promise.all(
+            batch.map(async (messageId) => {
+              const controller = new AbortController();
+              const timeoutId = setTimeout(() => controller.abort(), 7_000);
+              try {
+                const eventsUrl = new URL(`${qstash.baseUrl}/v2/events`);
+                eventsUrl.searchParams.set('messageId', messageId);
+                eventsUrl.searchParams.set('count', '25');
+
+                const resp = await fetch(eventsUrl.toString(), {
+                  method: 'GET',
+                  headers: {
+                    Authorization: `Bearer ${qstash.token}`,
+                  },
+                  redirect: 'error',
+                  signal: controller.signal,
+                });
+
+                if (!resp.ok) {
+                  statuses[messageId] = { state: 'unknown' };
+                  return;
+                }
+
+                const payload = (await resp.json().catch(() => ({}))) as {
+                  events?: unknown;
+                };
+                const events = Array.isArray(payload.events)
+                  ? (payload.events as RawQStashStatusEvent[])
+                  : [];
+
+                if (events.length === 0) {
+                  // Double-check active queue message endpoint in case it's still pending without events
+                  const msgResp = await fetch(
+                    `${qstash.baseUrl}/v2/messages/${encodeURIComponent(messageId)}`,
+                    {
+                      method: 'GET',
+                      headers: {
+                        Authorization: `Bearer ${qstash.token}`,
+                      },
+                      redirect: 'error',
+                      signal: controller.signal,
+                    }
+                  ).catch(() => null);
+
+                  if (msgResp?.ok) {
+                    statuses[messageId] = { state: 'pending', rawState: 'CREATED' };
+                  } else {
+                    statuses[messageId] = { state: 'unknown' };
+                  }
+                  return;
+                }
+
+                const sorted = [...events].sort((a, b) => {
+                  const ta = typeof a.time === 'number' && Number.isFinite(a.time) ? a.time : 0;
+                  const tb = typeof b.time === 'number' && Number.isFinite(b.time) ? b.time : 0;
+                  return tb - ta;
+                });
+
+                const latest = sorted[0];
+                const rawState =
+                  typeof latest.state === 'string' ? latest.state.trim().toUpperCase() : '';
+                const latestTimeMs =
+                  typeof latest.time === 'number' && Number.isFinite(latest.time) && latest.time > 0
+                    ? latest.time > 1e12
+                      ? latest.time
+                      : latest.time * 1000
+                    : 0;
+                const responseStatus =
+                  typeof latest.responseStatus === 'number' &&
+                  Number.isFinite(latest.responseStatus)
+                    ? latest.responseStatus
+                    : undefined;
+                const retryCount =
+                  typeof latest.retried === 'number' && Number.isFinite(latest.retried)
+                    ? latest.retried
+                    : undefined;
+                const errDetail =
+                  typeof latest.error === 'string' && latest.error.trim()
+                    ? latest.error.trim().slice(0, 220)
+                    : responseStatus && responseStatus >= 400
+                      ? `Webhook merespons HTTP ${responseStatus}`
+                      : undefined;
+
+                if (rawState === 'DELIVERED') {
+                  statuses[messageId] = {
+                    state: 'delivered',
+                    rawState,
+                    deliveredAtIso: latestTimeMs
+                      ? new Date(latestTimeMs).toISOString()
+                      : new Date().toISOString(),
+                    statusCode: responseStatus ?? 200,
+                  };
+                } else if (rawState === 'FAILED' || rawState === 'ERROR') {
+                  statuses[messageId] = {
+                    state: 'failed',
+                    rawState,
+                    statusCode: responseStatus,
+                    error: errDetail || 'Pengiriman Cloud QStash ke Webhook gagal.',
+                    retryCount,
+                  };
+                } else if (rawState === 'CANCELED' || rawState === 'CANCELLED') {
+                  statuses[messageId] = {
+                    state: 'canceled',
+                    rawState,
+                    error: 'Jadwal dibatalkan di server Cloud QStash.',
+                  };
+                } else if (
+                  rawState === 'CREATED' ||
+                  rawState === 'ACTIVE' ||
+                  rawState === 'RETRY' ||
+                  rawState === 'IN_PROGRESS'
+                ) {
+                  statuses[messageId] = {
+                    state: 'pending',
+                    rawState,
+                    statusCode: responseStatus,
+                    error: rawState === 'RETRY' ? errDetail : undefined,
+                    retryCount,
+                  };
+                } else {
+                  statuses[messageId] = { state: 'unknown', rawState };
+                }
+              } catch {
+                statuses[messageId] = { state: 'unknown' };
+              } finally {
+                clearTimeout(timeoutId);
+              }
+            })
+          );
+        }
+
+        res.json({
+          data: {
+            configured: true,
+            statuses,
+          },
+        });
+      } catch (err) {
+        res.status(500).json({
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Gagal memeriksa status konfirmasi jadwal Cloud QStash.',
+        });
+      }
+    }
+  );
 
   function sanitizeRecoveredHttpsUrl(raw: unknown): string {
     if (typeof raw !== 'string') return '';
@@ -4298,6 +4654,15 @@ export function createApiApp(): Express {
         const rawResp = await upstream.text().catch(() => '');
         const responsePreview = rawResp.trim().slice(0, 350);
 
+        if (!isTest && !upstream.ok) {
+          const firstPubItem = itemList[0] as Record<string, unknown> | undefined;
+          const pubTitle =
+            typeof firstPubItem?.title === 'string' ? firstPubItem.title.slice(0, 120) : 'Konten';
+          void sendServerTelegramAlert(
+            `[MARKETEAM ALERT] Pengiriman Webhook gagal\nBrand: ${String(brandName || 'Brand')}\nKonten: ${pubTitle}\nHost: ${validated.host}\nStatus: ${upstream.status} (${responsePreview || upstream.statusText || 'Error'})`
+          );
+        }
+
         res.status(upstream.ok ? 200 : 502).json({
           data: {
             ok: upstream.ok,
@@ -4313,6 +4678,14 @@ export function createApiApp(): Express {
         });
       } catch (fetchErr) {
         const isAbort = fetchErr instanceof Error && fetchErr.name === 'AbortError';
+        if (!isTest) {
+          const firstPubItem = itemList[0] as Record<string, unknown> | undefined;
+          const pubTitle =
+            typeof firstPubItem?.title === 'string' ? firstPubItem.title.slice(0, 120) : 'Konten';
+          void sendServerTelegramAlert(
+            `[MARKETEAM ALERT] Koneksi Webhook gagal\nBrand: ${String(brandName || 'Brand')}\nKonten: ${pubTitle}\nHost: ${validated.host}\nAlasan: ${isAbort ? 'Timeout 10 detik' : 'Gagal menghubungi endpoint Webhook'}`
+          );
+        }
         res.status(502).json({
           error: isAbort
             ? 'Koneksi ke Webhook melewati batas waktu (10 detik).'
@@ -4324,6 +4697,504 @@ export function createApiApp(): Express {
     } catch (err) {
       res.status(500).json({
         error: err instanceof Error ? err.message : 'Pengiriman Webhook gagal diproses.',
+      });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Super Admin Agency Hub Status & Telegram Test Alert
+  // ---------------------------------------------------------------------------
+  app.get('/api/agency/status', (req: AuthenticatedApiRequest, res: Response) => {
+    const callerEmail = req.firebaseUser?.email;
+    if (!isSuperAdminEmail(callerEmail)) {
+      res.status(403).json({
+        error: 'Status Agency Hub & Hermes hanya dapat diakses oleh Super Admin.',
+      });
+      return;
+    }
+
+    const telegram = resolveTelegramConfig();
+    const qstash = resolveQStashConfig();
+    const hermesConfigured = Boolean(resolveHermesBridgeKey());
+
+    res.json({
+      data: {
+        telegramConfigured: telegram.configured,
+        hermesBridgeConfigured: hermesConfigured,
+        qstashConfigured: qstash.configured,
+        publicBaseUrl: getPublicBaseUrl(req),
+      },
+    });
+  });
+
+  app.post('/api/agency/telegram-test', async (req: AuthenticatedApiRequest, res: Response) => {
+    try {
+      const callerEmail = req.firebaseUser?.email;
+      if (!isSuperAdminEmail(callerEmail)) {
+        res.status(403).json({
+          error: 'Tes alarm Telegram hanya dapat diakses oleh Super Admin.',
+        });
+        return;
+      }
+
+      const telegram = resolveTelegramConfig();
+      if (!telegram.configured) {
+        res.status(503).json({
+          error:
+            'TELEGRAM_BOT_TOKEN dan TELEGRAM_CHAT_ID belum diatur di server (Vercel Environment Variables).',
+          code: 'TELEGRAM_NOT_CONFIGURED',
+        });
+        return;
+      }
+
+      const sentAt = new Date().toISOString();
+      const result = await sendServerTelegramAlert(
+        `[MARKETEAM AGENCY] Tes Alarm Telegram berhasil terhubung!\nWaktu: ${sentAt}\nAlarm otomatis aktif untuk setiap kegagalan pengiriman Webhook & jadwal Cloud QStash.`
+      );
+
+      if (!result.sent) {
+        res.status(502).json({
+          error: result.error || 'Gagal mengirim pesan tes ke Telegram.',
+        });
+        return;
+      }
+
+      res.json({
+        data: {
+          sent: true,
+          sentAt,
+        },
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Tes alarm Telegram gagal diproses.',
+      });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Hermes Agent Bridge API (/api/agent-bridge/*)
+  // Secured via server-only HERMES_AGENT_API_KEY (constant-time SHA-256 check)
+  // ---------------------------------------------------------------------------
+  app.get('/api/agent-bridge/capabilities', (req: Request, res: Response) => {
+    const telegram = resolveTelegramConfig();
+    res.json({
+      data: {
+        service: 'MARKETEAM Agency Bridge',
+        version: '1.0',
+        baseUrl: `${getPublicBaseUrl(req)}/api/agent-bridge`,
+        telegramConfigured: telegram.configured,
+        endpoints: [
+          { method: 'GET', path: '/capabilities', description: 'Check bridge status and available tools' },
+          { method: 'POST', path: '/research/algorithm', description: 'Run live Algorithm Radar for a brand & platform' },
+          { method: 'POST', path: '/research/competitor', description: 'Run Competitor Gap Radar for a brand' },
+          { method: 'POST', path: '/research/audience', description: 'Run Audience Voice & Pain-Point Research for a brand' },
+          { method: 'POST', path: '/generate/news', description: 'Convert a news URL or pasted article into brand-aligned content drafts' },
+          { method: 'POST', path: '/generate/youtube', description: 'Convert a YouTube video URL or transcript into brand-aligned content drafts' },
+          { method: 'POST', path: '/generate/threads', description: 'Generate multi-post Threads narrative story for a brand' },
+          { method: 'POST', path: '/generate/story', description: 'Generate daily Instagram Story pack for a brand' },
+          { method: 'POST', path: '/telegram/send', description: 'Send a plain-text agency brief or alert to Telegram' },
+        ],
+      },
+    });
+  });
+
+  app.post('/api/agent-bridge/research/algorithm', async (req: Request, res: Response) => {
+    try {
+      const { brand, platform, focusNote, language } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Object brand (BrandBrain dengan brandName) wajib dikirim.' });
+        return;
+      }
+      const allowedPlatforms = new Set<AlgorithmRadarPlatform>(ALGORITHM_RADAR_PLATFORMS);
+      const safePlatform: AlgorithmRadarPlatform = allowedPlatforms.has(platform)
+        ? platform
+        : 'Instagram';
+      const data = await runAlgorithmRadar({
+        brand,
+        platform: safePlatform,
+        focusNote:
+          typeof focusNote === 'string' && focusNote.trim()
+            ? focusNote.trim().slice(0, 280)
+            : undefined,
+        language: normalizeLanguage(language ?? brand.defaultLanguage),
+      });
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal memindai pembaruan algoritma melalui Agent Bridge.');
+    }
+  });
+
+  app.post('/api/agent-bridge/research/competitor', async (req: Request, res: Response) => {
+    try {
+      const { brand, customCompetitors, focusNote, language, activeAlgorithmRules } =
+        req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Object brand (BrandBrain dengan brandName) wajib dikirim.' });
+        return;
+      }
+      const safeCustomCompetitors = Array.isArray(customCompetitors)
+        ? customCompetitors
+            .filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+            .map((c) => c.trim().slice(0, 100))
+            .slice(0, 6)
+        : undefined;
+      const data = await runCompetitorGapResearch({
+        brand,
+        customCompetitors: safeCustomCompetitors,
+        focusNote:
+          typeof focusNote === 'string' && focusNote.trim()
+            ? focusNote.trim().slice(0, 280)
+            : undefined,
+        language: normalizeLanguage(language ?? brand.defaultLanguage),
+        activeAlgorithmRules: sanitizeAlgorithmRules(activeAlgorithmRules),
+      });
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal memindai celah kompetitor melalui Agent Bridge.');
+    }
+  });
+
+  app.post('/api/agent-bridge/research/audience', async (req: Request, res: Response) => {
+    try {
+      const { brand, focusTopic, language, activeAlgorithmRules } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Object brand (BrandBrain dengan brandName) wajib dikirim.' });
+        return;
+      }
+      const data = await runAudienceVoiceResearch({
+        brand,
+        focusTopic:
+          typeof focusTopic === 'string' && focusTopic.trim()
+            ? focusTopic.trim().slice(0, 200)
+            : undefined,
+        language: normalizeLanguage(language ?? brand.defaultLanguage),
+        activeAlgorithmRules: sanitizeAlgorithmRules(activeAlgorithmRules),
+      });
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal memindai suara audiens melalui Agent Bridge.');
+    }
+  });
+
+  app.post('/api/agent-bridge/generate/news', async (req: Request, res: Response) => {
+    try {
+      const {
+        brand,
+        newsUrl,
+        pastedText,
+        formats,
+        perspective,
+        includeSourceAttribution,
+        customAngle,
+        language,
+      } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Object brand (BrandBrain dengan brandName) wajib dikirim.' });
+        return;
+      }
+
+      const safeUrl = typeof newsUrl === 'string' && newsUrl.trim() ? sanitizePublicUrl(newsUrl) : null;
+      if (typeof newsUrl === 'string' && newsUrl.trim() && !safeUrl) {
+        res.status(400).json({ error: 'newsUrl harus berupa URL publik HTTP/HTTPS yang valid.' });
+        return;
+      }
+      const safePastedText =
+        typeof pastedText === 'string' ? pastedText.trim().slice(0, 18_000) : '';
+      if (!safeUrl && safePastedText.length < 60) {
+        res.status(400).json({
+          error: 'Kirim newsUrl publik yang valid atau pastedText minimal 60 karakter.',
+        });
+        return;
+      }
+
+      const ALLOWED_FORMATS = new Set<NewsToContentFormat>([
+        'carousel',
+        'reels_script',
+        'feed_caption',
+        'whatsapp_broadcast',
+        'article_summary',
+      ]);
+      const requestedFormats: NewsToContentFormat[] = Array.isArray(formats)
+        ? Array.from(
+            new Set(formats.filter((f): f is NewsToContentFormat => ALLOWED_FORMATS.has(f)))
+          ).slice(0, 5)
+        : [];
+      const safeFormats: NewsToContentFormat[] =
+        requestedFormats.length > 0
+          ? requestedFormats
+          : ['carousel', 'reels_script', 'feed_caption'];
+
+      const ALLOWED_PERSPECTIVES = new Set<NewsToContentPerspective>([
+        'official_org',
+        'community_story',
+        'educational_highlight',
+      ]);
+      const safePerspective: NewsToContentPerspective = ALLOWED_PERSPECTIVES.has(perspective)
+        ? perspective
+        : 'community_story';
+
+      const data = await runNewsToContentAgent({
+        brand,
+        newsUrl: safeUrl || undefined,
+        pastedText: safePastedText || undefined,
+        formats: safeFormats,
+        perspective: safePerspective,
+        includeSourceAttribution: includeSourceAttribution !== false,
+        customAngle: typeof customAngle === 'string' ? customAngle.trim().slice(0, 500) : undefined,
+        language: normalizeLanguage(language ?? brand.defaultLanguage),
+      });
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal mengonversi berita melalui Agent Bridge.');
+    }
+  });
+
+  app.post('/api/agent-bridge/generate/youtube', async (req: Request, res: Response) => {
+    try {
+      const {
+        brand,
+        youtubeUrl,
+        startTime,
+        endTime,
+        pastedTranscript,
+        formats,
+        perspective,
+        splitMode,
+        includeSourceAttribution,
+        customAngle,
+        language,
+      } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Object brand (BrandBrain dengan brandName) wajib dikirim.' });
+        return;
+      }
+
+      let safeYoutubeUrl = '';
+      if (typeof youtubeUrl === 'string' && youtubeUrl.trim()) {
+        const parsedYt = parseCanonicalYoutubeUrl(youtubeUrl);
+        if (!parsedYt) {
+          res.status(400).json({ error: 'youtubeUrl tidak valid.' });
+          return;
+        }
+        safeYoutubeUrl = parsedYt.canonicalUrl;
+      }
+
+      const safePastedTranscript =
+        typeof pastedTranscript === 'string' ? pastedTranscript.trim().slice(0, 18_000) : '';
+      if (!safeYoutubeUrl && safePastedTranscript.length < 60) {
+        res.status(400).json({
+          error: 'Kirim youtubeUrl yang valid atau pastedTranscript minimal 60 karakter.',
+        });
+        return;
+      }
+
+      const TIMESTAMP_PATTERN = /^\d{1,2}:\d{2}(?::\d{2})?$/;
+      const safeStartTime =
+        typeof startTime === 'string' && TIMESTAMP_PATTERN.test(startTime.trim())
+          ? startTime.trim()
+          : undefined;
+      const safeEndTime =
+        typeof endTime === 'string' && TIMESTAMP_PATTERN.test(endTime.trim())
+          ? endTime.trim()
+          : undefined;
+
+      const ALLOWED_FORMATS = new Set<YoutubeToContentFormat>([
+        'carousel',
+        'reels_script',
+        'feed_caption',
+        'whatsapp_broadcast',
+        'article_summary',
+      ]);
+      const requestedFormats: YoutubeToContentFormat[] = Array.isArray(formats)
+        ? Array.from(
+            new Set(formats.filter((f): f is YoutubeToContentFormat => ALLOWED_FORMATS.has(f)))
+          ).slice(0, 5)
+        : [];
+      const safeFormats: YoutubeToContentFormat[] =
+        requestedFormats.length > 0 ? requestedFormats : ['carousel', 'reels_script', 'feed_caption'];
+
+      const ALLOWED_PERSPECTIVES = new Set<YoutubeToContentPerspective>([
+        'practitioner_adaptation',
+        'step_by_step_tutorial',
+        'key_takeaways',
+      ]);
+      const safePerspective: YoutubeToContentPerspective = ALLOWED_PERSPECTIVES.has(perspective)
+        ? perspective
+        : 'practitioner_adaptation';
+
+      const safeSplitMode: YoutubeToContentSplitMode =
+        splitMode === 'split_3_ideas' ? 'split_3_ideas' : 'single_angle';
+
+      const data = await runYoutubeToContentAgent({
+        brand,
+        youtubeUrl: safeYoutubeUrl || undefined,
+        startTime: safeStartTime,
+        endTime: safeEndTime,
+        pastedTranscript: safePastedTranscript || undefined,
+        formats: safeFormats,
+        perspective: safePerspective,
+        splitMode: safeSplitMode,
+        includeSourceAttribution: includeSourceAttribution !== false,
+        customAngle: typeof customAngle === 'string' ? customAngle.trim().slice(0, 500) : undefined,
+        language: normalizeLanguage(language ?? brand.defaultLanguage),
+      });
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal mengonversi video YouTube melalui Agent Bridge.');
+    }
+  });
+
+  app.post('/api/agent-bridge/generate/threads', async (req: Request, res: Response) => {
+    try {
+      const {
+        brand,
+        topicOrPremise,
+        sourceTitle,
+        sourceBody,
+        perspective,
+        storyStyle,
+        postCount,
+        language,
+        activeAlgorithmRules,
+      } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Object brand (BrandBrain dengan brandName) wajib dikirim.' });
+        return;
+      }
+
+      const safePremise =
+        typeof topicOrPremise === 'string' ? topicOrPremise.trim().slice(0, 2000) : '';
+      const safeSourceTitle =
+        typeof sourceTitle === 'string' ? sourceTitle.trim().slice(0, 200) : '';
+      const safeSourceBody =
+        typeof sourceBody === 'string' ? sourceBody.trim().slice(0, 6500) : '';
+
+      if (safePremise.length < 8 && safeSourceBody.length < 20 && safeSourceTitle.length < 6) {
+        res.status(400).json({
+          error: 'Kirim topicOrPremise minimal 8 karakter atau sourceTitle/sourceBody.',
+        });
+        return;
+      }
+
+      const safePerspective: ThreadsStoryPerspective =
+        perspective === 'personal-aku' || perspective === 'practitioner-case'
+          ? perspective
+          : 'auto';
+      const safeStoryStyle: ThreadsStoryStyle =
+        storyStyle === 'real-case' ||
+        storyStyle === 'unpopular-opinion' ||
+        storyStyle === 'discussion-spark'
+          ? storyStyle
+          : 'micro-story';
+      const parsedCount = Number(postCount);
+      const safePostCount = Number.isFinite(parsedCount)
+        ? Math.max(3, Math.min(7, Math.round(parsedCount)))
+        : 5;
+
+      const data = await runThreadsStoryGenerator({
+        brand,
+        topicOrPremise: safePremise || undefined,
+        sourceTitle: safeSourceTitle || undefined,
+        sourceBody: safeSourceBody || undefined,
+        perspective: safePerspective,
+        storyStyle: safeStoryStyle,
+        postCount: safePostCount,
+        language: normalizeLanguage(language ?? brand.defaultLanguage),
+        activeAlgorithmRules: sanitizeAlgorithmRules(activeAlgorithmRules),
+      });
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal membuat utas Threads melalui Agent Bridge.');
+    }
+  });
+
+  app.post('/api/agent-bridge/generate/story', async (req: Request, res: Response) => {
+    try {
+      const {
+        brand,
+        storyTheme,
+        topicHint,
+        recentQueueTitles,
+        variationSeed,
+        language,
+        activeAlgorithmRules,
+      } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Object brand (BrandBrain dengan brandName) wajib dikirim.' });
+        return;
+      }
+
+      const ALLOWED_THEMES = new Set<QuickStoryTheme>([
+        'auto-surprise',
+        'poll-debate',
+        'quiz-myth',
+        'bts-diary',
+        'qa-curhat',
+        'soft-cta',
+      ]);
+      const safeTheme: QuickStoryTheme = ALLOWED_THEMES.has(storyTheme)
+        ? storyTheme
+        : 'auto-surprise';
+      const safeTopicHint =
+        typeof topicHint === 'string' && topicHint.trim()
+          ? topicHint.trim().slice(0, 280)
+          : undefined;
+      const safeRecentTitles = Array.isArray(recentQueueTitles)
+        ? recentQueueTitles
+            .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+            .slice(0, 12)
+            .map((t) => t.trim().slice(0, 110))
+        : undefined;
+      const safeVariationSeed =
+        typeof variationSeed === 'string' && variationSeed.trim()
+          ? variationSeed.trim().slice(0, 60)
+          : undefined;
+
+      const data = await runQuickDailyStoryGenerator({
+        brand,
+        storyTheme: safeTheme,
+        topicHint: safeTopicHint,
+        recentQueueTitles: safeRecentTitles,
+        variationSeed: safeVariationSeed,
+        language: normalizeLanguage(language ?? brand.defaultLanguage),
+        activeAlgorithmRules: sanitizeAlgorithmRules(activeAlgorithmRules),
+      });
+      res.json({ data, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      sendAgentError(res, err, 'Gagal membuat paket Instagram Story melalui Agent Bridge.');
+    }
+  });
+
+  app.post('/api/agent-bridge/telegram/send', async (req: Request, res: Response) => {
+    try {
+      const { message } = req.body ?? {};
+      if (typeof message !== 'string' || message.trim().length < 2) {
+        res.status(400).json({ error: 'Field message wajib diisi (minimal 2 karakter).' });
+        return;
+      }
+      const cfg = resolveTelegramConfig();
+      if (!cfg.configured) {
+        res.status(503).json({
+          error: 'Telegram Bot belum dikonfigurasi di server.',
+          code: 'TELEGRAM_NOT_CONFIGURED',
+        });
+        return;
+      }
+      const result = await sendServerTelegramAlert(message);
+      if (!result.sent) {
+        res.status(502).json({ error: result.error || 'Gagal mengirim pesan Telegram.' });
+        return;
+      }
+      res.json({
+        data: {
+          sent: true,
+          sentAt: new Date().toISOString(),
+        },
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Gagal mengirim pesan Telegram.',
       });
     }
   });

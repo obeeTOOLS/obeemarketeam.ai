@@ -255,6 +255,53 @@ export function formatBrandBrainContext(
     baseLines.push('=== END VALUE PROPOSITION ARCHITECTURE ===');
   }
 
+  const rm = brand.researchMemory;
+  if (rm) {
+    const rmLines: string[] = [];
+    if (rm.competitorOverview?.trim()) {
+      rmLines.push(`Market & Competitor Overview: ${rm.competitorOverview.trim().slice(0, compact ? 220 : 480)}`);
+    }
+    if (Array.isArray(rm.competitorBlindspots) && rm.competitorBlindspots.length > 0) {
+      rmLines.push(
+        `Competitor Blindspots to Exploit: ${rm.competitorBlindspots.slice(0, compact ? 3 : 6).join(' | ')}`
+      );
+    }
+    if (Array.isArray(rm.winningGapAngles) && rm.winningGapAngles.length > 0) {
+      rmLines.push(
+        `Winning Gap Angles: ${rm.winningGapAngles.slice(0, compact ? 3 : 6).join(' | ')}`
+      );
+    }
+    if (Array.isArray(rm.audienceVerbatimPhrases) && rm.audienceVerbatimPhrases.length > 0) {
+      rmLines.push(
+        `Exact Audience Vocabulary (Use Naturally): ${rm.audienceVerbatimPhrases.slice(0, compact ? 5 : 10).join(', ')}`
+      );
+    }
+    if (Array.isArray(rm.audienceTopQuestions) && rm.audienceTopQuestions.length > 0) {
+      rmLines.push(
+        `Real Audience Questions & Objections: ${rm.audienceTopQuestions.slice(0, compact ? 3 : 7).join(' | ')}`
+      );
+    }
+    if (Array.isArray(rm.risingTopics) && rm.risingTopics.length > 0) {
+      rmLines.push(
+        `Rising Niche Topics: ${rm.risingTopics.slice(0, compact ? 4 : 8).join(', ')}`
+      );
+    }
+    if (Array.isArray(rm.algorithmRules) && rm.algorithmRules.length > 0) {
+      rmLines.push(
+        `Active Platform Algorithm Rules (Follow Strictly): ${rm.algorithmRules.slice(0, compact ? 4 : 8).join(' | ')}`
+      );
+    }
+    if (rmLines.length > 0) {
+      baseLines.push(
+        '',
+        '=== LIVE AGENCY RESEARCH MEMORY (AUTO-SYNCED FROM RADAR, COMPETITOR GAP & AUDIENCE VOICE) ===',
+        ...rmLines,
+        'Use these real research findings to sharpen hooks, address exact audience language, and exploit competitor blind spots—never contradict Brand Brain guardrails.',
+        '=== END LIVE AGENCY RESEARCH MEMORY ==='
+      );
+    }
+  }
+
   baseLines.push('=== END BRAND BRAIN ===');
   return baseLines.join('\n');
 }
