@@ -118,6 +118,7 @@ import {
   type CloudSyncVerificationReport,
   type LocalWorkspaceBundle,
 } from './lib/cloudSync';
+import { isTransientFirestoreOfflineError } from './lib/firebase';
 import { exportJsonFile } from './lib/exporters';
 import {
   buildFeedKreatifBrandBrain,
@@ -343,6 +344,8 @@ export default function App() {
   const [cloudDomainIssue, setCloudDomainIssue] = useState<GoogleAuthErrorDetail | null>(null);
   const [popupHelpNeeded, setPopupHelpNeeded] = useState(false);
   const [isCloudBusy, setIsCloudBusy] = useState(false);
+  const [cloudReconnectNonce, setCloudReconnectNonce] = useState(0);
+  const offlineReconnectAttemptsRef = useRef(0);
 
   // SaaS Subscription, Credits & Super Admin Billing State
   const [userSubscription, setUserSubscription] = useState<UserSubscriptionRecord | null>(null);
@@ -1255,6 +1258,7 @@ export default function App() {
 
     let cancelled = false;
     let unsubCloud: (() => void) | null = null;
+    let cleanupRetry: (() => void) | null = null;
 
     clearDebouncedTimers();
     clearKnownCloudTimestamps();
@@ -1464,18 +1468,36 @@ export default function App() {
           },
         });
 
+        offlineReconnectAttemptsRef.current = 0;
         setCloudStatus('synced');
       } catch (err) {
         if (cancelled) return;
         console.error('Cloud workspace initialization error:', err);
         setCloudStatus('error');
         setCloudError(formatCloudErrorMessage(err));
+
+        if (isTransientFirestoreOfflineError(err) && offlineReconnectAttemptsRef.current < 2) {
+          offlineReconnectAttemptsRef.current += 1;
+          const scheduleRetry = () => {
+            if (!cancelled) {
+              setCloudReconnectNonce((n) => n + 1);
+            }
+          };
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            window.addEventListener('online', scheduleRetry, { once: true });
+            cleanupRetry = () => window.removeEventListener('online', scheduleRetry);
+          } else {
+            const timer = window.setTimeout(scheduleRetry, 4000);
+            cleanupRetry = () => window.clearTimeout(timer);
+          }
+        }
       }
     })();
 
     return () => {
       cancelled = true;
       clearDebouncedTimers();
+      if (cleanupRetry) cleanupRetry();
       if (unsubCloud) unsubCloud();
     };
   }, [
@@ -1489,6 +1511,7 @@ export default function App() {
     isPureTeamAssistant,
     explicitOwnWorkspace,
     isSuperAdmin,
+    cloudReconnectNonce,
   ]);
 
   async function handleCloudSignIn(forceConsent = false) {

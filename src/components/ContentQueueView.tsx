@@ -20,6 +20,7 @@ import {
   Download,
   ExternalLink,
   FileDown,
+  Film,
   Image as ImageIcon,
   ImagePlus,
   LayoutGrid,
@@ -35,6 +36,7 @@ import {
   Repeat,
   Search,
   Send,
+  Settings2,
   ShieldCheck,
   Smartphone,
   Sparkles,
@@ -62,6 +64,16 @@ import {
   exportQueueToCsv,
   exportQueueToMarkdown,
 } from '../lib/exporters';
+import {
+  buildObeeMotionClipboardFallback,
+  buildObeeMotionDeepLink,
+  buildObeeMotionExportItems,
+  DEFAULT_OBEEMOTION_URL,
+  isGeminiCanvasUrl,
+  loadSavedObeeMotionUrl,
+  normalizeObeeMotionUrl,
+  saveObeeMotionUrl,
+} from '../lib/obeeMotionBridge';
 import { generateAndUploadAutoPoster } from '../lib/posterRenderer';
 import {
   clearLocalVisualDraft,
@@ -573,6 +585,72 @@ export function ContentQueueView({
   const [mobileEditorActionsOpen, setMobileEditorActionsOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [exportingPdfId, setExportingPdfId] = useState<string | null>(null);
+  const [obeeMotionUrl, setObeeMotionUrl] = useState<string>(() => loadSavedObeeMotionUrl());
+  const [obeeMotionModalOpen, setObeeMotionModalOpen] = useState(false);
+  const [obeeMotionUrlDraft, setObeeMotionUrlDraft] = useState('');
+  const [obeeMotionUrlError, setObeeMotionUrlError] = useState<string | null>(null);
+
+  function openObeeMotionSettings() {
+    setObeeMotionUrlDraft(obeeMotionUrl);
+    setObeeMotionUrlError(null);
+    setObeeMotionModalOpen(true);
+  }
+
+  function handleSaveObeeMotionUrl() {
+    const normalized = normalizeObeeMotionUrl(obeeMotionUrlDraft);
+    if (!normalized) {
+      setObeeMotionUrlError('Masukkan URL web yang valid, misal https://obeemotion.vercel.app/');
+      return;
+    }
+    const saved = saveObeeMotionUrl(normalized);
+    setObeeMotionUrl(saved);
+    setObeeMotionUrlError(null);
+    setObeeMotionModalOpen(false);
+    onNotify(
+      isGeminiCanvasUrl(saved)
+        ? 'URL obeeMotion Studio (Gemini Canvas) disimpan.'
+        : 'URL produksi obeeMotion Studio disimpan — Deep-Link 1-Klik aktif penuh!'
+    );
+  }
+
+  function handleExportObeeMotionJson() {
+    const selectedSet = new Set(selectedBulkIds);
+    const targetItems =
+      selectedSet.size > 0
+        ? items.filter((it) => selectedSet.has(it.id))
+        : filteredItems;
+    if (targetItems.length === 0) {
+      onNotify('Tidak ada item antrean untuk diekspor ke obeeMotion Studio.');
+      return;
+    }
+    const payload = buildObeeMotionExportItems(targetItems, brands);
+    const filename = `marketeam-obeemotion-queue-${getWibTodayYmd()}.json`;
+    exportJsonFile(payload, filename);
+    onNotify(
+      `${payload.length} konten diekspor ke ${filename} (siap unggah di obeeMotion Studio).`
+    );
+  }
+
+  function handleObeeMotionDeepLinkClick(item: ContentQueueItem) {
+    const deepLink = buildObeeMotionDeepLink(obeeMotionUrl, item, brands);
+    const fallbackText = buildObeeMotionClipboardFallback(deepLink.payload);
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(fallbackText).catch(() => {
+        // ignore clipboard denial
+      });
+    }
+    if (deepLink.isGeminiCanvasPreview) {
+      onNotify(
+        'Membuka obeeMotion Studio (Canvas) & naskah tersalin ke clipboard. Ganti ke URL Vercel via tombol ⚙ agar Deep-Link terisi otomatis.'
+      );
+    } else if (deepLink.scriptTruncatedInUrl) {
+      onNotify(
+        'Membuka obeeMotion Studio dengan Deep-Link! Naskah lengkap juga otomatis tersalin ke clipboard.'
+      );
+    } else {
+      onNotify('Membuka obeeMotion Studio dengan Brand, Judul, Naskah, Tagline & CTA otomatis terisi.');
+    }
+  }
 
   function openMobileHandoffForItem(
     item: ContentQueueItem,
@@ -1898,7 +1976,7 @@ export function ContentQueueView({
             </div>
 
             {mobileExportOpen && filteredItems.length > 0 && (
-              <div className="grid grid-cols-3 gap-1.5 p-2 rounded-lg bg-[#0F1F36] border border-[#2C4B78]">
+              <div className="grid grid-cols-2 gap-1.5 p-2 rounded-lg bg-[#0F1F36] border border-[#2C4B78]">
                 <button
                   type="button"
                   onClick={() => {
@@ -1934,6 +2012,17 @@ export function ContentQueueView({
                 >
                   <Download className="w-3 h-3" />
                   <span>JSON</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleExportObeeMotionJson();
+                    setMobileExportOpen(false);
+                  }}
+                  className="inline-flex items-center justify-center gap-1 h-8 px-2 text-xs font-semibold text-white bg-[#0F766E] hover:bg-[#115E59] border border-[#2DD4BF]/35 rounded-md whitespace-nowrap"
+                >
+                  <Film className="w-3 h-3 text-[#99F6E4]" />
+                  <span>obeeMotion JSON</span>
                 </button>
               </div>
             )}
@@ -2060,6 +2149,20 @@ export function ContentQueueView({
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>JSON</span>
+              </button>
+              <button
+                type="button"
+                disabled={filteredItems.length === 0 && selectedBulkIds.length === 0}
+                onClick={handleExportObeeMotionJson}
+                title="Ekspor konten terfilter (atau item terpilih) ke format .json standar untuk obeeMotion Studio"
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#0F766E] hover:bg-[#115E59] border border-[#2DD4BF]/35 rounded-lg disabled:opacity-40 whitespace-nowrap"
+              >
+                <Film className="w-3.5 h-3.5 text-[#99F6E4]" />
+                <span>
+                  {selectedBulkIds.length > 0
+                    ? `obeeMotion (${selectedBulkIds.length})`
+                    : 'obeeMotion JSON'}
+                </span>
               </button>
             </div>
           </div>
@@ -2983,6 +3086,24 @@ export function ContentQueueView({
                       <Clapperboard className="w-3.5 h-3.5 shrink-0" />
                       <span>B-Roll Flow</span>
                     </button>
+                    <a
+                      href={buildObeeMotionDeepLink(obeeMotionUrl, selectedItem, brands).url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => handleObeeMotionDeepLinkClick(selectedItem)}
+                      className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-white bg-[#0F766E] hover:bg-[#115E59] rounded-lg whitespace-nowrap"
+                    >
+                      <Film className="w-3.5 h-3.5 text-[#99F6E4] shrink-0" />
+                      <span>Buat Video</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={openObeeMotionSettings}
+                      className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg whitespace-nowrap"
+                    >
+                      <Settings2 className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
+                      <span>URL obeeMotion</span>
+                    </button>
                     {canEdit && (
                       <button
                         type="button"
@@ -3123,6 +3244,29 @@ export function ContentQueueView({
                   <Clapperboard className="w-3.5 h-3.5" />
                   <span>B-Roll Flow</span>
                 </button>
+                <div className="inline-flex items-center rounded-lg overflow-hidden shadow-xs">
+                  <a
+                    href={buildObeeMotionDeepLink(obeeMotionUrl, selectedItem, brands).url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => handleObeeMotionDeepLinkClick(selectedItem)}
+                    title="Kirim Brand, Judul, Naskah, Tagline & CTA ke obeeMotion Studio (1-Klik Deep-Link + Auto-Copy)"
+                    className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#0F766E] hover:bg-[#115E59] whitespace-nowrap transition-colors"
+                  >
+                    <Film className="w-3.5 h-3.5 text-[#99F6E4]" />
+                    <span>Buat Video (obeeMotion)</span>
+                    <ExternalLink className="w-3 h-3 text-[#99F6E4]" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={openObeeMotionSettings}
+                    title="Atur URL obeeMotion Studio (Vercel / Gemini Canvas)"
+                    aria-label="Atur URL obeeMotion Studio"
+                    className="inline-flex items-center justify-center h-9 w-8 text-[#CCFBF1] bg-[#115E59] hover:bg-[#134E4A] border-l border-[#2DD4BF]/25 transition-colors"
+                  >
+                    <Settings2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
                 {canEdit && (
                   <button
                     type="button"
@@ -5413,6 +5557,103 @@ export function ContentQueueView({
           onNotify={onNotify}
           onClose={() => setAgencyHubModalOpen(false)}
         />
+      )}
+      {obeeMotionModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#0F172A]/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setObeeMotionModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg bg-white rounded-2xl border border-[#E6DFD5] shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#162A47] px-5 py-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-white">
+                <Film className="w-4 h-4 text-[#5EEAD4]" />
+                <h3 className="text-sm font-bold">Pengaturan URL obeeMotion Studio</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setObeeMotionModalOpen(false)}
+                className="text-slate-300 hover:text-white p-1 rounded"
+                aria-label="Tutup"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <p className="text-xs text-[#475569] leading-relaxed">
+                Masukkan alamat web produksi/Vercel tempat <strong>obeeMotion Studio</strong> di-host (misal{' '}
+                <code className="font-mono text-[11px] bg-[#FAF6F0] px-1.5 py-0.5 rounded border border-[#E6DFD5]">
+                  https://obeemotion.vercel.app/
+                </code>
+                ). Saat Anda klik <strong>Buat Video (obeeMotion)</strong>, MARKETEAM otomatis mengirim parameter{' '}
+                <code className="font-mono text-[11px] bg-[#FAF6F0] px-1 py-0.5 rounded border border-[#E6DFD5]">
+                  ?brand&amp;title&amp;script&amp;tagline&amp;cta&amp;channel
+                </code>
+                .
+              </p>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-[#162A47]">
+                  URL obeeMotion Studio
+                </label>
+                <input
+                  type="url"
+                  value={obeeMotionUrlDraft}
+                  onChange={(e) => {
+                    setObeeMotionUrlDraft(e.target.value);
+                    if (obeeMotionUrlError) setObeeMotionUrlError(null);
+                  }}
+                  placeholder="https://obeemotion.vercel.app/"
+                  className="w-full h-10 px-3 text-xs font-mono text-[#162A47] bg-white border border-[#CBD5E1] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 focus:border-[#0F766E]"
+                />
+                {obeeMotionUrlError && (
+                  <p className="text-[11px] text-[#DC2626] font-medium">{obeeMotionUrlError}</p>
+                )}
+              </div>
+
+              {isGeminiCanvasUrl(obeeMotionUrlDraft || obeeMotionUrl) ? (
+                <div className="p-3 rounded-lg bg-[#FFFBEB] border border-[#FCD34D] text-[11px] text-[#92400E] leading-relaxed">
+                  <strong>Mode Preview Gemini Canvas:</strong> Parameter URL umumnya diblokir iframe Google Canvas, sehingga MARKETEAM juga menyalin naskah ke clipboard secara otomatis — atau gunakan tombol <strong>obeeMotion JSON</strong> untuk impor batch. Setelah obeeMotion di-deploy ke Vercel, ganti URL di atas agar Deep-Link 1-Klik langsung terisi otomatis.
+                </div>
+              ) : (
+                <div className="p-3 rounded-lg bg-[#EEF7F4] border border-[#B6DDD2] text-[11px] text-[#14634F] leading-relaxed">
+                  <strong>URL Produksi Aktif:</strong> Deep-Link 1-Klik akan langsung mengisi Brand, Judul, Naskah VO, Tagline, dan CTA di obeeMotion Studio secara otomatis.
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E6DFD5]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setObeeMotionUrlDraft(DEFAULT_OBEEMOTION_URL);
+                    setObeeMotionUrlError(null);
+                  }}
+                  className="text-xs font-medium text-[#64748B] hover:text-[#162A47]"
+                >
+                  Reset ke Default Canvas
+                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setObeeMotionModalOpen(false)}
+                    className="h-9 px-3.5 text-xs font-semibold text-[#475569] bg-[#FAF6F0] hover:bg-[#EFE7DC] border border-[#E6DFD5] rounded-lg"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveObeeMotionUrl}
+                    className="h-9 px-4 text-xs font-semibold text-white bg-[#0F766E] hover:bg-[#115E59] rounded-lg"
+                  >
+                    Simpan URL
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

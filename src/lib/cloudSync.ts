@@ -3,6 +3,7 @@ import {
   deleteDoc,
   deleteField,
   doc,
+  enableNetwork,
   getDoc,
   getDocFromServer,
   getDocs,
@@ -41,7 +42,13 @@ import {
   type WebhookDispatchLog,
   type WebhookProfilesStore,
 } from '../shared/marketingTypes';
-import { auth, db, handleFirestoreError, OperationType } from './firebase';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  isTransientFirestoreOfflineError,
+  OperationType,
+} from './firebase';
 import {
   DEFAULT_GOOGLE_DRIVE_FOLDER_ID,
   loadSavedDriveFolderId,
@@ -901,10 +908,28 @@ export async function ensureCloudWorkspaceInitialized(
   );
 
   let existingRootSnap;
-  try {
-    existingRootSnap = await getDoc(rootRef);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, rootPath);
+  let lastRootErr: unknown = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      existingRootSnap = await getDoc(rootRef);
+      lastRootErr = null;
+      break;
+    } catch (err) {
+      lastRootErr = err;
+      if (attempt < 2 && isTransientFirestoreOfflineError(err)) {
+        try {
+          await enableNetwork(db);
+        } catch {
+          // ignore network toggle failure
+        }
+        await new Promise((resolve) => setTimeout(resolve, (attempt + 1) * 1200));
+        continue;
+      }
+      handleFirestoreError(err, OperationType.GET, rootPath);
+    }
+  }
+  if (!existingRootSnap) {
+    handleFirestoreError(lastRootErr ?? new Error('Failed to load workspace root'), OperationType.GET, rootPath);
   }
 
   if (existingRootSnap.exists()) {

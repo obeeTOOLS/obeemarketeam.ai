@@ -19,8 +19,7 @@ function createResilientFirestore(): Firestore {
     return initializeFirestore(
       firebaseApp,
       {
-        experimentalForceLongPolling: true,
-        experimentalLongPollingOptions: { timeoutSeconds: 15 },
+        experimentalAutoDetectLongPolling: true,
       },
       firebaseConfig.firestoreDatabaseId
     );
@@ -31,6 +30,21 @@ function createResilientFirestore(): Firestore {
 
 export const db = createResilientFirestore();
 export const auth = getAuth(firebaseApp);
+
+export function isTransientFirestoreOfflineError(error: unknown): boolean {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '').toLowerCase()
+      : '';
+  const msg = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
+  if (code.includes('unavailable')) return true;
+  return (
+    msg.includes('client is offline') ||
+    msg.includes('could not reach cloud firestore backend') ||
+    msg.includes('failed to get document because the client is offline') ||
+    msg.includes('network-request-failed')
+  );
+}
 
 export enum OperationType {
   CREATE = 'create',
