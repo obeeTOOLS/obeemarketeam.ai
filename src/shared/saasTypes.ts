@@ -210,7 +210,7 @@ export const AI_CREDIT_WEIGHT_GUIDE: AiCreditTierItem[] = [
   {
     label: 'Tugas Ringan',
     cost: 1,
-    examples: 'Caption IG, Ringkasan Editorial Facebook, Sub Judul Carousel, Optimasi Slide, Audit Guardrail, Prompt Foto/Video',
+    examples: 'Caption IG, Ringkasan Editorial Facebook, Sub Judul Carousel, Optimasi Slide, Review Carousel QC, Audit Guardrail, Prompt Foto/Video',
   },
   {
     label: 'Tugas Menengah',
@@ -248,7 +248,6 @@ export const AI_ENDPOINT_CREDIT_COSTS: Record<string, number> = {
   '/api/agents/analyst': 2,
   '/api/agents/analyst-organic': 2,
   '/api/agents/audit-poster-vp': 2,
-  '/api/agents/review-carousel-qc': 2,
   '/api/agents/broll-director': 2,
   '/api/agents/article-to-reels': 2,
   '/api/agents/seo-optimize-manual': 2,
@@ -261,6 +260,7 @@ export const AI_ENDPOINT_CREDIT_COSTS: Record<string, number> = {
   '/api/agents/threads-story': 1,
   '/api/agents/carousel-subtitles': 1,
   '/api/agents/carousel-slides': 1,
+  '/api/agents/review-carousel-qc': 1,
   '/api/agents/guardrail': 1,
   '/api/agents/photo-prompts': 1,
   '/api/agents/photo-to-video-prompts': 1,

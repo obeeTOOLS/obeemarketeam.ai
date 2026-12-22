@@ -2380,7 +2380,7 @@ export function createApiApp(): Express {
         contentTitle:
           typeof contentTitle === 'string' ? contentTitle.trim().slice(0, 180) : undefined,
         captionText:
-          typeof captionText === 'string' ? captionText.trim().slice(0, 500) : undefined,
+          typeof captionText === 'string' ? captionText.trim().slice(0, 800) : undefined,
         language: normalizeLanguage(language ?? brand.defaultLanguage),
       });
 

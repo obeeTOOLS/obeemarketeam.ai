@@ -27,6 +27,7 @@ import type {
 interface CarouselQcReviewModalProps {
   brandName: string;
   aspectRatio: string;
+  captionText?: string;
   slides: CarouselSlideDraft[];
   slideThumbnails: string[];
   loading: boolean;
@@ -116,6 +117,7 @@ function roleLabel(role?: CarouselSlideDraft['role']): string {
 export const CarouselQcReviewModal: React.FC<CarouselQcReviewModalProps> = ({
   brandName,
   aspectRatio,
+  captionText,
   slides,
   slideThumbnails,
   loading,
@@ -130,6 +132,97 @@ export const CarouselQcReviewModal: React.FC<CarouselQcReviewModalProps> = ({
   onClose,
 }) => {
   const [filterMode, setFilterMode] = useState<'all' | 'needs-fix' | 'ok'>('all');
+  const [manualDmMatched, setManualDmMatched] = useState(false);
+  const [manualAltTextReady, setManualAltTextReady] = useState(false);
+
+  const localSopChecks = useMemo(() => {
+    const isFourByFive = aspectRatio === '4:5';
+    const rawCaption = (captionText || '').trim();
+    const hashtags = rawCaption.match(/(?:^|\s)#[A-Za-z0-9_\u00C0-\u024F]+/g) || [];
+    const hashtagCount = hashtags.length;
+    const hashtagStatus: 'ok' | 'warn' | 'fail' = !rawCaption
+      ? 'warn'
+      : hashtagCount <= 5
+      ? 'ok'
+      : 'fail';
+
+    const lastSlide = slides[slides.length - 1];
+    const lastSlideHasPhoto = Boolean(
+      lastSlide?.photoDataUrl || lastSlide?.preservedSavedImageUrl
+    );
+
+    const denseSlideNums: number[] = [];
+    const privacyFlagSlideNums: number[] = [];
+    const phoneRegex = /(?:\+?62|0)8[1-9][0-9\-\s]{7,12}/;
+    const emailRegex = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+
+    slides.forEach((s, idx) => {
+      const bodyText = (s.body || '').trim();
+      const explicitLines = bodyText ? bodyText.split(/\r?\n/).filter((l) => l.trim().length > 0) : [];
+      const estimatedLines = explicitLines.reduce(
+        (acc, line) => acc + Math.max(1, Math.ceil(line.length / 44)),
+        0
+      );
+      if (estimatedLines > 6 || bodyText.length > 270) {
+        denseSlideNums.push(idx + 1);
+      }
+
+      const combinedText = `${s.kicker || ''} ${s.headline || ''} ${s.subheadline || ''} ${bodyText}`;
+      if (phoneRegex.test(combinedText) || emailRegex.test(combinedText)) {
+        privacyFlagSlideNums.push(idx + 1);
+      }
+    });
+
+    const formatNums = (nums: number[]) =>
+      nums.map((n) => `Slide ${String(n).padStart(2, '0')}`).join(', ');
+
+    return [
+      {
+        id: 'ratio',
+        label: 'Ukuran 1080×1350 (4:5)',
+        status: isFourByFive ? ('ok' as const) : ('warn' as const),
+        note: isFourByFive
+          ? 'Sudah 4:5 (1080×1350) optimal untuk Feed Instagram.'
+          : `Saat ini ${aspectRatio} — disarankan 4:5 (1080×1350) agar tampil maksimal di Feed.`,
+      },
+      {
+        id: 'hashtags',
+        label: 'Hashtag caption maksimal 5',
+        status: hashtagStatus,
+        note: !rawCaption
+          ? 'Caption belum diisi di Queue.'
+          : hashtagCount <= 5
+          ? `${hashtagCount}/5 hashtag — aman.`
+          : `Ada ${hashtagCount} hashtag di caption — kurangi ${hashtagCount - 5} agar maksimal 5.`,
+      },
+      {
+        id: 'last-photo',
+        label: 'Slide terakhir ada foto model/visual',
+        status: lastSlideHasPhoto ? ('ok' as const) : ('warn' as const),
+        note: lastSlideHasPhoto
+          ? `Slide ${String(slides.length).padStart(2, '0')} sudah memiliki foto/visual.`
+          : `Slide ${String(slides.length).padStart(2, '0')} (CTA) belum dipasang foto model/visual.`,
+      },
+      {
+        id: 'density',
+        label: 'Teks ringkas maksimal 5–6 baris/slide',
+        status: denseSlideNums.length === 0 ? ('ok' as const) : ('warn' as const),
+        note:
+          denseSlideNums.length === 0
+            ? 'Semua slide ringkas dan nyaman dibaca di HP kecil.'
+            : `${formatNums(denseSlideNums)} agak padat (>6 baris) — pertimbangkan dipersingkat.`,
+      },
+      {
+        id: 'privacy',
+        label: 'Privasi: tidak ada data pelanggan asli',
+        status: privacyFlagSlideNums.length === 0 ? ('ok' as const) : ('fail' as const),
+        note:
+          privacyFlagSlideNums.length === 0
+            ? 'Tidak terdeteksi nomor HP/email di teks (cek visual gambar juga diperiksa AI).'
+            : `Terdeteksi pola nomor HP/email di ${formatNums(privacyFlagSlideNums)} — pastikan bukan data pelanggan asli.`,
+      },
+    ];
+  }, [aspectRatio, captionText, slides]);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -430,6 +523,89 @@ export const CarouselQcReviewModal: React.FC<CarouselQcReviewModalProps> = ({
                   </button>
                 </div>
               )}
+
+              {/* Deterministic 0-Token Technical & SOP Checklist + 2 Manual Pre-Upload Checkboxes */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                <div className="lg:col-span-2 bg-white border border-[#E6DFD5] rounded-xl p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-[#162A47] flex items-center gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-[#1A7A62]" />
+                      <span>Cek Teknis & SOP Otomatis</span>
+                    </div>
+                    <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
+                      0 Kredit · Instan
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {localSopChecks.map((chk) => (
+                      <div
+                        key={chk.id}
+                        className={`rounded-lg border px-2.5 py-2 text-xs flex items-start gap-2 ${
+                          chk.status === 'ok'
+                            ? 'bg-emerald-50/60 border-emerald-200/80'
+                            : chk.status === 'fail'
+                            ? 'bg-rose-50/70 border-rose-200'
+                            : 'bg-amber-50/70 border-amber-200'
+                        }`}
+                      >
+                        {chk.status === 'ok' ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                        ) : chk.status === 'fail' ? (
+                          <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+                        ) : (
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                        )}
+                        <div className="min-w-0">
+                          <div className="font-bold text-[#162A47] leading-snug">{chk.label}</div>
+                          <div className="text-[11px] text-slate-600 leading-snug mt-0.5">
+                            {chk.note}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="bg-white border border-[#E6DFD5] rounded-xl p-3.5 space-y-2.5 flex flex-col justify-between">
+                  <div className="space-y-2.5">
+                    <div className="text-xs font-bold text-[#162A47] flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#E87D1E]" />
+                      <span>Konfirmasi Manual (Luar Kanvas)</span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      Centang 2 poin teknis Instagram berikut sebelum menjadwalkan upload:
+                    </p>
+                    <label className="flex items-start gap-2.5 p-2.5 rounded-lg border border-[#E6DFD5] bg-[#FAF6F0] hover:bg-[#F3ECE2] cursor-pointer transition-colors">
+                      <input
+                        type="checkbox"
+                        checked={manualDmMatched}
+                        onChange={(e) => setManualDmMatched(e.target.checked)}
+                        className="mt-0.5 rounded border-slate-300 text-[#1A7A62] focus:ring-[#1A7A62]"
+                      />
+                      <span className="text-xs text-[#162A47] font-medium leading-snug">
+                        Janji di slide sudah sama dengan <strong>isi balasan DM</strong>
+                      </span>
+                    </label>
+                    <label className="flex items-start gap-2.5 p-2.5 rounded-lg border border-[#E6DFD5] bg-[#FAF6F0] hover:bg-[#F3ECE2] cursor-pointer transition-colors">
+                      <input
+                        type="checkbox"
+                        checked={manualAltTextReady}
+                        onChange={(e) => setManualAltTextReady(e.target.checked)}
+                        className="mt-0.5 rounded border-slate-300 text-[#1A7A62] focus:ring-[#1A7A62]"
+                      />
+                      <span className="text-xs text-[#162A47] font-medium leading-snug">
+                        <strong>Alt Text</strong> sudah disiapkan / diisi saat upload
+                      </span>
+                    </label>
+                  </div>
+                  {manualDmMatched && manualAltTextReady && (
+                    <div className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>Konfirmasi manual lengkap!</span>
+                    </div>
+                  )}
+                </div>
+              </div>
 
               {/* Cross-Slide Notes & Checklist */}
               {(result.crossSlideFindings.length > 0 || result.readyToScheduleChecklist.length > 0) && (

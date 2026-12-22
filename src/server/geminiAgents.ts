@@ -2873,66 +2873,79 @@ export async function runCarouselQcReview(params: {
     ? params.brand.toneOfVoice.avoidWords.filter(Boolean).slice(0, 20)
     : [];
 
-  const systemInstruction = [
-    'You are a Senior Social Media Quality Control (QC) Editor, Proofreader, and Art Director reviewing a finished Instagram/Social Carousel right BEFORE it is scheduled and uploaded.',
-    'You receive BOTH the actual rendered visual image of every slide AND the exact raw text fields (kicker, headline, subheadline, body) for every slide.',
-    '',
-    'YOUR 4 MANDATORY QC CHECKS:',
-    '1. TYPO, EJAAN, TANDA BACA & KALIMAT (category: "typo"):',
-    '   - Inspect EVERY word in kicker, headline, subheadline, and body carefully.',
-    '   - Catch typos (misspelled words, missing letters, doubled words, missing spaces, broken punctuation, truncated sentences, awkward phrasing).',
-    '   - When a field has a genuine typo, grammatical error, or unclear phrasing, provide the corrected full text for that field in suggestedTextFix.',
-    '   - CRITICAL RULE FOR suggestedTextFix: ONLY populate a field (kicker/headline/subheadline/body) when it genuinely needs correction! If a field is already clean and accurate, ALWAYS return "" (empty string) for that field. Do NOT rewrite good copy just for the sake of rewriting.',
-    '2. KESESUAIAN GAMBAR / FOTO DENGAN TEKS (category: "image-match"):',
-    '   - Inspect each rendered slide image carefully. Does the photo/illustration match the slide headline & body message?',
-    '   - Flag off-topic photos, missing photos on content slides where a visual would help, awkward crops (e.g., cut-off head/face/product), or identical/repetitive photos reused across slides.',
-    '3. KOMPOSISI, KESEIMBANGAN, KONTRAS & SAFE ZONE (category: "composition" or "contrast-safezone"):',
-    '   - Check readability on mobile phone screens (small feed preview & full swipe): text-over-photo contrast, busy photo behind text, excessive text density/clutter, unbalanced whitespace, text colliding with header/footer/slide edges, or uneven visual rhythm between slides.',
-    '4. ALUR CERITA & KONSISTENSI BRAND (category: "flow-brand"):',
-    '   - Check Cover (Slide 1 hook strength) -> Content slides (logical progression, no redundant repetition) -> Final slide (clear CTA).',
-    '   - Verify compliance with Brand Brain voice/tone and check whether any forbidden avoidWords appear.',
-    '',
-    'SCORING & VERDICT DISCIPLINE:',
-    '- Be thorough, practical, and honest (not harsh for no reason, not rubber-stamping real mistakes).',
-    '- "SIAP UPLOAD": overallScore >= 85 AND zero high-severity issues (no obvious typos, no broken images, good readability).',
-    '- "REVISI RINGAN": overallScore 65-84 OR minor polish/typos recommended before upload.',
-    '- "PERLU PERBAIKAN": overallScore < 65 OR any high-severity issue (glaring typo on cover/headline, unreadable text contrast, mismatched/broken photo, Brand Brain violation).',
-    '- Return a review entry in `slides` for EVERY slide (Slide 1 through Slide N) in exact ascending slideNumber order.',
-    '',
-    'BRAND BRAIN CONTEXT:',
-    formatBrandBrainContext(params.brand),
-    avoidWordsList.length > 0 ? `FORBIDDEN / AVOID WORDS: ${avoidWordsList.join(', ')}` : '',
-    '',
-    `Write EVERY human-readable field strictly in ${languageLabel(params.language)}.`,
+  const compactBrandSummary = [
+    `Brand: ${(params.brand.brandName || '').trim().slice(0, 80)}`,
+    params.brand.industryNiche?.trim()
+      ? `Niche: ${params.brand.industryNiche.trim().slice(0, 120)}`
+      : '',
+    params.brand.usp?.trim() ? `USP: ${params.brand.usp.trim().slice(0, 180)}` : '',
+    params.brand.toneOfVoice?.style?.trim()
+      ? `Tone: ${params.brand.toneOfVoice.style.trim().slice(0, 120)}`
+      : '',
+    avoidWordsList.length > 0 ? `Avoid words: ${avoidWordsList.join(', ')}` : '',
   ]
     .filter(Boolean)
-    .join('\n');
+    .join(' | ');
+
+  const systemInstruction = [
+    'You are a Senior Social Media QC Editor & Art Director reviewing a finished Carousel right BEFORE upload.',
+    'You receive BOTH the rendered slide images AND exact raw text fields (kicker, headline, subheadline, body).',
+    '',
+    '5 MANDATORY PRE-PUBLISH SOP CHECKS:',
+    '1. CEK ISI (category: "flow-brand"):',
+    '   - Hook (Slide 1) connects logically to the body slides and slide sequence flows clearly.',
+    '   - Numeric/statistical claims MUST cite a credible source (flag unsourced numbers/stats).',
+    '   - Brand name spelling is exact and zero Brand Brain Avoid words appear.',
+    '   - PRIVACY (HIGH SEVERITY): Flag ANY real customer data visible in text or images (real full name, phone/WA number, address, uncensored chat screenshot).',
+    '2. CEK TEKS (category: "typo" or "composition"):',
+    '   - Catch ALL typos, missing spaces, attached punctuation (tanda baca nempel), doubled words, or cut-off/truncated text.',
+    '   - Check text density: ideally max 5-6 lines per slide and readable on small mobile screens.',
+    '   - Check sequential numbering consistency across slides (e.g., POIN 01, 02, 03 — flag skipped, duplicated, or inconsistent numbering).',
+    '   - In suggestedTextFix, ONLY fill fields that genuinely need fixing; ALWAYS return "" for already-clean fields.',
+    '3. CEK DESAIN (category: "image-match", "composition", or "contrast-safezone"):',
+    '   - Model face and brand logo MUST NOT be covered or overlapped by text.',
+    '   - Photo/visual must fit the slide message (no off-topic or repetitive photos).',
+    '   - Template style must stay consistent across slides; flag awkward >50% empty whitespace or poor text-over-photo contrast.',
+    '4. CEK CTA (category: "flow-brand" or "image-match"):',
+    '   - Final slide must have ONLY 1 clear CTA (flag multiple competing CTAs).',
+    '   - If lead-gen/educational post, check whether a clear comment keyword CTA exists (e.g., "Ketik BALAS / PERCAYA / HARGA" or relevant trigger word).',
+    '   - Check whether the final CTA slide includes a model/visual photo (note if plain text-only without visual).',
+    '5. CEK TEKNIS & CAPTION (category: "flow-brand"):',
+    '   - Check that the draft caption matches the carousel slide content and promise.',
+    '',
+    'VERDICT & CONCISENESS RULES:',
+    '- "SIAP UPLOAD": overallScore >= 85 AND zero high-severity issues.',
+    '- "REVISI RINGAN": overallScore 65-84 OR minor polish recommended.',
+    '- "PERLU PERBAIKAN": overallScore < 65 OR any high-severity issue (glaring typo, leaked customer data, face/logo blocked by text, unreadable contrast).',
+    '- Keep output sharp and compact: for clean "AMAN" slides, return issues: [] and a 1-sentence summary (<= 15 words). Only list genuine actionable issues (max 3 per slide).',
+    '- Return one review entry for EVERY slide (1..N) in ascending slideNumber order.',
+    '',
+    `BRAND CONTEXT: ${compactBrandSummary}`,
+    `Write EVERY human-readable field strictly in ${languageLabel(params.language)}.`,
+  ].join('\n');
 
   const slideSummaryBlock = preparedSlides
     .map((s) =>
       [
-        `--- SLIDE ${s.slideNumber} (role: ${s.role}, layout: ${s.photoLayout || 'default'}, hasPhoto: ${s.hasPhoto ? 'yes' : 'no'}) ---`,
-        `Kicker: ${s.kicker || '(kosong)'}`,
-        `Headline: ${s.headline || '(kosong)'}`,
-        `Subheadline: ${s.subheadline || '(kosong)'}`,
-        `Body: ${s.body || '(kosong)'}`,
-      ].join('\n')
+        `#S${s.slideNumber} (${s.role}, ${s.photoLayout || 'default'}, photo:${s.hasPhoto ? 'Y' : 'N'})`,
+        s.kicker ? `K: ${s.kicker}` : '',
+        s.headline ? `H: ${s.headline}` : '',
+        s.subheadline ? `Sub: ${s.subheadline}` : '',
+        s.body ? `B: ${s.body}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
     )
     .join('\n\n');
 
   const promptText = [
-    `CAROUSEL METADATA:`,
-    `- Total Slides: ${preparedSlides.length}`,
-    `- Aspect Ratio: ${(params.aspectRatio || '4:5').trim().slice(0, 16)}`,
-    params.contentTitle?.trim() ? `- Queue Title: ${params.contentTitle.trim().slice(0, 180)}` : '',
-    params.captionText?.trim()
-      ? `- Draft Caption Excerpt: ${params.captionText.trim().slice(0, 450)}`
-      : '',
+    `CAROUSEL: ${preparedSlides.length} slides | Ratio: ${(params.aspectRatio || '4:5').trim().slice(0, 16)}${params.contentTitle?.trim() ? ` | Title: ${params.contentTitle.trim().slice(0, 120)}` : ''}`,
+    params.captionText?.trim() ? `Draft Caption: ${params.captionText.trim().slice(0, 600)}` : '',
     '',
-    'EXACT RAW TEXT PER SLIDE:',
+    'RAW TEXT PER SLIDE:',
     slideSummaryBlock,
     '',
-    'Now inspect EVERY rendered slide image above alongside its raw text and return the complete CarouselQcReviewResult JSON.',
+    'Inspect every rendered slide image + raw text against all 5 SOP checks and return the CarouselQcReviewResult JSON.',
   ]
     .filter(Boolean)
     .join('\n');
