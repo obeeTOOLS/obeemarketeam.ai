@@ -1549,7 +1549,7 @@ export function QueueVisualStudio({
       const srcW = source instanceof HTMLCanvasElement ? source.width : source.naturalWidth || 1080;
       const srcH =
         source instanceof HTMLCanvasElement ? source.height : source.naturalHeight || 1350;
-      const maxWidth = 384;
+      const maxWidth = 480;
       const scale = srcW > maxWidth ? maxWidth / srcW : 1;
       const targetW = Math.max(1, Math.round(srcW * scale));
       const targetH = Math.max(1, Math.round(srcH * scale));
@@ -1562,7 +1562,7 @@ export function QueueVisualStudio({
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(source, 0, 0, targetW, targetH);
       }
-      return scaled.toDataURL('image/jpeg', 0.66);
+      return scaled.toDataURL('image/jpeg', 0.7);
     };
 
     if (slide?.preservedSavedImageUrl) {

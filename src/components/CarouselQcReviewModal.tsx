@@ -154,8 +154,9 @@ export const CarouselQcReviewModal: React.FC<CarouselQcReviewModalProps> = ({
       : 'fail';
 
     const lastSlide = slides[slides.length - 1];
-    const lastSlideHasPhoto = Boolean(
-      lastSlide?.photoDataUrl || lastSlide?.preservedSavedImageUrl
+    const lastSlideHasDirectPhoto = Boolean(lastSlide?.photoDataUrl);
+    const lastSlideIsPreservedOnly = Boolean(
+      !lastSlideHasDirectPhoto && lastSlide?.preservedSavedImageUrl
     );
 
     const denseSlideNums: number[] = [];
@@ -205,9 +206,11 @@ export const CarouselQcReviewModal: React.FC<CarouselQcReviewModalProps> = ({
       {
         id: 'last-photo',
         label: 'Slide terakhir ada foto model/visual',
-        status: lastSlideHasPhoto ? ('ok' as const) : ('warn' as const),
-        note: lastSlideHasPhoto
-          ? `Slide ${String(slides.length).padStart(2, '0')} sudah memiliki foto/visual.`
+        status: lastSlideHasDirectPhoto ? ('ok' as const) : ('warn' as const),
+        note: lastSlideHasDirectPhoto
+          ? `Slide ${String(slides.length).padStart(2, '0')} sudah dipasang foto/visual.`
+          : lastSlideIsPreservedOnly
+          ? `Slide ${String(slides.length).padStart(2, '0')} memakai gambar tersimpan — pastikan ada foto model/visual (lihat catatan AI di bawah).`
           : `Slide ${String(slides.length).padStart(2, '0')} (CTA) belum dipasang foto model/visual.`,
       },
       {
