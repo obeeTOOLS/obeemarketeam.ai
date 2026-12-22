@@ -2315,7 +2315,8 @@ export function createApiApp(): Express {
 
   app.post('/api/agents/review-carousel-qc', async (req: Request, res: Response) => {
     try {
-      const { brand, slides, aspectRatio, contentTitle, captionText, language } = req.body ?? {};
+      const { brand, slides, aspectRatio, contentTitle, captionText, reviewer, language } =
+        req.body ?? {};
       if (!isValidBrand(brand)) {
         res.status(400).json({ error: 'Brand Brain aktif wajib tersedia sebelum Review Carousel QC.' });
         return;
@@ -2373,6 +2374,8 @@ export function createApiApp(): Express {
         return;
       }
 
+      const safeReviewer = reviewer === 'meta-ai' ? 'meta-ai' : 'gemini';
+
       const data = await runCarouselQcReview({
         brand,
         slides: sanitizedSlides,
@@ -2381,10 +2384,11 @@ export function createApiApp(): Express {
           typeof contentTitle === 'string' ? contentTitle.trim().slice(0, 180) : undefined,
         captionText:
           typeof captionText === 'string' ? captionText.trim().slice(0, 800) : undefined,
+        reviewer: safeReviewer,
         language: normalizeLanguage(language ?? brand.defaultLanguage),
       });
 
-      res.json({ data, model: AGENT_MODELS.analyst });
+      res.json({ data, model: data.reviewerLabel || AGENT_MODELS.analyst });
     } catch (err) {
       sendAgentError(res, err, 'Review Carousel (Pre-Publish QC) gagal diproses.');
     }

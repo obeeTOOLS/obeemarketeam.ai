@@ -3205,6 +3205,8 @@ export interface CarouselQcReviewSlideInput {
   imageDataUrl: string;
 }
 
+export type CarouselQcReviewerProvider = 'gemini' | 'meta-ai';
+
 export interface CarouselQcReviewResult {
   verdict: CarouselQcVerdict;
   overallScore: number;
@@ -3218,8 +3220,8 @@ export interface CarouselQcReviewResult {
   crossSlideFindings: string[];
   readyToScheduleChecklist: string[];
   slides: CarouselQcSlideReview[];
+  reviewerRequested?: CarouselQcReviewerProvider;
+  reviewerUsed?: CarouselQcReviewerProvider;
+  reviewerLabel?: string;
+  fallbackNotice?: string;
 }
-
-
-
-

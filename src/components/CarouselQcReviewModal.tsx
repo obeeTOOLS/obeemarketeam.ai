@@ -19,6 +19,7 @@ import type {
   CarouselQcIssueCategory,
   CarouselQcIssueSeverity,
   CarouselQcReviewResult,
+  CarouselQcReviewerProvider,
   CarouselQcSlideReview,
   CarouselQcSlideTextFix,
   CarouselSlideDraft,
@@ -34,7 +35,10 @@ interface CarouselQcReviewModalProps {
   loadingPhase?: string;
   error: string | null;
   result: CarouselQcReviewResult | null;
+  selectedReviewer: CarouselQcReviewerProvider;
+  cachedReviewers: CarouselQcReviewerProvider[];
   appliedSlideNumbers: number[];
+  onSelectReviewer: (provider: CarouselQcReviewerProvider) => void;
   onRescan: () => void;
   onJumpToSlide: (slideIndex: number) => void;
   onApplySlideTextFix: (slideIndex: number, fix: CarouselQcSlideTextFix) => void;
@@ -124,7 +128,10 @@ export const CarouselQcReviewModal: React.FC<CarouselQcReviewModalProps> = ({
   loadingPhase,
   error,
   result,
+  selectedReviewer,
+  cachedReviewers,
   appliedSlideNumbers,
+  onSelectReviewer,
   onRescan,
   onJumpToSlide,
   onApplySlideTextFix,
@@ -347,6 +354,68 @@ export const CarouselQcReviewModal: React.FC<CarouselQcReviewModalProps> = ({
           </div>
         </div>
 
+        {/* AI Reviewer Switcher Bar (Gemini vs Meta AI) */}
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2.5 bg-[#F3ECE2] border-b border-[#DDD4C7] px-4 sm:px-5 py-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-[#162A47]">
+              AI Reviewer:
+            </span>
+            <div className="inline-flex items-center rounded-lg bg-white border border-[#D8CFC2] p-0.5 shadow-2xs">
+              {(
+                [
+                  {
+                    id: 'gemini' as const,
+                    title: 'Gemini',
+                    tag: 'Default',
+                  },
+                  {
+                    id: 'meta-ai' as const,
+                    title: 'Meta AI',
+                    tag: 'Llama 4 · Gratis',
+                  },
+                ]
+              ).map((opt) => {
+                const isSelected = selectedReviewer === opt.id;
+                const isCached = cachedReviewers.includes(opt.id);
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={loading}
+                    onClick={() => onSelectReviewer(opt.id)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 ${
+                      isSelected
+                        ? 'bg-[#162A47] text-white shadow-2xs'
+                        : 'text-slate-700 hover:bg-[#FAF6F0]'
+                    }`}
+                  >
+                    <span>{opt.title}</span>
+                    <span
+                      className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                        isSelected
+                          ? 'bg-white/15 text-[#5EEAD4]'
+                          : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      {opt.tag}
+                    </span>
+                    {isCached && (
+                      <span
+                        title="Hasil review tersimpan di sesi ini (beralih gratis 0 kredit)"
+                        className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <span className="text-[11px] text-slate-600">
+            Bandingkan opini <strong>Gemini</strong> &amp; <strong>Meta AI</strong> — hasil yang sudah di-scan tersimpan instan.
+          </span>
+        </div>
+
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
           {/* Loading State */}
@@ -409,6 +478,13 @@ export const CarouselQcReviewModal: React.FC<CarouselQcReviewModalProps> = ({
           {/* Result Dashboard */}
           {!loading && result && verdictStyle && (
             <>
+              {result.fallbackNotice && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-amber-900">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <span>{result.fallbackNotice}</span>
+                </div>
+              )}
+
               {/* Verdict & Overall Score */}
               <div className={`rounded-2xl border p-4 sm:p-5 ${verdictStyle.bg}`}>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -420,6 +496,9 @@ export const CarouselQcReviewModal: React.FC<CarouselQcReviewModalProps> = ({
                           className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-extrabold tracking-wide uppercase ${verdictStyle.badge}`}
                         >
                           {result.verdict}
+                        </span>
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-white/90 text-[#162A47] border border-[#DDD4C7]">
+                          Direview oleh: {result.reviewerLabel || 'Gemini'}
                         </span>
                         <span className="text-xs font-semibold text-slate-600">
                           {counts.ok}/{counts.total} slide aman

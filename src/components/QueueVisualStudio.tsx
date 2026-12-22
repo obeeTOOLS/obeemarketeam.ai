@@ -106,6 +106,7 @@ import {
   type CarouselOverlayTone,
   type CarouselPhotoLayout,
   type CarouselQcReviewResult,
+  type CarouselQcReviewerProvider,
   type CarouselQcReviewSlideInput,
   type CarouselQcSlideTextFix,
   type CarouselSlideBgTone,
@@ -603,6 +604,11 @@ export function QueueVisualStudio({
   const [carouselQcPhase, setCarouselQcPhase] = useState('');
   const [carouselQcError, setCarouselQcError] = useState<string | null>(null);
   const [carouselQcResult, setCarouselQcResult] = useState<CarouselQcReviewResult | null>(null);
+  const [carouselQcReviewer, setCarouselQcReviewer] =
+    useState<CarouselQcReviewerProvider>('gemini');
+  const [carouselQcResultsByProvider, setCarouselQcResultsByProvider] = useState<
+    Partial<Record<CarouselQcReviewerProvider, CarouselQcReviewResult>>
+  >({});
   const [carouselQcThumbnails, setCarouselQcThumbnails] = useState<string[]>([]);
   const [carouselQcAppliedSlides, setCarouselQcAppliedSlides] = useState<number[]>([]);
   const [carouselQcSignature, setCarouselQcSignature] = useState<string>('');
@@ -610,6 +616,7 @@ export function QueueVisualStudio({
   useEffect(() => {
     setCarouselQcOpen(false);
     setCarouselQcResult(null);
+    setCarouselQcResultsByProvider({});
     setCarouselQcError(null);
     setCarouselQcThumbnails([]);
     setCarouselQcAppliedSlides([]);
@@ -1590,11 +1597,24 @@ export function QueueVisualStudio({
     return downscaleCanvas(offscreen);
   }
 
-  async function handleRunCarouselQcReview(forceRescan = false) {
+  async function handleRunCarouselQcReview(
+    forceRescan = false,
+    reviewerOverride?: CarouselQcReviewerProvider
+  ) {
     if (carouselSlides.length === 0 || carouselQcLoading) return;
 
+    const targetReviewer = reviewerOverride ?? carouselQcReviewer;
+    if (reviewerOverride) {
+      setCarouselQcReviewer(reviewerOverride);
+    }
+
     const currentSignature = buildCarouselQcSignature();
-    if (!forceRescan && carouselQcResult && carouselQcSignature === currentSignature) {
+    const isSameSlides = carouselQcSignature === currentSignature;
+    const cachedForProvider = isSameSlides ? carouselQcResultsByProvider[targetReviewer] : undefined;
+
+    if (!forceRescan && cachedForProvider) {
+      setCarouselQcResult(cachedForProvider);
+      setCarouselQcError(null);
       setCarouselQcOpen(true);
       return;
     }
@@ -1602,8 +1622,12 @@ export function QueueVisualStudio({
     setCarouselQcOpen(true);
     setCarouselQcLoading(true);
     setCarouselQcError(null);
-    setCarouselQcAppliedSlides([]);
+    if (!isSameSlides) {
+      setCarouselQcResultsByProvider({});
+      setCarouselQcAppliedSlides([]);
+    }
     const totalToScan = Math.min(carouselSlides.length, 10);
+    const reviewerDisplayName = targetReviewer === 'meta-ai' ? 'Meta AI (Llama 4)' : 'Gemini';
     setCarouselQcPhase(`Menyiapkan pratinjau ${totalToScan} slide carousel...`);
 
     try {
@@ -1630,7 +1654,7 @@ export function QueueVisualStudio({
 
       setCarouselQcThumbnails(renderedThumbs);
       setCarouselQcPhase(
-        `AI sedang memeriksa typo, kesesuaian gambar & komposisi ${totalToScan} slide...`
+        `${reviewerDisplayName} sedang memeriksa typo, kesesuaian gambar & komposisi ${totalToScan} slide...`
       );
 
       const response = await requestCarouselQcReview({
@@ -1639,11 +1663,16 @@ export function QueueVisualStudio({
         aspectRatio: carouselRatio,
         contentTitle: item.title,
         captionText: item.body,
+        reviewer: targetReviewer,
         language: activeBrand.defaultLanguage,
       });
 
       setCarouselQcResult(response.data);
       setCarouselQcSignature(currentSignature);
+      setCarouselQcResultsByProvider((prev) => ({
+        ...(isSameSlides ? prev : {}),
+        [targetReviewer]: response.data,
+      }));
     } catch (err) {
       const msg =
         err instanceof Error
@@ -8480,8 +8509,15 @@ export function QueueVisualStudio({
           loadingPhase={carouselQcPhase}
           error={carouselQcError}
           result={carouselQcResult}
+          selectedReviewer={carouselQcReviewer}
+          cachedReviewers={
+            carouselQcSignature === buildCarouselQcSignature()
+              ? (Object.keys(carouselQcResultsByProvider) as CarouselQcReviewerProvider[])
+              : []
+          }
           appliedSlideNumbers={carouselQcAppliedSlides}
-          onRescan={() => handleRunCarouselQcReview(true)}
+          onSelectReviewer={(provider) => handleRunCarouselQcReview(false, provider)}
+          onRescan={() => handleRunCarouselQcReview(true, carouselQcReviewer)}
           onJumpToSlide={(slideIdx) => {
             setActiveSlideIndex(Math.max(0, Math.min(slideIdx, carouselSlides.length - 1)));
             setCarouselQcOpen(false);

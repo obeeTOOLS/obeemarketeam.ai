@@ -54,6 +54,7 @@ import {
   type CarouselQcIssueCategory,
   type CarouselQcIssueSeverity,
   type CarouselQcReviewResult,
+  type CarouselQcReviewerProvider,
   type CarouselQcReviewSlideInput,
   type CarouselQcSlideReview,
   type CarouselQcVerdict,
@@ -2834,14 +2835,168 @@ function normalizeCarouselQcSeverity(raw?: string): CarouselQcIssueSeverity {
   return 'medium';
 }
 
+interface MetaAiQcEndpointConfig {
+  providerName: 'Groq' | 'OpenRouter';
+  url: string;
+  apiKey: string;
+  model: string;
+  maxImagesPerRequest: number;
+  label: string;
+}
+
+function resolveMetaAiQcEndpoint(): MetaAiQcEndpointConfig | null {
+  const groqKey = (process.env.GROQ_API_KEY ?? '').trim();
+  if (groqKey) {
+    const model =
+      (process.env.META_AI_QC_MODEL ?? '').trim() || 'meta-llama/llama-4-scout-17b-16e-instruct';
+    return {
+      providerName: 'Groq',
+      url: 'https://api.groq.com/openai/v1/chat/completions',
+      apiKey: groqKey,
+      model,
+      maxImagesPerRequest: 5,
+      label: 'Meta AI (Llama 4 Scout · Groq)',
+    };
+  }
+
+  const openRouterKey = (process.env.OPENROUTER_API_KEY ?? '').trim();
+  if (openRouterKey) {
+    const model = (process.env.META_AI_QC_MODEL ?? '').trim() || 'meta-llama/llama-4-scout:free';
+    return {
+      providerName: 'OpenRouter',
+      url: 'https://openrouter.ai/api/v1/chat/completions',
+      apiKey: openRouterKey,
+      model,
+      maxImagesPerRequest: 5,
+      label: 'Meta AI (Llama 4 Scout · OpenRouter)',
+    };
+  }
+
+  return null;
+}
+
+function extractJsonObjectFromText(rawText: string): Record<string, unknown> {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned) as Record<string, unknown>;
+  } catch {
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1)) as Record<string, unknown>;
+    }
+    throw new Error('Respons Meta AI bukan JSON yang valid.');
+  }
+}
+
+async function callMetaAiVisionBatch(params: {
+  endpoint: MetaAiQcEndpointConfig;
+  systemInstruction: string;
+  promptText: string;
+  batchSlides: Array<{
+    slideNumber: number;
+    role: 'cover' | 'content' | 'cta';
+    imageDataUrl: string;
+  }>;
+  totalSlides: number;
+}): Promise<Partial<CarouselQcReviewResult>> {
+  const jsonContractHint = [
+    '',
+    'STRICT JSON OUTPUT FORMAT (return ONLY valid JSON object, no markdown fences):',
+    '{"verdict":"SIAP UPLOAD|REVISI RINGAN|PERLU PERBAIKAN","overallScore":0-100,"scores":{"typoAndLanguage":0-100,"imageRelevance":0-100,"compositionAndBalance":0-100,"flowAndBrandConsistency":0-100},"executiveSummary":"string","crossSlideFindings":["string"],"readyToScheduleChecklist":["string"],"slides":[{"slideNumber":1,"status":"AMAN|PERLU REVISI","score":0-100,"summary":"string","issues":[{"category":"typo|image-match|composition|contrast-safezone|flow-brand","severity":"high|medium|low","title":"string","detail":"string","fixAction":"string"}],"suggestedTextFix":{"kicker":"","headline":"","subheadline":"","body":""}}]}',
+  ].join('\n');
+
+  const userContent: Array<
+    | { type: 'text'; text: string }
+    | { type: 'image_url'; image_url: { url: string } }
+  > = [];
+
+  for (const s of params.batchSlides) {
+    userContent.push({
+      type: 'text',
+      text: `[RENDERED VISUAL SLIDE ${s.slideNumber}/${params.totalSlides} · role=${s.role}]`,
+    });
+    userContent.push({
+      type: 'image_url',
+      image_url: { url: s.imageDataUrl },
+    });
+  }
+  userContent.push({
+    type: 'text',
+    text: params.promptText,
+  });
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30_000);
+
+  try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${params.endpoint.apiKey}`,
+    };
+    if (params.endpoint.providerName === 'OpenRouter') {
+      headers['HTTP-Referer'] = (process.env.APP_URL || 'https://marketeam.app').trim();
+      headers['X-Title'] = 'MARKETEAM Carousel QC';
+    }
+
+    const resp = await fetch(params.endpoint.url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model: params.endpoint.model,
+        temperature: 0.2,
+        max_tokens: 2400,
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'system',
+            content: `${params.systemInstruction}\n${jsonContractHint}`,
+          },
+          {
+            role: 'user',
+            content: userContent,
+          },
+        ],
+      }),
+      signal: controller.signal,
+    });
+
+    if (!resp.ok) {
+      const errBody = await resp.text().catch(() => '');
+      throw new Error(
+        `Meta AI (${params.endpoint.providerName}) HTTP ${resp.status}: ${errBody.slice(0, 180)}`
+      );
+    }
+
+    const json = (await resp.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const content = json.choices?.[0]?.message?.content;
+    if (!content || typeof content !== 'string') {
+      throw new Error('Meta AI mengembalikan respons kosong.');
+    }
+    return extractJsonObjectFromText(content) as Partial<CarouselQcReviewResult>;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function runCarouselQcReview(params: {
   brand: BrandBrain;
   slides: CarouselQcReviewSlideInput[];
   aspectRatio?: string;
   contentTitle?: string;
   captionText?: string;
+  reviewer?: CarouselQcReviewerProvider;
   language: OutputLanguage;
 }): Promise<CarouselQcReviewResult> {
+  const requestedReviewer: CarouselQcReviewerProvider =
+    params.reviewer === 'meta-ai' ? 'meta-ai' : 'gemini';
+
   const preparedSlides = (params.slides ?? [])
     .slice(0, 10)
     .map((slide, idx) => {
@@ -2856,6 +3011,7 @@ export async function runCarouselQcReview(params: {
         subheadline: (slide.subheadline ?? '').trim().slice(0, 280),
         body: (slide.body ?? '').trim().slice(0, 750),
         hasPhoto: Boolean(slide.hasPhoto),
+        imageDataUrl: slide.imageDataUrl,
         inlineData: parsed,
       };
     })
@@ -2950,27 +3106,139 @@ export async function runCarouselQcReview(params: {
     .filter(Boolean)
     .join('\n');
 
-  const contents: MultimodalContents = {
-    parts: [
-      ...preparedSlides.flatMap((s) => [
-        { text: `[RENDERED VISUAL SLIDE ${s.slideNumber}/${preparedSlides.length} · role=${s.role}]` },
-        { inlineData: s.inlineData },
-      ]),
-      { text: promptText },
-    ],
-  };
+  let raw: Partial<CarouselQcReviewResult> | null = null;
+  let reviewerUsed: CarouselQcReviewerProvider = 'gemini';
+  let reviewerLabel = 'Gemini';
+  let fallbackNotice: string | undefined;
 
-  const raw = await generateStructuredJson<CarouselQcReviewResult>({
-    agent: 'analyst',
-    model: AGENT_MODELS.analyst,
-    thinkingLevelOverride: ThinkingLevel.LOW,
-    primaryTimeoutMs: 36_000,
-    fallbackTimeoutMs: 24_000,
-    totalBudgetMs: 60_000,
-    systemInstruction,
-    contents,
-    schema: carouselQcReviewSchema,
-  });
+  if (requestedReviewer === 'meta-ai') {
+    const metaEndpoint = resolveMetaAiQcEndpoint();
+    if (!metaEndpoint) {
+      fallbackNotice =
+        'Kunci API Meta AI (GROQ_API_KEY gratis dari console.groq.com/keys) belum dipasang di server, sehingga review otomatis dijalankan menggunakan Gemini.';
+    } else {
+      try {
+        if (preparedSlides.length <= metaEndpoint.maxImagesPerRequest) {
+          raw = await callMetaAiVisionBatch({
+            endpoint: metaEndpoint,
+            systemInstruction,
+            promptText,
+            batchSlides: preparedSlides,
+            totalSlides: preparedSlides.length,
+          });
+        } else {
+          // Split into 2 parallel batches (Slides 1..5 and Slides 6..N) to respect Groq's 5-image vision cap
+          const batch1Slides = preparedSlides.slice(0, metaEndpoint.maxImagesPerRequest);
+          const batch2Slides = preparedSlides.slice(metaEndpoint.maxImagesPerRequest);
+          const [res1, res2] = await Promise.all([
+            callMetaAiVisionBatch({
+              endpoint: metaEndpoint,
+              systemInstruction,
+              promptText: `${promptText}\n\nNOTE: Focus your visual inspection and slides[] entries on Slides ${batch1Slides[0].slideNumber}–${batch1Slides[batch1Slides.length - 1].slideNumber} (whose images are attached).`,
+              batchSlides: batch1Slides,
+              totalSlides: preparedSlides.length,
+            }),
+            callMetaAiVisionBatch({
+              endpoint: metaEndpoint,
+              systemInstruction,
+              promptText: `${promptText}\n\nNOTE: Focus your visual inspection and slides[] entries on Slides ${batch2Slides[0].slideNumber}–${batch2Slides[batch2Slides.length - 1].slideNumber} (whose images are attached).`,
+              batchSlides: batch2Slides,
+              totalSlides: preparedSlides.length,
+            }),
+          ]);
+
+          const avg = (a?: number, b?: number, fallback = 80) => {
+            const validA = typeof a === 'number' && Number.isFinite(a);
+            const validB = typeof b === 'number' && Number.isFinite(b);
+            if (validA && validB) return Math.round(((a as number) + (b as number)) / 2);
+            if (validA) return Math.round(a as number);
+            if (validB) return Math.round(b as number);
+            return fallback;
+          };
+
+          raw = {
+            verdict:
+              res1.verdict === 'PERLU PERBAIKAN' || res2.verdict === 'PERLU PERBAIKAN'
+                ? 'PERLU PERBAIKAN'
+                : res1.verdict === 'REVISI RINGAN' || res2.verdict === 'REVISI RINGAN'
+                ? 'REVISI RINGAN'
+                : res1.verdict || res2.verdict,
+            overallScore: avg(res1.overallScore, res2.overallScore, 80),
+            scores: {
+              typoAndLanguage: avg(res1.scores?.typoAndLanguage, res2.scores?.typoAndLanguage, 82),
+              imageRelevance: avg(res1.scores?.imageRelevance, res2.scores?.imageRelevance, 80),
+              compositionAndBalance: avg(
+                res1.scores?.compositionAndBalance,
+                res2.scores?.compositionAndBalance,
+                80
+              ),
+              flowAndBrandConsistency: avg(
+                res1.scores?.flowAndBrandConsistency,
+                res2.scores?.flowAndBrandConsistency,
+                82
+              ),
+            },
+            executiveSummary: [res1.executiveSummary, res2.executiveSummary]
+              .map((s) => (s ?? '').trim())
+              .filter(Boolean)
+              .join(' ')
+              .slice(0, 520),
+            crossSlideFindings: [
+              ...(Array.isArray(res1.crossSlideFindings) ? res1.crossSlideFindings : []),
+              ...(Array.isArray(res2.crossSlideFindings) ? res2.crossSlideFindings : []),
+            ],
+            readyToScheduleChecklist: [
+              ...(Array.isArray(res1.readyToScheduleChecklist)
+                ? res1.readyToScheduleChecklist
+                : []),
+              ...(Array.isArray(res2.readyToScheduleChecklist)
+                ? res2.readyToScheduleChecklist
+                : []),
+            ],
+            slides: [
+              ...(Array.isArray(res1.slides) ? res1.slides : []),
+              ...(Array.isArray(res2.slides) ? res2.slides : []),
+            ],
+          };
+        }
+
+        reviewerUsed = 'meta-ai';
+        reviewerLabel = metaEndpoint.label;
+      } catch (metaErr) {
+        const reason = metaErr instanceof Error ? metaErr.message.slice(0, 140) : 'gangguan sementara';
+        console.warn(`[CarouselQC] Meta AI fallback ke Gemini: ${reason}`);
+        fallbackNotice =
+          'Meta AI sedang mencapai batas kuota atau sibuk, sehingga review otomatis dialihkan ke Gemini agar tidak gagal.';
+        raw = null;
+      }
+    }
+  }
+
+  if (!raw) {
+    const contents: MultimodalContents = {
+      parts: [
+        ...preparedSlides.flatMap((s) => [
+          { text: `[RENDERED VISUAL SLIDE ${s.slideNumber}/${preparedSlides.length} · role=${s.role}]` },
+          { inlineData: s.inlineData },
+        ]),
+        { text: promptText },
+      ],
+    };
+
+    raw = await generateStructuredJson<CarouselQcReviewResult>({
+      agent: 'analyst',
+      model: AGENT_MODELS.analyst,
+      thinkingLevelOverride: ThinkingLevel.LOW,
+      primaryTimeoutMs: 36_000,
+      fallbackTimeoutMs: 24_000,
+      totalBudgetMs: 60_000,
+      systemInstruction,
+      contents,
+      schema: carouselQcReviewSchema,
+    });
+    reviewerUsed = 'gemini';
+    reviewerLabel = 'Gemini';
+  }
 
   const rawSlidesMap = new Map<number, Partial<CarouselQcSlideReview>>();
   if (Array.isArray(raw.slides)) {
@@ -3071,6 +3339,10 @@ export async function runCarouselQcReview(params: {
     crossSlideFindings: cleanStringList(raw.crossSlideFindings, 6, 260),
     readyToScheduleChecklist: cleanStringList(raw.readyToScheduleChecklist, 5, 220),
     slides: normalizedSlides,
+    reviewerRequested: requestedReviewer,
+    reviewerUsed,
+    reviewerLabel,
+    ...(fallbackNotice ? { fallbackNotice } : {}),
   };
 }
 

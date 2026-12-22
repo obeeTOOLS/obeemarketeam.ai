@@ -26,6 +26,7 @@ import type {
   CampaignChannelMix,
   CampaignMetricsInput,
   CarouselQcReviewResult,
+  CarouselQcReviewerProvider,
   CarouselQcReviewSlideInput,
   CarouselSlideDraft,
   CarouselSlideSubtitlesOutput,
@@ -661,6 +662,7 @@ export function requestCarouselQcReview(params: {
   aspectRatio?: string;
   contentTitle?: string;
   captionText?: string;
+  reviewer?: CarouselQcReviewerProvider;
   language: OutputLanguage;
 }) {
   return postJson<CarouselQcReviewResult>('/api/agents/review-carousel-qc', params);
