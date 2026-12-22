@@ -50,6 +50,13 @@ import {
   type CampaignChannelMix,
   type CampaignMetricsInput,
   type CarouselPhotoLayout,
+  type CarouselQcIssue,
+  type CarouselQcIssueCategory,
+  type CarouselQcIssueSeverity,
+  type CarouselQcReviewResult,
+  type CarouselQcReviewSlideInput,
+  type CarouselQcSlideReview,
+  type CarouselQcVerdict,
   type CarouselSlideDraft,
   type CarouselSlideSubtitleItem,
   type CarouselSlideSubtitlesOutput,
@@ -144,6 +151,7 @@ import {
   brandConsistencyAuditSchema,
   brandDeepMarketResearchSchema,
   brandDocumentIngestSchema,
+  carouselQcReviewSchema,
   carouselSlidesSchema,
   carouselSlideSubtitlesSchema,
   characterDnaExtractSchema,
@@ -2786,6 +2794,270 @@ export async function runPosterVisualAudit(params: {
         .slice(0, 700),
       adsHookAngle: (raw.syncCopyDraft?.adsHookAngle ?? '').trim().slice(0, 420),
     },
+  };
+}
+
+function normalizeCarouselQcVerdict(raw?: string, overallScore?: number): CarouselQcVerdict {
+  const upper = (raw ?? '').trim().toUpperCase();
+  if (upper === 'SIAP UPLOAD' || upper.includes('SIAP')) return 'SIAP UPLOAD';
+  if (upper === 'PERLU PERBAIKAN' || upper.includes('PERBAIKAN') || upper.includes('GAGAL')) {
+    return 'PERLU PERBAIKAN';
+  }
+  if (upper === 'REVISI RINGAN' || upper.includes('RINGAN') || upper.includes('REVISI')) {
+    return 'REVISI RINGAN';
+  }
+  const score = typeof overallScore === 'number' ? overallScore : 75;
+  if (score >= 85) return 'SIAP UPLOAD';
+  if (score >= 65) return 'REVISI RINGAN';
+  return 'PERLU PERBAIKAN';
+}
+
+function normalizeCarouselQcCategory(raw?: string): CarouselQcIssueCategory {
+  const v = (raw ?? '').trim().toLowerCase();
+  if (v === 'typo' || v.includes('typo') || v.includes('ejaan') || v.includes('bahasa')) return 'typo';
+  if (v === 'image-match' || v.includes('image') || v.includes('gambar') || v.includes('foto')) {
+    return 'image-match';
+  }
+  if (v === 'contrast-safezone' || v.includes('contrast') || v.includes('kontras') || v.includes('safe')) {
+    return 'contrast-safezone';
+  }
+  if (v === 'flow-brand' || v.includes('flow') || v.includes('alur') || v.includes('brand')) {
+    return 'flow-brand';
+  }
+  return 'composition';
+}
+
+function normalizeCarouselQcSeverity(raw?: string): CarouselQcIssueSeverity {
+  const v = (raw ?? '').trim().toLowerCase();
+  if (v === 'high' || v === 'tinggi' || v === 'kritis') return 'high';
+  if (v === 'low' || v === 'rendah' || v === 'minor') return 'low';
+  return 'medium';
+}
+
+export async function runCarouselQcReview(params: {
+  brand: BrandBrain;
+  slides: CarouselQcReviewSlideInput[];
+  aspectRatio?: string;
+  contentTitle?: string;
+  captionText?: string;
+  language: OutputLanguage;
+}): Promise<CarouselQcReviewResult> {
+  const preparedSlides = (params.slides ?? [])
+    .slice(0, 10)
+    .map((slide, idx) => {
+      const parsed = parseInlineImageDataUrl(slide.imageDataUrl);
+      if (!parsed) return null;
+      return {
+        slideNumber: Number.isFinite(slide.slideNumber) ? slide.slideNumber : idx + 1,
+        role: slide.role,
+        photoLayout: (slide.photoLayout ?? '').trim().slice(0, 40),
+        kicker: (slide.kicker ?? '').trim().slice(0, 120),
+        headline: (slide.headline ?? '').trim().slice(0, 280),
+        subheadline: (slide.subheadline ?? '').trim().slice(0, 280),
+        body: (slide.body ?? '').trim().slice(0, 750),
+        hasPhoto: Boolean(slide.hasPhoto),
+        inlineData: parsed,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => Boolean(item));
+
+  if (preparedSlides.length === 0) {
+    throw new GeminiApiError(
+      'Minimal 1 slide carousel bergambar wajib tersedia untuk dilakukan Review QC.',
+      400,
+      false
+    );
+  }
+
+  const avoidWordsList = Array.isArray(params.brand.toneOfVoice?.avoidWords)
+    ? params.brand.toneOfVoice.avoidWords.filter(Boolean).slice(0, 20)
+    : [];
+
+  const systemInstruction = [
+    'You are a Senior Social Media Quality Control (QC) Editor, Proofreader, and Art Director reviewing a finished Instagram/Social Carousel right BEFORE it is scheduled and uploaded.',
+    'You receive BOTH the actual rendered visual image of every slide AND the exact raw text fields (kicker, headline, subheadline, body) for every slide.',
+    '',
+    'YOUR 4 MANDATORY QC CHECKS:',
+    '1. TYPO, EJAAN, TANDA BACA & KALIMAT (category: "typo"):',
+    '   - Inspect EVERY word in kicker, headline, subheadline, and body carefully.',
+    '   - Catch typos (misspelled words, missing letters, doubled words, missing spaces, broken punctuation, truncated sentences, awkward phrasing).',
+    '   - When a field has a genuine typo, grammatical error, or unclear phrasing, provide the corrected full text for that field in suggestedTextFix.',
+    '   - CRITICAL RULE FOR suggestedTextFix: ONLY populate a field (kicker/headline/subheadline/body) when it genuinely needs correction! If a field is already clean and accurate, ALWAYS return "" (empty string) for that field. Do NOT rewrite good copy just for the sake of rewriting.',
+    '2. KESESUAIAN GAMBAR / FOTO DENGAN TEKS (category: "image-match"):',
+    '   - Inspect each rendered slide image carefully. Does the photo/illustration match the slide headline & body message?',
+    '   - Flag off-topic photos, missing photos on content slides where a visual would help, awkward crops (e.g., cut-off head/face/product), or identical/repetitive photos reused across slides.',
+    '3. KOMPOSISI, KESEIMBANGAN, KONTRAS & SAFE ZONE (category: "composition" or "contrast-safezone"):',
+    '   - Check readability on mobile phone screens (small feed preview & full swipe): text-over-photo contrast, busy photo behind text, excessive text density/clutter, unbalanced whitespace, text colliding with header/footer/slide edges, or uneven visual rhythm between slides.',
+    '4. ALUR CERITA & KONSISTENSI BRAND (category: "flow-brand"):',
+    '   - Check Cover (Slide 1 hook strength) -> Content slides (logical progression, no redundant repetition) -> Final slide (clear CTA).',
+    '   - Verify compliance with Brand Brain voice/tone and check whether any forbidden avoidWords appear.',
+    '',
+    'SCORING & VERDICT DISCIPLINE:',
+    '- Be thorough, practical, and honest (not harsh for no reason, not rubber-stamping real mistakes).',
+    '- "SIAP UPLOAD": overallScore >= 85 AND zero high-severity issues (no obvious typos, no broken images, good readability).',
+    '- "REVISI RINGAN": overallScore 65-84 OR minor polish/typos recommended before upload.',
+    '- "PERLU PERBAIKAN": overallScore < 65 OR any high-severity issue (glaring typo on cover/headline, unreadable text contrast, mismatched/broken photo, Brand Brain violation).',
+    '- Return a review entry in `slides` for EVERY slide (Slide 1 through Slide N) in exact ascending slideNumber order.',
+    '',
+    'BRAND BRAIN CONTEXT:',
+    formatBrandBrainContext(params.brand),
+    avoidWordsList.length > 0 ? `FORBIDDEN / AVOID WORDS: ${avoidWordsList.join(', ')}` : '',
+    '',
+    `Write EVERY human-readable field strictly in ${languageLabel(params.language)}.`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const slideSummaryBlock = preparedSlides
+    .map((s) =>
+      [
+        `--- SLIDE ${s.slideNumber} (role: ${s.role}, layout: ${s.photoLayout || 'default'}, hasPhoto: ${s.hasPhoto ? 'yes' : 'no'}) ---`,
+        `Kicker: ${s.kicker || '(kosong)'}`,
+        `Headline: ${s.headline || '(kosong)'}`,
+        `Subheadline: ${s.subheadline || '(kosong)'}`,
+        `Body: ${s.body || '(kosong)'}`,
+      ].join('\n')
+    )
+    .join('\n\n');
+
+  const promptText = [
+    `CAROUSEL METADATA:`,
+    `- Total Slides: ${preparedSlides.length}`,
+    `- Aspect Ratio: ${(params.aspectRatio || '4:5').trim().slice(0, 16)}`,
+    params.contentTitle?.trim() ? `- Queue Title: ${params.contentTitle.trim().slice(0, 180)}` : '',
+    params.captionText?.trim()
+      ? `- Draft Caption Excerpt: ${params.captionText.trim().slice(0, 450)}`
+      : '',
+    '',
+    'EXACT RAW TEXT PER SLIDE:',
+    slideSummaryBlock,
+    '',
+    'Now inspect EVERY rendered slide image above alongside its raw text and return the complete CarouselQcReviewResult JSON.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const contents: MultimodalContents = {
+    parts: [
+      ...preparedSlides.flatMap((s) => [
+        { text: `[RENDERED VISUAL SLIDE ${s.slideNumber}/${preparedSlides.length} · role=${s.role}]` },
+        { inlineData: s.inlineData },
+      ]),
+      { text: promptText },
+    ],
+  };
+
+  const raw = await generateStructuredJson<CarouselQcReviewResult>({
+    agent: 'analyst',
+    model: AGENT_MODELS.analyst,
+    thinkingLevelOverride: ThinkingLevel.LOW,
+    primaryTimeoutMs: 36_000,
+    fallbackTimeoutMs: 24_000,
+    totalBudgetMs: 60_000,
+    systemInstruction,
+    contents,
+    schema: carouselQcReviewSchema,
+  });
+
+  const rawSlidesMap = new Map<number, Partial<CarouselQcSlideReview>>();
+  if (Array.isArray(raw.slides)) {
+    for (const s of raw.slides) {
+      if (typeof s?.slideNumber === 'number' && Number.isFinite(s.slideNumber)) {
+        rawSlidesMap.set(Math.round(s.slideNumber), s);
+      }
+    }
+  }
+
+  const normalizedSlides: CarouselQcSlideReview[] = preparedSlides.map((orig) => {
+    const found = rawSlidesMap.get(orig.slideNumber);
+    const issues: CarouselQcIssue[] = Array.isArray(found?.issues)
+      ? found.issues
+          .slice(0, 6)
+          .map((issue) => ({
+            category: normalizeCarouselQcCategory(issue?.category),
+            severity: normalizeCarouselQcSeverity(issue?.severity),
+            title: (issue?.title ?? '').trim().slice(0, 120),
+            detail: (issue?.detail ?? '').trim().slice(0, 320),
+            fixAction: (issue?.fixAction ?? '').trim().slice(0, 260),
+          }))
+          .filter((i) => i.title.length > 0 || i.detail.length > 0)
+      : [];
+
+    const rawFix = found?.suggestedTextFix;
+    const cleanFixField = (candidate: string | undefined, original: string, maxLen: number) => {
+      const next = (candidate ?? '').trim().slice(0, maxLen);
+      if (!next || next === original.trim()) return undefined;
+      return next;
+    };
+
+    const suggestedTextFix = {
+      ...(cleanFixField(rawFix?.kicker, orig.kicker, 120)
+        ? { kicker: cleanFixField(rawFix?.kicker, orig.kicker, 120) }
+        : {}),
+      ...(cleanFixField(rawFix?.headline, orig.headline, 280)
+        ? { headline: cleanFixField(rawFix?.headline, orig.headline, 280) }
+        : {}),
+      ...(cleanFixField(rawFix?.subheadline, orig.subheadline, 280)
+        ? { subheadline: cleanFixField(rawFix?.subheadline, orig.subheadline, 280) }
+        : {}),
+      ...(cleanFixField(rawFix?.body, orig.body, 750)
+        ? { body: cleanFixField(rawFix?.body, orig.body, 750) }
+        : {}),
+    };
+
+    const hasHighOrMedium = issues.some((i) => i.severity === 'high' || i.severity === 'medium');
+    const hasFix = Object.keys(suggestedTextFix).length > 0;
+    const rawStatus = (found?.status ?? '').trim().toUpperCase();
+    const status: 'AMAN' | 'PERLU REVISI' =
+      rawStatus === 'PERLU REVISI' || hasHighOrMedium || hasFix ? 'PERLU REVISI' : 'AMAN';
+
+    return {
+      slideNumber: orig.slideNumber,
+      status,
+      score: clampScore(found?.score, status === 'AMAN' ? 90 : 72),
+      summary:
+        (found?.summary ?? '').trim().slice(0, 240) ||
+        (status === 'AMAN'
+          ? 'Teks, gambar, dan komposisi slide ini sudah rapi dan siap tayang.'
+          : 'Ada beberapa detail teks atau visual yang disarankan dicek sebelum upload.'),
+      issues,
+      suggestedTextFix,
+    };
+  });
+
+  const scores = {
+    typoAndLanguage: clampScore(raw.scores?.typoAndLanguage, 82),
+    imageRelevance: clampScore(raw.scores?.imageRelevance, 80),
+    compositionAndBalance: clampScore(raw.scores?.compositionAndBalance, 80),
+    flowAndBrandConsistency: clampScore(raw.scores?.flowAndBrandConsistency, 82),
+  };
+
+  const avgScore = Math.round(
+    (scores.typoAndLanguage +
+      scores.imageRelevance +
+      scores.compositionAndBalance +
+      scores.flowAndBrandConsistency) /
+      4
+  );
+  const overallScore = clampScore(raw.overallScore, avgScore);
+  const anyHighSeverity = normalizedSlides.some((s) =>
+    s.issues.some((i) => i.severity === 'high')
+  );
+  let verdict = normalizeCarouselQcVerdict(raw.verdict, overallScore);
+  if (anyHighSeverity && verdict === 'SIAP UPLOAD') {
+    verdict = 'PERLU PERBAIKAN';
+  }
+
+  return {
+    verdict,
+    overallScore,
+    scores,
+    executiveSummary:
+      (raw.executiveSummary ?? '').trim().slice(0, 520) ||
+      'Review QC selesai. Periksa detail tiap slide di bawah sebelum menjadwalkan upload.',
+    crossSlideFindings: cleanStringList(raw.crossSlideFindings, 6, 260),
+    readyToScheduleChecklist: cleanStringList(raw.readyToScheduleChecklist, 5, 220),
+    slides: normalizedSlides,
   };
 }
 

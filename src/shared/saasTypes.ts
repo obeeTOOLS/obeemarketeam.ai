@@ -248,6 +248,7 @@ export const AI_ENDPOINT_CREDIT_COSTS: Record<string, number> = {
   '/api/agents/analyst': 2,
   '/api/agents/analyst-organic': 2,
   '/api/agents/audit-poster-vp': 2,
+  '/api/agents/review-carousel-qc': 2,
   '/api/agents/broll-director': 2,
   '/api/agents/article-to-reels': 2,
   '/api/agents/seo-optimize-manual': 2,

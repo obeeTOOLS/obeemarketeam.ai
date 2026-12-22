@@ -603,6 +603,121 @@ export const posterVisualAuditSchema: Schema = {
   ],
 };
 
+export const carouselQcReviewSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    verdict: {
+      type: Type.STRING,
+      description: 'Strictly one of: SIAP UPLOAD, REVISI RINGAN, or PERLU PERBAIKAN',
+    },
+    overallScore: {
+      type: Type.INTEGER,
+      description: 'Overall carousel pre-publish readiness score from 0 to 100',
+    },
+    scores: {
+      type: Type.OBJECT,
+      properties: {
+        typoAndLanguage: {
+          type: Type.INTEGER,
+          description: '0 to 100 spelling, typo, punctuation, and copy clarity score',
+        },
+        imageRelevance: {
+          type: Type.INTEGER,
+          description: '0 to 100 match between photos/visuals and slide messages',
+        },
+        compositionAndBalance: {
+          type: Type.INTEGER,
+          description: '0 to 100 layout balance, readability, text contrast, and safe-zone clearance',
+        },
+        flowAndBrandConsistency: {
+          type: Type.INTEGER,
+          description: '0 to 100 narrative progression across slides and Brand Brain compliance',
+        },
+      },
+      required: [
+        'typoAndLanguage',
+        'imageRelevance',
+        'compositionAndBalance',
+        'flowAndBrandConsistency',
+      ],
+    },
+    executiveSummary: {
+      type: Type.STRING,
+      description:
+        'Concise 2-3 sentence summary explaining whether the carousel is ready to publish and top priorities.',
+    },
+    crossSlideFindings: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description:
+        'Cross-slide issues such as duplicated photos, broken narrative flow, inconsistent tone, or Brand Brain avoidWords violations.',
+    },
+    readyToScheduleChecklist: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: '3 to 5 short actionable verification checkpoints before scheduling.',
+    },
+    slides: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          slideNumber: { type: Type.INTEGER },
+          status: {
+            type: Type.STRING,
+            description: 'Strictly one of: AMAN or PERLU REVISI',
+          },
+          score: { type: Type.INTEGER, description: '0 to 100 slide quality score' },
+          summary: { type: Type.STRING },
+          issues: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                category: {
+                  type: Type.STRING,
+                  description:
+                    'Strictly one of: typo, image-match, composition, contrast-safezone, flow-brand',
+                },
+                severity: {
+                  type: Type.STRING,
+                  description: 'Strictly one of: high, medium, low',
+                },
+                title: { type: Type.STRING },
+                detail: { type: Type.STRING },
+                fixAction: { type: Type.STRING },
+              },
+              required: ['category', 'severity', 'title', 'detail', 'fixAction'],
+            },
+          },
+          suggestedTextFix: {
+            type: Type.OBJECT,
+            description:
+              'Provide ONLY fields that genuinely have a typo, grammar/punctuation error, truncated phrasing, or clear copy improvement. Return empty string "" for fields that are already clean.',
+            properties: {
+              kicker: { type: Type.STRING },
+              headline: { type: Type.STRING },
+              subheadline: { type: Type.STRING },
+              body: { type: Type.STRING },
+            },
+            required: ['kicker', 'headline', 'subheadline', 'body'],
+          },
+        },
+        required: ['slideNumber', 'status', 'score', 'summary', 'issues', 'suggestedTextFix'],
+      },
+    },
+  },
+  required: [
+    'verdict',
+    'overallScore',
+    'scores',
+    'executiveSummary',
+    'crossSlideFindings',
+    'readyToScheduleChecklist',
+    'slides',
+  ],
+};
+
 export const seoContentSchema: Schema = {
   type: Type.OBJECT,
   properties: {

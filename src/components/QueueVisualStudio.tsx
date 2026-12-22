@@ -45,6 +45,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   requestAutoMatchSlidePhotos,
+  requestCarouselQcReview,
   requestCarouselSlidesOptimize,
   requestCarouselSlideSubtitles,
   uploadQueueVisualMedia,
@@ -87,6 +88,7 @@ import {
   saveLocalCoverThumbnail,
   saveLocalVisualDraft,
 } from '../lib/visualDraftCache';
+import { CarouselQcReviewModal } from './CarouselQcReviewModal';
 import { MediaVaultModal } from './MediaVaultModal';
 import { PhotoPromptDirectorModal } from './PhotoPromptDirectorModal';
 import { PhotoToVideoPromptModal } from './PhotoToVideoPromptModal';
@@ -103,6 +105,9 @@ import {
   type CarouselFontScale,
   type CarouselOverlayTone,
   type CarouselPhotoLayout,
+  type CarouselQcReviewResult,
+  type CarouselQcReviewSlideInput,
+  type CarouselQcSlideTextFix,
   type CarouselSlideBgTone,
   type CarouselSlideDraft,
   type CarouselSubtitleMode,
@@ -593,6 +598,21 @@ export function QueueVisualStudio({
   );
   const [photoToVideoTarget, setPhotoToVideoTarget] = useState<null | 'single' | 'carousel'>(null);
   const [posterAuditModalImage, setPosterAuditModalImage] = useState<string | null>(null);
+  const [carouselQcOpen, setCarouselQcOpen] = useState(false);
+  const [carouselQcLoading, setCarouselQcLoading] = useState(false);
+  const [carouselQcPhase, setCarouselQcPhase] = useState('');
+  const [carouselQcError, setCarouselQcError] = useState<string | null>(null);
+  const [carouselQcResult, setCarouselQcResult] = useState<CarouselQcReviewResult | null>(null);
+  const [carouselQcThumbnails, setCarouselQcThumbnails] = useState<string[]>([]);
+  const [carouselQcAppliedSlides, setCarouselQcAppliedSlides] = useState<number[]>([]);
+
+  useEffect(() => {
+    setCarouselQcOpen(false);
+    setCarouselQcResult(null);
+    setCarouselQcError(null);
+    setCarouselQcThumbnails([]);
+    setCarouselQcAppliedSlides([]);
+  }, [item.id]);
 
   const [manualUrl, setManualUrl] = useState(item.imageUrl || '');
   const [isHosting, setIsHosting] = useState(false);
@@ -1489,6 +1509,166 @@ export function QueueVisualStudio({
       secondaryPhotoImg,
     });
     return offscreen.toDataURL('image/jpeg', 0.93);
+  }
+
+  async function renderCarouselSlideQcPreviewAsync(slideIdx: number): Promise<string> {
+    const slide = carouselSlides[slideIdx];
+    const downscaleCanvas = (source: HTMLCanvasElement | HTMLImageElement): string => {
+      const srcW = source instanceof HTMLCanvasElement ? source.width : source.naturalWidth || 1080;
+      const srcH =
+        source instanceof HTMLCanvasElement ? source.height : source.naturalHeight || 1350;
+      const maxWidth = 540;
+      const scale = srcW > maxWidth ? maxWidth / srcW : 1;
+      const targetW = Math.max(1, Math.round(srcW * scale));
+      const targetH = Math.max(1, Math.round(srcH * scale));
+      const scaled = document.createElement('canvas');
+      scaled.width = targetW;
+      scaled.height = targetH;
+      const ctx = scaled.getContext('2d');
+      if (ctx) {
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(source, 0, 0, targetW, targetH);
+      }
+      return scaled.toDataURL('image/jpeg', 0.72);
+    };
+
+    if (slide?.preservedSavedImageUrl) {
+      try {
+        const preservedImg = await loadImageElementCached(slide.preservedSavedImageUrl);
+        if (preservedImg) {
+          return downscaleCanvas(preservedImg);
+        }
+      } catch {
+        // Fallback to live canvas rendering below
+      }
+    }
+
+    const [slidePhotoImg, secondaryPhotoImg] = await Promise.all([
+      loadImageElementCached(slide.photoDataUrl),
+      loadImageElementCached(slide.secondaryPhotoDataUrl),
+    ]);
+    const offscreen = document.createElement('canvas');
+    renderCarouselSlideOnCanvas(offscreen, {
+      activeBrand,
+      aspectRatio: carouselRatio,
+      theme,
+      layoutStyle,
+      fontStyle,
+      slide,
+      slideIndex: slideIdx,
+      totalSlides: carouselSlides.length,
+      logoImg: logoImgRef.current,
+      slidePhotoImg,
+      secondaryPhotoImg,
+    });
+    return downscaleCanvas(offscreen);
+  }
+
+  async function handleRunCarouselQcReview() {
+    if (carouselSlides.length === 0 || carouselQcLoading) return;
+    setCarouselQcOpen(true);
+    setCarouselQcLoading(true);
+    setCarouselQcError(null);
+    setCarouselQcAppliedSlides([]);
+    const totalToScan = Math.min(carouselSlides.length, 10);
+    setCarouselQcPhase(`Menyiapkan pratinjau ${totalToScan} slide carousel...`);
+
+    try {
+      const renderedThumbs: string[] = [];
+      const payloadSlides: CarouselQcReviewSlideInput[] = [];
+
+      for (let i = 0; i < totalToScan; i += 1) {
+        const slide = carouselSlides[i];
+        setCarouselQcPhase(`Merender Slide ${i + 1} dari ${totalToScan}...`);
+        const previewDataUrl = await renderCarouselSlideQcPreviewAsync(i);
+        renderedThumbs.push(previewDataUrl);
+        payloadSlides.push({
+          slideNumber: i + 1,
+          role: slide.role,
+          photoLayout: slide.photoLayout,
+          kicker: slide.kicker || '',
+          headline: slide.headline || '',
+          subheadline: slide.subheadline || '',
+          body: slide.body || '',
+          hasPhoto: Boolean(slide.photoDataUrl || slide.preservedSavedImageUrl),
+          imageDataUrl: previewDataUrl,
+        });
+      }
+
+      setCarouselQcThumbnails(renderedThumbs);
+      setCarouselQcPhase(
+        `AI sedang memeriksa typo, kesesuaian gambar & komposisi ${totalToScan} slide...`
+      );
+
+      const response = await requestCarouselQcReview({
+        brand: activeBrand,
+        slides: payloadSlides,
+        aspectRatio: carouselRatio,
+        contentTitle: item.title,
+        captionText: item.body,
+        language: activeBrand.defaultLanguage,
+      });
+
+      setCarouselQcResult(response.data);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Gagal menjalankan Review Carousel QC. Silakan coba lagi.';
+      setCarouselQcError(msg);
+    } finally {
+      setCarouselQcLoading(false);
+      setCarouselQcPhase('');
+    }
+  }
+
+  function handleApplyQcSlideTextFix(slideIdx: number, fix: CarouselQcSlideTextFix) {
+    setCarouselSlides((prev) =>
+      prev.map((s, idx) => {
+        if (idx !== slideIdx) return s;
+        return {
+          ...s,
+          ...(fix.kicker ? { kicker: fix.kicker } : {}),
+          ...(fix.headline ? { headline: fix.headline } : {}),
+          ...(fix.subheadline ? { subheadline: fix.subheadline } : {}),
+          ...(fix.body ? { body: fix.body } : {}),
+          preservedSavedImageUrl: undefined,
+        };
+      })
+    );
+    const slideNum = slideIdx + 1;
+    setCarouselQcAppliedSlides((prev) => (prev.includes(slideNum) ? prev : [...prev, slideNum]));
+    onNotify(`Perbaikan teks Slide 0${slideNum} diterapkan tanpa mengubah foto/layout.`);
+  }
+
+  function handleApplyAllQcTextFixes(
+    fixes: Array<{ slideIndex: number; fix: CarouselQcSlideTextFix }>
+  ) {
+    if (fixes.length === 0) return;
+    const fixMap = new Map<number, CarouselQcSlideTextFix>();
+    for (const entry of fixes) {
+      fixMap.set(entry.slideIndex, entry.fix);
+    }
+    setCarouselSlides((prev) =>
+      prev.map((s, idx) => {
+        const fix = fixMap.get(idx);
+        if (!fix) return s;
+        return {
+          ...s,
+          ...(fix.kicker ? { kicker: fix.kicker } : {}),
+          ...(fix.headline ? { headline: fix.headline } : {}),
+          ...(fix.subheadline ? { subheadline: fix.subheadline } : {}),
+          ...(fix.body ? { body: fix.body } : {}),
+          preservedSavedImageUrl: undefined,
+        };
+      })
+    );
+    const appliedNums = fixes.map((f) => f.slideIndex + 1);
+    setCarouselQcAppliedSlides((prev) => Array.from(new Set([...prev, ...appliedNums])));
+    onNotify(
+      `Perbaikan teks otomatis diterapkan ke ${fixes.length} slide carousel! Foto & layout tetap aman.`
+    );
   }
 
   async function handleDownloadCarouselSlide(slideIdx: number) {
@@ -5112,6 +5292,26 @@ export function QueueVisualStudio({
                 </label>
                 <button
                   type="button"
+                  disabled={carouselQcLoading || carouselSlides.length === 0}
+                  onClick={handleRunCarouselQcReview}
+                  title="Periksa typo teks, kesesuaian foto, komposisi, dan keseimbangan seluruh slide sebelum upload"
+                  className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg disabled:opacity-60 whitespace-nowrap cursor-pointer"
+                >
+                  {carouselQcLoading ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      <span>Review QC...</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck className="w-3.5 h-3.5 text-[#5EEAD4] shrink-0" />
+                      <span className="sm:hidden">Review QC</span>
+                      <span className="hidden sm:inline">Review Carousel (QC)</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     setCarouselSlides((prev) => {
                       const rebuilt = buildCarouselSlidesFromItem(item, activeBrand, carouselSlideCount);
@@ -5554,11 +5754,30 @@ export function QueueVisualStudio({
 
               <button
                 type="button"
+                disabled={carouselQcLoading || carouselSlides.length === 0}
+                onClick={handleRunCarouselQcReview}
+                title="Cek typo, kesesuaian foto, komposisi & keseimbangan semua slide sebelum simpan/jadwalkan"
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-[#0F766E] bg-[#F0FDF9] hover:bg-[#CCFBF1] border border-[#99F6E4] rounded-lg disabled:opacity-60 whitespace-nowrap cursor-pointer transition-colors"
+              >
+                {carouselQcLoading ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    <span>Memeriksa...</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
+                    <span className="sm:hidden">Review QC</span>
+                    <span className="hidden sm:inline">Review Carousel (QC)</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
                 disabled={Boolean(carouselUploadProgress)}
                 onClick={handleSaveCarouselToQueue}
-                className={`${
-                  onOpenMobileHandoff ? '' : 'col-span-2'
-                } sm:ml-auto inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3.5 text-[11px] sm:text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-60 whitespace-nowrap transition-colors`}
+                className="col-span-2 sm:col-span-1 sm:ml-auto inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3.5 text-[11px] sm:text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg disabled:opacity-60 whitespace-nowrap transition-colors"
               >
                 {carouselUploadProgress ? (
                   <>
@@ -8215,6 +8434,28 @@ export function QueueVisualStudio({
             </div>
           </div>
         </div>
+      )}
+
+      {carouselQcOpen && (
+        <CarouselQcReviewModal
+          brandName={activeBrand.brandName}
+          aspectRatio={carouselRatio}
+          slides={carouselSlides}
+          slideThumbnails={carouselQcThumbnails}
+          loading={carouselQcLoading}
+          loadingPhase={carouselQcPhase}
+          error={carouselQcError}
+          result={carouselQcResult}
+          appliedSlideNumbers={carouselQcAppliedSlides}
+          onRescan={handleRunCarouselQcReview}
+          onJumpToSlide={(slideIdx) => {
+            setActiveSlideIndex(Math.max(0, Math.min(slideIdx, carouselSlides.length - 1)));
+            setCarouselQcOpen(false);
+          }}
+          onApplySlideTextFix={handleApplyQcSlideTextFix}
+          onApplyAllTextFixes={handleApplyAllQcTextFixes}
+          onClose={() => setCarouselQcOpen(false)}
+        />
       )}
 
       {/* Fullscreen Carousel Slide Zoom Inspector Lightbox */}

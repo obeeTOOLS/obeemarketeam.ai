@@ -37,6 +37,7 @@ import {
   runBrandDocumentIngest,
   runCampaignAnalyst,
   runCarouselCopyOptimizer,
+  runCarouselQcReview,
   runCarouselSubtitleGenerator,
   runCharacterDnaExtract,
   runCompetitorGapResearch,
@@ -90,6 +91,7 @@ import {
   type BrandKnowledgeDocCategory,
   type CampaignAnalysisOutput,
   type CampaignMetricsInput,
+  type CarouselQcReviewSlideInput,
   type ContentEvidenceAngle,
   type DrivePhotoCandidate,
   type ImageAspectRatio,
@@ -2308,6 +2310,83 @@ export function createApiApp(): Express {
       res.json({ data, model: AGENT_MODELS.analyst });
     } catch (err) {
       sendAgentError(res, err, 'Audit Poster & Visual Value Proposition gagal diproses.');
+    }
+  });
+
+  app.post('/api/agents/review-carousel-qc', async (req: Request, res: Response) => {
+    try {
+      const { brand, slides, aspectRatio, contentTitle, captionText, language } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Brand Brain aktif wajib tersedia sebelum Review Carousel QC.' });
+        return;
+      }
+
+      if (!Array.isArray(slides) || slides.length === 0) {
+        res.status(400).json({ error: 'Minimal 1 slide carousel wajib dikirim untuk diperiksa.' });
+        return;
+      }
+
+      const imageRegex = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i;
+      const allowedRoles = new Set<'cover' | 'content' | 'cta'>(['cover', 'content', 'cta']);
+      const sanitizedSlides: CarouselQcReviewSlideInput[] = [];
+      let totalImageChars = 0;
+
+      for (let i = 0; i < Math.min(slides.length, 10); i += 1) {
+        const entry = slides[i];
+        if (!entry || typeof entry !== 'object') continue;
+        const rawImage = typeof entry.imageDataUrl === 'string' ? entry.imageDataUrl.trim() : '';
+        if (!rawImage || rawImage.length > 750_000 || !imageRegex.test(rawImage)) continue;
+        totalImageChars += rawImage.length;
+        if (totalImageChars > 4_200_000) break;
+
+        const role =
+          typeof entry.role === 'string' && allowedRoles.has(entry.role as 'cover' | 'content' | 'cta')
+            ? (entry.role as 'cover' | 'content' | 'cta')
+            : i === 0
+            ? 'cover'
+            : i === slides.length - 1
+            ? 'cta'
+            : 'content';
+
+        sanitizedSlides.push({
+          slideNumber:
+            typeof entry.slideNumber === 'number' && Number.isFinite(entry.slideNumber)
+              ? Math.max(1, Math.min(10, Math.round(entry.slideNumber)))
+              : i + 1,
+          role,
+          photoLayout:
+            typeof entry.photoLayout === 'string' ? entry.photoLayout.trim().slice(0, 40) : undefined,
+          kicker: typeof entry.kicker === 'string' ? entry.kicker.trim().slice(0, 120) : '',
+          headline: typeof entry.headline === 'string' ? entry.headline.trim().slice(0, 280) : '',
+          subheadline:
+            typeof entry.subheadline === 'string' ? entry.subheadline.trim().slice(0, 280) : undefined,
+          body: typeof entry.body === 'string' ? entry.body.trim().slice(0, 750) : '',
+          hasPhoto: Boolean(entry.hasPhoto),
+          imageDataUrl: rawImage,
+        });
+      }
+
+      if (sanitizedSlides.length === 0) {
+        res.status(400).json({
+          error: 'Gagal membaca pratinjau slide carousel. Pastikan slide memiliki gambar yang valid.',
+        });
+        return;
+      }
+
+      const data = await runCarouselQcReview({
+        brand,
+        slides: sanitizedSlides,
+        aspectRatio: typeof aspectRatio === 'string' ? aspectRatio.trim().slice(0, 16) : '4:5',
+        contentTitle:
+          typeof contentTitle === 'string' ? contentTitle.trim().slice(0, 180) : undefined,
+        captionText:
+          typeof captionText === 'string' ? captionText.trim().slice(0, 500) : undefined,
+        language: normalizeLanguage(language ?? brand.defaultLanguage),
+      });
+
+      res.json({ data, model: AGENT_MODELS.analyst });
+    } catch (err) {
+      sendAgentError(res, err, 'Review Carousel (Pre-Publish QC) gagal diproses.');
     }
   });
 

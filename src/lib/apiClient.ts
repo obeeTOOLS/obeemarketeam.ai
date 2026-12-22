@@ -25,6 +25,8 @@ import type {
   CampaignAnalysisOutput,
   CampaignChannelMix,
   CampaignMetricsInput,
+  CarouselQcReviewResult,
+  CarouselQcReviewSlideInput,
   CarouselSlideDraft,
   CarouselSlideSubtitlesOutput,
   CarouselSubtitleMode,
@@ -651,6 +653,17 @@ export function requestPosterVisualAudit(params: {
   language: OutputLanguage;
 }) {
   return postJson<PosterVisualAuditResult>('/api/agents/audit-poster-vp', params);
+}
+
+export function requestCarouselQcReview(params: {
+  brand: BrandBrain;
+  slides: CarouselQcReviewSlideInput[];
+  aspectRatio?: string;
+  contentTitle?: string;
+  captionText?: string;
+  language: OutputLanguage;
+}) {
+  return postJson<CarouselQcReviewResult>('/api/agents/review-carousel-qc', params);
 }
 
 export function requestAdsFromAnalysis(params: {

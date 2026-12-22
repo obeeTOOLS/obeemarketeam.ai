@@ -3158,6 +3158,68 @@ export function parseThreadsPostsFromBody(rawBody: string): {
   };
 }
 
+export type CarouselQcVerdict = 'SIAP UPLOAD' | 'REVISI RINGAN' | 'PERLU PERBAIKAN';
+
+export type CarouselQcIssueCategory =
+  | 'typo'
+  | 'image-match'
+  | 'composition'
+  | 'contrast-safezone'
+  | 'flow-brand';
+
+export type CarouselQcIssueSeverity = 'high' | 'medium' | 'low';
+
+export interface CarouselQcIssue {
+  category: CarouselQcIssueCategory;
+  severity: CarouselQcIssueSeverity;
+  title: string;
+  detail: string;
+  fixAction: string;
+}
+
+export interface CarouselQcSlideTextFix {
+  kicker?: string;
+  headline?: string;
+  subheadline?: string;
+  body?: string;
+}
+
+export interface CarouselQcSlideReview {
+  slideNumber: number;
+  status: 'AMAN' | 'PERLU REVISI';
+  score: number;
+  summary: string;
+  issues: CarouselQcIssue[];
+  suggestedTextFix: CarouselQcSlideTextFix;
+}
+
+export interface CarouselQcReviewSlideInput {
+  slideNumber: number;
+  role: 'cover' | 'content' | 'cta';
+  photoLayout?: string;
+  kicker: string;
+  headline: string;
+  subheadline?: string;
+  body: string;
+  hasPhoto: boolean;
+  imageDataUrl: string;
+}
+
+export interface CarouselQcReviewResult {
+  verdict: CarouselQcVerdict;
+  overallScore: number;
+  scores: {
+    typoAndLanguage: number;
+    imageRelevance: number;
+    compositionAndBalance: number;
+    flowAndBrandConsistency: number;
+  };
+  executiveSummary: string;
+  crossSlideFindings: string[];
+  readyToScheduleChecklist: string[];
+  slides: CarouselQcSlideReview[];
+}
+
 
 
 
