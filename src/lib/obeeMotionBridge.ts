@@ -1,7 +1,11 @@
 import type { BrandBrain, ContentQueueItem } from '../shared/marketingTypes';
 
 export const OBEEMOTION_URL_STORAGE_KEY = 'marketeam_obeemotion_url_v1';
-export const DEFAULT_OBEEMOTION_URL = 'https://share.gemini.google/A75rs1iXBTOo';
+const LEGACY_OBEEMOTION_URLS = new Set([
+  'https://share.gemini.google/A75rs1iXBTOo',
+  'https://share.gemini.google/A75rs1iXBTOo/',
+]);
+export const DEFAULT_OBEEMOTION_URL = 'https://share.gemini.google/tl7d5GFzpves';
 const MAX_URL_SCRIPT_CHARS = 2200;
 
 export interface ObeeMotionExportItem {
@@ -32,7 +36,13 @@ export function loadSavedObeeMotionUrl(): string {
     if (typeof window === 'undefined') return DEFAULT_OBEEMOTION_URL;
     const raw = window.localStorage.getItem(OBEEMOTION_URL_STORAGE_KEY);
     const trimmed = raw ? raw.trim() : '';
-    return trimmed || DEFAULT_OBEEMOTION_URL;
+    if (!trimmed || LEGACY_OBEEMOTION_URLS.has(trimmed)) {
+      if (trimmed) {
+        window.localStorage.setItem(OBEEMOTION_URL_STORAGE_KEY, DEFAULT_OBEEMOTION_URL);
+      }
+      return DEFAULT_OBEEMOTION_URL;
+    }
+    return trimmed;
   } catch {
     return DEFAULT_OBEEMOTION_URL;
   }
