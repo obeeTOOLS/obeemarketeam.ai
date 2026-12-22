@@ -1788,11 +1788,11 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
     if (subcopy.trim() && maxBodyBottom > cursorY + 36) {
       const availH = maxBodyBottom - cursorY;
       const bodyMaxW = isMinimal ? textW * 0.94 : textW;
-      let bodySize = 28;
+      let bodySize = 36;
       let bodyLH = Math.round(bodySize * 1.42);
       const posterBodyFont = '"Public Sans", system-ui, sans-serif';
       let bodyLines = wrapFormattedBodyLines(ctx, subcopy, bodyMaxW, 24, bodySize, posterBodyFont, '500');
-      while (bodySize > 15 && measureMultilineHeight(bodyLines, bodyLH) > availH) {
+      while (bodySize > 23 && measureMultilineHeight(bodyLines, bodyLH) > availH) {
         bodySize -= 2;
         bodyLH = Math.round(bodySize * 1.4);
         bodyLines = wrapFormattedBodyLines(ctx, subcopy, bodyMaxW, 24, bodySize, posterBodyFont, '500');
@@ -1893,7 +1893,7 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
     const subStartY = dividerY + (isWide ? 22 : 34);
     const maxMinBodyBottom = footerCtaY - 22;
     if (subcopy.trim() && maxMinBodyBottom > subStartY + 24) {
-      let bodySize = isWide ? 24 : isTall ? 34 : 30;
+      let bodySize = isWide ? 28 : isTall ? 40 : 36;
       let bodyLineHeight = Math.round(bodySize * 1.44);
       const posterBodyFont = '"Public Sans", system-ui, sans-serif';
       let bodyLines = wrapFormattedBodyLines(
@@ -1905,7 +1905,7 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
         posterBodyFont,
         '500'
       );
-      while (bodySize > 15 && measureMultilineHeight(bodyLines, bodyLineHeight) > maxMinBodyBottom - subStartY) {
+      while (bodySize > 23 && measureMultilineHeight(bodyLines, bodyLineHeight) > maxMinBodyBottom - subStartY) {
         bodySize -= 2;
         bodyLineHeight = Math.round(bodySize * 1.42);
         bodyLines = wrapFormattedBodyLines(
@@ -2000,11 +2000,11 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
     const subStartY = headlineStartY + headlineBlockH + (isWide ? 26 : 42);
     const maxBoldBodyBottom = footerY - (isTall ? 64 : 24);
     if (subcopy.trim() && maxBoldBodyBottom > subStartY + 24) {
-      let bodySize = isWide ? 26 : isTall ? 36 : 32;
+      let bodySize = isWide ? 30 : isTall ? 42 : 38;
       let bodyLineHeight = Math.round(bodySize * 1.42);
       const posterBodyFont = '"Public Sans", system-ui, sans-serif';
       let bodyLines = wrapFormattedBodyLines(ctx, subcopy, contentWidth, 24, bodySize, posterBodyFont, '500');
-      while (bodySize > 15 && measureMultilineHeight(bodyLines, bodyLineHeight) > maxBoldBodyBottom - subStartY) {
+      while (bodySize > 23 && measureMultilineHeight(bodyLines, bodyLineHeight) > maxBoldBodyBottom - subStartY) {
         bodySize -= 2;
         bodyLineHeight = Math.round(bodySize * 1.4);
         bodyLines = wrapFormattedBodyLines(ctx, subcopy, contentWidth, 24, bodySize, posterBodyFont, '500');
@@ -2105,11 +2105,11 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
       headlineStartY + headlineLines.length * headlineLineHeight + (isWide ? 24 : 38);
     const maxCardBodyBottom = footerY - (isTall ? 64 : 24);
     if (subcopy.trim() && maxCardBodyBottom > subStartY + 24) {
-      let bodySize = isWide ? 26 : isTall ? 36 : 32;
+      let bodySize = isWide ? 30 : isTall ? 42 : 38;
       let bodyLineHeight = Math.round(bodySize * 1.42);
       const posterBodyFont = '"Public Sans", system-ui, sans-serif';
       let bodyLines = wrapFormattedBodyLines(ctx, subcopy, contentWidth, 24, bodySize, posterBodyFont, '500');
-      while (bodySize > 15 && measureMultilineHeight(bodyLines, bodyLineHeight) > maxCardBodyBottom - subStartY) {
+      while (bodySize > 23 && measureMultilineHeight(bodyLines, bodyLineHeight) > maxCardBodyBottom - subStartY) {
         bodySize -= 2;
         bodyLineHeight = Math.round(bodySize * 1.4);
         bodyLines = wrapFormattedBodyLines(ctx, subcopy, contentWidth, 24, bodySize, posterBodyFont, '500');
@@ -3831,7 +3831,7 @@ export function renderCarouselSlideOnCanvas(
     maxW: number,
     maxH: number,
     baseSize: number,
-    minSize = 14,
+    minSize = 22,
     fontWeight = '500',
     lhRatio = bodyLineHeightRatio,
     maxLinesHardCap = 36
@@ -3872,7 +3872,7 @@ export function renderCarouselSlideOnCanvas(
     text: string,
     maxW: number,
     baseSize: number,
-    minSize = 17,
+    minSize = 23,
     maxLines = 2
   ): { size: number; lineHeight: number; lines: string[]; blockHeight: number } => {
     if (!text) {
@@ -5081,11 +5081,11 @@ export function renderCarouselSlideOnCanvas(
     // 3. Editorial headline with solid stabilo highlight blocks (respects top/center/bottom & left/center)
     const textPadX = Math.round(width * 0.068);
     const maxTextW = width - textPadX * 2;
-    const bottomPadY = Math.round(height * (isTall ? 0.14 : isWide ? 0.085 : 0.065));
+    const bottomPadY = Math.round(height * (isTall ? 0.14 : isWide ? 0.095 : 0.105));
     const topSafeY = topPadY + (logoImg ? 74 : 62) + Math.round(height * (isWide ? 0.04 : 0.032));
 
     const hlKickerText = (slide.kicker ?? '').trim().toUpperCase().slice(0, 34);
-    const hlKickerSize = Math.round((isWide ? 16 : isTall ? 22 : 19) * scaleMul.kicker);
+    const hlKickerSize = Math.round((isWide ? 19 : isTall ? 25 : 23) * scaleMul.kicker);
     const hlKickerBlockH = hlKickerText ? Math.round(hlKickerSize * 1.8) : 0;
 
     const sourceLineRaw =
@@ -5097,8 +5097,8 @@ export function renderCarouselSlideOnCanvas(
       slide.headline || activeBrand.brandName,
       'middle'
     );
-    let headSize = Math.round((isWide ? 46 : isTall ? 60 : 54) * scaleMul.headline);
-    const minHeadSize = Math.round(32 * scaleMul.minHeadlineMul);
+    let headSize = Math.round((isWide ? 50 : isTall ? 64 : 58) * scaleMul.headline);
+    const minHeadSize = Math.round(34 * scaleMul.minHeadlineMul);
     const headFontFamily =
       fontStyle === 'modern-sans'
         ? '"Playfair Display", Georgia, "Times New Roman", serif'
@@ -5130,8 +5130,8 @@ export function renderCarouselSlideOnCanvas(
     const fittedHlSub = fitSubheadline(
       slideSubheadline,
       maxTextW,
-      Math.round((isWide ? 26 : isTall ? 36 : 33) * scaleMul.body),
-      18,
+      Math.round((isWide ? 30 : isTall ? 42 : 38) * scaleMul.body),
+      24,
       2
     );
     const hlSubGap = fittedHlSub.lines.length > 0 ? 14 : 0;
@@ -5140,7 +5140,7 @@ export function renderCarouselSlideOnCanvas(
     const maxSourceH = Math.max(
       96,
       Math.min(
-        Math.round(height * (isWide ? 0.32 : 0.4)),
+        Math.round(height * (isWide ? 0.34 : 0.42)),
         height - topSafeY - bottomPadY - hlKickerBlockH - headBlockH - hlSubTotalH - 22
       )
     );
@@ -5148,8 +5148,8 @@ export function renderCarouselSlideOnCanvas(
       sourceLineRaw,
       maxTextW,
       maxSourceH,
-      Math.round((isWide ? 24 : isTall ? 34 : 31) * effectiveBodyScale),
-      15,
+      Math.round((isWide ? 28 : isTall ? 40 : 36) * effectiveBodyScale),
+      23,
       '500'
     );
     const sourceSize = fittedSource.size;
@@ -5402,7 +5402,7 @@ export function renderCarouselSlideOnCanvas(
 
     const drawLines: ViralTextLine[] = [];
     let longCaptionLines: BodyRenderLine[] = [];
-    let longCaptionSize = Math.round((isWide ? 22 : isTall ? 28 : 26) * effectiveBodyScale);
+    let longCaptionSize = Math.round((isWide ? 27 : isTall ? 36 : 34) * effectiveBodyScale);
     let longCaptionLH = Math.round(longCaptionSize * bodyLineHeightRatio);
     let longCaptionBlockH = 0;
 
@@ -5412,9 +5412,9 @@ export function renderCarouselSlideOnCanvas(
       const fitted = fitParagraphBody(
         cleaned,
         vhMaxW,
-        Math.round(height * (isWide ? 0.3 : 0.36)),
-        Math.round((isWide ? 22 : isTall ? 28 : 26) * effectiveBodyScale),
-        15,
+        Math.round(height * (isWide ? 0.32 : 0.38)),
+        Math.round((isWide ? 27 : isTall ? 36 : 34) * effectiveBodyScale),
+        23,
         '600'
       );
       longCaptionSize = fitted.size;
@@ -5844,8 +5844,8 @@ export function renderCarouselSlideOnCanvas(
       slide.headline || activeBrand.brandName,
       'opening'
     );
-    let headSize = Math.round((isWide ? 44 : isTall ? 64 : 58) * scaleMul.headline);
-    const minHeadSize = Math.round(32 * scaleMul.minHeadlineMul);
+    let headSize = Math.round((isWide ? 48 : isTall ? 68 : 64) * scaleMul.headline);
+    const minHeadSize = Math.round(36 * scaleMul.minHeadlineMul);
     let wrappedHead = wrapHighlightTokens(
       ctx,
       headTokens,
@@ -5869,8 +5869,8 @@ export function renderCarouselSlideOnCanvas(
     const fittedEfSub = fitSubheadline(
       slideSubheadline,
       eMaxW,
-      Math.round((isWide ? 24 : isTall ? 34 : 31) * scaleMul.body),
-      17,
+      Math.round((isWide ? 28 : isTall ? 40 : 36) * scaleMul.body),
+      23,
       2
     );
     const efSubGap = fittedEfSub.lines.length > 0 ? Math.round(height * 0.013) : 0;
@@ -5878,15 +5878,15 @@ export function renderCarouselSlideOnCanvas(
 
     const bodyText = cleanSlideMultiline(slide.body);
     const bodyGap = Math.round(height * (fittedEfSub.lines.length > 0 ? 0.015 : 0.022));
-    const maxAllowedTextH = Math.round(height * (isWide ? 0.50 : 0.56));
-    const maxAllowedBodyH = Math.max(96, maxAllowedTextH - headBlockH - efSubTotalH - bodyGap);
+    const maxAllowedTextH = Math.round(height * (isWide ? 0.54 : 0.60));
+    const maxAllowedBodyH = Math.max(108, maxAllowedTextH - headBlockH - efSubTotalH - bodyGap);
     const fittedEfBody = fitParagraphBody(
       bodyText,
       eMaxW,
       maxAllowedBodyH,
-      Math.round((isWide ? 22 : isTall ? 31 : 28) * effectiveBodyScale),
-      15,
-      '400'
+      Math.round((isWide ? 27 : isTall ? 38 : 35) * effectiveBodyScale),
+      23,
+      '500'
     );
     const bodySize = fittedEfBody.size;
     const bodyLH = fittedEfBody.lineHeight;
@@ -5901,7 +5901,7 @@ export function renderCarouselSlideOnCanvas(
 
     if (isPhotoTopMode) {
       // Flipped editorial fade: photo at top fading smoothly down into clean bottom editorial copy
-      const bottomPad = Math.round(height * (isTall ? 0.095 : isWide ? 0.075 : 0.068));
+      const bottomPad = Math.round(height * (isTall ? 0.11 : isWide ? 0.085 : 0.095));
       const headStartY = Math.max(
         Math.round(height * 0.32),
         height - bottomPad - totalCopyH
@@ -6107,7 +6107,7 @@ export function renderCarouselSlideOnCanvas(
     const bodyStartY = headStartY + headBlockH + efSubTotalH + bodyGap;
     if (bodyLines.length > 0) {
       ctx.fillStyle = bodyHex;
-      ctx.font = `400 ${bodySize}px ${bodyFont}`;
+      ctx.font = `500 ${bodySize}px ${bodyFont}`;
       ctx.textAlign = efBodyAlign;
       bodyBottomY = drawMultilineText(
         ctx,
@@ -7589,20 +7589,20 @@ export function renderCarouselSlideOnCanvas(
 
       const scrim = ctx.createLinearGradient(0, 0, 0, height);
       if (textPosition === 'top') {
-        scrim.addColorStop(0, withAlpha(scrimHex, stopAlpha(0.86)));
-        scrim.addColorStop(0.45, withAlpha(scrimHex, stopAlpha(0.66)));
-        scrim.addColorStop(0.74, withAlpha(scrimHex, stopAlpha(0.18)));
-        scrim.addColorStop(1, withAlpha(scrimHex, stopAlpha(0.48)));
+        scrim.addColorStop(0, withAlpha(scrimHex, stopAlpha(0.92)));
+        scrim.addColorStop(0.50, withAlpha(scrimHex, stopAlpha(0.78)));
+        scrim.addColorStop(0.76, withAlpha(scrimHex, stopAlpha(0.24)));
+        scrim.addColorStop(1, withAlpha(scrimHex, stopAlpha(0.52)));
       } else if (textPosition === 'bottom') {
         scrim.addColorStop(0, withAlpha(scrimHex, stopAlpha(0.30)));
         scrim.addColorStop(0.36, withAlpha(scrimHex, stopAlpha(0.10)));
-        scrim.addColorStop(0.62, withAlpha(scrimHex, stopAlpha(0.68)));
-        scrim.addColorStop(1, withAlpha(scrimHex, stopAlpha(0.92)));
+        scrim.addColorStop(0.58, withAlpha(scrimHex, stopAlpha(0.74)));
+        scrim.addColorStop(1, withAlpha(scrimHex, stopAlpha(0.95)));
       } else {
-        scrim.addColorStop(0, withAlpha(scrimHex, stopAlpha(0.40)));
-        scrim.addColorStop(0.32, withAlpha(scrimHex, stopAlpha(0.56)));
-        scrim.addColorStop(0.68, withAlpha(scrimHex, stopAlpha(0.68)));
-        scrim.addColorStop(1, withAlpha(scrimHex, stopAlpha(0.84)));
+        scrim.addColorStop(0, withAlpha(scrimHex, stopAlpha(0.42)));
+        scrim.addColorStop(0.32, withAlpha(scrimHex, stopAlpha(0.60)));
+        scrim.addColorStop(0.68, withAlpha(scrimHex, stopAlpha(0.72)));
+        scrim.addColorStop(1, withAlpha(scrimHex, stopAlpha(0.88)));
       }
       ctx.fillStyle = scrim;
       ctx.fillRect(0, 0, width, height);
@@ -7628,17 +7628,17 @@ export function renderCarouselSlideOnCanvas(
         Math.max(0, Math.min(0.96, Number((base * strength).toFixed(3))));
       const vig = ctx.createLinearGradient(0, 0, 0, height);
       if (textPosition === 'top') {
-        vig.addColorStop(0, withAlpha(scrimHex, stopAlpha(0.88)));
-        vig.addColorStop(0.34, withAlpha(scrimHex, stopAlpha(0.64)));
-        vig.addColorStop(0.52, withAlpha(scrimHex, 0));
+        vig.addColorStop(0, withAlpha(scrimHex, stopAlpha(0.94)));
+        vig.addColorStop(0.44, withAlpha(scrimHex, stopAlpha(0.82)));
+        vig.addColorStop(0.64, withAlpha(scrimHex, 0));
         vig.addColorStop(0.84, withAlpha(scrimHex, 0));
-        vig.addColorStop(1, withAlpha(scrimHex, stopAlpha(0.62)));
+        vig.addColorStop(1, withAlpha(scrimHex, stopAlpha(0.64)));
       } else {
         vig.addColorStop(0, withAlpha(scrimHex, 0));
-        vig.addColorStop(0.46, withAlpha(scrimHex, 0));
-        vig.addColorStop(0.66, withAlpha(scrimHex, stopAlpha(0.58)));
-        vig.addColorStop(0.84, withAlpha(scrimHex, stopAlpha(0.86)));
-        vig.addColorStop(1, withAlpha(scrimHex, stopAlpha(0.94)));
+        vig.addColorStop(0.42, withAlpha(scrimHex, 0));
+        vig.addColorStop(0.60, withAlpha(scrimHex, stopAlpha(0.68)));
+        vig.addColorStop(0.80, withAlpha(scrimHex, stopAlpha(0.90)));
+        vig.addColorStop(1, withAlpha(scrimHex, stopAlpha(0.96)));
       }
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, width, height);
@@ -7731,7 +7731,7 @@ export function renderCarouselSlideOnCanvas(
   const renderedHeadline = headlineRaw;
   const bodyRaw = cleanSlideMultiline(slide.body.trim());
 
-  const footerY = height - padY - 56;
+  const footerY = height - padY - 62;
 
   const computeFittedHeadline = (
     text: string,
@@ -7774,8 +7774,8 @@ export function renderCarouselSlideOnCanvas(
         blockHeight: 0,
       };
     }
-    const effectiveMin = Math.min(minSize, 14);
-    const heightBudget = maxHeightPx ?? Math.round(height * 0.42);
+    const effectiveMin = Math.max(20, minSize);
+    const heightBudget = maxHeightPx ?? Math.round(height * 0.44);
     return fitParagraphBody(
       text,
       maxW,
@@ -7789,7 +7789,7 @@ export function renderCarouselSlideOnCanvas(
   };
 
   const safeTopY = headerY + 84;
-  const safeBottomY = footerY - 40;
+  const safeBottomY = footerY - 46;
 
   // Helper to draw a textured Brand Brain visual panel when a layout is used without a photo
   const drawNoPhotoGraphicPanel = (
@@ -7835,21 +7835,21 @@ export function renderCarouselSlideOnCanvas(
     const textX = isCentered ? width / 2 : padX + editorialIndent;
     const maxTextW = isCentered ? contentWidth * 0.94 : contentWidth - editorialIndent;
 
-    const baseSplitHeadline = isCover ? 50 : aspectRatio === '1:1' ? 40 : 44;
+    const baseSplitHeadline = isCover ? 58 : aspectRatio === '1:1' ? 44 : 48;
     const fitted = computeFittedHeadline(
       renderedHeadline,
       maxTextW,
       Math.round(baseSplitHeadline * scaleMul.headline),
-      Math.round(30 * scaleMul.minHeadlineMul),
+      Math.round(32 * scaleMul.minHeadlineMul),
       4 + scaleMul.extraCompactLine
     );
-    const kickerSize = Math.round(20 * scaleMul.kicker);
+    const kickerSize = Math.round(23 * scaleMul.kicker);
     const kickerGap = hasKicker ? Math.round(kickerSize * 1.68) : 0;
     const fittedSub = fitSubheadline(
       slideSubheadline,
       maxTextW,
-      Math.round((aspectRatio === '1:1' ? 25 : 28) * scaleMul.body),
-      17,
+      Math.round((aspectRatio === '1:1' ? 31 : 35) * scaleMul.body),
+      23,
       2
     );
     const subGap = fittedSub.lines.length > 0 ? 10 : 0;
@@ -7859,14 +7859,14 @@ export function renderCarouselSlideOnCanvas(
       ? Math.max(120, footerY - 30 - photoH - 26 - safeTopY)
       : Math.max(120, footerY - 30 - (headerY + 70 + photoH + 28));
     const maxSplitBodyH = Math.max(
-      84,
+      96,
       splitZoneAvailH - kickerGap - fitted.lines.length * fitted.lineHeight - subTotalH - 44
     );
     const fittedBody = computeFittedBody(
       bodyRaw,
       maxTextW,
-      Math.round((aspectRatio === '1:1' ? 24 : 27) * scaleMul.body),
-      15,
+      Math.round((aspectRatio === '1:1' ? 31 : 35) * scaleMul.body),
+      23,
       12,
       bodyLineHeightRatio,
       maxSplitBodyH
@@ -7998,21 +7998,21 @@ export function renderCarouselSlideOnCanvas(
     const stripeGap = isCentered ? 0 : 20;
     const innerMaxW = contentWidth - cardPadX * 2 - leftStripeW - stripeGap;
 
-    const baseCardHeadline = isCover ? 48 : aspectRatio === '1:1' ? 38 : 42;
+    const baseCardHeadline = isCover ? 54 : aspectRatio === '1:1' ? 42 : 46;
     const fitted = computeFittedHeadline(
       renderedHeadline,
       innerMaxW,
       Math.round(baseCardHeadline * scaleMul.headline),
-      Math.round(28 * scaleMul.minHeadlineMul),
+      Math.round(30 * scaleMul.minHeadlineMul),
       4 + scaleMul.extraCompactLine
     );
-    const kickerSize = Math.round(19 * scaleMul.kicker);
+    const kickerSize = Math.round(22 * scaleMul.kicker);
     const kickerGap = hasKicker ? Math.round(kickerSize * 1.72) : 0;
     const fittedSub = fitSubheadline(
       slideSubheadline,
       innerMaxW,
-      Math.round((aspectRatio === '1:1' ? 24 : 27) * scaleMul.body),
-      17,
+      Math.round((aspectRatio === '1:1' ? 30 : 34) * scaleMul.body),
+      23,
       2
     );
     const subGap = fittedSub.lines.length > 0 ? 10 : 0;
@@ -8026,8 +8026,8 @@ export function renderCarouselSlideOnCanvas(
     const fittedBody = computeFittedBody(
       bodyRaw,
       innerMaxW,
-      Math.round((aspectRatio === '1:1' ? 23 : 26) * scaleMul.body),
-      15,
+      Math.round((aspectRatio === '1:1' ? 30 : 34) * scaleMul.body),
+      22,
       14,
       bodyLineHeightRatio,
       maxNewsBodyH
@@ -8145,13 +8145,13 @@ export function renderCarouselSlideOnCanvas(
       Math.round(28 * scaleMul.minHeadlineMul),
       4 + scaleMul.extraCompactLine
     );
-    const kickerSize = Math.round(19 * scaleMul.kicker);
+    const kickerSize = Math.round(22 * scaleMul.kicker);
     const kickerGap = hasKicker ? Math.round(kickerSize * 1.65) : 0;
     const fittedSub = fitSubheadline(
       slideSubheadline,
       maxTextW,
-      Math.round((aspectRatio === '1:1' ? 24 : 27) * scaleMul.body),
-      17,
+      Math.round((aspectRatio === '1:1' ? 30 : 34) * scaleMul.body),
+      22,
       2
     );
     const subGap = fittedSub.lines.length > 0 ? 10 : 0;
@@ -8162,14 +8162,14 @@ export function renderCarouselSlideOnCanvas(
         ? Math.max(120, footerY - 30 - frameH - 24 - safeTopY)
         : Math.max(120, footerY - 28 - (headerY + 68 + frameH + 26));
     const maxGalBodyH = Math.max(
-      84,
+      96,
       galAvailZoneH - kickerGap - fitted.lines.length * fitted.lineHeight - subTotalH - 40
     );
     const fittedBody = computeFittedBody(
       bodyRaw,
       maxTextW,
-      Math.round((aspectRatio === '1:1' ? 23 : 26) * scaleMul.body),
-      15,
+      Math.round((aspectRatio === '1:1' ? 30 : 34) * scaleMul.body),
+      22,
       12,
       bodyLineHeightRatio,
       maxGalBodyH
@@ -8346,21 +8346,21 @@ export function renderCarouselSlideOnCanvas(
     drawRoundedRect(ctx, photoX, zoneTopY, photoW, zoneH, 20);
     ctx.stroke();
 
-    const baseSideHeadline = isCover ? 44 : aspectRatio === '1:1' ? 36 : 40;
+    const baseSideHeadline = isCover ? 48 : aspectRatio === '1:1' ? 40 : 44;
     const fitted = computeFittedHeadline(
       renderedHeadline,
       textColW,
       Math.round(baseSideHeadline * scaleMul.headline),
-      Math.round(26 * scaleMul.minHeadlineMul),
+      Math.round(28 * scaleMul.minHeadlineMul),
       5 + scaleMul.extraCompactLine
     );
-    const kickerSize = Math.round(19 * scaleMul.kicker);
+    const kickerSize = Math.round(22 * scaleMul.kicker);
     const kickerGap = hasKicker ? Math.round(kickerSize * 1.72) : 0;
     const fittedSub = fitSubheadline(
       slideSubheadline,
       textColW,
-      Math.round((aspectRatio === '1:1' ? 24 : 26) * scaleMul.body),
-      16,
+      Math.round((aspectRatio === '1:1' ? 29 : 32) * scaleMul.body),
+      21,
       2
     );
     const subGap = fittedSub.lines.length > 0 ? 10 : 0;
@@ -8373,8 +8373,8 @@ export function renderCarouselSlideOnCanvas(
     const fittedBody = computeFittedBody(
       bodyRaw,
       textColW,
-      Math.round((aspectRatio === '1:1' ? 23 : 25) * scaleMul.body),
-      15,
+      Math.round((aspectRatio === '1:1' ? 29 : 32) * scaleMul.body),
+      21,
       16,
       bodyLineHeightRatio,
       maxSideBodyH
@@ -8463,35 +8463,35 @@ export function renderCarouselSlideOnCanvas(
     const textX = isCentered ? width / 2 : padX;
     const maxTextW = isCentered ? contentWidth * 0.92 : contentWidth;
 
-    const baseFullHeadline = isCover ? 60 : isCta ? 54 : 50;
+    const baseFullHeadline = isCover ? 68 : isCta ? 60 : 54;
     const fitted = computeFittedHeadline(
       renderedHeadline,
       maxTextW,
       Math.round(baseFullHeadline * scaleMul.headline),
-      Math.round(36 * scaleMul.minHeadlineMul),
+      Math.round(38 * scaleMul.minHeadlineMul),
       4 + scaleMul.extraCompactLine
     );
-    const kickerSize = Math.round(22 * scaleMul.kicker);
+    const kickerSize = Math.round(24 * scaleMul.kicker);
     const kickerGap = hasKicker ? Math.round(kickerSize * 1.72) : 0;
     const fittedSub = fitSubheadline(
       slideSubheadline,
       maxTextW,
-      Math.round((aspectRatio === '1:1' ? 28 : 32) * scaleMul.body),
-      18,
+      Math.round((aspectRatio === '1:1' ? 34 : 38) * scaleMul.body),
+      24,
       2
     );
     const subGap = fittedSub.lines.length > 0 ? 12 : 0;
     const subTotalH = fittedSub.lines.length > 0 ? subGap + fittedSub.blockHeight : 0;
 
     const maxFullBodyH = Math.max(
-      100,
+      110,
       safeBottomY - safeTopY - kickerGap - fitted.lines.length * fitted.lineHeight - subTotalH - 64
     );
     const fittedBody = computeFittedBody(
       bodyRaw,
       maxTextW,
-      Math.round((aspectRatio === '1:1' ? 27 : 30) * scaleMul.body),
-      15,
+      Math.round((aspectRatio === '1:1' ? 34 : 38) * scaleMul.body),
+      24,
       16,
       bodyLineHeightRatio,
       maxFullBodyH
@@ -8590,21 +8590,21 @@ export function renderCarouselSlideOnCanvas(
     const textX = isCentered ? width / 2 : padX;
     const maxTextW = isCentered ? contentWidth * 0.9 : contentWidth;
 
-    const baseTypoHeadline = isCover ? 70 : isCta ? 62 : 56;
+    const baseTypoHeadline = isCover ? 74 : isCta ? 66 : 60;
     const fitted = computeFittedHeadline(
       renderedHeadline,
       maxTextW,
       Math.round(baseTypoHeadline * scaleMul.headline),
-      Math.round(38 * scaleMul.minHeadlineMul),
+      Math.round(40 * scaleMul.minHeadlineMul),
       4 + scaleMul.extraCompactLine
     );
-    const kickerSize = Math.round(22 * scaleMul.kicker);
+    const kickerSize = Math.round(24 * scaleMul.kicker);
     const kickerGap = hasKicker ? Math.round(kickerSize * 1.95) : 0;
     const fittedSub = fitSubheadline(
       slideSubheadline,
       maxTextW,
-      Math.round((isCover ? 33 : 35) * scaleMul.body),
-      19,
+      Math.round((isCover ? 37 : 40) * scaleMul.body),
+      25,
       2
     );
     const subGap = fittedSub.lines.length > 0 ? 14 : 0;
@@ -8612,14 +8612,14 @@ export function renderCarouselSlideOnCanvas(
 
     const topoTopY = safeTopY + (!isCover && !isCta ? 48 : 20);
     const maxTypoBodyH = Math.max(
-      110,
+      120,
       safeBottomY - topoTopY - kickerGap - fitted.lines.length * fitted.lineHeight - subTotalH - 68
     );
     const fittedBody = computeFittedBody(
       bodyRaw,
       maxTextW,
-      Math.round((isCover ? 31 : 33) * scaleMul.body),
-      15,
+      Math.round((isCover ? 37 : 40) * scaleMul.body),
+      25,
       18,
       bodyLineHeightRatio,
       maxTypoBodyH
@@ -8711,14 +8711,14 @@ export function renderCarouselSlideOnCanvas(
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.font = `600 22px "JetBrains Mono", monospace`;
+  ctx.font = `600 24px "JetBrains Mono", monospace`;
   ctx.fillStyle = footerWatermarkColor;
-  ctx.fillText(watermarkText, padX, footerY + 26);
+  ctx.fillText(watermarkText, padX, footerY + 27);
 
   const swipeLabel = isLast ? 'SIMPAN & SHARE ★' : 'GESER →';
-  ctx.font = `700 22px ${bodyFont}`;
-  const pillW = ctx.measureText(swipeLabel).width + 44;
-  const pillH = 52;
+  ctx.font = `700 24px ${bodyFont}`;
+  const pillW = ctx.measureText(swipeLabel).width + 46;
+  const pillH = 54;
   const footerSurfaceHex = usePhotoOverlayPalette ? scrimHex : effectiveSurfaceHex;
   const swipePillBg =
     hexColorDistance(effectiveCtaBg, footerSurfaceHex) < 90
