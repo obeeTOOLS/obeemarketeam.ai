@@ -1597,6 +1597,30 @@ export function QueueVisualStudio({
     return downscaleCanvas(offscreen);
   }
 
+  function handleOpenCarouselQcModal() {
+    if (carouselSlides.length === 0) return;
+    const currentSignature = buildCarouselQcSignature();
+    const isSameSlides = carouselQcSignature === currentSignature;
+    const cached = isSameSlides ? carouselQcResultsByProvider[carouselQcReviewer] : undefined;
+    if (!isSameSlides) {
+      setCarouselQcResultsByProvider({});
+      setCarouselQcAppliedSlides([]);
+    }
+    setCarouselQcError(null);
+    setCarouselQcResult(cached ?? null);
+    setCarouselQcOpen(true);
+  }
+
+  function handleSelectCarouselQcReviewer(provider: CarouselQcReviewerProvider) {
+    if (carouselQcLoading) return;
+    setCarouselQcReviewer(provider);
+    setCarouselQcError(null);
+    const currentSignature = buildCarouselQcSignature();
+    const isSameSlides = carouselQcSignature === currentSignature;
+    const cached = isSameSlides ? carouselQcResultsByProvider[provider] : undefined;
+    setCarouselQcResult(cached ?? null);
+  }
+
   async function handleRunCarouselQcReview(
     forceRescan = false,
     reviewerOverride?: CarouselQcReviewerProvider
@@ -5355,7 +5379,7 @@ export function QueueVisualStudio({
                 <button
                   type="button"
                   disabled={carouselQcLoading || carouselSlides.length === 0}
-                  onClick={() => handleRunCarouselQcReview(false)}
+                  onClick={handleOpenCarouselQcModal}
                   title="Periksa typo teks, kesesuaian foto, komposisi, dan keseimbangan seluruh slide sebelum upload"
                   className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-white bg-[#162A47] hover:bg-[#1E385D] rounded-lg disabled:opacity-60 whitespace-nowrap cursor-pointer"
                 >
@@ -5817,7 +5841,7 @@ export function QueueVisualStudio({
               <button
                 type="button"
                 disabled={carouselQcLoading || carouselSlides.length === 0}
-                onClick={() => handleRunCarouselQcReview(false)}
+                onClick={handleOpenCarouselQcModal}
                 title="Cek typo, kesesuaian foto, komposisi & keseimbangan semua slide sebelum simpan/jadwalkan"
                 className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-[#0F766E] bg-[#F0FDF9] hover:bg-[#CCFBF1] border border-[#99F6E4] rounded-lg disabled:opacity-60 whitespace-nowrap cursor-pointer transition-colors"
               >
@@ -8516,7 +8540,7 @@ export function QueueVisualStudio({
               : []
           }
           appliedSlideNumbers={carouselQcAppliedSlides}
-          onSelectReviewer={(provider) => handleRunCarouselQcReview(false, provider)}
+          onSelectReviewer={handleSelectCarouselQcReviewer}
           onRescan={() => handleRunCarouselQcReview(true, carouselQcReviewer)}
           onJumpToSlide={(slideIdx) => {
             setActiveSlideIndex(Math.max(0, Math.min(slideIdx, carouselSlides.length - 1)));

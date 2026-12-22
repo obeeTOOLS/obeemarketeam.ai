@@ -337,15 +337,17 @@ export const CarouselQcReviewModal: React.FC<CarouselQcReviewModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              disabled={loading}
-              onClick={onRescan}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-50 px-2.5 py-1.5 text-xs font-semibold text-white transition-colors cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span>Scan Ulang</span>
-            </button>
+            {result && (
+              <button
+                type="button"
+                disabled={loading}
+                onClick={onRescan}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-50 px-2.5 py-1.5 text-xs font-semibold text-white transition-colors cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                <span>Scan Ulang</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -478,6 +480,172 @@ export const CarouselQcReviewModal: React.FC<CarouselQcReviewModalProps> = ({
             </div>
           )}
 
+          {/* Pre-Scan Picker State (0 Credits until user clicks Start) */}
+          {!loading && !error && !result && (
+            <div className="bg-white border border-[#E6DFD5] rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="text-sm sm:text-base font-bold text-[#162A47]">
+                    Pilih AI yang Ditugaskan untuk Review {slides.length} Slide Carousel
+                  </div>
+                  <p className="text-xs text-slate-600">
+                    AI belum dijalankan dan <strong>belum memotong kredit</strong>. Pilih reviewer di bawah, lalu klik tombol mulai untuk memeriksa typo, kesesuaian foto, komposisi, kontras &amp; alur.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onRescan}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#1A7A62] hover:bg-[#14634F] text-white text-xs sm:text-sm font-bold whitespace-nowrap shadow-xs transition-colors cursor-pointer shrink-0"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>
+                    {selectedReviewer === 'meta-ai'
+                      ? 'Mulai Review dengan Meta AI'
+                      : 'Mulai Review dengan Gemini'}
+                  </span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {(
+                  [
+                    {
+                      id: 'gemini' as const,
+                      name: 'Gemini',
+                      badge: 'Default · Stabil',
+                      desc: 'Membaca seluruh slide sekaligus (1–10 slide), kuat di deteksi typo Bahasa Indonesia, kesesuaian foto, dan rekomendasi perbaikan teks.',
+                    },
+                    {
+                      id: 'meta-ai' as const,
+                      name: 'Meta AI (Llama 4 Vision)',
+                      badge: 'Gratis · Via Groq',
+                      desc: 'Reviewer independen dari luar ekosistem Google (Llama 4 Scout Vision) — otomatis fallback ke Gemini bila kuota gratis sedang penuh.',
+                    },
+                  ]
+                ).map((choice) => {
+                  const active = selectedReviewer === choice.id;
+                  return (
+                    <button
+                      key={choice.id}
+                      type="button"
+                      onClick={() => onSelectReviewer(choice.id)}
+                      className={`text-left rounded-xl border p-3.5 transition-all cursor-pointer ${
+                        active
+                          ? 'bg-[#162A47] text-white border-[#162A47] shadow-sm'
+                          : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:bg-[#F3ECE2]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs sm:text-sm font-bold">{choice.name}</span>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                            active
+                              ? 'bg-white/15 text-[#5EEAD4]'
+                              : 'bg-white text-slate-600 border border-[#DDD4C7]'
+                          }`}
+                        >
+                          {choice.badge}
+                        </span>
+                      </div>
+                      <p
+                        className={`text-[11px] leading-relaxed mt-1.5 ${
+                          active ? 'text-slate-200' : 'text-slate-600'
+                        }`}
+                      >
+                        {choice.desc}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Instant 0-Credit SOP Checks + Manual Checkboxes (Always visible when not loading) */}
+          {!loading && (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+              <div className="lg:col-span-2 bg-white border border-[#E6DFD5] rounded-xl p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-[#162A47] flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#1A7A62]" />
+                    <span>Cek Teknis &amp; SOP Otomatis</span>
+                  </div>
+                  <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
+                    0 Kredit · Instan
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {localSopChecks.map((chk) => (
+                    <div
+                      key={chk.id}
+                      className={`rounded-lg border px-2.5 py-2 text-xs flex items-start gap-2 ${
+                        chk.status === 'ok'
+                          ? 'bg-emerald-50/60 border-emerald-200/80'
+                          : chk.status === 'fail'
+                          ? 'bg-rose-50/70 border-rose-200'
+                          : 'bg-amber-50/70 border-amber-200'
+                      }`}
+                    >
+                      {chk.status === 'ok' ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                      ) : chk.status === 'fail' ? (
+                        <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+                      ) : (
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-bold text-[#162A47] leading-snug">{chk.label}</div>
+                        <div className="text-[11px] text-slate-600 leading-snug mt-0.5">
+                          {chk.note}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bg-white border border-[#E6DFD5] rounded-xl p-3.5 space-y-2.5 flex flex-col justify-between">
+                <div className="space-y-2.5">
+                  <div className="text-xs font-bold text-[#162A47] flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#E87D1E]" />
+                    <span>Konfirmasi Manual (Luar Kanvas)</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    Centang 2 poin teknis Instagram berikut sebelum menjadwalkan upload:
+                  </p>
+                  <label className="flex items-start gap-2.5 p-2.5 rounded-lg border border-[#E6DFD5] bg-[#FAF6F0] hover:bg-[#F3ECE2] cursor-pointer transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={manualDmMatched}
+                      onChange={(e) => setManualDmMatched(e.target.checked)}
+                      className="mt-0.5 rounded border-slate-300 text-[#1A7A62] focus:ring-[#1A7A62]"
+                    />
+                    <span className="text-xs text-[#162A47] font-medium leading-snug">
+                      Janji di slide sudah sama dengan <strong>isi balasan DM</strong>
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2.5 p-2.5 rounded-lg border border-[#E6DFD5] bg-[#FAF6F0] hover:bg-[#F3ECE2] cursor-pointer transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={manualAltTextReady}
+                      onChange={(e) => setManualAltTextReady(e.target.checked)}
+                      className="mt-0.5 rounded border-slate-300 text-[#1A7A62] focus:ring-[#1A7A62]"
+                    />
+                    <span className="text-xs text-[#162A47] font-medium leading-snug">
+                      <strong>Alt Text</strong> sudah disiapkan / diisi saat upload
+                    </span>
+                  </label>
+                </div>
+                {manualDmMatched && manualAltTextReady && (
+                  <div className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Konfirmasi manual lengkap!</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Result Dashboard */}
           {!loading && result && verdictStyle && (
             <>
@@ -605,89 +773,6 @@ export const CarouselQcReviewModal: React.FC<CarouselQcReviewModalProps> = ({
                   </button>
                 </div>
               )}
-
-              {/* Deterministic 0-Token Technical & SOP Checklist + 2 Manual Pre-Upload Checkboxes */}
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-                <div className="lg:col-span-2 bg-white border border-[#E6DFD5] rounded-xl p-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="text-xs font-bold text-[#162A47] flex items-center gap-1.5">
-                      <ShieldCheck className="w-3.5 h-3.5 text-[#1A7A62]" />
-                      <span>Cek Teknis & SOP Otomatis</span>
-                    </div>
-                    <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
-                      0 Kredit · Instan
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {localSopChecks.map((chk) => (
-                      <div
-                        key={chk.id}
-                        className={`rounded-lg border px-2.5 py-2 text-xs flex items-start gap-2 ${
-                          chk.status === 'ok'
-                            ? 'bg-emerald-50/60 border-emerald-200/80'
-                            : chk.status === 'fail'
-                            ? 'bg-rose-50/70 border-rose-200'
-                            : 'bg-amber-50/70 border-amber-200'
-                        }`}
-                      >
-                        {chk.status === 'ok' ? (
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                        ) : chk.status === 'fail' ? (
-                          <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
-                        ) : (
-                          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
-                        )}
-                        <div className="min-w-0">
-                          <div className="font-bold text-[#162A47] leading-snug">{chk.label}</div>
-                          <div className="text-[11px] text-slate-600 leading-snug mt-0.5">
-                            {chk.note}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="bg-white border border-[#E6DFD5] rounded-xl p-3.5 space-y-2.5 flex flex-col justify-between">
-                  <div className="space-y-2.5">
-                    <div className="text-xs font-bold text-[#162A47] flex items-center gap-1.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[#E87D1E]" />
-                      <span>Konfirmasi Manual (Luar Kanvas)</span>
-                    </div>
-                    <p className="text-[11px] text-slate-500 leading-relaxed">
-                      Centang 2 poin teknis Instagram berikut sebelum menjadwalkan upload:
-                    </p>
-                    <label className="flex items-start gap-2.5 p-2.5 rounded-lg border border-[#E6DFD5] bg-[#FAF6F0] hover:bg-[#F3ECE2] cursor-pointer transition-colors">
-                      <input
-                        type="checkbox"
-                        checked={manualDmMatched}
-                        onChange={(e) => setManualDmMatched(e.target.checked)}
-                        className="mt-0.5 rounded border-slate-300 text-[#1A7A62] focus:ring-[#1A7A62]"
-                      />
-                      <span className="text-xs text-[#162A47] font-medium leading-snug">
-                        Janji di slide sudah sama dengan <strong>isi balasan DM</strong>
-                      </span>
-                    </label>
-                    <label className="flex items-start gap-2.5 p-2.5 rounded-lg border border-[#E6DFD5] bg-[#FAF6F0] hover:bg-[#F3ECE2] cursor-pointer transition-colors">
-                      <input
-                        type="checkbox"
-                        checked={manualAltTextReady}
-                        onChange={(e) => setManualAltTextReady(e.target.checked)}
-                        className="mt-0.5 rounded border-slate-300 text-[#1A7A62] focus:ring-[#1A7A62]"
-                      />
-                      <span className="text-xs text-[#162A47] font-medium leading-snug">
-                        <strong>Alt Text</strong> sudah disiapkan / diisi saat upload
-                      </span>
-                    </label>
-                  </div>
-                  {manualDmMatched && manualAltTextReady && (
-                    <div className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>Konfirmasi manual lengkap!</span>
-                    </div>
-                  )}
-                </div>
-              </div>
 
               {/* Cross-Slide Notes & Checklist */}
               {(result.crossSlideFindings.length > 0 || result.readyToScheduleChecklist.length > 0) && (
