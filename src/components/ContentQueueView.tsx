@@ -6,6 +6,7 @@ import {
   ArrowUpDown,
   AtSign,
   Bot,
+  Briefcase,
   CalendarClock,
   CalendarDays,
   Check,
@@ -119,6 +120,7 @@ import {
   type BulkTransferBrandOptions,
 } from './BulkTransferBrandModal';
 import { AgencyHubModal } from './AgencyHubModal';
+import { BusinessMachineImportModal } from './BusinessMachineImportModal';
 import { ContentCalendarPanel } from './ContentCalendarPanel';
 import { DailyCommandCenterPanel } from './DailyCommandCenterPanel';
 import { InstagramTagCollabPanel } from './InstagramTagCollabPanel';
@@ -575,6 +577,7 @@ export function ContentQueueView({
   const [agencyHubModalOpen, setAgencyHubModalOpen] = useState(false);
   const [newsModalOpen, setNewsModalOpen] = useState(false);
   const [youtubeModalOpen, setYoutubeModalOpen] = useState(false);
+  const [businessMachineImportOpen, setBusinessMachineImportOpen] = useState(false);
   const [quickStoryModalOpen, setQuickStoryModalOpen] = useState(false);
   const [quickStoryBrandOverride, setQuickStoryBrandOverride] = useState<string | null>(null);
   const [handoffModalItemId, setHandoffModalItemId] = useState<string | null>(null);
@@ -1918,6 +1921,19 @@ export function ContentQueueView({
                   <span>Story Harian AI (9:16)</span>
                 </button>
               )}
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubTab('queue');
+                    setBusinessMachineImportOpen(true);
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#1E3A5F] hover:bg-[#162A47] border border-[#93C5FD]/35 rounded-lg whitespace-nowrap shadow-xs col-span-2"
+                >
+                  <Briefcase className="w-3.5 h-3.5 text-[#FDBA74] shrink-0" />
+                  <span>Impor Business Machine</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -2069,6 +2085,20 @@ export function ContentQueueView({
                 >
                   <Smartphone className="w-3.5 h-3.5 text-[#DDD6FE]" />
                   <span>Story Harian AI</span>
+                </button>
+              )}
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubTab('queue');
+                    setBusinessMachineImportOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1E3A5F] hover:bg-[#162A47] border border-[#93C5FD]/35 rounded-lg whitespace-nowrap shadow-xs"
+                  title="Impor file .json hasil Modul 02-03 obee Business Machine (Meta Ads, Konten IG & info produk)"
+                >
+                  <Briefcase className="w-3.5 h-3.5 text-[#FDBA74]" />
+                  <span>Impor Business Machine</span>
                 </button>
               )}
               <button
@@ -5311,6 +5341,28 @@ export function ContentQueueView({
             }}
             onNotify={onNotify}
             onClose={() => setYoutubeModalOpen(false)}
+          />
+        );
+      })()}
+
+      {businessMachineImportOpen && canEdit && (() => {
+        const defaultTargetBrand =
+          brandFilter !== 'All' && brandFilter !== ARCHIVED_BRAND_FILTER
+            ? brands.find((b) => b.brandName === brandFilter) ?? activeBrand
+            : activeBrand;
+        return (
+          <BusinessMachineImportModal
+            brands={brands}
+            defaultBrand={defaultTargetBrand}
+            onAddItems={(newItems) => {
+              onAddItems(newItems);
+              if (newItems[0]) {
+                setSelectedId(newItems[0].id);
+              }
+            }}
+            onSaveBrand={onSaveBrand}
+            onNotify={onNotify}
+            onClose={() => setBusinessMachineImportOpen(false)}
           />
         );
       })()}

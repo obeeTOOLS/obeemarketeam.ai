@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { ArrowRight, BookOpen, Bot } from 'lucide-react';
+import { ArrowRight, BookOpen, Bot, Layers } from 'lucide-react';
 import type { WorkspaceTab } from './TopNav';
+import { EcosystemGuideSection } from './EcosystemGuideSection';
 import { HermesGuideSection } from './HermesGuideSection';
 
 interface GuideViewProps {
@@ -357,8 +358,11 @@ const DAILY_PRODUCTION_PLAYBOOK: Array<{
 ];
 
 export function GuideView({ onNavigate, isSuperAdmin = false }: GuideViewProps) {
-  const [activeGuideTab, setActiveGuideTab] = useState<'marketeam' | 'hermes'>('marketeam');
+  const [activeGuideTab, setActiveGuideTab] = useState<'marketeam' | 'ecosystem' | 'hermes'>(
+    'marketeam'
+  );
   const showHermesTab = isSuperAdmin && activeGuideTab === 'hermes';
+  const showEcosystemTab = activeGuideTab === 'ecosystem';
 
   return (
     <div className="w-full space-y-6">
@@ -369,39 +373,63 @@ export function GuideView({ onNavigate, isSuperAdmin = false }: GuideViewProps) 
             <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
               {showHermesTab
                 ? 'Panduan Setting & Cara Pakai Hermes Agent'
-                : 'Panduan Cara Kerja Marketeam'}
+                : showEcosystemTab
+                  ? 'Panduan Ekosistem 3 Aplikasi'
+                  : 'Panduan Cara Kerja Marketeam'}
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 mt-1">
               {showHermesTab
                 ? 'Panduan khusus Super Admin: langkah setting lengkap dari nol (Telegram, Vercel, WSL2 Ubuntu, Hermes Gratis Rp 0), perintah harian, katalog chat Telegram 2 arah, troubleshooting cepat, & roadmap agensi.'
-                : 'Alur kerja lengkap dari Brand Brain, Riset & Radar (Algoritma, Kompetitor & Suara Audiens), Fokus Hari Ini, Kalender 30 Hari, Story Harian AI (9:16), Carousel & AI Auto-Match Foto Google Drive, Paket Upload HP via QR Code, Teleprompter, Webhook Auto-Publish, hingga Audit AI Organik & Paid Ads.'}
+                : showEcosystemTab
+                  ? 'Cara kerja terhubung end-to-end antara obee Business Machine (ide produk & iklan) → MARKETEAM (Brand Brain, Content Queue & jadwal) → KineticFlow (produksi video motion 9:16).'
+                  : 'Alur kerja lengkap dari Brand Brain, Riset & Radar (Algoritma, Kompetitor & Suara Audiens), Fokus Hari Ini, Kalender 30 Hari, Story Harian AI (9:16), Carousel & AI Auto-Match Foto Google Drive, Paket Upload HP via QR Code, Teleprompter, Webhook Auto-Publish, hingga Audit AI Organik & Paid Ads.'}
             </p>
           </div>
           <button
             type="button"
-            onClick={() => onNavigate(showHermesTab ? 'queue' : 'campaign')}
+            onClick={() =>
+              onNavigate(showHermesTab || showEcosystemTab ? 'queue' : 'campaign')
+            }
             className="inline-flex items-center gap-2 h-9 px-4 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg transition-colors whitespace-nowrap shrink-0 self-start sm:self-center"
           >
-            <span>{showHermesTab ? 'Buka Content Queue & Agency Hub' : 'Mulai Buat Kampanye'}</span>
+            <span>
+              {showHermesTab
+                ? 'Buka Content Queue & Agency Hub'
+                : showEcosystemTab
+                  ? 'Buka Content Queue'
+                  : 'Mulai Buat Kampanye'}
+            </span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        {/* Super Admin Sub-Tab Switcher: Standard Guide vs Dedicated Hermes Setup & Usage Guide */}
-        {isSuperAdmin && (
-          <div className="px-6 pt-4 bg-[#FAF6F0] border-b border-[#E6DFD5] flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveGuideTab('marketeam')}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-t-xl border-x border-t transition-colors ${
-                activeGuideTab === 'marketeam'
-                  ? 'bg-white text-[#162A47] border-[#E6DFD5] -mb-px'
-                  : 'bg-transparent text-[#64748B] border-transparent hover:text-[#162A47]'
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span>Buku Panduan Marketeam</span>
-            </button>
+        {/* Sub-Tab Switcher: Panduan Utama, Ekosistem 3 Aplikasi, & Hermes (Super Admin) */}
+        <div className="px-6 pt-4 bg-[#FAF6F0] border-b border-[#E6DFD5] flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveGuideTab('marketeam')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-t-xl border-x border-t transition-colors ${
+              activeGuideTab === 'marketeam'
+                ? 'bg-white text-[#162A47] border-[#E6DFD5] -mb-px'
+                : 'bg-transparent text-[#64748B] border-transparent hover:text-[#162A47]'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>Buku Panduan Marketeam</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveGuideTab('ecosystem')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-t-xl border-x border-t transition-colors ${
+              activeGuideTab === 'ecosystem'
+                ? 'bg-white text-[#0F766E] border-[#E6DFD5] -mb-px'
+                : 'bg-transparent text-[#64748B] border-transparent hover:text-[#0F766E]'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5 text-[#0F766E]" />
+            <span>Ekosistem: Business Machine → Marketeam → KineticFlow</span>
+          </button>
+          {isSuperAdmin && (
             <button
               type="button"
               onClick={() => setActiveGuideTab('hermes')}
@@ -417,12 +445,14 @@ export function GuideView({ onNavigate, isSuperAdmin = false }: GuideViewProps) 
                 Super Admin
               </span>
             </button>
-          </div>
-        )}
+          )}
+        </div>
 
         <div className="p-6 space-y-8">
           {showHermesTab ? (
             <HermesGuideSection onNavigate={onNavigate} />
+          ) : showEcosystemTab ? (
+            <EcosystemGuideSection onNavigate={onNavigate} />
           ) : (
             <>
               {/* 6 Step Cards matching the Ecosystem Teal & Orange Top-Bar Card Motif */}

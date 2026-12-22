@@ -19,6 +19,7 @@ import {
   Presentation,
   RotateCcw,
   Save,
+  Settings2,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -45,6 +46,14 @@ import {
   resolvePreferredBrandDriveTarget,
   upsertSavedDriveFolder,
 } from '../lib/googleDriveAssets';
+import {
+  buildBusinessMachineBrandClipboard,
+  buildBusinessMachineDeepLink,
+  DEFAULT_BUSINESS_MACHINE_URL,
+  loadSavedBusinessMachineUrl,
+  normalizeBusinessMachineUrl,
+  saveBusinessMachineUrl,
+} from '../lib/businessMachineBridge';
 import {
   parseWorkspaceBackupFile,
   type WorkspaceBackupSnapshot,
@@ -407,6 +416,14 @@ export function BrandBrainView({
   const [pendingRestore, setPendingRestore] = useState<WorkspaceBackupSnapshot | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
   const [justSaved, setJustSaved] = useState(false);
+  const [businessMachineUrl, setBusinessMachineUrl] = useState<string>(() =>
+    loadSavedBusinessMachineUrl()
+  );
+  const [showBusinessMachineModal, setShowBusinessMachineModal] = useState(false);
+  const [businessMachineUrlDraft, setBusinessMachineUrlDraft] = useState<string>(() =>
+    loadSavedBusinessMachineUrl()
+  );
+  const [businessMachineUrlError, setBusinessMachineUrlError] = useState<string | null>(null);
   const [exportingDeckFormat, setExportingDeckFormat] = useState<null | 'pptx' | 'pdf'>(null);
   const [deckExportError, setDeckExportError] = useState<string | null>(null);
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1614,6 +1631,69 @@ export function BrandBrainView({
                     )}
                     <span>{exportingDeckFormat === 'pdf' ? 'Menyusun...' : 'Unduh .PDF'}</span>
                   </button>
+                  {(() => {
+                    const liveBrandSnapshot: BrandBrain = {
+                      ...activeBrand,
+                      brandName: brandName.trim() || activeBrand.brandName,
+                      industryNiche: industryNiche.trim() || activeBrand.industryNiche,
+                      productDetails: productDetails.trim() || activeBrand.productDetails,
+                      usp: usp.trim() || activeBrand.usp,
+                      targetAudience: {
+                        demographics:
+                          demographics.trim() || activeBrand.targetAudience.demographics,
+                        psychographics:
+                          psychographics.trim() || activeBrand.targetAudience.psychographics,
+                        corePainPoints: linesToArray(painPointsText),
+                      },
+                      toneOfVoice: {
+                        ...activeBrand.toneOfVoice,
+                        style: toneStyle.trim() || activeBrand.toneOfVoice.style,
+                      },
+                      defaultLanguage,
+                    };
+                    const bmLink = buildBusinessMachineDeepLink(
+                      businessMachineUrl,
+                      liveBrandSnapshot
+                    );
+                    return (
+                      <div className="inline-flex items-stretch rounded-lg overflow-hidden border border-[#0F766E]/40 shadow-xs">
+                        <a
+                          href={bmLink.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => {
+                            const fallbackText =
+                              buildBusinessMachineBrandClipboard(liveBrandSnapshot);
+                            if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                              navigator.clipboard.writeText(fallbackText).catch(() => {});
+                            }
+                            onNotify(
+                              `Membuka obee Business Machine dengan konteks "${liveBrandSnapshot.brandName}" (ringkasan brand juga disalin ke clipboard).`
+                            );
+                          }}
+                          className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#0F766E] hover:bg-[#115E59] whitespace-nowrap transition-colors"
+                          title="Kirim konteks Brand Brain ini ke obee Business Machine untuk membuat ide produk digital, penawaran & iklan"
+                        >
+                          <Briefcase className="w-3.5 h-3.5 text-[#99F6E4] shrink-0" />
+                          <span>Buat Produk Digital (Business Machine)</span>
+                          <ExternalLink className="w-3 h-3 opacity-85 shrink-0" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBusinessMachineUrlDraft(businessMachineUrl);
+                            setBusinessMachineUrlError(null);
+                            setShowBusinessMachineModal(true);
+                          }}
+                          className="inline-flex items-center justify-center w-8 h-8 bg-[#115E59] hover:bg-[#134E4A] text-[#CCFBF1] border-l border-white/15 transition-colors"
+                          title="Atur URL obee Business Machine"
+                          aria-label="Atur URL obee Business Machine"
+                        >
+                          <Settings2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })()}
                   {availableKitCount > 0 && (
                     <button
                       type="button"
@@ -4175,6 +4255,98 @@ export function BrandBrainView({
           </div>
         </form>
       </section>
+
+      {showBusinessMachineModal && (
+        <div
+          className="fixed inset-0 z-50 bg-[#0E1C31]/70 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setShowBusinessMachineModal(false)}
+        >
+          <div
+            className="w-full max-w-md bg-white border border-[#E6DFD5] rounded-2xl shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#162A47] px-5 py-3.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Briefcase className="w-4 h-4 text-[#99F6E4] shrink-0" />
+                <h3 className="text-sm font-bold text-white truncate">
+                  Atur URL obee Business Machine
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowBusinessMachineModal(false)}
+                className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white inline-flex items-center justify-center"
+                aria-label="Tutup pengaturan URL"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3">
+              <p className="text-xs text-[#475569] leading-relaxed">
+                Tombol <strong>Buat Produk Digital (Business Machine)</strong> akan mengirim konteks Brand Brain aktif lewat parameter URL (<code>brand</code>, <code>niche</code>, <code>audience</code>, <code>usp</code>, <code>painPoints</code>, <code>tone</code>) ke URL di bawah ini.
+              </p>
+              <div>
+                <label className="block text-xs font-semibold text-[#162A47] mb-1">
+                  URL Aplikasi obee Business Machine
+                </label>
+                <input
+                  type="url"
+                  value={businessMachineUrlDraft}
+                  onChange={(e) => {
+                    setBusinessMachineUrlDraft(e.target.value);
+                    setBusinessMachineUrlError(null);
+                  }}
+                  placeholder={DEFAULT_BUSINESS_MACHINE_URL}
+                  className="w-full h-9 px-3 rounded-lg border border-[#CBD5E1] text-xs font-mono text-[#162A47] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 focus:border-[#0F766E]"
+                />
+                {businessMachineUrlError && (
+                  <p className="text-[11px] text-[#B91C1C] mt-1 font-medium">
+                    {businessMachineUrlError}
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center justify-between pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBusinessMachineUrlDraft(DEFAULT_BUSINESS_MACHINE_URL);
+                    setBusinessMachineUrlError(null);
+                  }}
+                  className="text-xs font-semibold text-[#64748B] hover:text-[#162A47]"
+                >
+                  Reset Default
+                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowBusinessMachineModal(false)}
+                    className="h-8 px-3 rounded-lg border border-[#CBD5E1] text-xs font-semibold text-[#475569] hover:bg-[#F8FAFC]"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const normalized = normalizeBusinessMachineUrl(businessMachineUrlDraft);
+                      if (!normalized) {
+                        setBusinessMachineUrlError('Masukkan URL http:// atau https:// yang valid.');
+                        return;
+                      }
+                      const saved = saveBusinessMachineUrl(normalized);
+                      setBusinessMachineUrl(saved);
+                      setShowBusinessMachineModal(false);
+                      onNotify(`URL obee Business Machine disimpan: ${saved}`);
+                    }}
+                    className="h-8 px-3.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-xs font-semibold text-white"
+                  >
+                    Simpan URL
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
