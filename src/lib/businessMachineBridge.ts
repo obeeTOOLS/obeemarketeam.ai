@@ -233,7 +233,8 @@ function formatSlidesArray(rawSlides: unknown): string {
   const lines: string[] = [];
   rawSlides.forEach((slide, idx) => {
     if (typeof slide === 'string' && slide.trim()) {
-      lines.push(`Slide ${idx + 1}: ${slide.trim()}`);
+      const cleanSlide = slide.trim();
+      lines.push(/^slide\s+\d+\s*[:\-–]/i.test(cleanSlide) ? cleanSlide : `Slide ${idx + 1}: ${cleanSlide}`);
       return;
     }
     const rec = asRecord(slide);
