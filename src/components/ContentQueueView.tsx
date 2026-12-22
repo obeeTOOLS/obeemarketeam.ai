@@ -599,7 +599,7 @@ export function ContentQueueView({
   function handleSaveObeeMotionUrl() {
     const normalized = normalizeObeeMotionUrl(obeeMotionUrlDraft);
     if (!normalized) {
-      setObeeMotionUrlError('Masukkan URL web yang valid, misal https://obeemotion.vercel.app/');
+      setObeeMotionUrlError('Masukkan URL web yang valid, misal https://kinetikflow.vercel.app/');
       return;
     }
     const saved = saveObeeMotionUrl(normalized);
@@ -608,8 +608,8 @@ export function ContentQueueView({
     setObeeMotionModalOpen(false);
     onNotify(
       isGeminiCanvasUrl(saved)
-        ? 'URL obeeMotion Studio (Gemini Canvas) disimpan.'
-        : 'URL produksi obeeMotion Studio disimpan — Deep-Link 1-Klik aktif penuh!'
+        ? 'URL KineticFlow (Gemini Canvas) disimpan.'
+        : 'URL produksi KineticFlow disimpan — Deep-Link 1-Klik aktif penuh!'
     );
   }
 
@@ -620,14 +620,14 @@ export function ContentQueueView({
         ? items.filter((it) => selectedSet.has(it.id))
         : filteredItems;
     if (targetItems.length === 0) {
-      onNotify('Tidak ada item antrean untuk diekspor ke obeeMotion Studio.');
+      onNotify('Tidak ada item antrean untuk diekspor ke KineticFlow.');
       return;
     }
     const payload = buildObeeMotionExportItems(targetItems, brands);
-    const filename = `marketeam-obeemotion-queue-${getWibTodayYmd()}.json`;
+    const filename = `marketeam-kineticflow-queue-${getWibTodayYmd()}.json`;
     exportJsonFile(payload, filename);
     onNotify(
-      `${payload.length} konten diekspor ke ${filename} (siap unggah di obeeMotion Studio).`
+      `${payload.length} konten diekspor ke ${filename} (siap unggah di tombol Marketeam pada KineticFlow).`
     );
   }
 
@@ -641,14 +641,14 @@ export function ContentQueueView({
     }
     if (deepLink.isGeminiCanvasPreview) {
       onNotify(
-        'Membuka obeeMotion Studio (Canvas) & naskah tersalin ke clipboard. Ganti ke URL Vercel via tombol ⚙ agar Deep-Link terisi otomatis.'
+        'Membuka KineticFlow (Canvas) & naskah tersalin ke clipboard. Ganti ke URL Vercel via tombol ⚙ agar Deep-Link terisi otomatis.'
       );
     } else if (deepLink.scriptTruncatedInUrl) {
       onNotify(
-        'Membuka obeeMotion Studio dengan Deep-Link! Naskah lengkap juga otomatis tersalin ke clipboard.'
+        'Membuka KineticFlow dengan Deep-Link! Naskah lengkap juga otomatis tersalin ke clipboard.'
       );
     } else {
-      onNotify('Membuka obeeMotion Studio dengan Brand, Judul, Naskah, Tagline & CTA otomatis terisi.');
+      onNotify('Membuka KineticFlow dengan Brand, Judul, Naskah & CTA otomatis terisi.');
     }
   }
 
@@ -2022,7 +2022,7 @@ export function ContentQueueView({
                   className="inline-flex items-center justify-center gap-1 h-8 px-2 text-xs font-semibold text-white bg-[#0F766E] hover:bg-[#115E59] border border-[#2DD4BF]/35 rounded-md whitespace-nowrap"
                 >
                   <Film className="w-3 h-3 text-[#99F6E4]" />
-                  <span>obeeMotion JSON</span>
+                  <span>KineticFlow JSON</span>
                 </button>
               </div>
             )}
@@ -2154,14 +2154,14 @@ export function ContentQueueView({
                 type="button"
                 disabled={filteredItems.length === 0 && selectedBulkIds.length === 0}
                 onClick={handleExportObeeMotionJson}
-                title="Ekspor konten terfilter (atau item terpilih) ke format .json standar untuk obeeMotion Studio"
+                title="Ekspor konten terfilter (atau item terpilih) ke format .json standar untuk KineticFlow"
                 className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#0F766E] hover:bg-[#115E59] border border-[#2DD4BF]/35 rounded-lg disabled:opacity-40 whitespace-nowrap"
               >
                 <Film className="w-3.5 h-3.5 text-[#99F6E4]" />
                 <span>
                   {selectedBulkIds.length > 0
-                    ? `obeeMotion (${selectedBulkIds.length})`
-                    : 'obeeMotion JSON'}
+                    ? `KineticFlow (${selectedBulkIds.length})`
+                    : 'KineticFlow JSON'}
                 </span>
               </button>
             </div>
@@ -3102,7 +3102,7 @@ export function ContentQueueView({
                       className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg whitespace-nowrap"
                     >
                       <Settings2 className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
-                      <span>URL obeeMotion</span>
+                      <span>URL KineticFlow</span>
                     </button>
                     {canEdit && (
                       <button
@@ -3250,18 +3250,18 @@ export function ContentQueueView({
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => handleObeeMotionDeepLinkClick(selectedItem)}
-                    title="Kirim Brand, Judul, Naskah, Tagline & CTA ke obeeMotion Studio (1-Klik Deep-Link + Auto-Copy)"
+                    title="Kirim Brand, Judul, Naskah, Tagline & CTA ke KineticFlow (1-Klik Deep-Link + Auto-Copy)"
                     className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#0F766E] hover:bg-[#115E59] whitespace-nowrap transition-colors"
                   >
                     <Film className="w-3.5 h-3.5 text-[#99F6E4]" />
-                    <span>Buat Video (obeeMotion)</span>
+                    <span>Buat Video (KineticFlow)</span>
                     <ExternalLink className="w-3 h-3 text-[#99F6E4]" />
                   </a>
                   <button
                     type="button"
                     onClick={openObeeMotionSettings}
-                    title="Atur URL obeeMotion Studio (Vercel / Gemini Canvas)"
-                    aria-label="Atur URL obeeMotion Studio"
+                    title="Atur URL KineticFlow Studio"
+                    aria-label="Atur URL KineticFlow Studio"
                     className="inline-flex items-center justify-center h-9 w-8 text-[#CCFBF1] bg-[#115E59] hover:bg-[#134E4A] border-l border-[#2DD4BF]/25 transition-colors"
                   >
                     <Settings2 className="w-3.5 h-3.5" />
@@ -5570,7 +5570,7 @@ export function ContentQueueView({
             <div className="bg-[#162A47] px-5 py-4 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-white">
                 <Film className="w-4 h-4 text-[#5EEAD4]" />
-                <h3 className="text-sm font-bold">Pengaturan URL obeeMotion Studio</h3>
+                <h3 className="text-sm font-bold">Pengaturan URL KineticFlow Studio</h3>
               </div>
               <button
                 type="button"
@@ -5583,11 +5583,11 @@ export function ContentQueueView({
             </div>
             <div className="p-5 space-y-4">
               <p className="text-xs text-[#475569] leading-relaxed">
-                Masukkan alamat web produksi/Vercel tempat <strong>obeeMotion Studio</strong> di-host (misal{' '}
+                Masukkan alamat web produksi/Vercel tempat <strong>KineticFlow</strong> di-host (default:{' '}
                 <code className="font-mono text-[11px] bg-[#FAF6F0] px-1.5 py-0.5 rounded border border-[#E6DFD5]">
-                  https://obeemotion.vercel.app/
+                  https://kinetikflow.vercel.app/
                 </code>
-                ). Saat Anda klik <strong>Buat Video (obeeMotion)</strong>, MARKETEAM otomatis mengirim parameter{' '}
+                ). Saat Anda klik <strong>Buat Video (KineticFlow)</strong>, MARKETEAM otomatis mengirim parameter{' '}
                 <code className="font-mono text-[11px] bg-[#FAF6F0] px-1 py-0.5 rounded border border-[#E6DFD5]">
                   ?brand&amp;title&amp;script&amp;tagline&amp;cta&amp;channel
                 </code>
@@ -5596,7 +5596,7 @@ export function ContentQueueView({
 
               <div className="space-y-1.5">
                 <label className="block text-xs font-semibold text-[#162A47]">
-                  URL obeeMotion Studio
+                  URL KineticFlow Studio
                 </label>
                 <input
                   type="url"
@@ -5605,7 +5605,7 @@ export function ContentQueueView({
                     setObeeMotionUrlDraft(e.target.value);
                     if (obeeMotionUrlError) setObeeMotionUrlError(null);
                   }}
-                  placeholder="https://obeemotion.vercel.app/"
+                  placeholder="https://kinetikflow.vercel.app/"
                   className="w-full h-10 px-3 text-xs font-mono text-[#162A47] bg-white border border-[#CBD5E1] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 focus:border-[#0F766E]"
                 />
                 {obeeMotionUrlError && (
@@ -5615,11 +5615,11 @@ export function ContentQueueView({
 
               {isGeminiCanvasUrl(obeeMotionUrlDraft || obeeMotionUrl) ? (
                 <div className="p-3 rounded-lg bg-[#FFFBEB] border border-[#FCD34D] text-[11px] text-[#92400E] leading-relaxed">
-                  <strong>Mode Preview Gemini Canvas:</strong> Parameter URL umumnya diblokir iframe Google Canvas, sehingga MARKETEAM juga menyalin naskah ke clipboard secara otomatis — atau gunakan tombol <strong>obeeMotion JSON</strong> untuk impor batch. Setelah obeeMotion di-deploy ke Vercel, ganti URL di atas agar Deep-Link 1-Klik langsung terisi otomatis.
+                  <strong>Mode Preview Gemini Canvas:</strong> Parameter URL umumnya diblokir iframe Google Canvas. Ganti ke URL produksi <code className="font-mono">https://kinetikflow.vercel.app/</code> agar Deep-Link 1-Klik langsung terisi otomatis.
                 </div>
               ) : (
                 <div className="p-3 rounded-lg bg-[#EEF7F4] border border-[#B6DDD2] text-[11px] text-[#14634F] leading-relaxed">
-                  <strong>URL Produksi Aktif:</strong> Deep-Link 1-Klik akan langsung mengisi Brand, Judul, Naskah VO, Tagline, dan CTA di obeeMotion Studio secara otomatis.
+                  <strong>URL Produksi Aktif:</strong> Deep-Link 1-Klik akan langsung mengisi Brand, Judul, Naskah VO, dan CTA di KineticFlow secara otomatis.
                 </div>
               )}
 
@@ -5632,7 +5632,7 @@ export function ContentQueueView({
                   }}
                   className="text-xs font-medium text-[#64748B] hover:text-[#162A47]"
                 >
-                  Reset ke Default Canvas
+                  Reset ke kinetikflow.vercel.app
                 </button>
                 <div className="flex items-center gap-2">
                   <button

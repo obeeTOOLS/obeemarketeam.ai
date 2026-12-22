@@ -4,8 +4,10 @@ export const OBEEMOTION_URL_STORAGE_KEY = 'marketeam_obeemotion_url_v1';
 const LEGACY_OBEEMOTION_URLS = new Set([
   'https://share.gemini.google/A75rs1iXBTOo',
   'https://share.gemini.google/A75rs1iXBTOo/',
+  'https://share.gemini.google/tl7d5GFzpves',
+  'https://share.gemini.google/tl7d5GFzpves/',
 ]);
-export const DEFAULT_OBEEMOTION_URL = 'https://share.gemini.google/tl7d5GFzpves';
+export const DEFAULT_OBEEMOTION_URL = 'https://kinetikflow.vercel.app/';
 const MAX_URL_SCRIPT_CHARS = 2200;
 
 export interface ObeeMotionExportItem {
