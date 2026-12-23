@@ -3633,6 +3633,16 @@ export default function App() {
         onOpenMobile={() => setMobileMenuOpen(true)}
         onCloseMobile={() => setMobileMenuOpen(false)}
         onOpenRemoteScanner={() => setRemoteScannerOpen(true)}
+        onQuickInstallKaidahKerja={
+          (isSuperAdmin || !cloudUser) &&
+          isOwnWorkspace &&
+          !visibleBrands.some((b) => isKaidahKerjaBrand(b))
+            ? () => {
+                handleInstallKaidahKerjaStarterKit(false, 'primary');
+                setActiveTab('brand');
+              }
+            : undefined
+        }
         onNotify={notify}
         cloudSync={{
           status: cloudStatus,

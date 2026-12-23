@@ -15,6 +15,7 @@ import {
   QrCode,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   User,
   Users,
   X,
@@ -89,6 +90,7 @@ interface TopNavProps {
   onOpenMobile: () => void;
   onCloseMobile: () => void;
   onOpenRemoteScanner?: () => void;
+  onQuickInstallKaidahKerja?: () => void;
   onNotify?: (message: string) => void;
   cloudSync: CloudSyncNavProps;
   saas?: SaasNavProps;
@@ -138,6 +140,7 @@ export function TopNav({
   onOpenMobile,
   onCloseMobile,
   onOpenRemoteScanner,
+  onQuickInstallKaidahKerja,
   onNotify,
   cloudSync,
   saas,
@@ -382,6 +385,17 @@ export function TopNav({
                     </option>
                   ))}
                 </select>
+                {onQuickInstallKaidahKerja && (
+                  <button
+                    type="button"
+                    onClick={onQuickInstallKaidahKerja}
+                    title="Pasang Brand Brain Kaidah Kerja (@kaidahkerja), 2 opsi logo minimalis & 8 draft peluncuran ke Content Queue"
+                    className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-bold text-[#F5F4F0] bg-[#172B45] hover:bg-[#0F1E32] rounded-lg whitespace-nowrap transition-colors shadow-xs"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[#F19A38] shrink-0" />
+                    <span>+ Pasang @kaidahkerja</span>
+                  </button>
+                )}
                 {isPersonalBrand(activeBrand) && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FFF5EA] border border-[#E87D1E]/40 text-[11px] font-semibold text-[#C65F0E] whitespace-nowrap">
                     <User className="w-3 h-3" />
