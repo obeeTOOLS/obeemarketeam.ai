@@ -155,6 +155,35 @@ function resolveBrandTagline(brand: BrandBrain | undefined, item: ContentQueueIt
   return '';
 }
 
+function isVeryLightHexColor(hex: string): boolean {
+  const cleaned = hex.trim().replace(/^#/, '');
+  const full =
+    cleaned.length === 3
+      ? cleaned
+          .split('')
+          .map((ch) => `${ch}${ch}`)
+          .join('')
+      : cleaned;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return false;
+  const r = parseInt(full.slice(0, 2), 16);
+  const g = parseInt(full.slice(2, 4), 16);
+  const b = parseInt(full.slice(4, 6), 16);
+  const relativeLuminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return relativeLuminance > 0.86;
+}
+
+function resolveBrandAccentColor(brand: BrandBrain | undefined): string | undefined {
+  const vi = brand?.visualIdentity;
+  if (!vi) return undefined;
+  const candidates = [vi.accentColor, vi.primaryColor, vi.secondaryColor]
+    .map((c) => (typeof c === 'string' ? c.trim() : ''))
+    .filter((c) => /^#?[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(c))
+    .map((c) => (c.startsWith('#') ? c.toUpperCase() : `#${c.toUpperCase()}`));
+
+  if (candidates.length === 0) return undefined;
+  return candidates.find((hex) => !isVeryLightHexColor(hex)) || candidates[0];
+}
+
 export function toObeeMotionExportItem(
   item: ContentQueueItem,
   brands: BrandBrain[]
@@ -164,6 +193,7 @@ export function toObeeMotionExportItem(
   const cta = item.leadCtaKeyword?.trim()
     ? `Komentar "${item.leadCtaKeyword.trim()}"`
     : extractCtaFromBody(cleanBody);
+  const brandColor = resolveBrandAccentColor(brand);
 
   return {
     id: item.id,
@@ -177,9 +207,7 @@ export function toObeeMotionExportItem(
     status: item.status,
     ...(item.scheduledFor ? { scheduledFor: item.scheduledFor } : {}),
     ...(item.scheduledTime ? { scheduledTime: item.scheduledTime } : {}),
-    ...(brand?.visualIdentity?.primaryColor
-      ? { brandColor: brand.visualIdentity.primaryColor }
-      : {}),
+    ...(brandColor ? { brandColor } : {}),
   };
 }
 
