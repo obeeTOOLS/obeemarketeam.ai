@@ -35,6 +35,7 @@ import {
   QrCode,
   RefreshCw,
   Repeat,
+  Scissors,
   Search,
   Send,
   Settings2,
@@ -69,12 +70,15 @@ import {
   buildObeeMotionClipboardFallback,
   buildObeeMotionDeepLink,
   buildObeeMotionExportItems,
+  DEFAULT_CUTFLOW_STUDIO_URL,
   DEFAULT_OBEEMOTION_STUDIO_URL,
   DEFAULT_OBEEMOTION_URL,
   isGeminiCanvasUrl,
+  loadSavedCutFlowStudioUrl,
   loadSavedObeeMotionStudioUrl,
   loadSavedObeeMotionUrl,
   normalizeObeeMotionUrl,
+  saveCutFlowStudioUrl,
   saveObeeMotionStudioUrl,
   saveObeeMotionUrl,
 } from '../lib/obeeMotionBridge';
@@ -595,14 +599,19 @@ export function ContentQueueView({
   const [obeeMotionStudioUrl, setObeeMotionStudioUrl] = useState<string>(() =>
     loadSavedObeeMotionStudioUrl()
   );
+  const [cutFlowStudioUrl, setCutFlowStudioUrl] = useState<string>(() =>
+    loadSavedCutFlowStudioUrl()
+  );
   const [obeeMotionModalOpen, setObeeMotionModalOpen] = useState(false);
   const [obeeMotionUrlDraft, setObeeMotionUrlDraft] = useState('');
   const [obeeMotionStudioUrlDraft, setObeeMotionStudioUrlDraft] = useState('');
+  const [cutFlowStudioUrlDraft, setCutFlowStudioUrlDraft] = useState('');
   const [obeeMotionUrlError, setObeeMotionUrlError] = useState<string | null>(null);
 
   function openObeeMotionSettings() {
     setObeeMotionUrlDraft(obeeMotionUrl);
     setObeeMotionStudioUrlDraft(obeeMotionStudioUrl);
+    setCutFlowStudioUrlDraft(cutFlowStudioUrl);
     setObeeMotionUrlError(null);
     setObeeMotionModalOpen(true);
   }
@@ -610,6 +619,7 @@ export function ContentQueueView({
   function handleSaveObeeMotionUrl() {
     const normalizedKinetic = normalizeObeeMotionUrl(obeeMotionUrlDraft);
     const normalizedStudio = normalizeObeeMotionUrl(obeeMotionStudioUrlDraft);
+    const normalizedCutFlow = normalizeObeeMotionUrl(cutFlowStudioUrlDraft);
     if (!normalizedKinetic) {
       setObeeMotionUrlError(
         'Masukkan URL KineticFlow yang valid, misal https://kinetikflow.vercel.app/'
@@ -622,13 +632,21 @@ export function ContentQueueView({
       );
       return;
     }
+    if (!normalizedCutFlow) {
+      setObeeMotionUrlError(
+        'Masukkan URL CutFlow yang valid, misal https://cutflow-drab.vercel.app/'
+      );
+      return;
+    }
     const savedKinetic = saveObeeMotionUrl(normalizedKinetic);
     const savedStudio = saveObeeMotionStudioUrl(normalizedStudio);
+    const savedCutFlow = saveCutFlowStudioUrl(normalizedCutFlow);
     setObeeMotionUrl(savedKinetic);
     setObeeMotionStudioUrl(savedStudio);
+    setCutFlowStudioUrl(savedCutFlow);
     setObeeMotionUrlError(null);
     setObeeMotionModalOpen(false);
-    onNotify('URL Studio Video (KineticFlow & obeeMotion) berhasil disimpan!');
+    onNotify('URL Studio Video (KineticFlow, obeeMotion & CutFlow) berhasil disimpan!');
   }
 
   function handleExportObeeMotionJson() {
@@ -645,7 +663,7 @@ export function ContentQueueView({
     const filename = `marketeam-video-studio-queue-${getWibTodayYmd()}.json`;
     exportJsonFile(payload, filename);
     onNotify(
-      `${payload.length} konten diekspor ke ${filename} (siap diimpor ke KineticFlow maupun obeeMotion).`
+      `${payload.length} konten diekspor ke ${filename} (siap diimpor ke KineticFlow, obeeMotion & CutFlow).`
     );
   }
 
@@ -685,6 +703,25 @@ export function ContentQueueView({
     } else {
       onNotify(
         'Membuka obeeMotion Studio dengan Brand, Judul, Naskah, Warna Brand & CTA otomatis terisi.'
+      );
+    }
+  }
+
+  function handleCutFlowStudioDeepLinkClick(item: ContentQueueItem) {
+    const deepLink = buildObeeMotionDeepLink(cutFlowStudioUrl, item, brands);
+    const fallbackText = buildObeeMotionClipboardFallback(deepLink.payload);
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(fallbackText).catch(() => {
+        // ignore clipboard denial
+      });
+    }
+    if (deepLink.scriptTruncatedInUrl) {
+      onNotify(
+        'Membuka CutFlow Studio dengan Deep-Link! Naskah lengkap juga otomatis tersalin ke clipboard.'
+      );
+    } else {
+      onNotify(
+        'Membuka CutFlow Studio dengan Brand, Judul, Naskah, Warna Brand & CTA otomatis terisi.'
       );
     }
   }
@@ -2072,7 +2109,7 @@ export function ContentQueueView({
                   className="inline-flex items-center justify-center gap-1 h-8 px-2 text-xs font-semibold text-white bg-[#0F766E] hover:bg-[#115E59] border border-[#2DD4BF]/35 rounded-md whitespace-nowrap"
                 >
                   <Film className="w-3 h-3 text-[#99F6E4]" />
-                  <span>KineticFlow JSON</span>
+                  <span>Video Studio JSON</span>
                 </button>
               </div>
             )}
@@ -2218,14 +2255,14 @@ export function ContentQueueView({
                 type="button"
                 disabled={filteredItems.length === 0 && selectedBulkIds.length === 0}
                 onClick={handleExportObeeMotionJson}
-                title="Ekspor konten terfilter (atau item terpilih) ke format .json standar untuk KineticFlow & obeeMotion"
+                title="Ekspor konten terfilter (atau item terpilih) ke format .json standar untuk KineticFlow, obeeMotion & CutFlow"
                 className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#0F766E] hover:bg-[#115E59] border border-[#2DD4BF]/35 rounded-lg disabled:opacity-40 whitespace-nowrap"
               >
                 <Film className="w-3.5 h-3.5 text-[#99F6E4]" />
                 <span>
                   {selectedBulkIds.length > 0
-                    ? `Video JSON (${selectedBulkIds.length})`
-                    : 'KineticFlow / obeeMotion JSON'}
+                    ? `Video Studio JSON (${selectedBulkIds.length})`
+                    : 'Video Studio JSON'}
                 </span>
               </button>
             </div>
@@ -3170,6 +3207,16 @@ export function ContentQueueView({
                       <Clapperboard className="w-3.5 h-3.5 text-[#A5F3FC] shrink-0" />
                       <span>obeeMotion</span>
                     </a>
+                    <a
+                      href={buildObeeMotionDeepLink(cutFlowStudioUrl, selectedItem, brands).url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => handleCutFlowStudioDeepLinkClick(selectedItem)}
+                      className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-white bg-[#C2410C] hover:bg-[#9A3412] rounded-lg whitespace-nowrap"
+                    >
+                      <Scissors className="w-3.5 h-3.5 text-[#FED7AA] shrink-0" />
+                      <span>CutFlow</span>
+                    </a>
                     <button
                       type="button"
                       onClick={openObeeMotionSettings}
@@ -3343,10 +3390,22 @@ export function ContentQueueView({
                     <span>obeeMotion</span>
                     <ExternalLink className="w-3 h-3 text-[#A5F3FC]" />
                   </a>
+                  <a
+                    href={buildObeeMotionDeepLink(cutFlowStudioUrl, selectedItem, brands).url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => handleCutFlowStudioDeepLinkClick(selectedItem)}
+                    title="Kirim Brand, Judul, Naskah, Tagline, Warna Brand & CTA ke CutFlow Studio (AI Video Editor & Motion Director)"
+                    className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#C2410C] hover:bg-[#9A3412] border-l border-white/20 whitespace-nowrap transition-colors"
+                  >
+                    <Scissors className="w-3.5 h-3.5 text-[#FED7AA]" />
+                    <span>CutFlow</span>
+                    <ExternalLink className="w-3 h-3 text-[#FED7AA]" />
+                  </a>
                   <button
                     type="button"
                     onClick={openObeeMotionSettings}
-                    title="Atur URL Studio Video (KineticFlow & obeeMotion)"
+                    title="Atur URL Studio Video (KineticFlow, obeeMotion & CutFlow)"
                     aria-label="Atur URL Studio Video"
                     className="inline-flex items-center justify-center h-9 w-8 text-[#CCFBF1] bg-[#164E63] hover:bg-[#134E4A] border-l border-white/20 transition-colors"
                   >
@@ -5678,7 +5737,9 @@ export function ContentQueueView({
             <div className="bg-[#162A47] px-5 py-4 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-white">
                 <Film className="w-4 h-4 text-[#5EEAD4]" />
-                <h3 className="text-sm font-bold">Pengaturan URL Studio Video (KineticFlow &amp; obeeMotion)</h3>
+                <h3 className="text-sm font-bold">
+                  Pengaturan URL Studio Video (KineticFlow, obeeMotion &amp; CutFlow)
+                </h3>
               </div>
               <button
                 type="button"
@@ -5691,7 +5752,7 @@ export function ContentQueueView({
             </div>
             <div className="p-5 space-y-4">
               <p className="text-xs text-[#475569] leading-relaxed">
-                Atur alamat produksi <strong>KineticFlow</strong> dan <strong>obeeMotion</strong>. Saat Anda klik tombol kirim dari Content Queue, MARKETEAM otomatis mengirim parameter{' '}
+                Atur alamat produksi <strong>KineticFlow</strong>, <strong>obeeMotion</strong>, dan <strong>CutFlow</strong>. Saat Anda klik tombol kirim dari Content Queue, MARKETEAM otomatis mengirim parameter{' '}
                 <code className="font-mono text-[11px] bg-[#FAF6F0] px-1 py-0.5 rounded border border-[#E6DFD5]">
                   ?source=marketeam&amp;brand&amp;title&amp;script&amp;tagline&amp;cta&amp;channel&amp;brandColor
                 </code>
@@ -5730,6 +5791,22 @@ export function ContentQueueView({
                 />
               </div>
 
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-[#162A47]">
+                  URL CutFlow Studio (AI Video Editor &amp; Motion Director)
+                </label>
+                <input
+                  type="url"
+                  value={cutFlowStudioUrlDraft}
+                  onChange={(e) => {
+                    setCutFlowStudioUrlDraft(e.target.value);
+                    if (obeeMotionUrlError) setObeeMotionUrlError(null);
+                  }}
+                  placeholder="https://cutflow-drab.vercel.app/"
+                  className="w-full h-10 px-3 text-xs font-mono text-[#162A47] bg-white border border-[#CBD5E1] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#C2410C]/30 focus:border-[#C2410C]"
+                />
+              </div>
+
               {obeeMotionUrlError && (
                 <p className="text-[11px] text-[#DC2626] font-medium">{obeeMotionUrlError}</p>
               )}
@@ -5740,7 +5817,7 @@ export function ContentQueueView({
                 </div>
               ) : (
                 <div className="p-3 rounded-lg bg-[#EEF7F4] border border-[#B6DDD2] text-[11px] text-[#14634F] leading-relaxed">
-                  <strong>URL Produksi Aktif:</strong> Deep-Link 1-Klik siap mengirim Brand, Judul, Naskah, Warna Brand, dan CTA langsung ke KineticFlow maupun obeeMotion.
+                  <strong>URL Produksi Aktif:</strong> Deep-Link 1-Klik siap mengirim Brand, Judul, Naskah, Warna Brand, dan CTA langsung ke KineticFlow, obeeMotion, maupun CutFlow.
                 </div>
               )}
 
@@ -5750,6 +5827,7 @@ export function ContentQueueView({
                   onClick={() => {
                     setObeeMotionUrlDraft(DEFAULT_OBEEMOTION_URL);
                     setObeeMotionStudioUrlDraft(DEFAULT_OBEEMOTION_STUDIO_URL);
+                    setCutFlowStudioUrlDraft(DEFAULT_CUTFLOW_STUDIO_URL);
                     setObeeMotionUrlError(null);
                   }}
                   className="text-xs font-medium text-[#64748B] hover:text-[#162A47]"

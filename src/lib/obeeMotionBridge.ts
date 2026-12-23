@@ -10,6 +10,8 @@ const LEGACY_OBEEMOTION_URLS = new Set([
 export const DEFAULT_OBEEMOTION_URL = 'https://kinetikflow.vercel.app/';
 export const OBEEMOTION_STUDIO_URL_STORAGE_KEY = 'marketeam_obeemotion_studio_url_v1';
 export const DEFAULT_OBEEMOTION_STUDIO_URL = 'https://obeemotion.vercel.app/';
+export const CUTFLOW_STUDIO_URL_STORAGE_KEY = 'marketeam_cutflow_studio_url_v1';
+export const DEFAULT_CUTFLOW_STUDIO_URL = 'https://cutflow-drab.vercel.app/';
 const MAX_URL_SCRIPT_CHARS = 2200;
 
 export interface ObeeMotionExportItem {
@@ -80,6 +82,29 @@ export function saveObeeMotionStudioUrl(rawUrl: string): string {
   try {
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(OBEEMOTION_STUDIO_URL_STORAGE_KEY, cleaned);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return cleaned;
+}
+
+export function loadSavedCutFlowStudioUrl(): string {
+  try {
+    if (typeof window === 'undefined') return DEFAULT_CUTFLOW_STUDIO_URL;
+    const raw = window.localStorage.getItem(CUTFLOW_STUDIO_URL_STORAGE_KEY);
+    const trimmed = raw ? raw.trim() : '';
+    return trimmed || DEFAULT_CUTFLOW_STUDIO_URL;
+  } catch {
+    return DEFAULT_CUTFLOW_STUDIO_URL;
+  }
+}
+
+export function saveCutFlowStudioUrl(rawUrl: string): string {
+  const cleaned = normalizeObeeMotionUrl(rawUrl) || DEFAULT_CUTFLOW_STUDIO_URL;
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(CUTFLOW_STUDIO_URL_STORAGE_KEY, cleaned);
     }
   } catch {
     // ignore storage errors
