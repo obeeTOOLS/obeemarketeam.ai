@@ -2,15 +2,21 @@ import {
   ArrowRight,
   Briefcase,
   CheckCircle2,
+  Clapperboard,
   ExternalLink,
   Film,
   Layers,
+  Scissors,
   ShieldCheck,
   Sparkles,
   Upload,
 } from 'lucide-react';
 import { DEFAULT_BUSINESS_MACHINE_URL } from '../lib/businessMachineBridge';
-import { DEFAULT_OBEEMOTION_URL } from '../lib/obeeMotionBridge';
+import {
+  DEFAULT_CUTFLOW_STUDIO_URL,
+  DEFAULT_OBEEMOTION_STUDIO_URL,
+  DEFAULT_OBEEMOTION_URL,
+} from '../lib/obeeMotionBridge';
 import type { WorkspaceTab } from './TopNav';
 
 interface EcosystemGuideSectionProps {
@@ -47,14 +53,40 @@ const ECOSYSTEM_PILLARS = [
   {
     step: 'APP 03',
     name: 'KineticFlow',
-    role: 'Studio Video Motion & Reels Otomatis',
-    accentBorder: 'border-[#E87D1E]/55',
-    badgeBg: 'bg-[#FFF7ED] text-[#C65F0E] border-[#FED7AA]',
+    role: 'Studio Video Tipografi Kinetik Cepat',
+    accentBorder: 'border-[#0F766E]/50',
+    badgeBg: 'bg-[#F0FDFA] text-[#0F766E] border-[#99F6E4]',
     url: DEFAULT_OBEEMOTION_URL,
     highlights: [
-      'Terima naskah 1-klik langsung dari Editor Content Queue lewat tautan parameter URL.',
-      'Terima banyak ide sekaligus lewat unggah file KineticFlow JSON untuk produksi massal.',
-      'Render video vertikal 9:16 (tipografi kinetik + voiceover) siap unggah ke Reels / TikTok.',
+      'Terima naskah 1-klik lewat tombol KineticFlow ↗ maupun unggah Video Studio JSON.',
+      'Cocok untuk Reels tipografi kinetik cepat 9:16 lengkap dengan Narator AI & BGM ducking.',
+      'Hasil render MP4 siap langsung diunggah kembali ke Content Queue MARKETEAM.',
+    ],
+  },
+  {
+    step: 'APP 04',
+    name: 'obeeMotion',
+    role: 'AI Motion Explainer, B-Roll Studio & Narator AI',
+    accentBorder: 'border-[#0E7490]/50',
+    badgeBg: 'bg-[#ECFEFF] text-[#0E7490] border-[#A5F3FC]',
+    url: DEFAULT_OBEEMOTION_STUDIO_URL,
+    highlights: [
+      'Terima paket naskah & warna aksen brand via tombol obeeMotion ↗ tanpa menimpa proyek aktif.',
+      'Bisa 1-klik ke AI Motion Explainer, B-Roll Studio (Gaya Raymond Chin), atau Timeline Track Teks + Narator AI 6 persona.',
+      'Dilengkapi panduan Safe-Zone 9:16 yang identik dengan MARKETEAM agar caption aman di Reels/TikTok.',
+    ],
+  },
+  {
+    step: 'APP 05',
+    name: 'CutFlow Studio',
+    role: 'AI Video Editor & Motion Director',
+    accentBorder: 'border-[#C2410C]/50',
+    badgeBg: 'bg-[#FFF7ED] text-[#C2410C] border-[#FED7AA]',
+    url: DEFAULT_CUTFLOW_STUDIO_URL,
+    highlights: [
+      'Terima naskah & warna aksen brand via tombol CutFlow ↗ atau impor batch Video Studio JSON.',
+      '1-klik isi Form Analisis Tab Studio atau buat Draft Timeline instan dengan sorotan kata kunci berwarna brand.',
+      'Mendukung panduan Safe-Zone 9:16 serta ekspor SRT, FCPXML, Premiere XML, dan JSON rencana editing.',
     ],
   },
 ];
@@ -112,27 +144,27 @@ const END_TO_END_STEPS: Array<{
   },
   {
     code: '04',
-    routeLabel: 'MARKETEAM (Content Queue) → KineticFlow',
-    title: 'Ubah Naskah Terpilih Menjadi Video Motion 9:16',
+    routeLabel: 'MARKETEAM (Content Queue) → KineticFlow / obeeMotion / CutFlow',
+    title: 'Ubah Naskah Terpilih Menjadi Video 9:16 di 3 Studio Video',
     accent: 'teal',
     summary:
-      'Pilih konten yang cocok dijadikan video pendek (Reels / TikTok / Ads Video) lalu kirim langsung ke KineticFlow tanpa copy-paste manual.',
+      'Pilih konten video pendek (Reels / TikTok / Shorts) lalu kirim langsung ke studio yang paling sesuai gaya produksinya tanpa copy-paste manual.',
     actions: [
-      'Mode 1 Konten (Deep-Link 1-Klik): buka editor item di Content Queue → klik "Buat Video (KineticFlow) ↗". Judul, naskah, tagline, CTA, dan channel langsung terisi otomatis di KineticFlow.',
-      'Mode Produksi Massal (Batch JSON): centang beberapa konten di tabel Content Queue → klik "KineticFlow JSON" → unggah file .json di menu Marketeam pada KineticFlow.',
-      'Sesuaikan gaya visual/voiceover di KineticFlow lalu render & unduh hasil videonya (format MP4 direkomendasikan untuk Instagram Reels & TikTok).',
-      'Untuk konten non-video (Carousel 4:5, Feed, atau IG Story 9:16), cukup olah langsung di Visual Studio MARKETEAM + AI Auto-Match Foto Google Drive.',
+      'Mode 1 Konten (Deep-Link 1-Klik): buka editor item di Content Queue → klik tombol "KineticFlow ↗", "obeeMotion ↗", atau "CutFlow ↗". Brand, judul, naskah, tagline, warna aksen brand, dan CTA langsung terisi otomatis.',
+      'Mode Produksi Massal (Batch JSON): centang beberapa konten di Content Queue → klik "Video Studio JSON" → unggah file .json di tombol MARKETEAM (.json) pada KineticFlow, obeeMotion, maupun CutFlow.',
+      'Gunakan KineticFlow untuk video teks cepat, obeeMotion untuk AI Motion Explainer / B-Roll / Narator AI 6 persona, atau CutFlow untuk editing segmen & ekspor SRT/FCPXML/Premiere.',
+      'Untuk konten non-video (Carousel 4:5 + Review QC Gemini/Meta AI, Feed, atau IG Story 9:16), olah langsung di Visual Studio MARKETEAM.',
     ],
   },
   {
     code: '05',
-    routeLabel: 'KineticFlow → MARKETEAM (Jadwal Tayang & Evaluasi)',
+    routeLabel: 'Studio Video → MARKETEAM (Jadwal Tayang & Evaluasi)',
     title: 'Pasang Video, Jadwalkan WIB & Pantau Performa',
     accent: 'orange',
     summary:
       'Tutup alur produksi di Content Queue agar seluruh aset siap tayang otomatis atau via HP, lalu evaluasi hasilnya untuk iterasi berikutnya.',
     actions: [
-      'Buka kembali item konten terkait di Content Queue → unggah video hasil render KineticFlow di panel "Studio Video Reels & TikTok" (tambahkan Cover 9:16 & cek Guardrail AI).',
+      'Buka kembali item konten terkait di Content Queue → unggah video hasil render di panel "Studio Video Reels & TikTok" (tambahkan Cover 9:16 & cek Guardrail AI).',
       'Ubah status ke Approved / Scheduled lalu atur Tanggal & Jam Tayang WIB (GMT+7).',
       'Pilih distribusi: aktifkan Auto-Publish (Make.com / QStash Cloud 24/7) untuk Feed/Carousel/Reels, atau klik "Buka di HP (QR)" untuk upload manual cepat dengan musik/stiker asli Instagram.',
       'Setelah tayang, evaluasi metrik organik & iklan di Campaign Analyst MARKETEAM (serta Modul 04 Ads Metric Analyzer di Business Machine) untuk bahan iterasi konten berikutnya.',
@@ -153,18 +185,28 @@ const QUICK_DECISION_MATRIX = [
     output: 'Masuk sebagai Draft aman + info produk/checkout opsional ke Brand Brain',
   },
   {
-    need: 'Ingin mengubah 1 naskah Queue menjadi video Reels/TikTok cepat',
-    where: 'Editor Content Queue → Buat Video (KineticFlow) ↗',
+    need: 'Ingin video tipografi kinetik cepat 9:16 dari 1 naskah Queue',
+    where: 'Editor Content Queue → KineticFlow ↗',
     output: 'Deep-link otomatis mengisi form KineticFlow (clipboard ikut terisi)',
   },
   {
-    need: 'Ingin mengirim 5–10 ide konten sekaligus untuk produksi video batch',
-    where: 'Centang item di Content Queue → KineticFlow JSON',
-    output: 'File .json siap diunggah ke modal Antrean Ide Marketeam di KineticFlow',
+    need: 'Ingin AI Motion Explainer, B-Roll Studio, atau Narator AI 6 persona',
+    where: 'Editor Content Queue → obeeMotion ↗',
+    output: 'Banner MARKETEAM muncul non-destruktif + tombol Safe-Zone 9:16',
   },
   {
-    need: 'Domain Vercel Business Machine atau KineticFlow berubah suatu saat',
-    where: 'Klik ikon pengaturan (⚙) di sisi kanan tombol integrasi',
+    need: 'Ingin analisis video/transkrip & Draft Timeline segmen (ekspor XML/SRT)',
+    where: 'Editor Content Queue → CutFlow ↗',
+    output: 'Bisa isi Form Tab Studio atau buat Draft Timeline instan berwarna aksen brand',
+  },
+  {
+    need: 'Ingin mengirim 5–10 ide konten sekaligus untuk produksi video batch',
+    where: 'Centang item di Content Queue → Video Studio JSON',
+    output: 'File .json standar siap diunggah ke KineticFlow, obeeMotion, maupun CutFlow',
+  },
+  {
+    need: 'Domain Vercel salah satu studio berubah suatu saat',
+    where: 'Klik ikon pengaturan (⚙) di sisi kanan tombol CutFlow / Business Machine',
     output: 'URL target baru langsung tersimpan lokal tanpa perlu ubah kode',
   },
 ];
@@ -180,13 +222,14 @@ export function EcosystemGuideSection({ onNavigate }: EcosystemGuideSectionProps
             <span>Peta Kerja Ekosistem Terhubung</span>
           </div>
           <h2 className="text-base sm:text-lg font-bold text-[#162A47]">
-            obee Business Machine → MARKETEAM (Content Queue) → KineticFlow
+            obee Business Machine → MARKETEAM → KineticFlow · obeeMotion · CutFlow
           </h2>
           <p className="text-xs sm:text-sm text-[#475569] leading-relaxed">
-            Ketiga aplikasi memiliki peran spesifik yang saling melengkapi tanpa tumpang tindih:{' '}
+            Kelima aplikasi memiliki peran spesifik yang saling melengkapi tanpa tumpang tindih:{' '}
             <strong>Business Machine</strong> menciptakan produk &amp; penawaran,{' '}
-            <strong>MARKETEAM</strong> menjadi pusat kendali brand, antrean konten, visual, &amp;
-            penjadwalan, dan <strong>KineticFlow</strong> mempercepat produksi video vertikal 9:16.
+            <strong>MARKETEAM</strong> menjadi pusat kendali brand, antrean konten, visual, QC, &amp;
+            penjadwalan, dan <strong>3 Studio Video</strong> (KineticFlow, obeeMotion, CutFlow)
+            mempercepat produksi video vertikal 9:16.
           </p>
         </div>
 
@@ -195,20 +238,40 @@ export function EcosystemGuideSection({ onNavigate }: EcosystemGuideSectionProps
             href={DEFAULT_BUSINESS_MACHINE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-xs font-semibold text-white whitespace-nowrap transition-colors"
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-xs font-semibold text-white whitespace-nowrap transition-colors"
           >
             <Briefcase className="w-3.5 h-3.5 text-[#99F6E4]" />
-            <span>obee Business Machine</span>
+            <span>Business Machine</span>
             <ExternalLink className="w-3 h-3 opacity-85" />
           </a>
           <a
             href={DEFAULT_OBEEMOTION_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#162A47] hover:bg-[#1F3A5F] text-xs font-semibold text-white whitespace-nowrap transition-colors"
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#162A47] hover:bg-[#1F3A5F] text-xs font-semibold text-white whitespace-nowrap transition-colors"
           >
-            <Film className="w-3.5 h-3.5 text-[#FDBA74]" />
+            <Film className="w-3.5 h-3.5 text-[#99F6E4]" />
             <span>KineticFlow</span>
+            <ExternalLink className="w-3 h-3 opacity-85" />
+          </a>
+          <a
+            href={DEFAULT_OBEEMOTION_STUDIO_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#0E7490] hover:bg-[#155E75] text-xs font-semibold text-white whitespace-nowrap transition-colors"
+          >
+            <Clapperboard className="w-3.5 h-3.5 text-[#A5F3FC]" />
+            <span>obeeMotion</span>
+            <ExternalLink className="w-3 h-3 opacity-85" />
+          </a>
+          <a
+            href={DEFAULT_CUTFLOW_STUDIO_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#C2410C] hover:bg-[#9A3412] text-xs font-semibold text-white whitespace-nowrap transition-colors"
+          >
+            <Scissors className="w-3.5 h-3.5 text-[#FED7AA]" />
+            <span>CutFlow</span>
             <ExternalLink className="w-3 h-3 opacity-85" />
           </a>
         </div>

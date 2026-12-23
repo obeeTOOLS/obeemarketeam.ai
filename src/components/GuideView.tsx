@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, BookOpen, Bot, Layers } from 'lucide-react';
+import { ArrowRight, BookOpen, Bot, CheckCircle2, FileDown, Layers, Loader2 } from 'lucide-react';
 import type { WorkspaceTab } from './TopNav';
 import { EcosystemGuideSection } from './EcosystemGuideSection';
 import { HermesGuideSection } from './HermesGuideSection';
@@ -361,49 +361,102 @@ export function GuideView({ onNavigate, isSuperAdmin = false }: GuideViewProps) 
   const [activeGuideTab, setActiveGuideTab] = useState<'marketeam' | 'ecosystem' | 'hermes'>(
     'marketeam'
   );
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [lastDownloadedPdf, setLastDownloadedPdf] = useState<string | null>(null);
   const showHermesTab = isSuperAdmin && activeGuideTab === 'hermes';
   const showEcosystemTab = activeGuideTab === 'ecosystem';
+
+  async function handleDownloadGuidePdf() {
+    if (exportingPdf) return;
+    setExportingPdf(true);
+    setLastDownloadedPdf(null);
+    try {
+      const { exportGuideToPdf } = await import('../lib/guidePdfExporter');
+      const scope = showHermesTab ? 'hermes' : showEcosystemTab ? 'ecosystem' : 'complete';
+      const filename = await exportGuideToPdf({ scope, isSuperAdmin });
+      setLastDownloadedPdf(filename);
+      window.setTimeout(() => setLastDownloadedPdf(null), 5000);
+    } catch (err) {
+      console.error('Gagal mengekspor Buku Panduan PDF:', err);
+    } finally {
+      setExportingPdf(false);
+    }
+  }
 
   return (
     <div className="w-full space-y-6">
       {/* Main Ecosystem Navy-Header Feature Card */}
       <section className="bg-white border border-[#E6DFD5] rounded-2xl overflow-hidden shadow-[0_2px_12px_rgba(22,42,71,0.05)]">
-        <div className="bg-[#162A47] px-6 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="bg-[#162A47] px-6 py-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
               {showHermesTab
                 ? 'Panduan Setting & Cara Pakai Hermes Agent'
                 : showEcosystemTab
-                  ? 'Panduan Ekosistem 3 Aplikasi'
+                  ? 'Panduan Ekosistem 5 Aplikasi Terhubung'
                   : 'Panduan Cara Kerja Marketeam'}
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 mt-1">
               {showHermesTab
                 ? 'Panduan khusus Super Admin: langkah setting lengkap dari nol (Telegram, Vercel, WSL2 Ubuntu, Hermes Gratis Rp 0), perintah harian, katalog chat Telegram 2 arah, troubleshooting cepat, & roadmap agensi.'
                 : showEcosystemTab
-                  ? 'Cara kerja terhubung end-to-end antara obee Business Machine (ide produk & iklan) → MARKETEAM (Brand Brain, Content Queue & jadwal) → KineticFlow (produksi video motion 9:16).'
-                  : 'Alur kerja lengkap dari Brand Brain, Riset & Radar (Algoritma, Kompetitor & Suara Audiens), Fokus Hari Ini, Kalender 30 Hari, Story Harian AI (9:16), Carousel & AI Auto-Match Foto Google Drive, Paket Upload HP via QR Code, Teleprompter, Webhook Auto-Publish, hingga Audit AI Organik & Paid Ads.'}
+                  ? 'Cara kerja terhubung end-to-end antara obee Business Machine (ide produk & iklan) → MARKETEAM (Brand Brain, Content Queue, QC & jadwal) → 3 Studio Video (KineticFlow, obeeMotion & CutFlow).'
+                  : 'Alur kerja lengkap dari Brand Brain, Riset & Radar, Fokus Hari Ini, Kalender 30 Hari, Story Harian AI (9:16), Carousel + Review QC (Gemini & Meta AI), AI Auto-Match Drive, Upload HP via QR, Teleprompter, Webhook Auto-Publish, hingga Ekosistem 3 Studio Video.'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() =>
-              onNavigate(showHermesTab || showEcosystemTab ? 'queue' : 'campaign')
-            }
-            className="inline-flex items-center gap-2 h-9 px-4 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg transition-colors whitespace-nowrap shrink-0 self-start sm:self-center"
-          >
-            <span>
-              {showHermesTab
-                ? 'Buka Content Queue & Agency Hub'
-                : showEcosystemTab
-                  ? 'Buka Content Queue'
-                  : 'Mulai Buat Kampanye'}
-            </span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0 self-start lg:self-center">
+            <button
+              type="button"
+              disabled={exportingPdf}
+              onClick={handleDownloadGuidePdf}
+              title="Unduh buku panduan rapi siap cetak dalam format PDF A4"
+              className="inline-flex items-center gap-2 h-9 px-4 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] border border-[#2DD4BF]/35 rounded-lg transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+            >
+              {exportingPdf ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <FileDown className="w-3.5 h-3.5 text-[#99F6E4]" />
+              )}
+              <span>
+                {exportingPdf
+                  ? 'Menyusun PDF...'
+                  : showHermesTab
+                    ? 'Unduh Panduan Hermes (.PDF)'
+                    : showEcosystemTab
+                      ? 'Unduh Panduan Ekosistem (.PDF)'
+                      : 'Unduh Buku Panduan (.PDF)'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onNavigate(showHermesTab || showEcosystemTab ? 'queue' : 'campaign')
+              }
+              className="inline-flex items-center gap-2 h-9 px-4 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg transition-colors whitespace-nowrap"
+            >
+              <span>
+                {showHermesTab
+                  ? 'Buka Content Queue & Agency Hub'
+                  : showEcosystemTab
+                    ? 'Buka Content Queue'
+                    : 'Mulai Buat Kampanye'}
+              </span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
-        {/* Sub-Tab Switcher: Panduan Utama, Ekosistem 3 Aplikasi, & Hermes (Super Admin) */}
+        {lastDownloadedPdf && (
+          <div className="px-6 py-2.5 bg-[#EEF7F4] border-b border-[#B6DDD2] flex items-center gap-2 text-xs font-medium text-[#14634F]">
+            <CheckCircle2 className="w-4 h-4 text-[#1A7A62] shrink-0" />
+            <span>
+              Buku panduan berhasil diunduh:{' '}
+              <strong className="font-mono">{lastDownloadedPdf}</strong>
+            </span>
+          </div>
+        )}
+
+        {/* Sub-Tab Switcher: Panduan Utama, Ekosistem 5 Aplikasi, & Hermes (Super Admin) */}
         <div className="px-6 pt-4 bg-[#FAF6F0] border-b border-[#E6DFD5] flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -427,7 +480,7 @@ export function GuideView({ onNavigate, isSuperAdmin = false }: GuideViewProps) 
             }`}
           >
             <Layers className="w-3.5 h-3.5 text-[#0F766E]" />
-            <span>Ekosistem: Business Machine → Marketeam → KineticFlow</span>
+            <span>Ekosistem: Business Machine → Marketeam → 3 Studio Video</span>
           </button>
           {isSuperAdmin && (
             <button
