@@ -4081,7 +4081,7 @@ export default function App() {
               isSuperAdmin && isOwnWorkspace ? handleInstallBuktiIndonesiaStarterKit : undefined
             }
             kaidahKerjaStarterReady={
-              isSuperAdmin && isOwnWorkspace
+              (isSuperAdmin || !cloudUser) && isOwnWorkspace
                 ? {
                     hasBrand: visibleBrands.some((b) => isKaidahKerjaBrand(b)),
                     missingQueueCount: KAIDAH_KERJA_STARTER_QUEUE_IDS.filter(
@@ -4094,7 +4094,9 @@ export default function App() {
                 : undefined
             }
             onInstallKaidahKerjaStarterKit={
-              isSuperAdmin && isOwnWorkspace ? handleInstallKaidahKerjaStarterKit : undefined
+              (isSuperAdmin || !cloudUser) && isOwnWorkspace
+                ? handleInstallKaidahKerjaStarterKit
+                : undefined
             }
             onSyncDriveFolderId={handleSyncDriveFolderId}
             onSelectBrand={(id) => handleSelectBrand(id, false)}

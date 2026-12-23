@@ -1744,136 +1744,138 @@ export function BrandBrainView({
                 </div>
               </div>
 
+              {/* Direct Unmissable Banner for Newly Added Kaidah Kerja Starter Kit (before install) */}
+              {showKaidahKerjaKit &&
+                kaidahKerjaStarterReady &&
+                onInstallKaidahKerjaStarterKit &&
+                (!kaidahKerjaStarterReady.hasBrand || showStarterDrawer) && (
+                  <div className="px-6 py-4 bg-[#F5F4F0] border-b border-[#E6DFD5] flex flex-col gap-3.5">
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="text-xs font-bold text-[#172B45]">
+                          {kaidahKerjaStarterReady.hasBrand &&
+                          kaidahKerjaStarterReady.needsBlueprintUpgrade
+                            ? 'Sinkronisasi Master Brand Brain v1.2 · Kaidah Kerja (@kaidahkerja)'
+                            : 'Starter Kit Siap Pasang · Kaidah Kerja (@kaidahkerja)'}
+                        </div>
+                        <p className="text-xs text-[#475569] leading-relaxed">
+                          Pasang profil lengkap <strong>Brand Brain Kaidah Kerja</strong>{' '}
+                          (Palet <em>Navy Editorial</em> <code>#172B45</code> /{' '}
+                          <code>#F5F4F0</code> / <code>#F19A38</code>, strategi{' '}
+                          <strong>Dua Kacamata</strong>, gaya Reels <strong>Ambient Editorial</strong>{' '}
+                          hujan/kereta pulang kerja, 6 Pilar &amp; pedoman akurasi) beserta{' '}
+                          <strong>8 Draft Peluncuran Minggu 1–2</strong> ke Content Queue.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onInstallKaidahKerjaStarterKit(false, selectedKaidahLogoVariant)
+                          }
+                          className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-bold text-[#F5F4F0] bg-[#172B45] hover:bg-[#0F1E32] rounded-lg whitespace-nowrap transition-colors"
+                        >
+                          <Sparkles className="w-3.5 h-3.5 text-[#F19A38]" />
+                          <span>
+                            {kaidahKerjaStarterReady.hasBrand &&
+                            kaidahKerjaStarterReady.needsBlueprintUpgrade
+                              ? 'Sinkronkan Kaidah Kerja'
+                              : kaidahKerjaStarterReady.hasBrand &&
+                                  kaidahKerjaStarterReady.missingQueueCount > 0
+                                ? `Lengkapi ${kaidahKerjaStarterReady.missingQueueCount} Draft Peluncuran`
+                                : 'Pasang Kaidah Kerja + 8 Draft'}
+                          </span>
+                        </button>
+                        {(!kaidahKerjaStarterReady.hasBrand ||
+                          kaidahKerjaStarterReady.missingQueueCount > 0) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onInstallKaidahKerjaStarterKit(true, selectedKaidahLogoVariant)
+                            }
+                            className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#172B45] bg-white hover:bg-[#E9E6DE] border border-[#172B45]/25 rounded-lg whitespace-nowrap transition-colors"
+                          >
+                            <span>Pasang &amp; Buka Content Queue →</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Minimalist Profile Logo Picker & Direct Download for IG / Threads */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-[#E2DED4]">
+                      {(
+                        [
+                          {
+                            id: 'primary' as const,
+                            label: 'Opsi A · Monogram "KK" (Rekomendasi)',
+                            desc: 'Tegas, modern & sangat terbaca di avatar bulat 32px Instagram & Threads.',
+                            src: KAIDAH_KERJA_LOGO_PRIMARY,
+                            fileName: 'kaidahkerja-logo-monogram-kk.jpg',
+                          },
+                          {
+                            id: 'alt' as const,
+                            label: 'Opsi B · Ikon "Dua Kacamata"',
+                            desc: 'Simbol dua bingkai seimbang (Karyawan & Manajemen) membentuk huruf K.',
+                            src: KAIDAH_KERJA_LOGO_ALT,
+                            fileName: 'kaidahkerja-logo-ikon-dua-kacamata.jpg',
+                          },
+                        ] as const
+                      ).map((opt) => {
+                        const isSelected = selectedKaidahLogoVariant === opt.id;
+                        return (
+                          <div
+                            key={opt.id}
+                            className={`flex items-center gap-3 p-2.5 rounded-xl border bg-white transition-colors ${
+                              isSelected
+                                ? 'border-[#172B45] ring-1 ring-[#172B45]/20'
+                                : 'border-[#E2DED4] hover:border-[#172B45]/40'
+                            }`}
+                          >
+                            <img
+                              src={opt.src}
+                              alt={opt.label}
+                              className="w-12 h-12 rounded-full object-cover border-2 border-[#F19A38]/40 shrink-0"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-bold text-[#172B45] truncate">
+                                {opt.label}
+                              </div>
+                              <p className="text-[11px] text-[#64748B] leading-snug mt-0.5">
+                                {opt.desc}
+                              </p>
+                              <div className="flex flex-wrap items-center gap-2 mt-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedKaidahLogoVariant(opt.id)}
+                                  className={`inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold rounded-md transition-colors ${
+                                    isSelected
+                                      ? 'bg-[#172B45] text-[#F5F4F0]'
+                                      : 'bg-[#F5F4F0] text-[#172B45] hover:bg-[#E7E4DC]'
+                                  }`}
+                                >
+                                  {isSelected && <Check className="w-3 h-3 text-[#F19A38]" />}
+                                  <span>{isSelected ? 'Dipakai di Brand Brain' : 'Pilih Logo Ini'}</span>
+                                </button>
+                                <a
+                                  href={opt.src}
+                                  download={opt.fileName}
+                                  className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-[#172B45] bg-white hover:bg-[#FFF7ED] border border-[#CBD5E1] rounded-md transition-colors"
+                                >
+                                  <Download className="w-3 h-3 text-[#F19A38]" />
+                                  <span>Unduh (.jpg)</span>
+                                </a>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
               {/* On-Demand Collapsible Starter Kits Drawer */}
               {showStarterDrawer && availableKitCount > 0 && (
                 <div className="divide-y divide-[#E6DFD5] border-b border-[#E6DFD5]">
-                  {showKaidahKerjaKit &&
-                    kaidahKerjaStarterReady &&
-                    onInstallKaidahKerjaStarterKit && (
-                      <div className="px-6 py-4 bg-[#F5F4F0] flex flex-col gap-3.5">
-                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                          <div className="space-y-1">
-                            <div className="text-xs font-bold text-[#172B45]">
-                              {kaidahKerjaStarterReady.hasBrand &&
-                              kaidahKerjaStarterReady.needsBlueprintUpgrade
-                                ? 'Sinkronisasi Master Brand Brain v1.1 · Kaidah Kerja (@kaidahkerja)'
-                                : 'Starter Kit Resmi · Kaidah Kerja (@kaidahkerja)'}
-                            </div>
-                            <p className="text-xs text-[#475569] leading-relaxed">
-                              Pasang profil lengkap <strong>Brand Brain Kaidah Kerja</strong>{' '}
-                              (Palet <em>Navy Editorial</em> <code>#172B45</code> /{' '}
-                              <code>#F5F4F0</code> / <code>#F19A38</code>, strategi{' '}
-                              <strong>Dua Kacamata</strong>, 6 Pilar, 4 Serial Faceless &amp;
-                              pedoman akurasi editorial) beserta{' '}
-                              <strong>8 Draft Peluncuran Minggu 1–2</strong> (Carousel 4:5, Reels
-                              obeeMotion/CutFlow, Story &amp; Threads) ke Content Queue.
-                            </p>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onInstallKaidahKerjaStarterKit(false, selectedKaidahLogoVariant)
-                              }
-                              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-bold text-[#F5F4F0] bg-[#172B45] hover:bg-[#0F1E32] rounded-lg whitespace-nowrap transition-colors"
-                            >
-                              <Sparkles className="w-3.5 h-3.5 text-[#F19A38]" />
-                              <span>
-                                {kaidahKerjaStarterReady.hasBrand &&
-                                kaidahKerjaStarterReady.needsBlueprintUpgrade
-                                  ? 'Sinkronkan Kaidah Kerja'
-                                  : kaidahKerjaStarterReady.hasBrand &&
-                                      kaidahKerjaStarterReady.missingQueueCount > 0
-                                    ? `Lengkapi ${kaidahKerjaStarterReady.missingQueueCount} Draft Peluncuran`
-                                    : 'Pasang Kaidah Kerja + 8 Draft'}
-                              </span>
-                            </button>
-                            {(!kaidahKerjaStarterReady.hasBrand ||
-                              kaidahKerjaStarterReady.missingQueueCount > 0) && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  onInstallKaidahKerjaStarterKit(true, selectedKaidahLogoVariant)
-                                }
-                                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#172B45] bg-white hover:bg-[#E9E6DE] border border-[#172B45]/25 rounded-lg whitespace-nowrap transition-colors"
-                              >
-                                <span>Pasang &amp; Buka Content Queue →</span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Minimalist Profile Logo Picker & Direct Download for IG / Threads */}
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-[#E2DED4]">
-                          {(
-                            [
-                              {
-                                id: 'primary' as const,
-                                label: 'Opsi A · Monogram "KK" (Rekomendasi)',
-                                desc: 'Tegas, modern & sangat terbaca di avatar bulat 32px Instagram & Threads.',
-                                src: KAIDAH_KERJA_LOGO_PRIMARY,
-                                fileName: 'kaidahkerja-logo-monogram-kk.jpg',
-                              },
-                              {
-                                id: 'alt' as const,
-                                label: 'Opsi B · Ikon "Dua Kacamata"',
-                                desc: 'Simbol dua bingkai seimbang (Karyawan & Manajemen) membentuk huruf K.',
-                                src: KAIDAH_KERJA_LOGO_ALT,
-                                fileName: 'kaidahkerja-logo-ikon-dua-kacamata.jpg',
-                              },
-                            ] as const
-                          ).map((opt) => {
-                            const isSelected = selectedKaidahLogoVariant === opt.id;
-                            return (
-                              <div
-                                key={opt.id}
-                                className={`flex items-center gap-3 p-2.5 rounded-xl border bg-white transition-colors ${
-                                  isSelected
-                                    ? 'border-[#172B45] ring-1 ring-[#172B45]/20'
-                                    : 'border-[#E2DED4] hover:border-[#172B45]/40'
-                                }`}
-                              >
-                                <img
-                                  src={opt.src}
-                                  alt={opt.label}
-                                  className="w-12 h-12 rounded-full object-cover border-2 border-[#F19A38]/40 shrink-0"
-                                />
-                                <div className="min-w-0 flex-1">
-                                  <div className="text-xs font-bold text-[#172B45] truncate">
-                                    {opt.label}
-                                  </div>
-                                  <p className="text-[11px] text-[#64748B] leading-snug mt-0.5">
-                                    {opt.desc}
-                                  </p>
-                                  <div className="flex flex-wrap items-center gap-2 mt-2">
-                                    <button
-                                      type="button"
-                                      onClick={() => setSelectedKaidahLogoVariant(opt.id)}
-                                      className={`inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold rounded-md transition-colors ${
-                                        isSelected
-                                          ? 'bg-[#172B45] text-[#F5F4F0]'
-                                          : 'bg-[#F5F4F0] text-[#172B45] hover:bg-[#E7E4DC]'
-                                      }`}
-                                    >
-                                      {isSelected && <Check className="w-3 h-3 text-[#F19A38]" />}
-                                      <span>{isSelected ? 'Dipakai di Brand Brain' : 'Pilih Logo Ini'}</span>
-                                    </button>
-                                    <a
-                                      href={opt.src}
-                                      download={opt.fileName}
-                                      className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-[#172B45] bg-white hover:bg-[#FFF7ED] border border-[#CBD5E1] rounded-md transition-colors"
-                                    >
-                                      <Download className="w-3 h-3 text-[#F19A38]" />
-                                      <span>Unduh (.jpg)</span>
-                                    </a>
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
 
                   {showBuktiIndonesiaKit &&
                     buktiIndonesiaStarterReady &&
