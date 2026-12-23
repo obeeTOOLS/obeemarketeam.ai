@@ -160,6 +160,15 @@ import {
   isBuktiIndonesiaBrand,
   needsBuktiIndonesiaUpgrade,
 } from './lib/buktiIndonesiaStarterKit';
+import {
+  applyKaidahKerjaUpgrade,
+  buildKaidahKerjaBrandBrain,
+  buildKaidahKerjaStarterQueue,
+  isKaidahKerjaBrand,
+  KAIDAH_KERJA_STARTER_QUEUE_IDS,
+  needsKaidahKerjaUpgrade,
+  type KaidahKerjaLogoVariant,
+} from './lib/kaidahKerjaStarterKit';
 import { auth } from './lib/firebase';
 import {
   acceptWorkspaceInvite,
@@ -2264,6 +2273,104 @@ export default function App() {
   // NOTE: Automatic background starter-kit seeding for Bukti Indonesia has been permanently disabled
   // so existing user-edited/scheduled Content Queue posts can never be overwritten during Cloud load.
 
+  function handleInstallKaidahKerjaStarterKit(
+    openQueueAfter = false,
+    logoVariant?: KaidahKerjaLogoVariant
+  ) {
+    if (!guardCanEdit(true)) return;
+
+    const existingBrand = brands.find((b) => isKaidahKerjaBrand(b));
+    if (!existingBrand && cloudUser && !isSuperAdmin && brands.length >= subscriptionAccess.maxBrands) {
+      const msg = `Batas Brand Brain paket ${subscriptionAccess.planLabel} (${subscriptionAccess.maxBrands} Brand) telah tercapai. Upgrade paket untuk menambahkan Brand Brain Kaidah Kerja.`;
+      openUpgradeModal(msg);
+      notify(msg);
+      return;
+    }
+
+    const shouldUpgradeBrand = existingBrand
+      ? needsKaidahKerjaUpgrade(existingBrand) || Boolean(logoVariant)
+      : false;
+    const starterBrand = existingBrand
+      ? shouldUpgradeBrand
+        ? applyKaidahKerjaUpgrade(existingBrand, logoVariant)
+        : existingBrand
+      : buildKaidahKerjaBrandBrain(logoVariant || 'primary');
+
+    const existingIds = new Set(queueItems.map((q) => q.id));
+    const missingItems = buildKaidahKerjaStarterQueue().filter((item) => !existingIds.has(item.id));
+
+    if (!existingBrand) {
+      setBrands((prev) => [starterBrand, ...prev]);
+    } else if (shouldUpgradeBrand) {
+      setBrands((prev) => prev.map((b) => (b.id === starterBrand.id ? starterBrand : b)));
+    }
+    setActiveBrandId(starterBrand.id);
+    pendingCloudActiveBrandRef.current = starterBrand.id;
+
+    if (missingItems.length > 0) {
+      const nextQueue = [...missingItems, ...queueItems];
+      queueItemsRef.current = nextQueue;
+      setQueueItems(nextQueue);
+    }
+
+    try {
+      window.localStorage.setItem(
+        `marketeam_kaidah_kerja_seeded_v1:${effectiveWorkspaceId || 'local'}`,
+        '1'
+      );
+    } catch {
+      // ignore storage errors
+    }
+
+    const brandToken =
+      !existingBrand || shouldUpgradeBrand ? registerPendingBrandUpsert(starterBrand) : null;
+    const queueTokens = missingItems.map((it) => ({
+      id: it.id,
+      token: registerPendingQueueUpdate(it),
+    }));
+
+    runImmediateCloudWrite(async (uid) => {
+      try {
+        if (!existingBrand || shouldUpgradeBrand) {
+          await upsertCloudBrand(uid, starterBrand);
+        }
+        if (brandToken !== null) clearPendingBrandUpsert(starterBrand.id, brandToken);
+        await saveCloudWorkspaceMeta(uid, {
+          activeBrandId: starterBrand.id,
+          workspaceName: ownWorkspaceName,
+          webhookProfiles: latestBundleRef.current.webhookProfiles,
+          webhookLogs: latestBundleRef.current.webhookLogs,
+          isSuperAdminWorkspace: isOwnWorkspace && isSuperAdmin,
+        });
+        if (missingItems.length > 0) {
+          await insertCloudQueueItemsIfMissing(uid, missingItems);
+        }
+        queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+        setCloudStatus('synced');
+        setCloudError(null);
+      } catch (err) {
+        if (brandToken !== null) clearPendingBrandUpsert(starterBrand.id, brandToken);
+        queueTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+        notify(`Gagal menyinkronkan Brand Brain Kaidah Kerja ke Cloud: ${formatCloudErrorMessage(err)}`);
+        throw err;
+      }
+    });
+
+    if (openQueueAfter) {
+      setActiveTab('queue');
+    }
+
+    notify(
+      !existingBrand && missingItems.length > 0
+        ? `Brand Brain Kaidah Kerja (@kaidahkerja) aktif! Palet Navy Editorial, logo minimalis & ${missingItems.length} Draft Peluncuran Minggu 1–2 siap di Content Queue.`
+        : missingItems.length > 0
+          ? `${missingItems.length} Draft Peluncuran Kaidah Kerja ditambahkan ke Content Queue.`
+          : shouldUpgradeBrand
+            ? 'Brand Brain & Logo Kaidah Kerja (@kaidahkerja) berhasil diperbarui!'
+            : 'Brand Brain & 8 Draft Peluncuran Kaidah Kerja sudah lengkap.'
+    );
+  }
+
   function handleDeleteBrand(id: string) {
     if (!guardCanEdit(true)) return;
     let nextActiveId = activeBrandId;
@@ -3972,6 +4079,22 @@ export default function App() {
             }
             onInstallBuktiIndonesiaStarterKit={
               isSuperAdmin && isOwnWorkspace ? handleInstallBuktiIndonesiaStarterKit : undefined
+            }
+            kaidahKerjaStarterReady={
+              isSuperAdmin && isOwnWorkspace
+                ? {
+                    hasBrand: visibleBrands.some((b) => isKaidahKerjaBrand(b)),
+                    missingQueueCount: KAIDAH_KERJA_STARTER_QUEUE_IDS.filter(
+                      (id) => !visibleQueueItems.some((q) => q.id === id)
+                    ).length,
+                    needsBlueprintUpgrade: needsKaidahKerjaUpgrade(
+                      visibleBrands.find((b) => isKaidahKerjaBrand(b))
+                    ),
+                  }
+                : undefined
+            }
+            onInstallKaidahKerjaStarterKit={
+              isSuperAdmin && isOwnWorkspace ? handleInstallKaidahKerjaStarterKit : undefined
             }
             onSyncDriveFolderId={handleSyncDriveFolderId}
             onSelectBrand={(id) => handleSelectBrand(id, false)}
