@@ -8,6 +8,8 @@ const LEGACY_OBEEMOTION_URLS = new Set([
   'https://share.gemini.google/tl7d5GFzpves/',
 ]);
 export const DEFAULT_OBEEMOTION_URL = 'https://kinetikflow.vercel.app/';
+export const OBEEMOTION_STUDIO_URL_STORAGE_KEY = 'marketeam_obeemotion_studio_url_v1';
+export const DEFAULT_OBEEMOTION_STUDIO_URL = 'https://obeemotion.vercel.app/';
 const MAX_URL_SCRIPT_CHARS = 2200;
 
 export interface ObeeMotionExportItem {
@@ -55,6 +57,29 @@ export function saveObeeMotionUrl(rawUrl: string): string {
   try {
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(OBEEMOTION_URL_STORAGE_KEY, cleaned);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return cleaned;
+}
+
+export function loadSavedObeeMotionStudioUrl(): string {
+  try {
+    if (typeof window === 'undefined') return DEFAULT_OBEEMOTION_STUDIO_URL;
+    const raw = window.localStorage.getItem(OBEEMOTION_STUDIO_URL_STORAGE_KEY);
+    const trimmed = raw ? raw.trim() : '';
+    return trimmed || DEFAULT_OBEEMOTION_STUDIO_URL;
+  } catch {
+    return DEFAULT_OBEEMOTION_STUDIO_URL;
+  }
+}
+
+export function saveObeeMotionStudioUrl(rawUrl: string): string {
+  const cleaned = normalizeObeeMotionUrl(rawUrl) || DEFAULT_OBEEMOTION_STUDIO_URL;
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(OBEEMOTION_STUDIO_URL_STORAGE_KEY, cleaned);
     }
   } catch {
     // ignore storage errors
@@ -182,12 +207,15 @@ export function buildObeeMotionDeepLink(
         : payload.script;
     const scriptTruncatedInUrl = payload.script.length > MAX_URL_SCRIPT_CHARS;
 
+    targetUrl.searchParams.set('source', 'marketeam');
     targetUrl.searchParams.set('brand', payload.brand);
     targetUrl.searchParams.set('title', payload.title);
     if (scriptForUrl) targetUrl.searchParams.set('script', scriptForUrl);
     if (payload.tagline) targetUrl.searchParams.set('tagline', payload.tagline);
     if (payload.cta) targetUrl.searchParams.set('cta', payload.cta);
     if (payload.channel) targetUrl.searchParams.set('channel', payload.channel);
+    if (payload.contentType) targetUrl.searchParams.set('contentType', payload.contentType);
+    if (payload.brandColor) targetUrl.searchParams.set('brandColor', payload.brandColor);
 
     return {
       url: targetUrl.toString(),
