@@ -42,6 +42,12 @@ interface DeckPillar {
   desc: string;
 }
 
+interface DeckSwatch {
+  label: string;
+  hex: string;
+  fill: string;
+}
+
 interface NormalizedDeckContent {
   brandName: string;
   subtitle: string;
@@ -55,25 +61,33 @@ interface NormalizedDeckContent {
   painPoints: string[];
   valueProp: string;
   positioningStatement: string;
+  comparisonRightHeader: string;
   comparisons: Array<{ oldWay: string; ourWay: string }>;
   brandValues: Array<{ title: string; desc: string }>;
   toneStyle: string;
   doUse: string[];
   avoidWords: string[];
+  audienceSlideTitle: string;
   audienceSegments: Array<{ title: string; detail: string }>;
   isObeeAcademy: boolean;
+  isMediaEditorial: boolean;
   visualGuidelines: string;
   colorRatioSummary: string;
   photoDirectionSummary: string;
+  swatches: DeckSwatch[];
   fontLabel: string;
   layoutLabel: string;
   logoDataUrl?: string;
+  valueLadderSlideTitle: string;
   valueLadder: DeckTier[];
+  slide9Kicker: string;
+  slide9Title: string;
   curriculumColumns: Array<{ title: string; bullets: string[] }>;
   platformAdvantages: Array<{ title: string; desc: string }>;
   caseStudies: Array<{ name: string; context: string; impact: string }>;
   proofPoints: string[];
   contentPillars: DeckPillar[];
+  roadmapHeading: string;
   roadmapSteps: Array<{ phase: string; title: string; detail: string }>;
   closingCtas: Array<{ title: string; desc: string }>;
 }
@@ -121,7 +135,6 @@ function resolveDeckPalette(brand: BrandBrain): DeckPalette {
   const sLum = getLuminance(s);
   const aLum = getLuminance(a);
 
-  // Pick deep surface for executive cover/dark slides and warm light surface for content slides
   const dark = pLum < 0.36 ? p : aLum < 0.36 ? a : '1F3A5F';
   const lightCanvas = sLum > 0.72 ? s : pLum > 0.72 ? p : 'FAF7F2';
   const accent = a === dark ? (pLum > 0.2 && pLum < 0.75 ? p : 'F28C28') : a;
@@ -133,10 +146,10 @@ function resolveDeckPalette(brand: BrandBrain): DeckPalette {
     secondary: s,
     cardBg: 'FFFFFF',
     inkDark: getLuminance(t) < 0.35 ? t : '1E2426',
-    inkMuted: '526071',
+    inkMuted: '4B5868',
     inkOnDark: getLuminance(dark) < 0.45 ? 'FFFFFF' : '1E2426',
     inkOnAccent: getLuminance(accent) < 0.45 ? 'FFFFFF' : '1E2426',
-    border: 'E2D9CC',
+    border: 'DDD3C5',
     rawPrimary: `#${p}`,
     rawSecondary: `#${s}`,
     rawAccent: `#${a}`,
@@ -144,43 +157,343 @@ function resolveDeckPalette(brand: BrandBrain): DeckPalette {
   };
 }
 
-function clampText(text: string, maxLen: number): string {
+/**
+ * Sanitize text for jsPDF WinAnsi (Latin-1) built-in Helvetica font so arrows,
+ * smart quotes, checkmarks, and emojis never turn into garbled characters or
+ * break jsPDF splitTextToSize width calculation.
+ */
+function sanitizePdfText(raw: string): string {
+  return String(raw || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/[→➜➔➡⇒]/g, '->')
+    .replace(/[←⬅⇐]/g, '<-')
+    .replace(/[—–]/g, '-')
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/…/g, '...')
+    .replace(/[✓✔]/g, '+')
+    .replace(/[✕✖✗]/g, 'X')
+    .replace(/×/g, 'x')
+    .replace(/[•▪▸►]/g, '-')
+    .replace(/[^\x20-\x7E\xA0-\xFF\n]/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
+/**
+ * Trim cleanly on sentence or word boundaries (never chopping words mid-syllable).
+ */
+function smartTrim(text: string, maxLen: number): string {
   const normalized = String(text || '')
     .replace(/\s+/g, ' ')
     .trim();
   if (normalized.length <= maxLen) return normalized;
-  return `${normalized.slice(0, maxLen - 1).trimEnd()}…`;
+
+  const slice = normalized.slice(0, maxLen);
+  // Prefer ending at a full sentence if reasonably close to the limit
+  const lastSentence = Math.max(
+    slice.lastIndexOf('. '),
+    slice.lastIndexOf('! '),
+    slice.lastIndexOf('? ')
+  );
+  if (lastSentence >= Math.floor(maxLen * 0.68)) {
+    return slice.slice(0, lastSentence + 1).trim();
+  }
+
+  const lastSpace = slice.lastIndexOf(' ');
+  const cut = lastSpace >= Math.floor(maxLen * 0.55) ? slice.slice(0, lastSpace) : slice;
+  return `${cut.replace(/[,;:\-–—]+$/, '').trimEnd()}...`;
 }
 
 function parseBulletLines(raw: string, maxItems = 6): string[] {
   return String(raw || '')
     .split(/\n+/)
     .map((line) => line.replace(/^[•\-*\d.)]+\s*/, '').trim())
-    .filter((line) => line.length > 6)
+    .filter((line) => {
+      if (line.length <= 8) return false;
+      // Skip ALL-CAPS section headers ending with ":"
+      if (/^[A-Z0-9\s&/().\-–—]+:$/.test(line)) return false;
+      return true;
+    })
     .slice(0, maxItems);
 }
 
 function parseValueItem(raw: string): { title: string; desc: string } {
-  const parts = raw.split(/[:–—-]/);
-  if (parts.length >= 2 && parts[0].trim().length <= 42) {
+  const cleaned = raw.trim();
+  const colonIdx = cleaned.indexOf(':');
+  if (colonIdx > 2 && colonIdx <= 46) {
     return {
-      title: parts[0].trim(),
-      desc: parts.slice(1).join(':').trim(),
+      title: cleaned.slice(0, colonIdx).trim(),
+      desc: cleaned.slice(colonIdx + 1).trim(),
+    };
+  }
+  const dashMatch = cleaned.match(/^([^–—]{3,42})\s+[–—]\s+(.+)$/);
+  if (dashMatch) {
+    return {
+      title: dashMatch[1].trim(),
+      desc: dashMatch[2].trim(),
     };
   }
   return {
-    title: 'Nilai Inti Brand',
-    desc: raw.trim(),
+    title: smartTrim(cleaned, 36),
+    desc: cleaned,
   };
 }
 
-function buildNormalizedDeckContent(brand: BrandBrain): NormalizedDeckContent {
+/**
+ * Parse real content pillars + percentage weights from brand.productDetails or knowledgeDocs.
+ * Supports lines such as:
+ *   "1) Realita Dunia Kerja (25%) — Reach, awareness..."
+ *   "Realita Dunia Kerja 25%"
+ */
+function parseContentPillarsFromBrand(brand: BrandBrain): DeckPillar[] {
+  const combinedText = [
+    brand.productDetails || '',
+    ...(brand.knowledgeDocs || []).flatMap((d) => [
+      ...(d.keyFactsAndProofPoints || []),
+      ...(d.brandValues || []),
+    ]),
+  ].join('\n');
+
+  const pillars: DeckPillar[] = [];
+  const seen = new Set<string>();
+
+  // Pattern 1: Structured numbered/bulleted lines "1) Name (25%) — Description"
+  const lineRegex = /^(?:[•\-*]|\d+[).])\s*([^(\n]{3,60}?)\s*\((\d{1,3})%\)\s*(?:[—–:\-]\s*(.+))?$/;
+  for (const rawLine of combinedText.split('\n')) {
+    const line = rawLine.trim();
+    const m = line.match(lineRegex);
+    if (m) {
+      const label = m[1].trim();
+      const pct = Math.min(100, Math.max(1, parseInt(m[2], 10)));
+      const desc = (m[3] || '').trim();
+      const key = label.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        pillars.push({
+          label,
+          pct,
+          desc: desc || `Pilar strategis ${label} untuk audiens ${brand.brandName}.`,
+        });
+      }
+    }
+  }
+
+  if (pillars.length >= 3) {
+    return pillars.slice(0, 6);
+  }
+
+  // Pattern 2: Inline comma list "Pilar A 25%, Pilar B 20%, ..."
+  const inlineMatches = combinedText.matchAll(
+    /([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9 &/]{2,42}?)\s+(\d{1,2})%/g
+  );
+  for (const m of inlineMatches) {
+    const label = m[1].replace(/^(?:pilar|komposisi|awal|utama)\s+/i, '').trim();
+    const pct = Math.min(100, Math.max(1, parseInt(m[2], 10)));
+    const key = label.toLowerCase();
+    if (label.length >= 3 && !seen.has(key) && !/save|share|rate/i.test(label)) {
+      seen.add(key);
+      pillars.push({
+        label,
+        pct,
+        desc: `Porsi konten ${pct}% pada pilar ${label}.`,
+      });
+    }
+  }
+
+  if (pillars.length >= 3) {
+    return pillars.slice(0, 6);
+  }
+
+  return [];
+}
+
+/**
+ * Parse real roadmap / monetization phases (e.g. Hari 1-30, Hari 31-60, Hari 61-90, Jangka Panjang)
+ * from Brand Brain details if available.
+ */
+function parseRoadmapFromBrand(
+  brand: BrandBrain
+): { heading: string; steps: Array<{ phase: string; title: string; detail: string }> } | null {
+  const lines = String(brand.productDetails || '')
+    .split('\n')
+    .map((l) => l.replace(/^[•\-*]\s*/, '').trim())
+    .filter(Boolean);
+
+  const steps: Array<{ phase: string; title: string; detail: string }> = [];
+  const phaseRegex =
+    /^(Hari\s+\d+\s*[–\-]\s*\d+|Minggu\s+\d+(?:\s*[–\-]\s*\d+)?|Tahap\s+\d+|Bulan\s+\d+(?:\s*[–\-]\s*\d+)?|Jangka\s+Panjang)\s*(?:\(([^)]+)\))?\s*[:\-–—]\s*(.+)$/i;
+
+  for (const line of lines) {
+    const m = line.match(phaseRegex);
+    if (m) {
+      const phase = m[1].trim().toUpperCase();
+      const title = (m[2] || '').trim() || `Fokus ${m[1].trim()}`;
+      const detail = m[3].trim();
+      steps.push({ phase, title, detail });
+    }
+  }
+
+  if (steps.length >= 3) {
+    const is90Day = steps.some((s) => /60|90|PANJANG/i.test(s.phase));
+    return {
+      heading: is90Day ? 'PETA JALAN 90 HARI & MONETISASI' : 'PETA JALAN AKTIVASI 30 HARI',
+      steps: steps.slice(0, 4),
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Extract a distinct 4th swatch if textColor duplicates secondaryColor or primaryColor.
+ */
+function buildBrandSwatches(
+  brand: BrandBrain,
+  pal: DeckPalette,
+  isObeeAcademy: boolean
+): DeckSwatch[] {
+  const base: DeckSwatch[] = [
+    {
+      label: isObeeAcademy ? 'Deep Navy (B2B & Akademi)' : 'Warna Utama',
+      hex: pal.rawPrimary,
+      fill: stripHash(pal.rawPrimary, '1F3A5F'),
+    },
+    {
+      label: isObeeAcademy ? 'Warm Cream (Kanvas B2C)' : 'Warna Latar',
+      hex: pal.rawSecondary,
+      fill: stripHash(pal.rawSecondary, 'FFF7EC'),
+    },
+    {
+      label: isObeeAcademy ? 'Warm Orange (Aksi & CTA)' : 'Warna Aksen',
+      hex: pal.rawAccent,
+      fill: stripHash(pal.rawAccent, 'F28C28'),
+    },
+  ];
+
+  const used = new Set(base.map((b) => b.fill.toUpperCase()));
+  const textFill = stripHash(pal.rawText, '1E2426');
+
+  if (isObeeAcademy && used.has(textFill)) {
+    base.push({ label: 'Aksen Metrik / Studio', hex: '#1A7A62', fill: '1A7A62' });
+    return base;
+  }
+
+  if (!used.has(textFill)) {
+    base.push({ label: 'Warna Teks', hex: pal.rawText, fill: textFill });
+    return base;
+  }
+
+  // Look for a supporting hex color mentioned in visual guidelines (e.g. #3569A8 or #30343B)
+  const guideText = (brand.knowledgeDocs || [])
+    .map((d) => `${d.visualAndPhotoGuidelines || ''} ${(d.keyFactsAndProofPoints || []).join(' ')}`)
+    .join(' ');
+  const hexMatches = guideText.match(/#[0-9a-fA-F]{6}\b/g) || [];
+  const supportingHex = hexMatches.find((h) => !used.has(stripHash(h, '')));
+  if (supportingHex) {
+    const cleanHex = `#${stripHash(supportingHex, '30343B')}`;
+    base.push({
+      label: 'Warna Pendukung',
+      hex: cleanHex,
+      fill: stripHash(cleanHex, '30343B'),
+    });
+    return base;
+  }
+
+  base.push({ label: 'Tinta Editorial', hex: '#30343B', fill: '30343B' });
+  return base;
+}
+
+/**
+ * Convert any brand logo URL (data:image/..., Vite asset /assets/..., blob:, or https://)
+ * into a clean PNG/JPEG Data URL so both jsPDF and PptxGenJS can embed it reliably.
+ */
+async function resolveLogoToDataUrl(rawUrl?: string): Promise<string | undefined> {
+  if (!rawUrl || !rawUrl.trim()) return undefined;
+  const trimmed = rawUrl.trim();
+
+  // Direct PNG/JPEG data URLs work out of the box
+  if (/^data:image\/(png|jpeg|jpg);base64,/i.test(trimmed)) {
+    return trimmed;
+  }
+
+  // Convert SVG/WebP data URLs or regular image URLs via Image -> Canvas -> PNG Data URL
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return trimmed.startsWith('data:image/') ? trimmed : undefined;
+  }
+
+  try {
+    const dataUrl = await new Promise<string | undefined>((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      const timeout = window.setTimeout(() => resolve(undefined), 4000);
+      img.onload = () => {
+        window.clearTimeout(timeout);
+        try {
+          const size = 256;
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(undefined);
+            return;
+          }
+          const ratio = Math.min(size / (img.naturalWidth || size), size / (img.naturalHeight || size));
+          const drawW = (img.naturalWidth || size) * ratio;
+          const drawH = (img.naturalHeight || size) * ratio;
+          const offsetX = (size - drawW) / 2;
+          const offsetY = (size - drawH) / 2;
+          ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+          resolve(canvas.toDataURL('image/png'));
+        } catch {
+          resolve(undefined);
+        }
+      };
+      img.onerror = () => {
+        window.clearTimeout(timeout);
+        resolve(undefined);
+      };
+      img.src = trimmed;
+    });
+    if (dataUrl) return dataUrl;
+  } catch {
+    // Fallback below
+  }
+
+  // Fallback fetch -> FileReader
+  try {
+    const res = await fetch(trimmed);
+    if (!res.ok) return undefined;
+    const blob = await res.blob();
+    return await new Promise<string | undefined>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () =>
+        resolve(typeof reader.result === 'string' ? reader.result : undefined);
+      reader.onerror = () => resolve(undefined);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+function buildNormalizedDeckContent(
+  brand: BrandBrain,
+  pal: DeckPalette,
+  resolvedLogoDataUrl?: string
+): NormalizedDeckContent {
   const vi = getBrandVisualIdentity(brand);
   const fontOpt = getVisualFontOption(vi.fontStyle);
   const firstDoc = brand.knowledgeDocs?.[0];
   const isObeeAcademy =
     brand.id === OBEE_ACADEMY_BRAND_ID ||
     brand.brandName.toLowerCase().includes('obeeacademy');
+  const isMediaEditorial =
+    !isObeeAcademy &&
+    /media\s+(editorial|digital|dunia\s+kerja)|workplace\s+media|jurnal\s+visual|arsip\s+terverifikasi/i.test(
+      `${brand.industryNiche} ${brand.usp} ${brand.productDetails}`
+    );
 
   const handle =
     vi.watermarkHandle?.trim() ||
@@ -191,12 +504,15 @@ function buildNormalizedDeckContent(brand: BrandBrain): NormalizedDeckContent {
 
   const tagline =
     firstDoc?.taglines?.[0] ||
-    clampText(brand.usp, 110) ||
+    smartTrim(brand.usp, 130) ||
     `${brand.brandName} — Strategi, Visual & Pertumbuhan Terukur`;
 
   const overviewStory =
     firstDoc?.brandStoryAndOverview ||
     `${brand.brandName} bergerak di bidang ${brand.industryNiche}. ${brand.usp}`;
+
+  const parsedPillars = parseContentPillarsFromBrand(brand);
+  const parsedRoadmap = parseRoadmapFromBrand(brand);
 
   const kpis = isObeeAcademy
     ? [
@@ -204,27 +520,45 @@ function buildNormalizedDeckContent(brand: BrandBrain): NormalizedDeckContent {
         { value: '12+ Modul', label: 'Kurikulum siap pakai: Visual, Branding, Closing & Keuangan' },
         { value: '100% Praktik', label: 'Slide live di HP via QR, lembar kerja & bedah karya nyata' },
       ]
-    : [
-        {
-          value: `${Math.max(3, brand.showcaseProjects?.length || 3)}+ Proyek`,
-          label: 'Portofolio & studi kasus terdokumentasi di Brand Brain',
-        },
-        {
-          value: brand.brandMode === 'community' ? 'Komunitas' : brand.brandMode === 'personal' ? 'Founder' : 'Bisnis',
-          label: `Fokus positioning ${brand.brandName}`,
-        },
-        {
-          value: brand.defaultLanguage === 'en' ? 'Global / EN' : 'Indonesia',
-          label: 'Standar komunikasi & identitas merek konsisten',
-        },
-      ];
+    : isMediaEditorial
+      ? [
+          {
+            value: `${parsedPillars.length || 5} Pilar`,
+            label: `Arsitektur editorial terstruktur milik ${brand.brandName}`,
+          },
+          {
+            value: `${Math.max(3, brand.showcaseProjects?.length || 4)} Serial`,
+            label: 'Rubrik signature & ekosistem produk terdokumentasi',
+          },
+          {
+            value: '100% Rapi',
+            label: 'Standar visual, akurasi & panduan redaksi konsisten',
+          },
+        ]
+      : [
+          {
+            value: `${Math.max(3, brand.showcaseProjects?.length || 3)}+ Proyek`,
+            label: 'Portofolio & studi kasus terdokumentasi di Brand Brain',
+          },
+          {
+            value:
+              brand.brandMode === 'community'
+                ? 'Komunitas'
+                : brand.brandMode === 'personal'
+                  ? 'Founder'
+                  : 'Bisnis',
+            label: `Fokus positioning ${brand.brandName}`,
+          },
+          {
+            value: brand.defaultLanguage === 'en' ? 'Global / EN' : 'Indonesia',
+            label: 'Standar komunikasi & identitas merek konsisten',
+          },
+        ];
 
-  const painPoints = (brand.targetAudience?.corePainPoints || [])
-    .filter(Boolean)
-    .slice(0, 4);
+  const painPoints = (brand.targetAudience?.corePainPoints || []).filter(Boolean).slice(0, 4);
   while (painPoints.length < 4) {
     painPoints.push(
-      'Pesan merek belum seragam antar kanal sehingga calon pelanggan ragu mengambil keputusan.'
+      'Pesan merek belum seragam antar kanal sehingga calon audiens ragu mengambil keputusan.'
     );
   }
 
@@ -243,26 +577,41 @@ function buildNormalizedDeckContent(brand: BrandBrain): NormalizedDeckContent {
           ourWay: 'Kurikulum end-to-end: Foto Produk + Kemasan + Konten + Closing WA + Laporan Keuangan 1 Halaman.',
         },
       ]
-    : [
-        {
-          oldWay: 'Komunikasi acak tanpa panduan identitas visual & pilar pesan yang jelas.',
-          ourWay: `Sistem Brand Brain ${brand.brandName}: visual konsisten, pesan tajam, dan CTA natural.`,
-        },
-        {
-          oldWay: 'Fokus perang harga murah yang menggerus kepercayaan dan margin bisnis.',
-          ourWay: clampText(brand.usp, 130),
-        },
-        {
-          oldWay: 'Eksekusi terpisah-pisah tanpa evaluasi dampak bisnis yang terukur.',
-          ourWay: 'Pendekatan terstruktur berbasis data audiens, studi kasus nyata, dan optimasi berkala.',
-        },
-      ];
+    : isMediaEditorial
+      ? [
+          {
+            oldWay: 'Konten klise, sensasional, atau opini satu sisi yang cepat lewat tanpa solusi nyata.',
+            ourWay: smartTrim(brand.usp, 165),
+          },
+          {
+            oldWay: 'Identitas visual dan gaya suara berubah-ubah sehingga audiens sulit mengenali karakter akun.',
+            ourWay: `Sistem Brand Brain ${brand.brandName}: palet konsisten, tipografi bersih, & guardrail editorial ketat.`,
+          },
+          {
+            oldWay: 'Posting acak tanpa rubrik tetap, jadwal berkelanjutan, atau jalur validasi produk.',
+            ourWay: 'Eksekusi terstruktur berbasis pilar konten, serial unggulan, dan peta jalan validasi bertahap.',
+          },
+        ]
+      : [
+          {
+            oldWay: 'Komunikasi acak tanpa panduan identitas visual & pilar pesan yang jelas.',
+            ourWay: `Sistem Brand Brain ${brand.brandName}: visual konsisten, pesan tajam, dan CTA natural.`,
+          },
+          {
+            oldWay: 'Bersaing hanya lewat potongan harga yang menggerus kepercayaan dan margin bisnis.',
+            ourWay: smartTrim(brand.usp, 165),
+          },
+          {
+            oldWay: 'Eksekusi terpisah-pisah tanpa evaluasi dampak audiens maupun bisnis yang terukur.',
+            ourWay: 'Pendekatan terstruktur berbasis data audiens, studi kasus nyata, dan optimasi berkala.',
+          },
+        ];
 
   const rawValues = firstDoc?.brandValues?.length
     ? firstDoc.brandValues.slice(0, 3)
     : [
-        'Kualitas & Konsistensi: Menjaga standar eksekusi yang rapi di setiap titik temu pelanggan.',
-        'Berbasis Strategi: Setiap karya visual dan pesan memiliki tujuan bisnis yang terukur.',
+        'Kualitas & Konsistensi: Menjaga standar eksekusi yang rapi di setiap titik temu audiens.',
+        'Berbasis Strategi: Setiap karya visual dan pesan memiliki tujuan pertumbuhan yang terukur.',
         'Dampak Nyata: Fokus pada hasil yang langsung dirasakan oleh audiens dan mitra.',
       ];
   const brandValues = rawValues.map(parseValueItem);
@@ -287,19 +636,26 @@ function buildNormalizedDeckContent(brand: BrandBrain): NormalizedDeckContent {
       ]
     : [
         {
-          title: 'Demografi Utama',
-          detail: brand.targetAudience?.demographics || 'Pelaku usaha & pengambil keputusan target pasar utama.',
+          title: 'Demografi & Fokus Utama',
+          detail:
+            brand.targetAudience?.demographics ||
+            'Pelaku usaha & pengambil keputusan target pasar utama.',
         },
         {
-          title: 'Psikografi & Aspirasi',
-          detail: brand.targetAudience?.psychographics || 'Menghargai kualitas, kejelasan nilai, dan mitra kerja tepercaya.',
+          title: 'Psikografi & Kebutuhan',
+          detail:
+            brand.targetAudience?.psychographics ||
+            'Menghargai kualitas, kejelasan nilai, dan panduan praktis yang membumi.',
         },
         {
           title: 'Pembeda dari Kompetitor',
           detail:
             brand.competitors?.length > 0
-              ? `Dibanding ${brand.competitors.slice(0, 2).join(' & ')}, ${brand.brandName} unggul melalui: ${clampText(brand.usp, 120)}`
-              : clampText(brand.usp, 150),
+              ? `Dibanding ${brand.competitors
+                  .slice(0, 2)
+                  .map((c) => c.split('(')[0].trim())
+                  .join(' & ')}, ${brand.brandName} unggul melalui: ${smartTrim(brand.usp, 180)}`
+              : smartTrim(brand.usp, 220),
         },
       ];
 
@@ -346,19 +702,49 @@ function buildNormalizedDeckContent(brand: BrandBrain): NormalizedDeckContent {
         const products = firstDoc?.keyProductsOrServices?.length
           ? firstDoc.keyProductsOrServices.slice(0, 3)
           : parseBulletLines(brand.productDetails, 3);
-        const tiers: DeckTier[] = [0, 1, 2].map((i) => ({
-          tag: `PAKET 0${i + 1}`,
-          title: clampText(products[i]?.split(/[:–—(]/)[0] || `Layanan Utama 0${i + 1}`, 34),
-          price: 'Sesuaikan Harga / Scope',
-          audience: clampText(brand.targetAudience?.demographics || 'Klien & mitra target', 65),
-          items: [
-            clampText(products[i] || brand.productDetails, 130),
-            'Pendampingan terstruktur sesuai standar Brand Brain',
-            'Output siap pakai & dapat disesuaikan kebutuhan mitra',
-          ],
-          roleNote: `Bagian dari ekosistem nilai ${brand.brandName}`,
-        }));
-        return tiers;
+        const stageBadges = isMediaEditorial
+          ? ['TAHAP 01 · AUDIENCE', 'TAHAP 02 · LEAD MAGNET', 'TAHAP 03 · PRODUK & MITRA']
+          : ['PAKET 01 · ENTRY', 'PAKET 02 · CORE OFFER', 'PAKET 03 · PREMIUM'];
+        const stagePriceLabels = isMediaEditorial
+          ? ['Konten Organik Gratis', 'Template / Lead Magnet Gratis', 'Produk Digital & Kemitraan']
+          : ['Skema Entry / Awal', 'Program Utama', 'Custom / Kemitraan'];
+
+        return [0, 1, 2].map((i) => {
+          const rawProd = products[i] || brand.productDetails;
+          const titlePart = rawProd.split(/[:–—(]/)[0]?.trim() || `Program Utama 0${i + 1}`;
+          const detailPart = rawProd.includes(':')
+            ? rawProd.split(':').slice(1).join(':').trim()
+            : rawProd;
+          const subBullets = detailPart
+            .split(/[,;]\s+(?=[A-Z])/)
+            .map((x) => x.trim())
+            .filter((x) => x.length > 6);
+
+          const items =
+            subBullets.length >= 2
+              ? subBullets.slice(0, 3)
+              : [
+                  smartTrim(rawProd, 130),
+                  isMediaEditorial
+                    ? 'Dirancang konsisten mengikuti standar redaksi & Brand Brain'
+                    : 'Pendampingan terstruktur sesuai standar Brand Brain',
+                  isMediaEditorial
+                    ? 'Terukur lewat metrik Save, Share & umpan balik audiens'
+                    : 'Output siap pakai & dapat disesuaikan kebutuhan mitra',
+                ];
+
+          return {
+            tag: stageBadges[i],
+            title: smartTrim(titlePart, 36),
+            price: stagePriceLabels[i],
+            audience: smartTrim(
+              brand.targetAudience?.demographics?.split('.')[0] || 'Audiens & mitra target',
+              78
+            ),
+            items,
+            roleNote: `Bagian dari ekosistem nilai ${brand.brandName}`,
+          };
+        });
       })();
 
   const curriculumColumns = isObeeAcademy
@@ -386,12 +772,12 @@ function buildNormalizedDeckContent(brand: BrandBrain): NormalizedDeckContent {
       ]
     : [
         {
-          title: 'Layanan & Kapabilitas Inti',
-          bullets: parseBulletLines(brand.productDetails, 5),
+          title: isMediaEditorial ? 'Arsitektur Redaksi & Mode Produksi' : 'Layanan & Kapabilitas Inti',
+          bullets: parseBulletLines(brand.productDetails, 4),
         },
         {
-          title: 'Keunggulan & Bukti Eksekusi',
-          bullets: (firstDoc?.keyFactsAndProofPoints || [brand.usp]).slice(0, 5),
+          title: isMediaEditorial ? 'Standar Kualitas & Aturan Eksekusi' : 'Keunggulan & Bukti Eksekusi',
+          bullets: (firstDoc?.keyFactsAndProofPoints || [brand.usp]).slice(0, 4),
         },
       ];
 
@@ -414,12 +800,31 @@ function buildNormalizedDeckContent(brand: BrandBrain): NormalizedDeckContent {
           desc: 'Karya peserta dibedah langsung oleh mentor praktisi — terukur bagi panitia B2B.',
         },
       ]
-    : [
-        { title: 'Berbasis Riset & Strategi', desc: 'Setiap keputusan kreatif ditopang data audiens dan tujuan bisnis.' },
-        { title: 'Standar Visual Konsisten', desc: 'Identitas warna, tipografi, dan gaya foto terjaga di seluruh kanal.' },
-        { title: 'Eksekusi Cepat & Rapi', desc: 'Alur kerja kolaboratif dengan timeline dan deliverable yang jelas.' },
-        { title: 'Berorientasi Dampak', desc: 'Fokus pada peningkatan kepercayaan, interaksi, dan konversi nyata.' },
-      ];
+    : isMediaEditorial
+      ? [
+          {
+            title: 'Riset & Akurasi Terjaga',
+            desc: 'Memisahkan fakta vs opini dan menghindari klaim atau data tanpa sumber jelas.',
+          },
+          {
+            title: 'Identitas Visual Konsisten',
+            desc: 'Palet warna, tipografi bersih, dan gaya visual terjaga di Carousel, Reels & Threads.',
+          },
+          {
+            title: 'Produksi 100% Berkelanjutan',
+            desc: 'Alur batch production rapi sehingga ritme tayang konsisten tanpa kelelahan.',
+          },
+          {
+            title: 'Orientasi Nilai & Solusi',
+            desc: 'Setiap unggahan memberi sudut pandang jernih serta langkah praktis bagi audiens.',
+          },
+        ]
+      : [
+          { title: 'Berbasis Riset & Strategi', desc: 'Setiap keputusan kreatif ditopang data audiens dan tujuan bisnis.' },
+          { title: 'Standar Visual Konsisten', desc: 'Identitas warna, tipografi, dan gaya foto terjaga di seluruh kanal.' },
+          { title: 'Eksekusi Cepat & Rapi', desc: 'Alur kerja kolaboratif dengan timeline dan deliverable yang jelas.' },
+          { title: 'Berorientasi Dampak', desc: 'Fokus pada peningkatan kepercayaan, interaksi, dan konversi nyata.' },
+        ];
 
   const caseStudies = (brand.showcaseProjects || []).slice(0, 3).map((p) => ({
     name: p.projectName,
@@ -429,15 +834,15 @@ function buildNormalizedDeckContent(brand: BrandBrain): NormalizedDeckContent {
   while (caseStudies.length < 3) {
     caseStudies.push({
       name: `Studi Kasus ${brand.brandName} #${caseStudies.length + 1}`,
-      context: 'Tambahkan proyek / klien unggulan Anda di sini',
-      impact: 'Tuliskan kondisi sebelum (Before), solusi yang diterapkan, dan dampak angka (After).',
+      context: 'Tambahkan proyek / program unggulan Anda di sini',
+      impact: 'Tuliskan kondisi awal, solusi yang diterapkan, dan dampak nyata bagi audiens.',
     });
   }
 
   const proofPoints = (firstDoc?.keyFactsAndProofPoints || [
     `Identitas visual resmi ${brand.brandName} (${handle})`,
-    clampText(brand.usp, 110),
-  ]).slice(0, 4);
+    smartTrim(brand.usp, 140),
+  ]).slice(0, 3);
 
   const contentPillars: DeckPillar[] = isObeeAcademy
     ? [
@@ -447,13 +852,19 @@ function buildNormalizedDeckContent(brand: BrandBrain): NormalizedDeckContent {
         { label: 'Cerita Praktisi (POV)', pct: 10, desc: 'Pengalaman lapangan studio Obeecreatives' },
         { label: 'Jadwal Kelas & B2B Offer', pct: 10, desc: 'Batch kelas publik & slot In-House Workshop' },
       ]
-    : [
-        { label: 'Edukatif & Solusi', pct: 35, desc: 'Tips praktis, how-to, dan bedah masalah audiens' },
-        { label: 'Bukti Sosial & Portofolio', pct: 25, desc: 'Studi kasus, testimoni, dan transformasi Before–After' },
-        { label: 'Inspiratif & Nilai Brand', pct: 20, desc: 'Cerita balik layar, misi, dan perspektif praktisi' },
-        { label: 'Promosi Soft & Penawaran', pct: 10, desc: 'Undangan konsultasi & katalog layanan utama' },
-        { label: 'Interaktif & Komunitas', pct: 10, desc: 'Polling, Q&A, dan audit ringan audiens' },
-      ];
+    : parsedPillars.length >= 3
+      ? parsedPillars
+      : [
+          { label: 'Edukatif & Solusi', pct: 35, desc: 'Tips praktis, how-to, dan bedah masalah audiens' },
+          { label: 'Bukti Sosial & Portofolio', pct: 25, desc: 'Studi kasus, testimoni, dan transformasi nyata' },
+          { label: 'Inspiratif & Nilai Brand', pct: 20, desc: 'Cerita balik layar, misi, dan perspektif praktisi' },
+          { label: 'Promosi Soft & Penawaran', pct: 10, desc: 'Undangan konsultasi & katalog layanan utama' },
+          { label: 'Interaktif & Komunitas', pct: 10, desc: 'Polling, Q&A, dan diskusi aktif audiens' },
+        ];
+
+  const roadmapHeading = isObeeAcademy
+    ? 'PETA JALAN AKTIVASI 30 HARI'
+    : parsedRoadmap?.heading || 'PETA JALAN AKTIVASI 30 HARI';
 
   const roadmapSteps = isObeeAcademy
     ? [
@@ -478,10 +889,10 @@ function buildNormalizedDeckContent(brand: BrandBrain): NormalizedDeckContent {
           detail: 'Buka topik lanjutan PartnerUp + tawarkan slot terbatas Studio Rebrand / Photo Direction.',
         },
       ]
-    : [
+    : parsedRoadmap?.steps || [
         { phase: 'TAHAP 1', title: 'Discovery & Audit', detail: 'Pemetaan masalah, target audiens, dan posisi brand saat ini.' },
         { phase: 'TAHAP 2', title: 'Blueprint Strategi', detail: 'Penyusunan value proposition, pilar konten, dan panduan visual.' },
-        { phase: 'TAHAP 3', title: 'Produksi & Implementasi', detail: 'Eksekusi materi kreatif, kampanye, atau sesi pelatihan terukur.' },
+        { phase: 'TAHAP 3', title: 'Produksi & Implementasi', detail: 'Eksekusi materi kreatif, kampanye, atau publikasi terukur.' },
         { phase: 'TAHAP 4', title: 'Evaluasi & Scale-Up', detail: 'Audit performa berkala dan perluasan program berdampak tinggi.' },
       ];
 
@@ -500,17 +911,37 @@ function buildNormalizedDeckContent(brand: BrandBrain): NormalizedDeckContent {
           desc: 'Khusus brand yang membutuhkan pendampingan Rebrand, Photo Direction & Content System.',
         },
       ]
-    : [
-        { title: '1. Sesi Diskusi Kebutuhan (15 Menit)', desc: 'Pemetaan cepat tantangan utama dan target bisnis Anda.' },
-        { title: '2. Proposal & Scope Custom', desc: 'Penyesuaian paket, timeline, dan deliverable sesuai anggaran.' },
-        { title: '3. Kick-Off Kolaborasi', desc: 'Mulai eksekusi terarah bersama tim praktisi kami.' },
-      ];
+    : isMediaEditorial
+      ? [
+          {
+            title: '1. Kolaborasi Konten & Liputan',
+            desc: `Diskusikan topik editorial, riset audiens, atau kampanye edukatif bersama ${brand.brandName}.`,
+          },
+          {
+            title: '2. Media Partner & Sponsorship',
+            desc: 'Sinergi penempatan brand secara relevan dan beretika di kanal Instagram, Reels & Threads.',
+          },
+          {
+            title: '3. Produk Digital & Toolkit',
+            desc: 'Kemitraan distribusi e-book, template produktivitas, atau program pelatihan profesional.',
+          },
+        ]
+      : [
+          { title: '1. Sesi Diskusi Kebutuhan (15 Menit)', desc: 'Pemetaan cepat tantangan utama dan target bisnis Anda.' },
+          { title: '2. Proposal & Scope Custom', desc: 'Penyesuaian paket, timeline, dan deliverable sesuai anggaran.' },
+          { title: '3. Kick-Off Kolaborasi', desc: 'Mulai eksekusi terarah bersama tim praktisi kami.' },
+        ];
+
+  const firstDemoSentence =
+    brand.targetAudience?.demographics?.split('.')[0]?.trim() || 'audiens target utama';
 
   return {
     brandName: brand.brandName,
     subtitle: isObeeAcademy
       ? 'by Obeecreatives · Company Profile & Hybrid Pitch Deck'
-      : 'Company Profile & Brand Pitch Deck',
+      : isMediaEditorial
+        ? 'Master Brand Brain & Editorial Media Pitch Deck'
+        : 'Company Profile & Master Brand Brain Deck',
     handle,
     website,
     year: String(new Date().getFullYear()),
@@ -522,27 +953,35 @@ function buildNormalizedDeckContent(brand: BrandBrain): NormalizedDeckContent {
     valueProp: brand.usp,
     positioningStatement: isObeeAcademy
       ? 'Satu-satunya akademi UMKM berbasis praktisi studio (fotografi, desain & brand) yang menghadirkan ruang kelas interaktif real-time (obeeacademy.vercel.app) agar peserta pulang membawa karya nyata — bukan sekadar catatan seminar.'
-      : `${brand.brandName} hadir untuk ${clampText(brand.targetAudience?.demographics || 'klien target', 95)} dengan pendekatan ${clampText(brand.usp, 145)}`,
+      : `${brand.brandName} hadir untuk ${smartTrim(firstDemoSentence, 120)}. ${smartTrim(brand.usp, 220)}`,
+    comparisonRightHeader: isObeeAcademy
+      ? `PENDEKATAN ${brand.brandName.toUpperCase()} (MODEL HYBRID)`
+      : `PENDEKATAN ${brand.brandName.toUpperCase()} (STANDAR BARU)`,
     comparisons,
     brandValues,
     toneStyle: brand.toneOfVoice?.style || 'Profesional, hangat, lugas, dan berbasis solusi nyata.',
-    doUse: (brand.toneOfVoice?.doUse || []).slice(0, 4),
+    doUse: (brand.toneOfVoice?.doUse || []).slice(0, 3),
     avoidWords: (brand.toneOfVoice?.avoidWords || []).slice(0, 4),
+    audienceSlideTitle: isObeeAcademy
+      ? 'Segmen Audiens & Mitra Ideal (B2C, Instansi & Studio)'
+      : 'Profil Target Audiens, Psikografi & Posisi Kompetitif',
     audienceSegments,
     isObeeAcademy,
+    isMediaEditorial,
     visualGuidelines:
       firstDoc?.visualAndPhotoGuidelines ||
       `Palet utama ${vi.primaryColor}, latar ${vi.secondaryColor}, aksen ${vi.accentColor}, dan tipografi ${fontOpt.label} untuk menjaga konsistensi lintas media.`,
     colorRatioSummary: isObeeAcademy
       ? 'B2C IG & Bedah Karya: 60% Warm Cream + Foto Nyata · 25% Deep Navy · 15% Oranye.  |  B2B Proposal & Deck: 55% Deep Navy · 35% Warm Cream · 10% Oranye & Teal.'
-      : `Dominan ${vi.secondaryColor} & ${vi.primaryColor} dengan aksen ${vi.accentColor} untuk CTA dan sorotan angka.`,
+      : `Dominan ${vi.secondaryColor} & ${vi.primaryColor} dengan aksen ${vi.accentColor} untuk sorotan poin penting, highlight subtitle & CTA.`,
     photoDirectionSummary: isObeeAcademy
       ? '1) Before–After foto produk HP nyata   2) Behind-the-Lens tangan praktisi atur lampu/kemasan   3) Suasana Live Class peserta scan QR & bedah karya.'
-      : clampText(
+      : smartTrim(
           firstDoc?.visualAndPhotoGuidelines ||
             'Gunakan dokumentasi autentik berkualitas tinggi yang konsisten dengan palet warna dan karakter brand.',
-          210
+          260
         ),
+    swatches: buildBrandSwatches(brand, pal, isObeeAcademy),
     fontLabel: `${fontOpt.label} (${fontOpt.shortLabel})`,
     layoutLabel:
       vi.layoutStyle === 'bold-split'
@@ -550,17 +989,28 @@ function buildNormalizedDeckContent(brand: BrandBrain): NormalizedDeckContent {
         : vi.layoutStyle === 'minimal-frame'
           ? 'Minimal Frame (Rapi & Bersih)'
           : 'Editorial Card (Majalah Modern)',
-    logoDataUrl: vi.logoDataUrl?.startsWith('data:image/')
-      ? vi.logoDataUrl
-      : isObeeAcademy
-        ? generateObeeAcademyLogoDataUrl()
-        : undefined,
+    logoDataUrl:
+      resolvedLogoDataUrl || (isObeeAcademy ? generateObeeAcademyLogoDataUrl() : undefined),
+    valueLadderSlideTitle: isObeeAcademy
+      ? 'Arsitektur 3 Tangga Penawaran (Model Bisnis Hybrid)'
+      : isMediaEditorial
+        ? 'Ekosistem Program, Serial & Tangga Monetisasi'
+        : 'Ekosistem Produk, Layanan & Tangga Nilai',
     valueLadder,
+    slide9Kicker: isObeeAcademy
+      ? '09 · Kurikulum & Pengalaman Belajar'
+      : '09 · Sistem Kerja & Keunggulan Eksekusi',
+    slide9Title: isObeeAcademy
+      ? 'Struktur Materi & Keunggulan Platform Interaktif'
+      : isMediaEditorial
+        ? 'Arsitektur Redaksi, Alur Produksi & Standar Kualitas'
+        : 'Kapabilitas Inti, Alur Kerja & Standar Eksekusi',
     curriculumColumns,
     platformAdvantages,
     caseStudies,
     proofPoints,
     contentPillars,
+    roadmapHeading,
     roadmapSteps,
     closingCtas,
   };
@@ -580,14 +1030,16 @@ function safeFileSlug(name: string): string {
 // EXPORTER 1: EDITABLE 16:9 POWERPOINT (.PPTX) — PowerPoint / Google Slides / Canva
 // ============================================================================
 export async function exportBrandDeckPptx(brand: BrandBrain): Promise<string> {
-  const data = buildNormalizedDeckContent(brand);
   const pal = resolveDeckPalette(brand);
+  const vi = getBrandVisualIdentity(brand);
+  const resolvedLogo = await resolveLogoToDataUrl(vi.logoDataUrl);
+  const data = buildNormalizedDeckContent(brand, pal, resolvedLogo);
 
   const pptx = new PptxGenJS();
   pptx.layout = 'LAYOUT_WIDE'; // 13.333 x 7.5 in
   pptx.author = data.brandName;
   pptx.company = data.brandName;
-  pptx.title = `${data.brandName} — Company Profile & Pitch Deck`;
+  pptx.title = `${data.brandName} — Master Brand Brain & Pitch Deck`;
   pptx.subject = data.subtitle;
 
   const FONT_HEAD = 'Calibri';
@@ -608,32 +1060,32 @@ export async function exportBrandDeckPptx(brand: BrandBrain): Promise<string> {
       x: 0,
       y: 0,
       w: 13.333,
-      h: 0.08,
+      h: 0.09,
       fill: { color: pal.accent },
       line: { type: 'none' },
     });
 
     // Kicker
     slide.addText(kicker.toUpperCase(), {
-      x: 0.65,
-      y: 0.36,
-      w: 9.5,
-      h: 0.28,
+      x: 0.6,
+      y: 0.3,
+      w: 10.5,
+      h: 0.3,
       fontFace: FONT_HEAD,
-      fontSize: 10,
+      fontSize: 12,
       bold: true,
       color: pal.accent,
       charSpacing: 1.5,
     });
 
-    // Main slide title
+    // Main slide title (Enlarged for readability)
     slide.addText(title, {
-      x: 0.65,
-      y: 0.64,
-      w: 12.0,
-      h: 0.62,
+      x: 0.6,
+      y: 0.6,
+      w: 12.13,
+      h: 0.64,
       fontFace: FONT_HEAD,
-      fontSize: 25,
+      fontSize: 27,
       bold: true,
       color: isDarkSlide ? pal.inkOnDark : pal.inkDark,
       valign: 'top',
@@ -641,31 +1093,31 @@ export async function exportBrandDeckPptx(brand: BrandBrain): Promise<string> {
 
     // Subtle divider line under header
     slide.addShape(pptx.ShapeType.rect, {
-      x: 0.65,
-      y: 1.32,
-      w: 12.03,
-      h: 0.015,
+      x: 0.6,
+      y: 1.28,
+      w: 12.13,
+      h: 0.018,
       fill: { color: isDarkSlide ? '385478' : pal.border },
       line: { type: 'none' },
     });
 
     // Footer left & right
     slide.addText(`${data.brandName}  ·  ${data.handle}  ·  ${data.website}`, {
-      x: 0.65,
-      y: 7.04,
-      w: 8.5,
-      h: 0.28,
+      x: 0.6,
+      y: 7.02,
+      w: 9.0,
+      h: 0.3,
       fontFace: FONT_BODY,
-      fontSize: 9,
+      fontSize: 10.5,
       color: isDarkSlide ? 'CBD5E1' : pal.inkMuted,
     });
     slide.addText(`${String(pageNum).padStart(2, '0')} / ${TOTAL_SLIDES}`, {
       x: 11.4,
-      y: 7.04,
-      w: 1.28,
-      h: 0.28,
+      y: 7.02,
+      w: 1.33,
+      h: 0.3,
       fontFace: FONT_HEAD,
-      fontSize: 9.5,
+      fontSize: 11,
       bold: true,
       color: pal.accent,
       align: 'right',
@@ -677,18 +1129,16 @@ export async function exportBrandDeckPptx(brand: BrandBrain): Promise<string> {
     const s = pptx.addSlide();
     s.background = { color: pal.dark };
 
-    // Right decorative panel
     s.addShape(pptx.ShapeType.rect, {
-      x: 9.25,
+      x: 9.1,
       y: 0,
-      w: 4.083,
+      w: 4.233,
       h: 7.5,
       fill: { color: pal.lightCanvas },
       line: { type: 'none' },
     });
-    // Vertical accent stripe
     s.addShape(pptx.ShapeType.rect, {
-      x: 9.13,
+      x: 8.96,
       y: 0,
       w: 0.14,
       h: 7.5,
@@ -698,129 +1148,134 @@ export async function exportBrandDeckPptx(brand: BrandBrain): Promise<string> {
 
     if (data.logoDataUrl) {
       try {
-        s.addImage({ data: data.logoDataUrl, x: 0.75, y: 0.7, w: 1.0, h: 1.0, sizing: { type: 'contain', w: 1.0, h: 1.0 } });
+        s.addImage({
+          data: data.logoDataUrl,
+          x: 0.72,
+          y: 0.62,
+          w: 1.12,
+          h: 1.12,
+          sizing: { type: 'contain', w: 1.12, h: 1.12 },
+        });
       } catch {
         // ignore unsupported image formats
       }
     }
 
-    s.addText('COMPANY PROFILE & PITCH DECK', {
-      x: 0.75,
-      y: data.logoDataUrl ? 1.95 : 1.15,
+    s.addText('COMPANY PROFILE & MASTER BRAND BRAIN', {
+      x: 0.72,
+      y: data.logoDataUrl ? 1.98 : 1.1,
       w: 7.9,
-      h: 0.35,
+      h: 0.36,
       fontFace: FONT_HEAD,
-      fontSize: 11.5,
+      fontSize: 12.5,
       bold: true,
       color: pal.accent,
-      charSpacing: 2,
+      charSpacing: 1.8,
     });
 
     s.addText(data.brandName, {
-      x: 0.75,
-      y: data.logoDataUrl ? 2.35 : 1.6,
-      w: 8.0,
-      h: 1.15,
+      x: 0.72,
+      y: data.logoDataUrl ? 2.4 : 1.56,
+      w: 7.95,
+      h: 1.2,
       fontFace: FONT_HEAD,
-      fontSize: 46,
+      fontSize: data.brandName.length > 18 ? 42 : 52,
       bold: true,
       color: pal.inkOnDark,
     });
 
     s.addText(data.subtitle, {
-      x: 0.75,
-      y: data.logoDataUrl ? 3.45 : 2.75,
-      w: 7.9,
-      h: 0.45,
+      x: 0.72,
+      y: data.logoDataUrl ? 3.55 : 2.82,
+      w: 7.85,
+      h: 0.48,
       fontFace: FONT_BODY,
-      fontSize: 16,
+      fontSize: 18,
       bold: true,
       color: pal.accent,
     });
 
-    s.addText(clampText(data.tagline, 180), {
-      x: 0.75,
-      y: data.logoDataUrl ? 4.08 : 3.4,
+    s.addText(smartTrim(data.tagline, 190), {
+      x: 0.72,
+      y: data.logoDataUrl ? 4.2 : 3.5,
       w: 7.8,
-      h: 1.3,
+      h: 1.45,
       fontFace: FONT_BODY,
-      fontSize: 15,
+      fontSize: 17.5,
       color: 'E2E8F0',
-      lineSpacingMultiple: 1.25,
+      lineSpacingMultiple: 1.28,
     });
 
-    // Bottom info strip on dark side
     s.addShape(pptx.ShapeType.rect, {
-      x: 0.75,
-      y: 6.25,
-      w: 7.6,
+      x: 0.72,
+      y: 6.24,
+      w: 7.55,
       h: 0.02,
       fill: { color: '3B577D' },
       line: { type: 'none' },
     });
     s.addText(`${data.handle}   |   ${data.website}   |   Edisi ${data.year}`, {
-      x: 0.75,
+      x: 0.72,
       y: 6.42,
       w: 7.8,
-      h: 0.4,
+      h: 0.42,
       fontFace: FONT_BODY,
-      fontSize: 11.5,
+      fontSize: 13,
       color: 'CBD5E1',
     });
 
-    // Right panel executive summary card
+    // Right panel executive summary
     s.addText('FOKUS & EKOSISTEM', {
-      x: 9.65,
-      y: 1.15,
-      w: 3.25,
-      h: 0.35,
+      x: 9.48,
+      y: 0.92,
+      w: 3.45,
+      h: 0.36,
       fontFace: FONT_HEAD,
-      fontSize: 10.5,
+      fontSize: 12,
       bold: true,
       color: pal.accent,
       charSpacing: 1.4,
     });
-    s.addText(clampText(data.industryNiche, 150), {
-      x: 9.65,
-      y: 1.55,
-      w: 3.2,
-      h: 1.2,
+    s.addText(smartTrim(data.industryNiche, 145), {
+      x: 9.48,
+      y: 1.32,
+      w: 3.45,
+      h: 1.35,
       fontFace: FONT_HEAD,
-      fontSize: 13.5,
+      fontSize: 15,
       bold: true,
       color: pal.inkDark,
-      lineSpacingMultiple: 1.2,
+      lineSpacingMultiple: 1.22,
     });
 
-    // 3 quick KPI pills on right light column
     data.kpis.forEach((kpi, idx) => {
-      const y = 3.05 + idx * 1.22;
+      const y = 2.95 + idx * 1.3;
       s.addShape(pptx.ShapeType.roundRect, {
-        x: 9.65,
+        x: 9.48,
         y,
-        w: 3.15,
-        h: 1.0,
+        w: 3.42,
+        h: 1.12,
         rectRadius: 0.08,
         fill: { color: pal.cardBg },
         line: { color: pal.border, width: 1 },
       });
       s.addText(kpi.value, {
-        x: 9.85,
+        x: 9.68,
         y: y + 0.12,
-        w: 2.75,
-        h: 0.36,
+        w: 3.02,
+        h: 0.42,
         fontFace: FONT_HEAD,
-        fontSize: 16,
+        fontSize: 19,
         bold: true,
         color: pal.dark,
       });
-      s.addText(clampText(kpi.label, 65), {
-        x: 9.85,
-        y: y + 0.48,
-        w: 2.75,
-        h: 0.42,
+      s.addText(smartTrim(kpi.label, 72), {
+        x: 9.68,
+        y: y + 0.54,
+        w: 3.02,
+        h: 0.48,
         fontFace: FONT_BODY,
-        fontSize: 9.5,
+        fontSize: 11.5,
         color: pal.inkMuted,
       });
     });
@@ -831,110 +1286,107 @@ export async function exportBrandDeckPptx(brand: BrandBrain): Promise<string> {
     const s = pptx.addSlide();
     addChrome(s, 2, '02 · Tentang Kami', `Profil Singkat & Latar Belakang ${data.brandName}`);
 
-    // Left Story Box
     s.addShape(pptx.ShapeType.roundRect, {
-      x: 0.65,
-      y: 1.6,
-      w: 7.45,
-      h: 3.45,
+      x: 0.6,
+      y: 1.5,
+      w: 7.55,
+      h: 3.55,
       rectRadius: 0.1,
       fill: { color: pal.cardBg },
       line: { color: pal.border, width: 1 },
     });
     s.addText('KISAH & LATAR BELAKANG', {
-      x: 0.92,
-      y: 1.82,
-      w: 6.9,
-      h: 0.3,
+      x: 0.88,
+      y: 1.72,
+      w: 7.0,
+      h: 0.34,
       fontFace: FONT_HEAD,
-      fontSize: 10.5,
+      fontSize: 12.5,
       bold: true,
       color: pal.accent,
       charSpacing: 1.2,
     });
-    s.addText(clampText(data.overviewStory, 520), {
-      x: 0.92,
-      y: 2.18,
-      w: 6.9,
-      h: 2.65,
+    s.addText(smartTrim(data.overviewStory, 480), {
+      x: 0.88,
+      y: 2.12,
+      w: 7.0,
+      h: 2.75,
       fontFace: FONT_BODY,
-      fontSize: 13.5,
+      fontSize: 15.5,
       color: pal.inkDark,
       lineSpacingMultiple: 1.32,
       valign: 'top',
     });
 
-    // Right Manifesto Highlight Card
     s.addShape(pptx.ShapeType.roundRect, {
-      x: 8.35,
-      y: 1.6,
-      w: 4.33,
-      h: 3.45,
+      x: 8.38,
+      y: 1.5,
+      w: 4.35,
+      h: 3.55,
       rectRadius: 0.1,
       fill: { color: pal.dark },
       line: { type: 'none' },
     });
     s.addText('MANIFESTO UTAMA', {
-      x: 8.65,
-      y: 1.85,
-      w: 3.7,
-      h: 0.3,
+      x: 8.68,
+      y: 1.74,
+      w: 3.75,
+      h: 0.34,
       fontFace: FONT_HEAD,
-      fontSize: 10.5,
+      fontSize: 12.5,
       bold: true,
       color: pal.accent,
       charSpacing: 1.2,
     });
-    s.addText(`“${clampText(data.tagline, 180)}”`, {
-      x: 8.65,
-      y: 2.28,
-      w: 3.7,
-      h: 2.5,
+    s.addText(`“${smartTrim(data.tagline, 180)}”`, {
+      x: 8.68,
+      y: 2.22,
+      w: 3.75,
+      h: 2.55,
       fontFace: FONT_HEAD,
-      fontSize: 17,
+      fontSize: 20,
       bold: true,
       italic: true,
       color: pal.inkOnDark,
       lineSpacingMultiple: 1.3,
     });
 
-    // Bottom 3 KPI Cards
     data.kpis.forEach((kpi, idx) => {
-      const x = 0.65 + idx * 4.11;
+      const x = 0.6 + idx * 4.14;
       s.addShape(pptx.ShapeType.roundRect, {
         x,
-        y: 5.3,
-        w: 3.81,
-        h: 1.45,
+        y: 5.26,
+        w: 3.85,
+        h: 1.54,
         rectRadius: 0.1,
         fill: { color: pal.cardBg },
         line: { color: pal.border, width: 1 },
       });
       s.addShape(pptx.ShapeType.rect, {
         x,
-        y: 5.3,
-        w: 0.1,
-        h: 1.45,
+        y: 5.26,
+        w: 0.11,
+        h: 1.54,
         fill: { color: pal.accent },
         line: { type: 'none' },
       });
       s.addText(kpi.value, {
-        x: x + 0.25,
-        y: 5.48,
-        w: 3.4,
-        h: 0.45,
+        x: x + 0.26,
+        y: 5.42,
+        w: 3.42,
+        h: 0.48,
         fontFace: FONT_HEAD,
-        fontSize: 20,
+        fontSize: 23,
         bold: true,
         color: pal.dark,
       });
       s.addText(kpi.label, {
-        x: x + 0.25,
-        y: 5.96,
-        w: 3.4,
-        h: 0.65,
+        x: x + 0.26,
+        y: 5.95,
+        w: 3.42,
+        h: 0.72,
         fontFace: FONT_BODY,
-        fontSize: 10.5,
+        fontSize: 12.5,
         color: pal.inkMuted,
       });
     });
@@ -948,56 +1400,56 @@ export async function exportBrandDeckPptx(brand: BrandBrain): Promise<string> {
     data.painPoints.slice(0, 4).forEach((pain, idx) => {
       const col = idx % 2;
       const row = Math.floor(idx / 2);
-      const x = 0.65 + col * 6.16;
-      const y = 1.62 + row * 2.58;
+      const x = 0.6 + col * 6.2;
+      const y = 1.52 + row * 2.66;
 
       s.addShape(pptx.ShapeType.roundRect, {
         x,
         y,
-        w: 5.86,
-        h: 2.32,
+        w: 5.93,
+        h: 2.42,
         rectRadius: 0.1,
         fill: { color: pal.cardBg },
         line: { color: pal.border, width: 1 },
       });
       s.addShape(pptx.ShapeType.roundRect, {
         x: x + 0.28,
-        y: y + 0.26,
-        w: 0.56,
-        h: 0.42,
+        y: y + 0.24,
+        w: 0.62,
+        h: 0.46,
         rectRadius: 0.06,
         fill: { color: pal.dark },
         line: { type: 'none' },
       });
       s.addText(`0${idx + 1}`, {
         x: x + 0.28,
-        y: y + 0.28,
-        w: 0.56,
-        h: 0.38,
+        y: y + 0.26,
+        w: 0.62,
+        h: 0.42,
         fontFace: FONT_HEAD,
-        fontSize: 13,
+        fontSize: 15,
         bold: true,
         color: pal.accent,
         align: 'center',
         valign: 'middle',
       });
       s.addText(`Tantangan Pasar #${idx + 1}`, {
-        x: x + 0.98,
-        y: y + 0.3,
-        w: 4.5,
-        h: 0.34,
+        x: x + 1.04,
+        y: y + 0.28,
+        w: 4.55,
+        h: 0.4,
         fontFace: FONT_HEAD,
-        fontSize: 13,
+        fontSize: 15.5,
         bold: true,
         color: pal.dark,
       });
-      s.addText(clampText(pain, 240), {
+      s.addText(smartTrim(pain, 240), {
         x: x + 0.28,
-        y: y + 0.84,
-        w: 5.3,
-        h: 1.3,
+        y: y + 0.86,
+        w: 5.36,
+        h: 1.4,
         fontFace: FONT_BODY,
-        fontSize: 12.5,
+        fontSize: 14.5,
         color: pal.inkDark,
         lineSpacingMultiple: 1.28,
         valign: 'top',
@@ -1010,114 +1462,110 @@ export async function exportBrandDeckPptx(brand: BrandBrain): Promise<string> {
     const s = pptx.addSlide();
     addChrome(s, 4, '04 · Value Proposition & Positioning', 'Solusi, Janji Nilai & Pembeda Utama Kami');
 
-    // Top Value Prop Banner
     s.addShape(pptx.ShapeType.roundRect, {
-      x: 0.65,
-      y: 1.56,
-      w: 12.03,
-      h: 1.62,
+      x: 0.6,
+      y: 1.48,
+      w: 12.13,
+      h: 1.72,
       rectRadius: 0.1,
       fill: { color: pal.dark },
       line: { type: 'none' },
     });
     s.addText('VALUE PROPOSITION & POSITIONING STATEMENT', {
-      x: 0.95,
-      y: 1.72,
-      w: 11.4,
-      h: 0.28,
+      x: 0.9,
+      y: 1.64,
+      w: 11.5,
+      h: 0.3,
       fontFace: FONT_HEAD,
-      fontSize: 10,
+      fontSize: 11.5,
       bold: true,
       color: pal.accent,
       charSpacing: 1.4,
     });
-    s.addText(clampText(data.positioningStatement, 260), {
-      x: 0.95,
-      y: 2.04,
-      w: 11.4,
-      h: 1.0,
+    s.addText(smartTrim(data.positioningStatement, 290), {
+      x: 0.9,
+      y: 1.98,
+      w: 11.5,
+      h: 1.12,
       fontFace: FONT_HEAD,
-      fontSize: 14.5,
+      fontSize: 15.5,
       bold: true,
       color: pal.inkOnDark,
-      lineSpacingMultiple: 1.25,
+      lineSpacingMultiple: 1.24,
+      valign: 'top',
     });
 
-    // Comparison Table Header
     s.addText('PENDEKATAN LAMA / KONVENSIONAL', {
-      x: 0.65,
-      y: 3.38,
+      x: 0.6,
+      y: 3.36,
       w: 5.8,
-      h: 0.32,
+      h: 0.34,
       fontFace: FONT_HEAD,
-      fontSize: 10.5,
+      fontSize: 12,
       bold: true,
       color: pal.inkMuted,
     });
-    s.addText(`PENDEKATAN ${data.brandName.toUpperCase()} (MODEL HYBRID)`, {
-      x: 6.83,
-      y: 3.38,
-      w: 5.85,
-      h: 0.32,
+    s.addText(data.comparisonRightHeader, {
+      x: 6.86,
+      y: 3.36,
+      w: 5.87,
+      h: 0.34,
       fontFace: FONT_HEAD,
-      fontSize: 10.5,
+      fontSize: 12,
       bold: true,
       color: pal.accent,
     });
 
     data.comparisons.slice(0, 3).forEach((row, idx) => {
-      const y = 3.78 + idx * 1.03;
-      // Old way box
+      const y = 3.76 + idx * 1.06;
       s.addShape(pptx.ShapeType.roundRect, {
-        x: 0.65,
+        x: 0.6,
         y,
-        w: 5.8,
-        h: 0.88,
+        w: 5.82,
+        h: 0.92,
         rectRadius: 0.08,
         fill: { color: 'F1ECE4' },
         line: { color: pal.border, width: 1 },
       });
-      s.addText(`✕  ${clampText(row.oldWay, 130)}`, {
-        x: 0.85,
-        y: y + 0.12,
-        w: 5.4,
-        h: 0.65,
+      s.addText(`✕  ${smartTrim(row.oldWay, 140)}`, {
+        x: 0.8,
+        y: y + 0.08,
+        w: 5.42,
+        h: 0.76,
         fontFace: FONT_BODY,
-        fontSize: 11,
+        fontSize: 12.8,
         color: pal.inkMuted,
         valign: 'middle',
       });
 
-      // Arrow
       s.addText('→', {
-        x: 6.45,
+        x: 6.42,
         y: y + 0.2,
-        w: 0.38,
-        h: 0.45,
+        w: 0.44,
+        h: 0.48,
         fontFace: FONT_HEAD,
-        fontSize: 16,
+        fontSize: 18,
         bold: true,
         color: pal.accent,
         align: 'center',
       });
 
-      // Our way box
       s.addShape(pptx.ShapeType.roundRect, {
-        x: 6.83,
+        x: 6.86,
         y,
-        w: 5.85,
-        h: 0.88,
+        w: 5.87,
+        h: 0.92,
         rectRadius: 0.08,
         fill: { color: pal.cardBg },
         line: { color: pal.accent, width: 1.5 },
       });
-      s.addText(`✓  ${clampText(row.ourWay, 135)}`, {
-        x: 7.03,
-        y: y + 0.12,
-        w: 5.45,
-        h: 0.65,
+      s.addText(`✓  ${smartTrim(row.ourWay, 155)}`, {
+        x: 7.06,
+        y: y + 0.08,
+        w: 5.47,
+        h: 0.76,
         fontFace: FONT_BODY,
-        fontSize: 11.2,
+        fontSize: 12.8,
         bold: true,
         color: pal.inkDark,
         valign: 'middle',
@@ -1130,197 +1578,198 @@ export async function exportBrandDeckPptx(brand: BrandBrain): Promise<string> {
     const s = pptx.addSlide();
     addChrome(s, 5, '05 · Nilai Inti & Karakter Suara', 'Brand Values & Panduan Komunikasi (Tone of Voice)');
 
-    // Top 3 Brand Values cards
     data.brandValues.slice(0, 3).forEach((val, idx) => {
-      const x = 0.65 + idx * 4.11;
+      const x = 0.6 + idx * 4.14;
       s.addShape(pptx.ShapeType.roundRect, {
         x,
-        y: 1.56,
-        w: 3.81,
-        h: 1.9,
+        y: 1.48,
+        w: 3.85,
+        h: 1.88,
         rectRadius: 0.1,
         fill: { color: pal.cardBg },
         line: { color: pal.border, width: 1 },
       });
       s.addShape(pptx.ShapeType.rect, {
         x,
-        y: 1.56,
-        w: 3.81,
-        h: 0.08,
+        y: 1.48,
+        w: 3.85,
+        h: 0.09,
         fill: { color: idx === 1 ? pal.accent : pal.dark },
         line: { type: 'none' },
       });
-      s.addText(clampText(val.title, 34), {
+      s.addText(smartTrim(val.title, 36), {
         x: x + 0.22,
-        y: 1.78,
-        w: 3.38,
-        h: 0.36,
+        y: 1.7,
+        w: 3.41,
+        h: 0.4,
         fontFace: FONT_HEAD,
-        fontSize: 13.5,
+        fontSize: 15,
         bold: true,
         color: pal.dark,
       });
-      s.addText(clampText(val.desc, 165), {
+      s.addText(smartTrim(val.desc, 155), {
         x: x + 0.22,
-        y: 2.18,
-        w: 3.38,
-        h: 1.15,
+        y: 2.14,
+        w: 3.41,
+        h: 1.12,
         fontFace: FONT_BODY,
-        fontSize: 11,
+        fontSize: 12.5,
         color: pal.inkMuted,
-        lineSpacingMultiple: 1.25,
+        lineSpacingMultiple: 1.24,
       });
     });
 
-    // Tone Style strip
     s.addShape(pptx.ShapeType.roundRect, {
-      x: 0.65,
-      y: 3.68,
-      w: 12.03,
-      h: 0.85,
+      x: 0.6,
+      y: 3.54,
+      w: 12.13,
+      h: 0.94,
       rectRadius: 0.08,
       fill: { color: pal.dark },
       line: { type: 'none' },
     });
-    s.addText(`GAYA SUARA (TONE OF VOICE):  ${clampText(data.toneStyle, 150)}`, {
-      x: 0.9,
-      y: 3.82,
-      w: 11.5,
-      h: 0.56,
+    s.addText(`GAYA SUARA (TONE OF VOICE):  ${smartTrim(data.toneStyle, 195)}`, {
+      x: 0.86,
+      y: 3.64,
+      w: 11.6,
+      h: 0.74,
       fontFace: FONT_HEAD,
-      fontSize: 12,
+      fontSize: 13.5,
       bold: true,
       color: pal.inkOnDark,
       valign: 'middle',
     });
 
-    // Bottom Do's & Don'ts
     s.addShape(pptx.ShapeType.roundRect, {
-      x: 0.65,
-      y: 4.74,
-      w: 5.86,
-      h: 2.1,
+      x: 0.6,
+      y: 4.66,
+      w: 5.93,
+      h: 2.2,
       rectRadius: 0.1,
       fill: { color: pal.cardBg },
-      line: { color: '1A7A62', width: 1.2 },
+      line: { color: '1A7A62', width: 1.4 },
     });
     s.addText('✓  YANG KAMI GUNAKAN (DO’S)', {
-      x: 0.9,
-      y: 4.9,
-      w: 5.3,
-      h: 0.32,
+      x: 0.86,
+      y: 4.82,
+      w: 5.4,
+      h: 0.34,
       fontFace: FONT_HEAD,
-      fontSize: 11,
+      fontSize: 12.5,
       bold: true,
       color: '1A7A62',
     });
     s.addText(
       (data.doUse.length ? data.doUse : ['Bahasa lugas & berbasis studi kasus nyata'])
-        .map((d) => `• ${clampText(d, 95)}`)
+        .slice(0, 3)
+        .map((d) => `• ${smartTrim(d, 118)}`)
         .join('\n'),
       {
-        x: 0.9,
-        y: 5.26,
-        w: 5.36,
-        h: 1.45,
+        x: 0.86,
+        y: 5.2,
+        w: 5.42,
+        h: 1.56,
         fontFace: FONT_BODY,
-        fontSize: 10.5,
+        fontSize: 12.2,
         color: pal.inkDark,
-        lineSpacingMultiple: 1.25,
+        lineSpacingMultiple: 1.24,
+        valign: 'top',
       }
     );
 
     s.addShape(pptx.ShapeType.roundRect, {
-      x: 6.82,
-      y: 4.74,
-      w: 5.86,
-      h: 2.1,
+      x: 6.8,
+      y: 4.66,
+      w: 5.93,
+      h: 2.2,
       rectRadius: 0.1,
       fill: { color: pal.cardBg },
-      line: { color: 'C94A38', width: 1.2 },
+      line: { color: 'C94A38', width: 1.4 },
     });
     s.addText('✕  YANG KAMI HINDARI (DON’TS)', {
-      x: 7.08,
-      y: 4.9,
-      w: 5.3,
-      h: 0.32,
+      x: 7.06,
+      y: 4.82,
+      w: 5.4,
+      h: 0.34,
       fontFace: FONT_HEAD,
-      fontSize: 11,
+      fontSize: 12.5,
       bold: true,
       color: 'C94A38',
     });
     s.addText(
       (data.avoidWords.length ? data.avoidWords : ['Janji bombastis tanpa bukti'])
-        .map((d) => `• ${clampText(d, 95)}`)
+        .slice(0, 4)
+        .map((d) => `• ${smartTrim(d, 98)}`)
         .join('\n'),
       {
-        x: 7.08,
-        y: 5.26,
-        w: 5.36,
-        h: 1.45,
+        x: 7.06,
+        y: 5.2,
+        w: 5.42,
+        h: 1.56,
         fontFace: FONT_BODY,
-        fontSize: 10.5,
+        fontSize: 12.2,
         color: pal.inkDark,
-        lineSpacingMultiple: 1.25,
+        lineSpacingMultiple: 1.24,
+        valign: 'top',
       }
     );
   }
 
-  // --- SLIDE 06: TARGET AUDIENCE (B2C & B2B) ---
+  // --- SLIDE 06: TARGET AUDIENCE ---
   {
     const s = pptx.addSlide();
-    addChrome(s, 6, '06 · Profil Target Pasar', 'Segmen Audiens & Mitra Ideal (B2C, Instansi & Studio)');
+    addChrome(s, 6, '06 · Profil Target Pasar', data.audienceSlideTitle);
 
     data.audienceSegments.slice(0, 3).forEach((seg, idx) => {
-      const x = 0.65 + idx * 4.11;
+      const x = 0.6 + idx * 4.14;
       const isHighlight = idx === 1;
       s.addShape(pptx.ShapeType.roundRect, {
         x,
-        y: 1.65,
-        w: 3.81,
-        h: 5.05,
+        y: 1.56,
+        w: 3.85,
+        h: 5.22,
         rectRadius: 0.12,
         fill: { color: isHighlight ? pal.dark : pal.cardBg },
         line: { color: isHighlight ? pal.accent : pal.border, width: isHighlight ? 1.8 : 1 },
       });
       s.addText(`SEGMEN 0${idx + 1}`, {
-        x: x + 0.28,
-        y: 1.92,
-        w: 3.25,
-        h: 0.3,
+        x: x + 0.26,
+        y: 1.82,
+        w: 3.33,
+        h: 0.32,
         fontFace: FONT_HEAD,
-        fontSize: 10,
+        fontSize: 11.5,
         bold: true,
         color: pal.accent,
         charSpacing: 1.4,
       });
       s.addText(seg.title, {
-        x: x + 0.28,
-        y: 2.28,
-        w: 3.25,
-        h: 0.72,
+        x: x + 0.26,
+        y: 2.18,
+        w: 3.33,
+        h: 0.78,
         fontFace: FONT_HEAD,
-        fontSize: 16,
+        fontSize: 18,
         bold: true,
         color: isHighlight ? pal.inkOnDark : pal.dark,
       });
       s.addShape(pptx.ShapeType.rect, {
-        x: x + 0.28,
-        y: 3.12,
-        w: 1.1,
-        h: 0.05,
+        x: x + 0.26,
+        y: 3.04,
+        w: 1.2,
+        h: 0.06,
         fill: { color: pal.accent },
         line: { type: 'none' },
       });
-      s.addText(clampText(seg.detail, 320), {
-        x: x + 0.28,
-        y: 3.35,
-        w: 3.25,
-        h: 3.1,
+      s.addText(smartTrim(seg.detail, 310), {
+        x: x + 0.26,
+        y: 3.26,
+        w: 3.33,
+        h: 3.35,
         fontFace: FONT_BODY,
-        fontSize: 12.5,
+        fontSize: 14,
         color: isHighlight ? 'E2E8F0' : pal.inkDark,
-        lineSpacingMultiple: 1.35,
+        lineSpacingMultiple: 1.32,
         valign: 'top',
       });
     });
@@ -1338,77 +1787,64 @@ export async function exportBrandDeckPptx(brand: BrandBrain): Promise<string> {
         : 'Panduan Warna, Tipografi & Arahan Estetika Merek'
     );
 
-    const fourthSwatch =
-      data.isObeeAcademy && pal.rawPrimary.toUpperCase() === pal.rawText.toUpperCase()
-        ? { label: 'Aksen Metrik / Studio', hex: '#1A7A62', fill: '1A7A62' }
-        : { label: 'Warna Teks', hex: pal.rawText, fill: stripHash(pal.rawText, '1E2426') };
-
-    const swatches = [
-      { label: data.isObeeAcademy ? 'Deep Navy (B2B & Akademi)' : 'Warna Utama', hex: pal.rawPrimary, fill: stripHash(pal.rawPrimary, '1F3A5F') },
-      { label: data.isObeeAcademy ? 'Warm Cream (Kanvas B2C)' : 'Warna Latar', hex: pal.rawSecondary, fill: stripHash(pal.rawSecondary, 'FFF7EC') },
-      { label: data.isObeeAcademy ? 'Warm Orange (Aksi & CTA)' : 'Warna Aksen', hex: pal.rawAccent, fill: stripHash(pal.rawAccent, 'F28C28') },
-      fourthSwatch,
-    ];
-
-    swatches.forEach((sw, idx) => {
-      const x = 0.65 + idx * 3.06;
+    data.swatches.forEach((sw, idx) => {
+      const x = 0.6 + idx * 3.09;
       s.addShape(pptx.ShapeType.roundRect, {
         x,
-        y: 1.58,
-        w: 2.84,
-        h: 2.08,
+        y: 1.5,
+        w: 2.86,
+        h: 2.12,
         rectRadius: 0.1,
         fill: { color: pal.cardBg },
         line: { color: pal.border, width: 1 },
       });
       s.addShape(pptx.ShapeType.roundRect, {
         x: x + 0.18,
-        y: 1.74,
-        w: 2.48,
-        h: 1.08,
+        y: 1.66,
+        w: 2.5,
+        h: 1.06,
         rectRadius: 0.08,
         fill: { color: sw.fill },
         line: { color: pal.border, width: 0.75 },
       });
       s.addText(sw.label, {
         x: x + 0.18,
-        y: 2.92,
-        w: 2.48,
-        h: 0.28,
+        y: 2.84,
+        w: 2.5,
+        h: 0.34,
         fontFace: FONT_HEAD,
-        fontSize: 10.5,
+        fontSize: 12.5,
         bold: true,
         color: pal.dark,
       });
       s.addText(sw.hex.toUpperCase(), {
         x: x + 0.18,
-        y: 3.22,
-        w: 2.48,
-        h: 0.28,
+        y: 3.18,
+        w: 2.5,
+        h: 0.32,
         fontFace: 'Courier New',
-        fontSize: 11,
+        fontSize: 13,
         bold: true,
         color: pal.inkMuted,
       });
     });
 
-    // Bottom Left: Logo Mark, Typography & Identity Spec
     s.addShape(pptx.ShapeType.roundRect, {
-      x: 0.65,
-      y: 3.92,
-      w: 5.86,
-      h: 2.84,
+      x: 0.6,
+      y: 3.84,
+      w: 5.93,
+      h: 2.98,
       rectRadius: 0.1,
       fill: { color: pal.cardBg },
       line: { color: pal.border, width: 1 },
     });
     s.addText('LOGO, TIPOGRAFI & IDENTITAS', {
-      x: 0.9,
-      y: 4.12,
-      w: 5.3,
-      h: 0.3,
+      x: 0.86,
+      y: 4.04,
+      w: 5.4,
+      h: 0.32,
       fontFace: FONT_HEAD,
-      fontSize: 10.5,
+      fontSize: 12,
       bold: true,
       color: pal.accent,
       charSpacing: 1.2,
@@ -1417,104 +1853,103 @@ export async function exportBrandDeckPptx(brand: BrandBrain): Promise<string> {
       try {
         s.addImage({
           data: data.logoDataUrl,
-          x: 0.9,
-          y: 4.54,
-          w: 1.28,
-          h: 1.28,
-          sizing: { type: 'contain', w: 1.28, h: 1.28 },
+          x: 0.86,
+          y: 4.48,
+          w: 1.35,
+          h: 1.35,
+          sizing: { type: 'contain', w: 1.35, h: 1.35 },
         });
       } catch {
         // Ignore invalid logo payload
       }
     }
-    const specX = data.logoDataUrl ? 2.38 : 0.9;
-    const specW = data.logoDataUrl ? 3.9 : 5.35;
+    const specX = data.logoDataUrl ? 2.4 : 0.86;
+    const specW = data.logoDataUrl ? 3.92 : 5.4;
     s.addText(
       [
         `Tipografi: ${data.fontLabel}`,
         `Layout Poster: ${data.layoutLabel}`,
         `Watermark: ${data.handle}`,
-        `Website: ${data.website}`,
+        `Platform: ${data.website}`,
       ].join('\n'),
       {
         x: specX,
-        y: 4.52,
+        y: 4.46,
         w: specW,
-        h: 2.02,
+        h: 2.2,
         fontFace: FONT_BODY,
-        fontSize: 11.5,
+        fontSize: 13.5,
         color: pal.inkDark,
-        lineSpacingMultiple: 1.42,
+        lineSpacingMultiple: 1.38,
       }
     );
 
-    // Bottom Right: Color Ratio (B2C vs B2B) & Authentic Photo Standards
     s.addShape(pptx.ShapeType.roundRect, {
-      x: 6.82,
-      y: 3.92,
-      w: 5.86,
-      h: 2.84,
+      x: 6.8,
+      y: 3.84,
+      w: 5.93,
+      h: 2.98,
       rectRadius: 0.1,
       fill: { color: pal.dark },
       line: { type: 'none' },
     });
-    s.addText('ATURAN PORSI WARNA (B2C VS B2B)', {
-      x: 7.08,
-      y: 4.12,
-      w: 5.3,
-      h: 0.28,
+    s.addText('ATURAN PORSI WARNA', {
+      x: 7.06,
+      y: 4.04,
+      w: 5.4,
+      h: 0.3,
       fontFace: FONT_HEAD,
-      fontSize: 10,
+      fontSize: 11.5,
       bold: true,
       color: pal.accent,
       charSpacing: 1.1,
     });
-    s.addText(clampText(data.colorRatioSummary, 220), {
-      x: 7.08,
-      y: 4.44,
-      w: 5.35,
-      h: 0.92,
+    s.addText(smartTrim(data.colorRatioSummary, 190), {
+      x: 7.06,
+      y: 4.38,
+      w: 5.4,
+      h: 0.9,
       fontFace: FONT_BODY,
-      fontSize: 11,
+      fontSize: 12.8,
       color: pal.inkOnDark,
-      lineSpacingMultiple: 1.32,
+      lineSpacingMultiple: 1.28,
     });
-    s.addText('STANDAR FOTOGRAFI AUTENTIK', {
-      x: 7.08,
-      y: 5.44,
-      w: 5.3,
-      h: 0.26,
+    s.addText('ARAHAN VISUAL & PRODUKSI', {
+      x: 7.06,
+      y: 5.32,
+      w: 5.4,
+      h: 0.3,
       fontFace: FONT_HEAD,
-      fontSize: 10,
+      fontSize: 11.5,
       bold: true,
       color: pal.accent,
       charSpacing: 1.1,
     });
-    s.addText(clampText(data.photoDirectionSummary, 230), {
-      x: 7.08,
-      y: 5.74,
-      w: 5.35,
-      h: 0.88,
+    s.addText(smartTrim(data.photoDirectionSummary, 240), {
+      x: 7.06,
+      y: 5.66,
+      w: 5.4,
+      h: 1.05,
       fontFace: FONT_BODY,
-      fontSize: 10.8,
+      fontSize: 12.2,
       color: 'E2E8F0',
-      lineSpacingMultiple: 1.3,
+      lineSpacingMultiple: 1.26,
     });
   }
 
-  // --- SLIDE 08: HYBRID VALUE LADDER (PRODUCTS & SERVICES) ---
+  // --- SLIDE 08: VALUE LADDER ---
   {
     const s = pptx.addSlide();
-    addChrome(s, 8, '08 · Ekosistem Produk & Layanan', 'Arsitektur 3 Tangga Penawaran (Model Bisnis Hybrid)');
+    addChrome(s, 8, '08 · Ekosistem Produk & Layanan', data.valueLadderSlideTitle);
 
     data.valueLadder.slice(0, 3).forEach((tier, idx) => {
-      const x = 0.65 + idx * 4.11;
+      const x = 0.6 + idx * 4.14;
       const featured = idx === 1;
       s.addShape(pptx.ShapeType.roundRect, {
         x,
-        y: 1.58,
-        w: 3.81,
-        h: 5.2,
+        y: 1.5,
+        w: 3.85,
+        h: 5.32,
         rectRadius: 0.12,
         fill: { color: featured ? pal.dark : pal.cardBg },
         line: { color: featured ? pal.accent : pal.border, width: featured ? 2 : 1 },
@@ -1522,41 +1957,41 @@ export async function exportBrandDeckPptx(brand: BrandBrain): Promise<string> {
 
       s.addText(tier.tag, {
         x: x + 0.24,
-        y: 1.78,
-        w: 3.33,
-        h: 0.28,
+        y: 1.72,
+        w: 3.37,
+        h: 0.3,
         fontFace: FONT_HEAD,
-        fontSize: 9.5,
+        fontSize: 11,
         bold: true,
         color: pal.accent,
         charSpacing: 1.1,
       });
       s.addText(tier.title, {
         x: x + 0.24,
-        y: 2.08,
-        w: 3.33,
-        h: 0.55,
+        y: 2.04,
+        w: 3.37,
+        h: 0.62,
         fontFace: FONT_HEAD,
-        fontSize: 15.5,
+        fontSize: 17.5,
         bold: true,
         color: featured ? pal.inkOnDark : pal.dark,
       });
       s.addShape(pptx.ShapeType.roundRect, {
         x: x + 0.24,
-        y: 2.68,
-        w: 3.33,
-        h: 0.44,
+        y: 2.72,
+        w: 3.37,
+        h: 0.46,
         rectRadius: 0.06,
         fill: { color: featured ? pal.accent : pal.lightCanvas },
         line: { type: 'none' },
       });
       s.addText(tier.price, {
         x: x + 0.3,
-        y: 2.71,
-        w: 3.2,
-        h: 0.38,
+        y: 2.75,
+        w: 3.25,
+        h: 0.4,
         fontFace: FONT_HEAD,
-        fontSize: 10.5,
+        fontSize: 12.2,
         bold: true,
         color: featured ? pal.inkOnAccent : pal.dark,
         align: 'center',
@@ -1565,34 +2000,34 @@ export async function exportBrandDeckPptx(brand: BrandBrain): Promise<string> {
 
       s.addText(`Target: ${tier.audience}`, {
         x: x + 0.24,
-        y: 3.24,
-        w: 3.33,
-        h: 0.45,
+        y: 3.28,
+        w: 3.37,
+        h: 0.52,
         fontFace: FONT_BODY,
-        fontSize: 9.8,
+        fontSize: 11.5,
         italic: true,
         color: featured ? 'CBD5E1' : pal.inkMuted,
       });
 
-      s.addText(tier.items.map((it) => `• ${clampText(it, 105)}`).join('\n'), {
+      s.addText(tier.items.map((it) => `• ${smartTrim(it, 110)}`).join('\n'), {
         x: x + 0.24,
-        y: 3.74,
-        w: 3.33,
-        h: 2.2,
+        y: 3.84,
+        w: 3.37,
+        h: 2.28,
         fontFace: FONT_BODY,
-        fontSize: 10.5,
+        fontSize: 12.2,
         color: featured ? 'F1F5F9' : pal.inkDark,
-        lineSpacingMultiple: 1.28,
+        lineSpacingMultiple: 1.25,
         valign: 'top',
       });
 
       s.addText(tier.roleNote, {
         x: x + 0.24,
-        y: 6.12,
-        w: 3.33,
-        h: 0.5,
+        y: 6.22,
+        w: 3.37,
+        h: 0.48,
         fontFace: FONT_HEAD,
-        fontSize: 9.5,
+        fontSize: 11,
         bold: true,
         color: pal.accent,
         valign: 'bottom',
@@ -1600,77 +2035,75 @@ export async function exportBrandDeckPptx(brand: BrandBrain): Promise<string> {
     });
   }
 
-  // --- SLIDE 09: CURRICULUM & INTERACTIVE PLATFORM ADVANTAGE ---
+  // --- SLIDE 09: SYSTEM & CAPABILITIES ---
   {
     const s = pptx.addSlide();
-    addChrome(s, 9, '09 · Kurikulum & Pengalaman Belajar', 'Struktur Materi & Keunggulan Platform Interaktif');
+    addChrome(s, 9, data.slide9Kicker, data.slide9Title);
 
-    // Top 2 curriculum columns
     data.curriculumColumns.slice(0, 2).forEach((col, idx) => {
-      const x = 0.65 + idx * 6.16;
+      const x = 0.6 + idx * 6.2;
       s.addShape(pptx.ShapeType.roundRect, {
         x,
-        y: 1.56,
-        w: 5.86,
-        h: 3.15,
+        y: 1.48,
+        w: 5.93,
+        h: 3.26,
         rectRadius: 0.1,
         fill: { color: pal.cardBg },
         line: { color: pal.border, width: 1 },
       });
       s.addText(col.title, {
         x: x + 0.26,
-        y: 1.74,
-        w: 5.34,
-        h: 0.36,
+        y: 1.66,
+        w: 5.4,
+        h: 0.4,
         fontFace: FONT_HEAD,
-        fontSize: 13.5,
+        fontSize: 15.5,
         bold: true,
         color: pal.dark,
       });
-      s.addText(col.bullets.map((b) => `• ${clampText(b, 92)}`).join('\n'), {
+      s.addText(col.bullets.slice(0, 4).map((b) => `• ${smartTrim(b, 118)}`).join('\n'), {
         x: x + 0.26,
-        y: 2.16,
-        w: 5.34,
-        h: 2.4,
+        y: 2.12,
+        w: 5.4,
+        h: 2.48,
         fontFace: FONT_BODY,
-        fontSize: 10.8,
+        fontSize: 12.6,
         color: pal.inkDark,
-        lineSpacingMultiple: 1.32,
+        lineSpacingMultiple: 1.28,
         valign: 'top',
       });
     });
 
-    // Bottom 4 Interactive Platform Advantages
     data.platformAdvantages.slice(0, 4).forEach((adv, idx) => {
-      const x = 0.65 + idx * 3.06;
+      const x = 0.6 + idx * 3.09;
       s.addShape(pptx.ShapeType.roundRect, {
         x,
         y: 4.94,
-        w: 2.84,
-        h: 1.85,
+        w: 2.86,
+        h: 1.9,
         rectRadius: 0.1,
         fill: { color: pal.dark },
         line: { type: 'none' },
       });
       s.addText(adv.title, {
         x: x + 0.2,
-        y: 5.12,
-        w: 2.44,
-        h: 0.44,
+        y: 5.1,
+        w: 2.46,
+        h: 0.5,
         fontFace: FONT_HEAD,
-        fontSize: 11.5,
+        fontSize: 13.5,
         bold: true,
         color: pal.accent,
       });
-      s.addText(clampText(adv.desc, 125), {
+      s.addText(smartTrim(adv.desc, 120), {
         x: x + 0.2,
-        y: 5.62,
-        w: 2.44,
-        h: 1.05,
+        y: 5.66,
+        w: 2.46,
+        h: 1.08,
         fontFace: FONT_BODY,
-        fontSize: 9.8,
+        fontSize: 11.8,
         color: 'E2E8F0',
-        lineSpacingMultiple: 1.25,
+        lineSpacingMultiple: 1.24,
       });
     });
   }
@@ -1678,227 +2111,230 @@ export async function exportBrandDeckPptx(brand: BrandBrain): Promise<string> {
   // --- SLIDE 10: PORTFOLIO, CASE STUDIES & PROOF ---
   {
     const s = pptx.addSlide();
-    addChrome(s, 10, '10 · Portofolio & Bukti Dampak', 'Rekam Jejak Nyata & Studi Kasus Unggulan');
+    addChrome(s, 10, '10 · Portofolio & Bukti Dampak', 'Rekam Jejak Nyata & Program Unggulan');
 
     data.caseStudies.slice(0, 3).forEach((cs, idx) => {
-      const x = 0.65 + idx * 4.11;
+      const x = 0.6 + idx * 4.14;
       s.addShape(pptx.ShapeType.roundRect, {
         x,
-        y: 1.6,
-        w: 3.81,
-        h: 3.55,
+        y: 1.5,
+        w: 3.85,
+        h: 3.68,
         rectRadius: 0.1,
         fill: { color: pal.cardBg },
         line: { color: pal.border, width: 1 },
       });
-      s.addText(`STUDI KASUS 0${idx + 1}`, {
+      s.addText(`UNGGULAN 0${idx + 1}`, {
         x: x + 0.24,
-        y: 1.8,
-        w: 3.33,
-        h: 0.26,
+        y: 1.68,
+        w: 3.37,
+        h: 0.28,
         fontFace: FONT_HEAD,
-        fontSize: 9.5,
+        fontSize: 11,
         bold: true,
         color: pal.accent,
         charSpacing: 1.2,
       });
-      s.addText(clampText(cs.name, 75), {
+      s.addText(smartTrim(cs.name, 72), {
         x: x + 0.24,
-        y: 2.1,
-        w: 3.33,
-        h: 0.72,
+        y: 2.0,
+        w: 3.37,
+        h: 0.84,
         fontFace: FONT_HEAD,
-        fontSize: 14,
+        fontSize: 15.5,
         bold: true,
         color: pal.dark,
       });
-      s.addText(clampText(cs.context, 90), {
+      s.addText(smartTrim(cs.context, 92), {
         x: x + 0.24,
         y: 2.86,
-        w: 3.33,
-        h: 0.45,
+        w: 3.37,
+        h: 0.52,
         fontFace: FONT_HEAD,
-        fontSize: 10,
+        fontSize: 11.5,
         bold: true,
         color: '1A7A62',
       });
-      s.addText(clampText(cs.impact, 210), {
+      s.addText(smartTrim(cs.impact, 210), {
         x: x + 0.24,
-        y: 3.38,
-        w: 3.33,
+        y: 3.44,
+        w: 3.37,
         h: 1.6,
         fontFace: FONT_BODY,
-        fontSize: 11,
+        fontSize: 12.8,
         color: pal.inkDark,
-        lineSpacingMultiple: 1.28,
+        lineSpacingMultiple: 1.26,
       });
     });
 
-    // Proof points strip
     s.addShape(pptx.ShapeType.roundRect, {
-      x: 0.65,
+      x: 0.6,
       y: 5.38,
-      w: 12.03,
-      h: 1.4,
+      w: 12.13,
+      h: 1.46,
       rectRadius: 0.1,
       fill: { color: pal.dark },
       line: { type: 'none' },
     });
     s.addText('BUKTI KREDIBILITAS UTAMA', {
-      x: 0.92,
+      x: 0.88,
       y: 5.52,
-      w: 11.4,
-      h: 0.26,
+      w: 11.5,
+      h: 0.28,
       fontFace: FONT_HEAD,
-      fontSize: 9.8,
+      fontSize: 11.5,
       bold: true,
       color: pal.accent,
       charSpacing: 1.2,
     });
-    s.addText(data.proofPoints.map((pt) => `✓  ${clampText(pt, 125)}`).join('    ·    '), {
-      x: 0.92,
+    s.addText(data.proofPoints.slice(0, 3).map((pt) => `✓  ${smartTrim(pt, 130)}`).join('   ·   '), {
+      x: 0.88,
       y: 5.84,
-      w: 11.4,
-      h: 0.82,
+      w: 11.55,
+      h: 0.9,
       fontFace: FONT_BODY,
-      fontSize: 10.5,
+      fontSize: 12.2,
       color: pal.inkOnDark,
-      lineSpacingMultiple: 1.3,
+      lineSpacingMultiple: 1.26,
     });
   }
 
-  // --- SLIDE 11: CONTENT PILLARS & 30-DAY ROADMAP ---
+  // --- SLIDE 11: CONTENT PILLARS & ROADMAP ---
   {
     const s = pptx.addSlide();
-    addChrome(s, 11, '11 · Strategi Konten & Aktivasi', '5 Pilar Konten & Peta Jalan Implementasi');
+    const pillarCount = Math.min(6, data.contentPillars.length);
+    addChrome(
+      s,
+      11,
+      '11 · Strategi Konten & Aktivasi',
+      `${pillarCount} Pilar Konten & Peta Jalan Implementasi`
+    );
 
-    // Left: 5 Content Pillars with horizontal percentage bars
     s.addShape(pptx.ShapeType.roundRect, {
-      x: 0.65,
-      y: 1.58,
-      w: 5.86,
-      h: 5.2,
+      x: 0.6,
+      y: 1.5,
+      w: 5.93,
+      h: 5.34,
       rectRadius: 0.1,
       fill: { color: pal.cardBg },
       line: { color: pal.border, width: 1 },
     });
-    s.addText('KOMPOSISI 5 PILAR KONTEN', {
-      x: 0.9,
-      y: 1.78,
-      w: 5.35,
-      h: 0.3,
+    s.addText(`KOMPOSISI ${pillarCount} PILAR KONTEN`, {
+      x: 0.86,
+      y: 1.68,
+      w: 5.4,
+      h: 0.32,
       fontFace: FONT_HEAD,
-      fontSize: 11,
+      fontSize: 12.5,
       bold: true,
       color: pal.accent,
       charSpacing: 1.2,
     });
 
-    data.contentPillars.slice(0, 5).forEach((pillar, idx) => {
-      const y = 2.22 + idx * 0.88;
-      s.addText(`${pillar.label}  (${pillar.pct}%)`, {
-        x: 0.9,
+    const isSixPillars = pillarCount >= 6;
+    const rowStep = isSixPillars ? 0.78 : 0.92;
+    data.contentPillars.slice(0, 6).forEach((pillar, idx) => {
+      const y = 2.08 + idx * rowStep;
+      s.addText(`${smartTrim(pillar.label, 38)}  (${pillar.pct}%)`, {
+        x: 0.86,
         y,
-        w: 5.35,
-        h: 0.26,
+        w: 5.4,
+        h: 0.28,
         fontFace: FONT_HEAD,
-        fontSize: 11,
+        fontSize: isSixPillars ? 12.2 : 13,
         bold: true,
         color: pal.dark,
       });
-      // Track
       s.addShape(pptx.ShapeType.roundRect, {
-        x: 0.9,
+        x: 0.86,
         y: y + 0.3,
-        w: 5.35,
-        h: 0.14,
+        w: 5.4,
+        h: 0.13,
         rectRadius: 0.05,
         fill: { color: 'ECE5DA' },
         line: { type: 'none' },
       });
-      // Fill bar
       s.addShape(pptx.ShapeType.roundRect, {
-        x: 0.9,
+        x: 0.86,
         y: y + 0.3,
-        w: Math.max(0.45, (5.35 * Math.min(100, pillar.pct)) / 100),
-        h: 0.14,
+        w: Math.max(0.45, (5.4 * Math.min(100, pillar.pct)) / 100),
+        h: 0.13,
         rectRadius: 0.05,
         fill: { color: idx % 2 === 0 ? pal.dark : pal.accent },
         line: { type: 'none' },
       });
-      s.addText(clampText(pillar.desc, 85), {
-        x: 0.9,
-        y: y + 0.48,
-        w: 5.35,
+      s.addText(smartTrim(pillar.desc, 84), {
+        x: 0.86,
+        y: y + 0.45,
+        w: 5.4,
         h: 0.28,
         fontFace: FONT_BODY,
-        fontSize: 9.5,
+        fontSize: isSixPillars ? 10.8 : 11.5,
         color: pal.inkMuted,
       });
     });
 
-    // Right: 4-Step Roadmap
-    s.addText('PETA JALAN AKTIVASI 30 HARI', {
-      x: 6.82,
-      y: 1.62,
-      w: 5.86,
-      h: 0.3,
+    s.addText(data.roadmapHeading, {
+      x: 6.8,
+      y: 1.54,
+      w: 5.93,
+      h: 0.32,
       fontFace: FONT_HEAD,
-      fontSize: 11,
+      fontSize: 12.5,
       bold: true,
       color: pal.accent,
       charSpacing: 1.2,
     });
 
     data.roadmapSteps.slice(0, 4).forEach((step, idx) => {
-      const y = 2.02 + idx * 1.19;
+      const y = 1.96 + idx * 1.23;
       s.addShape(pptx.ShapeType.roundRect, {
-        x: 6.82,
+        x: 6.8,
         y,
-        w: 5.86,
-        h: 1.05,
+        w: 5.93,
+        h: 1.1,
         rectRadius: 0.1,
         fill: { color: pal.cardBg },
         line: { color: pal.border, width: 1 },
       });
       s.addShape(pptx.ShapeType.roundRect, {
-        x: 7.02,
+        x: 6.98,
         y: y + 0.18,
-        w: 1.18,
-        h: 0.34,
+        w: 1.38,
+        h: 0.38,
         rectRadius: 0.06,
         fill: { color: pal.dark },
         line: { type: 'none' },
       });
-      s.addText(step.phase, {
-        x: 7.02,
+      s.addText(smartTrim(step.phase, 14), {
+        x: 6.98,
         y: y + 0.2,
-        w: 1.18,
-        h: 0.3,
+        w: 1.38,
+        h: 0.34,
         fontFace: FONT_HEAD,
-        fontSize: 9.5,
+        fontSize: 10.5,
         bold: true,
         color: pal.accent,
         align: 'center',
         valign: 'middle',
       });
-      s.addText(step.title, {
-        x: 8.34,
-        y: y + 0.16,
-        w: 4.15,
-        h: 0.32,
+      s.addText(smartTrim(step.title, 34), {
+        x: 8.5,
+        y: y + 0.14,
+        w: 4.05,
+        h: 0.34,
         fontFace: FONT_HEAD,
-        fontSize: 12.5,
+        fontSize: 14,
         bold: true,
         color: pal.dark,
       });
-      s.addText(clampText(step.detail, 130), {
-        x: 8.34,
+      s.addText(smartTrim(step.detail, 128), {
+        x: 8.5,
         y: y + 0.5,
-        w: 4.15,
-        h: 0.48,
+        w: 4.05,
+        h: 0.52,
         fontFace: FONT_BODY,
-        fontSize: 10,
+        fontSize: 11.8,
         color: pal.inkMuted,
       });
     });
@@ -1910,55 +2346,54 @@ export async function exportBrandDeckPptx(brand: BrandBrain): Promise<string> {
     addChrome(s, 12, '12 · Mari Berkolaborasi', `Langkah Selanjutnya Bersama ${data.brandName}`, true);
 
     data.closingCtas.slice(0, 3).forEach((cta, idx) => {
-      const x = 0.65 + idx * 4.11;
+      const x = 0.6 + idx * 4.14;
       s.addShape(pptx.ShapeType.roundRect, {
         x,
-        y: 1.72,
-        w: 3.81,
-        h: 2.35,
+        y: 1.66,
+        w: 3.85,
+        h: 2.48,
         rectRadius: 0.12,
-        fill: { color: '274772' },
-        line: { color: pal.accent, width: 1.2 },
+        fill: { color: '243E63' },
+        line: { color: pal.accent, width: 1.4 },
       });
       s.addText(cta.title, {
-        x: x + 0.25,
-        y: 1.98,
-        w: 3.3,
-        h: 0.52,
+        x: x + 0.26,
+        y: 1.9,
+        w: 3.33,
+        h: 0.62,
         fontFace: FONT_HEAD,
-        fontSize: 14,
+        fontSize: 16,
         bold: true,
         color: pal.accent,
       });
       s.addText(cta.desc, {
-        x: x + 0.25,
+        x: x + 0.26,
         y: 2.58,
-        w: 3.3,
-        h: 1.25,
+        w: 3.33,
+        h: 1.35,
         fontFace: FONT_BODY,
-        fontSize: 11.5,
+        fontSize: 13.5,
         color: pal.inkOnDark,
         lineSpacingMultiple: 1.3,
       });
     });
 
-    // Editable Contact Card
     s.addShape(pptx.ShapeType.roundRect, {
-      x: 0.65,
-      y: 4.45,
-      w: 12.03,
-      h: 2.25,
+      x: 0.6,
+      y: 4.44,
+      w: 12.13,
+      h: 2.34,
       rectRadius: 0.12,
       fill: { color: pal.lightCanvas },
       line: { type: 'none' },
     });
     s.addText('KONTAK RESMI (SILAKAN SESUAIKAN NOMOR WA / EMAIL ANDA)', {
-      x: 0.95,
+      x: 0.92,
       y: 4.68,
-      w: 11.4,
-      h: 0.3,
+      w: 11.5,
+      h: 0.34,
       fontFace: FONT_HEAD,
-      fontSize: 10.5,
+      fontSize: 12,
       bold: true,
       color: pal.accent,
       charSpacing: 1.2,
@@ -1966,20 +2401,20 @@ export async function exportBrandDeckPptx(brand: BrandBrain): Promise<string> {
 
     const contactPairs = [
       `Website / Platform:  https://${data.website}`,
-      `Instagram:  ${data.handle}`,
+      `Instagram / Threads:  ${data.handle}`,
       `WhatsApp Bisnis:  +62 8xx-xxxx-xxxx  (Edit di sini)`,
-      `Email Resmi:  halo@${safeFileSlug(data.brandName).replace(/-/g, '')}.com  (Edit di sini)`,
+      `Email Resmi:  halo@${safeFileSlug(data.brandName).replace(/-/g, '')}.com`,
     ];
     contactPairs.forEach((line, idx) => {
       const col = idx % 2;
       const row = Math.floor(idx / 2);
       s.addText(line, {
-        x: 0.95 + col * 5.8,
-        y: 5.15 + row * 0.62,
-        w: 5.6,
-        h: 0.45,
+        x: 0.92 + col * 5.85,
+        y: 5.18 + row * 0.66,
+        w: 5.65,
+        h: 0.48,
         fontFace: FONT_HEAD,
-        fontSize: 12.5,
+        fontSize: 14.5,
         bold: idx < 2,
         color: pal.inkDark,
       });
@@ -1992,11 +2427,13 @@ export async function exportBrandDeckPptx(brand: BrandBrain): Promise<string> {
 }
 
 // ============================================================================
-// EXPORTER 2: PRINT-READY 16:9 PDF (.PDF) — Siap Kirim WhatsApp / Email
+// EXPORTER 2: PRINT-READY 16:9 PDF (.PDF) — Crisp Hairline Borders & Larger Fonts
 // ============================================================================
 export async function exportBrandDeckPdf(brand: BrandBrain): Promise<string> {
-  const data = buildNormalizedDeckContent(brand);
   const pal = resolveDeckPalette(brand);
+  const vi = getBrandVisualIdentity(brand);
+  const resolvedLogo = await resolveLogoToDataUrl(vi.logoDataUrl);
+  const data = buildNormalizedDeckContent(brand, pal, resolvedLogo);
 
   const doc = new jsPDF({
     orientation: 'landscape',
@@ -2005,20 +2442,27 @@ export async function exportBrandDeckPdf(brand: BrandBrain): Promise<string> {
   });
 
   const TOTAL_SLIDES = 12;
+  const CARD_LINE_W = 0.016; // Crisp ~1.15pt border (fixes giant 0.2in default jsPDF border!)
+  const ACCENT_LINE_W = 0.026; // Clean ~1.9pt accent border
 
   function setFill(hex: string) {
     const [r, g, b] = hexToRgb(hex);
     doc.setFillColor(r, g, b);
   }
-  function setDraw(hex: string) {
+  function setDraw(hex: string, width = CARD_LINE_W) {
     const [r, g, b] = hexToRgb(hex);
     doc.setDrawColor(r, g, b);
+    doc.setLineWidth(width);
   }
   function setTextColorHex(hex: string) {
     const [r, g, b] = hexToRgb(hex);
     doc.setTextColor(r, g, b);
   }
 
+  /**
+   * Draw clean Latin-1 sanitized wrapped text and return the Y coordinate right below
+   * the last rendered line so stacked blocks never collide.
+   */
   function drawWrapped(
     text: string,
     x: number,
@@ -2026,8 +2470,15 @@ export async function exportBrandDeckPdf(brand: BrandBrain): Promise<string> {
     maxW: number,
     fontSize: number,
     colorHex: string,
-    options?: { bold?: boolean; italic?: boolean; maxLines?: number; lineHeightFactor?: number; align?: 'left' | 'center' | 'right' }
-  ) {
+    options?: {
+      bold?: boolean;
+      italic?: boolean;
+      maxLines?: number;
+      lineHeightFactor?: number;
+      align?: 'left' | 'center' | 'right';
+    }
+  ): number {
+    const clean = sanitizePdfText(text);
     const style =
       options?.bold && options?.italic
         ? 'bolditalic'
@@ -2039,12 +2490,21 @@ export async function exportBrandDeckPdf(brand: BrandBrain): Promise<string> {
     doc.setFont('helvetica', style);
     doc.setFontSize(fontSize);
     setTextColorHex(colorHex);
-    const lines = doc.splitTextToSize(text, maxW) as string[];
+
+    const lines = doc.splitTextToSize(clean, maxW) as string[];
     const limited = options?.maxLines ? lines.slice(0, options.maxLines) : lines;
+    // Append '...' gracefully if clipped by maxLines
+    if (options?.maxLines && lines.length > options.maxLines && limited.length > 0) {
+      const last = limited[limited.length - 1];
+      if (!last.endsWith('...')) {
+        limited[limited.length - 1] = `${last.replace(/[\s.,;:\-]+$/, '').slice(0, Math.max(8, last.length - 3))}...`;
+      }
+    }
     const lh = (fontSize / 72) * (options?.lineHeightFactor ?? 1.32);
     limited.forEach((line, idx) => {
       doc.text(line, x, y + idx * lh, { align: options?.align || 'left' });
     });
+    return y + limited.length * lh;
   }
 
   function drawChrome(pageNum: number, kicker: string, title: string, isDarkSlide = false) {
@@ -2053,112 +2513,155 @@ export async function exportBrandDeckPdf(brand: BrandBrain): Promise<string> {
     doc.rect(0, 0, 13.333, 7.5, 'F');
 
     setFill(pal.accent);
-    doc.rect(0, 0, 13.333, 0.08, 'F');
+    doc.rect(0, 0, 13.333, 0.09, 'F');
 
-    drawWrapped(kicker.toUpperCase(), 0.65, 0.48, 10, 9.5, pal.accent, { bold: true });
-    drawWrapped(title, 0.65, 0.94, 12.0, 23, isDarkSlide ? pal.inkOnDark : pal.inkDark, {
+    drawWrapped(kicker.toUpperCase(), 0.6, 0.48, 10.5, 11.5, pal.accent, { bold: true });
+    drawWrapped(title, 0.6, 0.96, 12.13, 25, isDarkSlide ? pal.inkOnDark : pal.inkDark, {
       bold: true,
       maxLines: 1,
     });
 
     setFill(isDarkSlide ? '385478' : pal.border);
-    doc.rect(0.65, 1.24, 12.03, 0.015, 'F');
+    doc.rect(0.6, 1.24, 12.13, 0.016, 'F');
 
     drawWrapped(
       `${data.brandName}  ·  ${data.handle}  ·  ${data.website}`,
-      0.65,
-      7.2,
-      9,
-      9,
+      0.6,
+      7.22,
+      9.4,
+      10.5,
       isDarkSlide ? 'CBD5E1' : pal.inkMuted
     );
-    drawWrapped(`${String(pageNum).padStart(2, '0')} / ${TOTAL_SLIDES}`, 12.68, 7.2, 1.4, 9.5, pal.accent, {
-      bold: true,
-      align: 'right',
-    });
+    drawWrapped(
+      `${String(pageNum).padStart(2, '0')} / ${TOTAL_SLIDES}`,
+      12.73,
+      7.22,
+      1.4,
+      11,
+      pal.accent,
+      { bold: true, align: 'right' }
+    );
   }
 
   // --- SLIDE 01: COVER ---
   setFill(pal.dark);
   doc.rect(0, 0, 13.333, 7.5, 'F');
   setFill(pal.lightCanvas);
-  doc.rect(9.25, 0, 4.083, 7.5, 'F');
+  doc.rect(9.1, 0, 4.233, 7.5, 'F');
   setFill(pal.accent);
-  doc.rect(9.13, 0, 0.14, 7.5, 'F');
+  doc.rect(8.96, 0, 0.14, 7.5, 'F');
 
+  let coverLogoRendered = false;
   if (data.logoDataUrl) {
     try {
       const fmt = data.logoDataUrl.includes('image/png') ? 'PNG' : 'JPEG';
-      doc.addImage(data.logoDataUrl, fmt, 0.75, 0.7, 0.95, 0.95);
+      doc.addImage(data.logoDataUrl, fmt, 0.72, 0.65, 1.08, 1.08);
+      coverLogoRendered = true;
     } catch {
-      // ignore unsupported logo image
+      coverLogoRendered = false;
     }
   }
 
-  drawWrapped('COMPANY PROFILE & PITCH DECK', 0.75, data.logoDataUrl ? 2.1 : 1.4, 7.9, 11, pal.accent, {
-    bold: true,
-  });
-  drawWrapped(data.brandName, 0.75, data.logoDataUrl ? 2.9 : 2.25, 8.0, 42, pal.inkOnDark, {
-    bold: true,
-    maxLines: 2,
-  });
-  drawWrapped(data.subtitle, 0.75, data.logoDataUrl ? 3.55 : 2.95, 7.9, 15, pal.accent, {
-    bold: true,
-  });
-  drawWrapped(clampText(data.tagline, 180), 0.75, data.logoDataUrl ? 4.25 : 3.65, 7.8, 14, 'E2E8F0', {
-    maxLines: 4,
-    lineHeightFactor: 1.38,
-  });
+  drawWrapped(
+    'COMPANY PROFILE & MASTER BRAND BRAIN',
+    0.72,
+    coverLogoRendered ? 2.18 : 1.42,
+    7.9,
+    12,
+    pal.accent,
+    { bold: true }
+  );
+  const titleAfterY = drawWrapped(
+    data.brandName,
+    0.72,
+    coverLogoRendered ? 2.98 : 2.3,
+    7.95,
+    data.brandName.length > 18 ? 40 : 48,
+    pal.inkOnDark,
+    { bold: true, maxLines: 2, lineHeightFactor: 1.12 }
+  );
+  const subAfterY = drawWrapped(
+    data.subtitle,
+    0.72,
+    Math.max(coverLogoRendered ? 3.55 : 2.95, titleAfterY + 0.08),
+    7.85,
+    17,
+    pal.accent,
+    { bold: true, maxLines: 2 }
+  );
+  drawWrapped(
+    smartTrim(data.tagline, 190),
+    0.72,
+    subAfterY + 0.24,
+    7.8,
+    16.5,
+    'E2E8F0',
+    { maxLines: 4, lineHeightFactor: 1.38 }
+  );
 
   setFill('3B577D');
-  doc.rect(0.75, 6.25, 7.6, 0.02, 'F');
-  drawWrapped(`${data.handle}   |   ${data.website}   |   Edisi ${data.year}`, 0.75, 6.62, 7.8, 11, 'CBD5E1');
+  doc.rect(0.72, 6.22, 7.55, 0.02, 'F');
+  drawWrapped(
+    `${data.handle}   |   ${data.website}   |   Edisi ${data.year}`,
+    0.72,
+    6.62,
+    7.8,
+    12.5,
+    'CBD5E1'
+  );
 
-  drawWrapped('FOKUS & EKOSISTEM', 9.65, 1.35, 3.2, 10, pal.accent, { bold: true });
-  drawWrapped(clampText(data.industryNiche, 150), 9.65, 1.75, 3.15, 12.5, pal.inkDark, {
+  drawWrapped('FOKUS & EKOSISTEM', 9.48, 1.12, 3.45, 11.5, pal.accent, { bold: true });
+  drawWrapped(smartTrim(data.industryNiche, 145), 9.48, 1.5, 3.42, 14.5, pal.inkDark, {
     bold: true,
     maxLines: 4,
+    lineHeightFactor: 1.28,
   });
 
   data.kpis.forEach((kpi, idx) => {
-    const y = 3.05 + idx * 1.22;
+    const y = 2.95 + idx * 1.3;
     setFill(pal.cardBg);
-    setDraw(pal.border);
-    doc.roundedRect(9.65, y, 3.15, 1.0, 0.08, 0.08, 'FD');
-    drawWrapped(kpi.value, 9.85, y + 0.36, 2.75, 15, pal.dark, { bold: true });
-    drawWrapped(clampText(kpi.label, 65), 9.85, y + 0.64, 2.75, 9, pal.inkMuted, { maxLines: 2 });
+    setDraw(pal.border, CARD_LINE_W);
+    doc.roundedRect(9.48, y, 3.42, 1.12, 0.08, 0.08, 'FD');
+    drawWrapped(kpi.value, 9.68, y + 0.38, 3.02, 18, pal.dark, { bold: true, maxLines: 1 });
+    drawWrapped(smartTrim(kpi.label, 72), 9.68, y + 0.68, 3.02, 11, pal.inkMuted, {
+      maxLines: 2,
+      lineHeightFactor: 1.28,
+    });
   });
 
   // --- SLIDE 02: OVERVIEW ---
   drawChrome(2, '02 · Tentang Kami', `Profil Singkat & Latar Belakang ${data.brandName}`);
   setFill(pal.cardBg);
-  setDraw(pal.border);
-  doc.roundedRect(0.65, 1.55, 7.45, 3.45, 0.1, 0.1, 'FD');
-  drawWrapped('KISAH & LATAR BELAKANG', 0.92, 1.9, 6.9, 10, pal.accent, { bold: true });
-  drawWrapped(clampText(data.overviewStory, 520), 0.92, 2.28, 6.9, 12.5, pal.inkDark, {
-    maxLines: 10,
-    lineHeightFactor: 1.4,
+  setDraw(pal.border, CARD_LINE_W);
+  doc.roundedRect(0.6, 1.48, 7.55, 3.55, 0.1, 0.1, 'FD');
+  drawWrapped('KISAH & LATAR BELAKANG', 0.88, 1.86, 7.0, 12, pal.accent, { bold: true });
+  drawWrapped(smartTrim(data.overviewStory, 480), 0.88, 2.26, 7.0, 14.5, pal.inkDark, {
+    maxLines: 9,
+    lineHeightFactor: 1.38,
   });
 
   setFill(pal.dark);
-  doc.roundedRect(8.35, 1.55, 4.33, 3.45, 0.1, 0.1, 'F');
-  drawWrapped('MANIFESTO UTAMA', 8.65, 1.9, 3.7, 10, pal.accent, { bold: true });
-  drawWrapped(`"${clampText(data.tagline, 180)}"`, 8.65, 2.38, 3.7, 16, pal.inkOnDark, {
+  doc.roundedRect(8.38, 1.48, 4.35, 3.55, 0.1, 0.1, 'F');
+  drawWrapped('MANIFESTO UTAMA', 8.68, 1.86, 3.75, 12, pal.accent, { bold: true });
+  drawWrapped(`"${smartTrim(data.tagline, 180)}"`, 8.68, 2.38, 3.75, 19, pal.inkOnDark, {
     bold: true,
     italic: true,
-    maxLines: 7,
-    lineHeightFactor: 1.4,
+    maxLines: 6,
+    lineHeightFactor: 1.36,
   });
 
   data.kpis.forEach((kpi, idx) => {
-    const x = 0.65 + idx * 4.11;
+    const x = 0.6 + idx * 4.14;
     setFill(pal.cardBg);
-    setDraw(pal.border);
-    doc.roundedRect(x, 5.25, 3.81, 1.45, 0.1, 0.1, 'FD');
+    setDraw(pal.border, CARD_LINE_W);
+    doc.roundedRect(x, 5.24, 3.85, 1.54, 0.1, 0.1, 'FD');
     setFill(pal.accent);
-    doc.rect(x, 5.25, 0.1, 1.45, 'F');
-    drawWrapped(kpi.value, x + 0.25, 5.72, 3.4, 18, pal.dark, { bold: true });
-    drawWrapped(kpi.label, x + 0.25, 6.08, 3.4, 10, pal.inkMuted, { maxLines: 2 });
+    doc.rect(x, 5.24, 0.11, 1.54, 'F');
+    drawWrapped(kpi.value, x + 0.26, 5.72, 3.42, 21, pal.dark, { bold: true, maxLines: 1 });
+    drawWrapped(kpi.label, x + 0.26, 6.1, 3.42, 12, pal.inkMuted, {
+      maxLines: 2,
+      lineHeightFactor: 1.3,
+    });
   });
 
   // --- SLIDE 03: THE PROBLEM ---
@@ -2166,117 +2669,147 @@ export async function exportBrandDeckPdf(brand: BrandBrain): Promise<string> {
   data.painPoints.slice(0, 4).forEach((pain, idx) => {
     const col = idx % 2;
     const row = Math.floor(idx / 2);
-    const x = 0.65 + col * 6.16;
-    const y = 1.56 + row * 2.58;
+    const x = 0.6 + col * 6.2;
+    const y = 1.5 + row * 2.66;
     setFill(pal.cardBg);
-    setDraw(pal.border);
-    doc.roundedRect(x, y, 5.86, 2.32, 0.1, 0.1, 'FD');
+    setDraw(pal.border, CARD_LINE_W);
+    doc.roundedRect(x, y, 5.93, 2.42, 0.1, 0.1, 'FD');
     setFill(pal.dark);
-    doc.roundedRect(x + 0.28, y + 0.24, 0.55, 0.4, 0.06, 0.06, 'F');
-    drawWrapped(`0${idx + 1}`, x + 0.555, y + 0.5, 0.55, 12, pal.accent, { bold: true, align: 'center' });
-    drawWrapped(`Tantangan Pasar #${idx + 1}`, x + 0.96, y + 0.5, 4.5, 12.5, pal.dark, { bold: true });
-    drawWrapped(clampText(pain, 240), x + 0.28, y + 1.0, 5.3, 11.8, pal.inkDark, { maxLines: 5, lineHeightFactor: 1.38 });
+    doc.roundedRect(x + 0.28, y + 0.24, 0.6, 0.44, 0.06, 0.06, 'F');
+    drawWrapped(`0${idx + 1}`, x + 0.58, y + 0.52, 0.6, 14, pal.accent, {
+      bold: true,
+      align: 'center',
+    });
+    drawWrapped(`Tantangan Pasar #${idx + 1}`, x + 1.02, y + 0.52, 4.55, 15, pal.dark, {
+      bold: true,
+      maxLines: 1,
+    });
+    drawWrapped(smartTrim(pain, 240), x + 0.28, y + 1.02, 5.36, 13.8, pal.inkDark, {
+      maxLines: 5,
+      lineHeightFactor: 1.36,
+    });
   });
 
   // --- SLIDE 04: VALUE PROPOSITION & POSITIONING ---
   drawChrome(4, '04 · Value Proposition & Positioning', 'Solusi, Janji Nilai & Pembeda Utama Kami');
   setFill(pal.dark);
-  doc.roundedRect(0.65, 1.5, 12.03, 1.62, 0.1, 0.1, 'F');
-  drawWrapped('VALUE PROPOSITION & POSITIONING STATEMENT', 0.95, 1.82, 11.4, 9.5, pal.accent, { bold: true });
-  drawWrapped(clampText(data.positioningStatement, 260), 0.95, 2.2, 11.4, 13.5, pal.inkOnDark, {
+  doc.roundedRect(0.6, 1.46, 12.13, 1.72, 0.1, 0.1, 'F');
+  drawWrapped('VALUE PROPOSITION & POSITIONING STATEMENT', 0.9, 1.8, 11.5, 11, pal.accent, {
+    bold: true,
+  });
+  drawWrapped(smartTrim(data.positioningStatement, 290), 0.9, 2.18, 11.5, 14.5, pal.inkOnDark, {
     bold: true,
     maxLines: 3,
-    lineHeightFactor: 1.36,
+    lineHeightFactor: 1.34,
   });
 
-  drawWrapped('PENDEKATAN LAMA / KONVENSIONAL', 0.65, 3.5, 5.8, 10, pal.inkMuted, { bold: true });
-  drawWrapped(`PENDEKATAN ${data.brandName.toUpperCase()} (MODEL HYBRID)`, 6.83, 3.5, 5.85, 10, pal.accent, { bold: true });
+  drawWrapped('PENDEKATAN LAMA / KONVENSIONAL', 0.6, 3.52, 5.8, 11.5, pal.inkMuted, { bold: true });
+  drawWrapped(data.comparisonRightHeader, 6.86, 3.52, 5.87, 11.5, pal.accent, { bold: true });
 
   data.comparisons.slice(0, 3).forEach((row, idx) => {
-    const y = 3.74 + idx * 1.03;
+    const y = 3.74 + idx * 1.06;
     setFill('F1ECE4');
-    setDraw(pal.border);
-    doc.roundedRect(0.65, y, 5.8, 0.88, 0.08, 0.08, 'FD');
-    drawWrapped(`X  ${clampText(row.oldWay, 130)}`, 0.85, y + 0.34, 5.4, 10.5, pal.inkMuted, { maxLines: 3 });
+    setDraw(pal.border, CARD_LINE_W);
+    doc.roundedRect(0.6, y, 5.82, 0.92, 0.08, 0.08, 'FD');
+    drawWrapped(`X  ${smartTrim(row.oldWay, 135)}`, 0.8, y + 0.34, 5.42, 12, pal.inkMuted, {
+      maxLines: 3,
+      lineHeightFactor: 1.28,
+    });
 
-    drawWrapped('->', 6.64, y + 0.48, 0.38, 14, pal.accent, { bold: true, align: 'center' });
+    drawWrapped('->', 6.64, y + 0.52, 0.4, 15, pal.accent, { bold: true, align: 'center' });
 
     setFill(pal.cardBg);
-    setDraw(pal.accent);
-    doc.roundedRect(6.83, y, 5.85, 0.88, 0.08, 0.08, 'FD');
-    drawWrapped(`+  ${clampText(row.ourWay, 135)}`, 7.03, y + 0.34, 5.45, 10.6, pal.inkDark, { bold: true, maxLines: 3 });
+    setDraw(pal.accent, ACCENT_LINE_W);
+    doc.roundedRect(6.86, y, 5.87, 0.92, 0.08, 0.08, 'FD');
+    drawWrapped(`+  ${smartTrim(row.ourWay, 148)}`, 7.06, y + 0.34, 5.47, 12.2, pal.inkDark, {
+      bold: true,
+      maxLines: 3,
+      lineHeightFactor: 1.28,
+    });
   });
 
   // --- SLIDE 05: BRAND VALUES & TONE OF VOICE ---
   drawChrome(5, '05 · Nilai Inti & Karakter Suara', 'Brand Values & Panduan Komunikasi (Tone of Voice)');
   data.brandValues.slice(0, 3).forEach((val, idx) => {
-    const x = 0.65 + idx * 4.11;
+    const x = 0.6 + idx * 4.14;
     setFill(pal.cardBg);
-    setDraw(pal.border);
-    doc.roundedRect(x, 1.52, 3.81, 1.9, 0.1, 0.1, 'FD');
+    setDraw(pal.border, CARD_LINE_W);
+    doc.roundedRect(x, 1.46, 3.85, 1.88, 0.1, 0.1, 'FD');
     setFill(idx === 1 ? pal.accent : pal.dark);
-    doc.rect(x, 1.52, 3.81, 0.08, 'F');
-    drawWrapped(clampText(val.title, 34), x + 0.22, 1.92, 3.38, 13, pal.dark, { bold: true });
-    drawWrapped(clampText(val.desc, 165), x + 0.22, 2.28, 3.38, 10.5, pal.inkMuted, { maxLines: 5 });
+    doc.rect(x, 1.46, 3.85, 0.09, 'F');
+    const titleEnd = drawWrapped(smartTrim(val.title, 36), x + 0.22, 1.86, 3.41, 14.5, pal.dark, {
+      bold: true,
+      maxLines: 2,
+      lineHeightFactor: 1.2,
+    });
+    drawWrapped(smartTrim(val.desc, 155), x + 0.22, titleEnd + 0.08, 3.41, 12, pal.inkMuted, {
+      maxLines: 4,
+      lineHeightFactor: 1.28,
+    });
   });
 
   setFill(pal.dark);
-  doc.roundedRect(0.65, 3.64, 12.03, 0.84, 0.08, 0.08, 'F');
-  drawWrapped(`GAYA SUARA (TONE OF VOICE):  ${clampText(data.toneStyle, 150)}`, 0.9, 4.02, 11.5, 11.2, pal.inkOnDark, {
+  doc.roundedRect(0.6, 3.52, 12.13, 0.94, 0.08, 0.08, 'F');
+  drawWrapped(`GAYA SUARA (TONE OF VOICE):  ${smartTrim(data.toneStyle, 185)}`, 0.86, 3.88, 11.6, 12.8, pal.inkOnDark, {
     bold: true,
     maxLines: 2,
+    lineHeightFactor: 1.35,
   });
 
   setFill(pal.cardBg);
-  setDraw('1A7A62');
-  doc.roundedRect(0.65, 4.7, 5.86, 2.1, 0.1, 0.1, 'FD');
-  drawWrapped('YANG KAMI GUNAKAN (DO\'S)', 0.9, 5.02, 5.3, 10.5, '1A7A62', { bold: true });
+  setDraw('1A7A62', ACCENT_LINE_W);
+  doc.roundedRect(0.6, 4.64, 5.93, 2.22, 0.1, 0.1, 'FD');
+  drawWrapped("YANG KAMI GUNAKAN (DO'S)", 0.86, 4.98, 5.4, 12, '1A7A62', { bold: true });
   drawWrapped(
     (data.doUse.length ? data.doUse : ['Bahasa lugas & berbasis studi kasus nyata'])
-      .map((d) => `- ${clampText(d, 95)}`)
+      .slice(0, 3)
+      .map((d) => `- ${smartTrim(d, 108)}`)
       .join('\n'),
-    0.9,
-    5.36,
-    5.36,
-    10,
+    0.86,
+    5.32,
+    5.42,
+    11.6,
     pal.inkDark,
-    { maxLines: 7, lineHeightFactor: 1.38 }
+    { maxLines: 6, lineHeightFactor: 1.34 }
   );
 
   setFill(pal.cardBg);
-  setDraw('C94A38');
-  doc.roundedRect(6.82, 4.7, 5.86, 2.1, 0.1, 0.1, 'FD');
-  drawWrapped('YANG KAMI HINDARI (DON\'TS)', 7.08, 5.02, 5.3, 10.5, 'C94A38', { bold: true });
+  setDraw('C94A38', ACCENT_LINE_W);
+  doc.roundedRect(6.8, 4.64, 5.93, 2.22, 0.1, 0.1, 'FD');
+  drawWrapped("YANG KAMI HINDARI (DON'TS)", 7.06, 4.98, 5.4, 12, 'C94A38', { bold: true });
   drawWrapped(
     (data.avoidWords.length ? data.avoidWords : ['Janji bombastis tanpa bukti'])
-      .map((d) => `- ${clampText(d, 95)}`)
+      .slice(0, 4)
+      .map((d) => `- ${smartTrim(d, 90)}`)
       .join('\n'),
-    7.08,
-    5.36,
-    5.36,
-    10,
+    7.06,
+    5.32,
+    5.42,
+    11.6,
     pal.inkDark,
-    { maxLines: 7, lineHeightFactor: 1.38 }
+    { maxLines: 6, lineHeightFactor: 1.34 }
   );
 
   // --- SLIDE 06: TARGET AUDIENCE ---
-  drawChrome(6, '06 · Profil Target Pasar', 'Segmen Audiens & Mitra Ideal (B2C, Instansi & Studio)');
+  drawChrome(6, '06 · Profil Target Pasar', data.audienceSlideTitle);
   data.audienceSegments.slice(0, 3).forEach((seg, idx) => {
-    const x = 0.65 + idx * 4.11;
+    const x = 0.6 + idx * 4.14;
     const isHighlight = idx === 1;
     setFill(isHighlight ? pal.dark : pal.cardBg);
-    setDraw(isHighlight ? pal.accent : pal.border);
-    doc.roundedRect(x, 1.6, 3.81, 5.05, 0.12, 0.12, 'FD');
-    drawWrapped(`SEGMEN 0${idx + 1}`, x + 0.28, 2.02, 3.25, 9.5, pal.accent, { bold: true });
-    drawWrapped(seg.title, x + 0.28, 2.42, 3.25, 15, isHighlight ? pal.inkOnDark : pal.dark, {
+    setDraw(isHighlight ? pal.accent : pal.border, isHighlight ? ACCENT_LINE_W : CARD_LINE_W);
+    doc.roundedRect(x, 1.54, 3.85, 5.22, 0.12, 0.12, 'FD');
+    drawWrapped(`SEGMEN 0${idx + 1}`, x + 0.26, 1.96, 3.33, 11, pal.accent, { bold: true });
+    const titleEnd = drawWrapped(seg.title, x + 0.26, 2.34, 3.33, 17, isHighlight ? pal.inkOnDark : pal.dark, {
       bold: true,
       maxLines: 2,
+      lineHeightFactor: 1.22,
     });
+    const barY = Math.max(2.92, titleEnd + 0.06);
     setFill(pal.accent);
-    doc.rect(x + 0.28, 3.05, 1.1, 0.05, 'F');
-    drawWrapped(clampText(seg.detail, 320), x + 0.28, 3.45, 3.25, 11.8, isHighlight ? 'E2E8F0' : pal.inkDark, {
-      maxLines: 11,
-      lineHeightFactor: 1.42,
+    doc.rect(x + 0.26, barY, 1.2, 0.055, 'F');
+    drawWrapped(smartTrim(seg.detail, 300), x + 0.26, barY + 0.36, 3.33, 13.2, isHighlight ? 'E2E8F0' : pal.inkDark, {
+      maxLines: 10,
+      lineHeightFactor: 1.38,
     });
   });
 
@@ -2288,36 +2821,27 @@ export async function exportBrandDeckPdf(brand: BrandBrain): Promise<string> {
       ? 'Sistem Warna, Aturan Porsi B2C vs B2B & Standar Fotografi'
       : 'Panduan Warna, Tipografi & Arahan Estetika Merek'
   );
-  const pdfFourthSwatch =
-    data.isObeeAcademy && pal.rawPrimary.toUpperCase() === pal.rawText.toUpperCase()
-      ? { label: 'Aksen Metrik / Studio', hex: '#1A7A62', fill: '1A7A62' }
-      : { label: 'Warna Teks', hex: pal.rawText, fill: stripHash(pal.rawText, '1E2426') };
-  const swatches = [
-    { label: data.isObeeAcademy ? 'Deep Navy (B2B & Akademi)' : 'Warna Utama', hex: pal.rawPrimary, fill: stripHash(pal.rawPrimary, '1F3A5F') },
-    { label: data.isObeeAcademy ? 'Warm Cream (Kanvas B2C)' : 'Warna Latar', hex: pal.rawSecondary, fill: stripHash(pal.rawSecondary, 'FFF7EC') },
-    { label: data.isObeeAcademy ? 'Warm Orange (Aksi & CTA)' : 'Warna Aksen', hex: pal.rawAccent, fill: stripHash(pal.rawAccent, 'F28C28') },
-    pdfFourthSwatch,
-  ];
-  swatches.forEach((sw, idx) => {
-    const x = 0.65 + idx * 3.06;
+  data.swatches.forEach((sw, idx) => {
+    const x = 0.6 + idx * 3.09;
     setFill(pal.cardBg);
-    setDraw(pal.border);
-    doc.roundedRect(x, 1.54, 2.84, 2.1, 0.1, 0.1, 'FD');
+    setDraw(pal.border, CARD_LINE_W);
+    doc.roundedRect(x, 1.48, 2.86, 2.12, 0.1, 0.1, 'FD');
     setFill(sw.fill);
-    doc.roundedRect(x + 0.18, 1.7, 2.48, 1.1, 0.08, 0.08, 'FD');
-    drawWrapped(sw.label, x + 0.18, 3.08, 2.48, 10.5, pal.dark, { bold: true });
-    drawWrapped(sw.hex.toUpperCase(), x + 0.18, 3.4, 2.48, 10.5, pal.inkMuted, { bold: true });
+    setDraw(pal.border, CARD_LINE_W);
+    doc.roundedRect(x + 0.18, 1.64, 2.5, 1.06, 0.08, 0.08, 'FD');
+    drawWrapped(sw.label, x + 0.18, 3.02, 2.5, 12, pal.dark, { bold: true, maxLines: 1 });
+    drawWrapped(sw.hex.toUpperCase(), x + 0.18, 3.36, 2.5, 12.5, pal.inkMuted, { bold: true });
   });
 
   setFill(pal.cardBg);
-  setDraw(pal.border);
-  doc.roundedRect(0.65, 3.9, 5.86, 2.84, 0.1, 0.1, 'FD');
-  drawWrapped('LOGO, TIPOGRAFI & IDENTITAS', 0.9, 4.24, 5.3, 10, pal.accent, { bold: true });
+  setDraw(pal.border, CARD_LINE_W);
+  doc.roundedRect(0.6, 3.82, 5.93, 2.98, 0.1, 0.1, 'FD');
+  drawWrapped('LOGO, TIPOGRAFI & IDENTITAS', 0.86, 4.18, 5.4, 11.5, pal.accent, { bold: true });
   let pdfLogoLoaded = false;
   if (data.logoDataUrl) {
     try {
       const fmt = data.logoDataUrl.includes('image/png') ? 'PNG' : 'JPEG';
-      doc.addImage(data.logoDataUrl, fmt, 0.9, 4.5, 1.24, 1.24);
+      doc.addImage(data.logoDataUrl, fmt, 0.86, 4.46, 1.3, 1.3);
       pdfLogoLoaded = true;
     } catch {
       pdfLogoLoaded = false;
@@ -2326,168 +2850,263 @@ export async function exportBrandDeckPdf(brand: BrandBrain): Promise<string> {
   drawWrapped(
     [
       `Tipografi: ${data.fontLabel}`,
-      `Layout Poster: ${data.layoutLabel}`,
+      `Layout: ${data.layoutLabel}`,
       `Watermark: ${data.handle}`,
-      `Website: ${data.website}`,
+      `Platform: ${data.website}`,
     ].join('\n'),
-    pdfLogoLoaded ? 2.34 : 0.9,
-    4.64,
-    pdfLogoLoaded ? 3.95 : 5.35,
-    11,
+    pdfLogoLoaded ? 2.38 : 0.86,
+    4.62,
+    pdfLogoLoaded ? 3.92 : 5.4,
+    12.5,
     pal.inkDark,
-    { lineHeightFactor: 1.52 }
+    { lineHeightFactor: 1.5 }
   );
 
   setFill(pal.dark);
-  doc.roundedRect(6.82, 3.9, 5.86, 2.84, 0.1, 0.1, 'F');
-  drawWrapped('ATURAN PORSI WARNA (B2C VS B2B)', 7.08, 4.24, 5.3, 9.8, pal.accent, { bold: true });
-  drawWrapped(clampText(data.colorRatioSummary, 220), 7.08, 4.58, 5.35, 10.6, pal.inkOnDark, {
-    maxLines: 4,
-    lineHeightFactor: 1.38,
+  doc.roundedRect(6.8, 3.82, 5.93, 2.98, 0.1, 0.1, 'F');
+  drawWrapped('ATURAN PORSI WARNA', 7.06, 4.18, 5.4, 11, pal.accent, { bold: true });
+  const ratioEnd = drawWrapped(smartTrim(data.colorRatioSummary, 190), 7.06, 4.52, 5.4, 12.2, pal.inkOnDark, {
+    maxLines: 3,
+    lineHeightFactor: 1.34,
   });
-  drawWrapped('STANDAR FOTOGRAFI AUTENTIK', 7.08, 5.56, 5.3, 9.8, pal.accent, { bold: true });
-  drawWrapped(clampText(data.photoDirectionSummary, 230), 7.08, 5.88, 5.35, 10.4, 'E2E8F0', {
+  const photoHeadY = Math.max(5.48, ratioEnd + 0.22);
+  drawWrapped('ARAHAN VISUAL & PRODUKSI', 7.06, photoHeadY, 5.4, 11, pal.accent, { bold: true });
+  drawWrapped(smartTrim(data.photoDirectionSummary, 235), 7.06, photoHeadY + 0.3, 5.4, 11.8, 'E2E8F0', {
     maxLines: 4,
-    lineHeightFactor: 1.36,
+    lineHeightFactor: 1.32,
   });
 
-  // --- SLIDE 08: HYBRID VALUE LADDER ---
-  drawChrome(8, '08 · Ekosistem Produk & Layanan', 'Arsitektur 3 Tangga Penawaran (Model Bisnis Hybrid)');
+  // --- SLIDE 08: VALUE LADDER ---
+  drawChrome(8, '08 · Ekosistem Produk & Layanan', data.valueLadderSlideTitle);
   data.valueLadder.slice(0, 3).forEach((tier, idx) => {
-    const x = 0.65 + idx * 4.11;
+    const x = 0.6 + idx * 4.14;
     const featured = idx === 1;
     setFill(featured ? pal.dark : pal.cardBg);
-    setDraw(featured ? pal.accent : pal.border);
-    doc.roundedRect(x, 1.54, 3.81, 5.2, 0.12, 0.12, 'FD');
-    drawWrapped(tier.tag, x + 0.24, 1.88, 3.33, 9, pal.accent, { bold: true });
-    drawWrapped(tier.title, x + 0.24, 2.24, 3.33, 14.5, featured ? pal.inkOnDark : pal.dark, {
+    setDraw(featured ? pal.accent : pal.border, featured ? ACCENT_LINE_W : CARD_LINE_W);
+    doc.roundedRect(x, 1.48, 3.85, 5.32, 0.12, 0.12, 'FD');
+    drawWrapped(tier.tag, x + 0.24, 1.84, 3.37, 10.5, pal.accent, { bold: true });
+    drawWrapped(tier.title, x + 0.24, 2.2, 3.37, 16, featured ? pal.inkOnDark : pal.dark, {
       bold: true,
       maxLines: 2,
+      lineHeightFactor: 1.2,
     });
     setFill(featured ? pal.accent : pal.lightCanvas);
-    doc.roundedRect(x + 0.24, 2.66, 3.33, 0.42, 0.06, 0.06, 'F');
-    drawWrapped(tier.price, x + 1.9, 2.93, 3.15, 10, featured ? pal.inkOnAccent : pal.dark, {
+    doc.roundedRect(x + 0.24, 2.74, 3.37, 0.44, 0.06, 0.06, 'F');
+    drawWrapped(tier.price, x + 1.925, 3.02, 3.22, 11.5, featured ? pal.inkOnAccent : pal.dark, {
       bold: true,
       align: 'center',
+      maxLines: 1,
     });
-    drawWrapped(`Target: ${tier.audience}`, x + 0.24, 3.34, 3.33, 9.2, featured ? 'CBD5E1' : pal.inkMuted, {
-      italic: true,
-      maxLines: 2,
-    });
-    drawWrapped(
-      tier.items.map((it) => `- ${clampText(it, 105)}`).join('\n'),
+    const audEnd = drawWrapped(
+      `Target: ${tier.audience}`,
       x + 0.24,
-      3.84,
-      3.33,
-      9.8,
-      featured ? 'F1F5F9' : pal.inkDark,
-      { maxLines: 10, lineHeightFactor: 1.38 }
+      3.44,
+      3.37,
+      10.8,
+      featured ? 'CBD5E1' : pal.inkMuted,
+      { italic: true, maxLines: 2, lineHeightFactor: 1.26 }
     );
-    drawWrapped(tier.roleNote, x + 0.24, 6.38, 3.33, 9, pal.accent, { bold: true, maxLines: 2 });
+    drawWrapped(
+      tier.items.map((it) => `- ${smartTrim(it, 102)}`).join('\n'),
+      x + 0.24,
+      Math.max(3.96, audEnd + 0.14),
+      3.37,
+      11.5,
+      featured ? 'F1F5F9' : pal.inkDark,
+      { maxLines: 9, lineHeightFactor: 1.34 }
+    );
+    drawWrapped(tier.roleNote, x + 0.24, 6.42, 3.37, 10.5, pal.accent, { bold: true, maxLines: 2 });
   });
 
-  // --- SLIDE 09: CURRICULUM & PLATFORM ---
-  drawChrome(9, '09 · Kurikulum & Pengalaman Belajar', 'Struktur Materi & Keunggulan Platform Interaktif');
+  // --- SLIDE 09: SYSTEM & CAPABILITIES ---
+  drawChrome(9, data.slide9Kicker, data.slide9Title);
   data.curriculumColumns.slice(0, 2).forEach((col, idx) => {
-    const x = 0.65 + idx * 6.16;
+    const x = 0.6 + idx * 6.2;
     setFill(pal.cardBg);
-    setDraw(pal.border);
-    doc.roundedRect(x, 1.52, 5.86, 3.15, 0.1, 0.1, 'FD');
-    drawWrapped(col.title, x + 0.26, 1.88, 5.34, 13, pal.dark, { bold: true });
+    setDraw(pal.border, CARD_LINE_W);
+    doc.roundedRect(x, 1.46, 5.93, 3.26, 0.1, 0.1, 'FD');
+    drawWrapped(col.title, x + 0.26, 1.84, 5.4, 15, pal.dark, { bold: true, maxLines: 1 });
     drawWrapped(
-      col.bullets.map((b) => `- ${clampText(b, 92)}`).join('\n'),
+      col.bullets.slice(0, 4).map((b) => `- ${smartTrim(b, 112)}`).join('\n'),
       x + 0.26,
-      2.26,
-      5.34,
-      10.2,
+      2.24,
+      5.4,
+      12,
       pal.inkDark,
-      { maxLines: 10, lineHeightFactor: 1.44 }
+      { maxLines: 9, lineHeightFactor: 1.38 }
     );
   });
 
   data.platformAdvantages.slice(0, 4).forEach((adv, idx) => {
-    const x = 0.65 + idx * 3.06;
+    const x = 0.6 + idx * 3.09;
     setFill(pal.dark);
-    doc.roundedRect(x, 4.9, 2.84, 1.85, 0.1, 0.1, 'F');
-    drawWrapped(adv.title, x + 0.2, 5.24, 2.44, 11, pal.accent, { bold: true, maxLines: 2 });
-    drawWrapped(clampText(adv.desc, 125), x + 0.2, 5.72, 2.44, 9.2, 'E2E8F0', { maxLines: 5 });
+    doc.roundedRect(x, 4.92, 2.86, 1.9, 0.1, 0.1, 'F');
+    const titleEnd = drawWrapped(adv.title, x + 0.2, 5.26, 2.46, 13, pal.accent, {
+      bold: true,
+      maxLines: 2,
+      lineHeightFactor: 1.2,
+    });
+    drawWrapped(smartTrim(adv.desc, 118), x + 0.2, Math.max(5.76, titleEnd + 0.12), 2.46, 11.2, 'E2E8F0', {
+      maxLines: 4,
+      lineHeightFactor: 1.3,
+    });
   });
 
   // --- SLIDE 10: PORTFOLIO & PROOF ---
-  drawChrome(10, '10 · Portofolio & Bukti Dampak', 'Rekam Jejak Nyata & Studi Kasus Unggulan');
+  drawChrome(10, '10 · Portofolio & Bukti Dampak', 'Rekam Jejak Nyata & Program Unggulan');
   data.caseStudies.slice(0, 3).forEach((cs, idx) => {
-    const x = 0.65 + idx * 4.11;
+    const x = 0.6 + idx * 4.14;
     setFill(pal.cardBg);
-    setDraw(pal.border);
-    doc.roundedRect(x, 1.56, 3.81, 3.55, 0.1, 0.1, 'FD');
-    drawWrapped(`STUDI KASUS 0${idx + 1}`, x + 0.24, 1.9, 3.33, 9, pal.accent, { bold: true });
-    drawWrapped(clampText(cs.name, 75), x + 0.24, 2.26, 3.33, 13, pal.dark, { bold: true, maxLines: 3 });
-    drawWrapped(clampText(cs.context, 90), x + 0.24, 2.98, 3.33, 9.5, '1A7A62', { bold: true, maxLines: 2 });
-    drawWrapped(clampText(cs.impact, 210), x + 0.24, 3.52, 3.33, 10.5, pal.inkDark, { maxLines: 7 });
+    setDraw(pal.border, CARD_LINE_W);
+    doc.roundedRect(x, 1.48, 3.85, 3.68, 0.1, 0.1, 'FD');
+    drawWrapped(`UNGGULAN 0${idx + 1}`, x + 0.24, 1.84, 3.37, 10.5, pal.accent, { bold: true });
+    const nameEnd = drawWrapped(smartTrim(cs.name, 70), x + 0.24, 2.2, 3.37, 14.5, pal.dark, {
+      bold: true,
+      maxLines: 3,
+      lineHeightFactor: 1.22,
+    });
+    const ctxEnd = drawWrapped(
+      smartTrim(cs.context, 90),
+      x + 0.24,
+      Math.max(2.92, nameEnd + 0.1),
+      3.37,
+      11,
+      '1A7A62',
+      { bold: true, maxLines: 2, lineHeightFactor: 1.25 }
+    );
+    drawWrapped(
+      smartTrim(cs.impact, 200),
+      x + 0.24,
+      Math.max(3.48, ctxEnd + 0.12),
+      3.37,
+      12.2,
+      pal.inkDark,
+      { maxLines: 6, lineHeightFactor: 1.32 }
+    );
   });
 
   setFill(pal.dark);
-  doc.roundedRect(0.65, 5.34, 12.03, 1.4, 0.1, 0.1, 'F');
-  drawWrapped('BUKTI KREDIBILITAS UTAMA', 0.92, 5.66, 11.4, 9.5, pal.accent, { bold: true });
-  drawWrapped(data.proofPoints.map((pt) => `+ ${clampText(pt, 120)}`).join('   |   '), 0.92, 6.02, 11.4, 10, pal.inkOnDark, {
-    maxLines: 3,
-    lineHeightFactor: 1.4,
-  });
+  doc.roundedRect(0.6, 5.36, 12.13, 1.46, 0.1, 0.1, 'F');
+  drawWrapped('BUKTI KREDIBILITAS UTAMA', 0.88, 5.68, 11.5, 11, pal.accent, { bold: true });
+  drawWrapped(
+    data.proofPoints.slice(0, 3).map((pt) => `+ ${smartTrim(pt, 125)}`).join('   |   '),
+    0.88,
+    6.04,
+    11.55,
+    11.6,
+    pal.inkOnDark,
+    { maxLines: 3, lineHeightFactor: 1.36 }
+  );
 
   // --- SLIDE 11: CONTENT PILLARS & ROADMAP ---
-  drawChrome(11, '11 · Strategi Konten & Aktivasi', '5 Pilar Konten & Peta Jalan Implementasi');
+  const pdfPillarCount = Math.min(6, data.contentPillars.length);
+  drawChrome(
+    11,
+    '11 · Strategi Konten & Aktivasi',
+    `${pdfPillarCount} Pilar Konten & Peta Jalan Implementasi`
+  );
   setFill(pal.cardBg);
-  setDraw(pal.border);
-  doc.roundedRect(0.65, 1.54, 5.86, 5.2, 0.1, 0.1, 'FD');
-  drawWrapped('KOMPOSISI 5 PILAR KONTEN', 0.9, 1.9, 5.35, 10.5, pal.accent, { bold: true });
-
-  data.contentPillars.slice(0, 5).forEach((pillar, idx) => {
-    const y = 2.34 + idx * 0.88;
-    drawWrapped(`${pillar.label}  (${pillar.pct}%)`, 0.9, y, 5.35, 10.5, pal.dark, { bold: true });
-    setFill('ECE5DA');
-    doc.roundedRect(0.9, y + 0.12, 5.35, 0.14, 0.05, 0.05, 'F');
-    setFill(idx % 2 === 0 ? pal.dark : pal.accent);
-    doc.roundedRect(0.9, y + 0.12, Math.max(0.45, (5.35 * Math.min(100, pillar.pct)) / 100), 0.14, 0.05, 0.05, 'F');
-    drawWrapped(clampText(pillar.desc, 85), 0.9, y + 0.44, 5.35, 9, pal.inkMuted, { maxLines: 1 });
+  setDraw(pal.border, CARD_LINE_W);
+  doc.roundedRect(0.6, 1.48, 5.93, 5.34, 0.1, 0.1, 'FD');
+  drawWrapped(`KOMPOSISI ${pdfPillarCount} PILAR KONTEN`, 0.86, 1.84, 5.4, 12, pal.accent, {
+    bold: true,
   });
 
-  drawWrapped('PETA JALAN AKTIVASI 30 HARI', 6.82, 1.78, 5.86, 10.5, pal.accent, { bold: true });
+  const pdfSix = pdfPillarCount >= 6;
+  const pdfStep = pdfSix ? 0.78 : 0.92;
+  data.contentPillars.slice(0, 6).forEach((pillar, idx) => {
+    const y = 2.24 + idx * pdfStep;
+    drawWrapped(
+      `${smartTrim(pillar.label, 38)}  (${pillar.pct}%)`,
+      0.86,
+      y,
+      5.4,
+      pdfSix ? 11.8 : 12.5,
+      pal.dark,
+      { bold: true, maxLines: 1 }
+    );
+    setFill('ECE5DA');
+    doc.roundedRect(0.86, y + 0.1, 5.4, 0.13, 0.05, 0.05, 'F');
+    setFill(idx % 2 === 0 ? pal.dark : pal.accent);
+    doc.roundedRect(
+      0.86,
+      y + 0.1,
+      Math.max(0.45, (5.4 * Math.min(100, pillar.pct)) / 100),
+      0.13,
+      0.05,
+      0.05,
+      'F'
+    );
+    drawWrapped(smartTrim(pillar.desc, 82), 0.86, y + 0.42, 5.4, pdfSix ? 10.4 : 11, pal.inkMuted, {
+      maxLines: 1,
+    });
+  });
+
+  drawWrapped(data.roadmapHeading, 6.8, 1.72, 5.93, 12, pal.accent, { bold: true });
   data.roadmapSteps.slice(0, 4).forEach((step, idx) => {
-    const y = 2.0 + idx * 1.19;
+    const y = 1.94 + idx * 1.23;
     setFill(pal.cardBg);
-    setDraw(pal.border);
-    doc.roundedRect(6.82, y, 5.86, 1.05, 0.1, 0.1, 'FD');
+    setDraw(pal.border, CARD_LINE_W);
+    doc.roundedRect(6.8, y, 5.93, 1.1, 0.1, 0.1, 'FD');
     setFill(pal.dark);
-    doc.roundedRect(7.02, y + 0.18, 1.18, 0.34, 0.06, 0.06, 'F');
-    drawWrapped(step.phase, 7.61, y + 0.4, 1.15, 9, pal.accent, { bold: true, align: 'center' });
-    drawWrapped(step.title, 8.34, y + 0.38, 4.15, 12, pal.dark, { bold: true });
-    drawWrapped(clampText(step.detail, 130), 8.34, y + 0.66, 4.15, 9.5, pal.inkMuted, { maxLines: 2 });
+    doc.roundedRect(6.98, y + 0.18, 1.38, 0.38, 0.06, 0.06, 'F');
+    drawWrapped(smartTrim(step.phase, 14), 7.67, y + 0.43, 1.32, 10, pal.accent, {
+      bold: true,
+      align: 'center',
+      maxLines: 1,
+    });
+    drawWrapped(smartTrim(step.title, 34), 8.5, y + 0.4, 4.05, 13.5, pal.dark, {
+      bold: true,
+      maxLines: 1,
+    });
+    drawWrapped(smartTrim(step.detail, 125), 8.5, y + 0.68, 4.05, 11.2, pal.inkMuted, {
+      maxLines: 2,
+      lineHeightFactor: 1.28,
+    });
   });
 
   // --- SLIDE 12: CLOSING & CONTACT ---
   drawChrome(12, '12 · Mari Berkolaborasi', `Langkah Selanjutnya Bersama ${data.brandName}`, true);
   data.closingCtas.slice(0, 3).forEach((cta, idx) => {
-    const x = 0.65 + idx * 4.11;
-    setFill('274772');
-    setDraw(pal.accent);
-    doc.roundedRect(x, 1.7, 3.81, 2.35, 0.12, 0.12, 'FD');
-    drawWrapped(cta.title, x + 0.25, 2.12, 3.3, 13.5, pal.accent, { bold: true, maxLines: 2 });
-    drawWrapped(cta.desc, x + 0.25, 2.74, 3.3, 11, pal.inkOnDark, { maxLines: 5, lineHeightFactor: 1.38 });
+    const x = 0.6 + idx * 4.14;
+    setFill('243E63');
+    setDraw(pal.accent, ACCENT_LINE_W);
+    doc.roundedRect(x, 1.64, 3.85, 2.48, 0.12, 0.12, 'FD');
+    const ctaTitleEnd = drawWrapped(cta.title, x + 0.26, 2.06, 3.33, 15.5, pal.accent, {
+      bold: true,
+      maxLines: 2,
+      lineHeightFactor: 1.22,
+    });
+    drawWrapped(cta.desc, x + 0.26, Math.max(2.68, ctaTitleEnd + 0.14), 3.33, 13, pal.inkOnDark, {
+      maxLines: 5,
+      lineHeightFactor: 1.34,
+    });
   });
 
   setFill(pal.lightCanvas);
-  doc.roundedRect(0.65, 4.42, 12.03, 2.25, 0.12, 0.12, 'F');
-  drawWrapped('KONTAK RESMI (EDIT NOMOR WA / EMAIL DI VERSI .PPTX)', 0.95, 4.8, 11.4, 10, pal.accent, { bold: true });
+  doc.roundedRect(0.6, 4.42, 12.13, 2.34, 0.12, 0.12, 'F');
+  drawWrapped(
+    'KONTAK RESMI (EDIT NOMOR WA / EMAIL DI VERSI .PPTX)',
+    0.92,
+    4.82,
+    11.5,
+    11.5,
+    pal.accent,
+    { bold: true }
+  );
   const contactPairs = [
     `Website / Platform:  https://${data.website}`,
-    `Instagram:  ${data.handle}`,
+    `Instagram / Threads:  ${data.handle}`,
     `WhatsApp Bisnis:  +62 8xx-xxxx-xxxx`,
     `Email Resmi:  halo@${safeFileSlug(data.brandName).replace(/-/g, '')}.com`,
   ];
   contactPairs.forEach((line, idx) => {
     const col = idx % 2;
     const row = Math.floor(idx / 2);
-    drawWrapped(line, 0.95 + col * 5.8, 5.38 + row * 0.62, 5.6, 12, pal.inkDark, { bold: idx < 2 });
+    drawWrapped(line, 0.92 + col * 5.85, 5.4 + row * 0.66, 5.65, 14, pal.inkDark, {
+      bold: idx < 2,
+      maxLines: 1,
+    });
   });
 
   const fileName = `${safeFileSlug(data.brandName)}-company-profile-pitch-deck.pdf`;
