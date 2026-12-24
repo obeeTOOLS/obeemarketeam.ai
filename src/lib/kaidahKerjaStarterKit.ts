@@ -10,7 +10,10 @@ export const KAIDAH_KERJA_BLUEPRINT_VERSION_TAG =
 
 export type KaidahKerjaLogoVariant = 'primary' | 'alt';
 
+export const KAIDAH_KERJA_REELS_PERKENALAN_ID = 'queue_kaidah_w0_00_reels_perkenalan_manifesto';
+
 export const KAIDAH_KERJA_STARTER_QUEUE_IDS = [
+  KAIDAH_KERJA_REELS_PERKENALAN_ID,
   'queue_kaidah_w1_01_dua_kacamata_rajin',
   'queue_kaidah_w1_02_sistem_laporan_5menit',
   'queue_kaidah_w1_03_story_threads_beban',
@@ -329,13 +332,63 @@ export function applyKaidahKerjaUpgrade(
   };
 }
 
+export function buildKaidahKerjaReelsPerkenalanItem(): ContentQueueItem {
+  const nowIso = new Date().toISOString();
+
+  return {
+    id: KAIDAH_KERJA_REELS_PERKENALAN_ID,
+    brandName: 'Kaidah Kerja',
+    title: '#0 [REELS PERKENALAN · 3 TOOLS] · Kenapa Karyawan Rajin Malah Makin Sering Ditambah Kerjaan?',
+    agentSource: 'copywriter',
+    channel: 'Instagram Reels',
+    contentType: 'Reels / TikTok Perkenalan 9:16 (35–42 dtk · Siap KinetikFlow, obeeMotion & CutFlow)',
+    mediaType: 'video',
+    imageAspectRatio: '9:16',
+    videoDurationSec: 40,
+    publishTargets: ['instagram_reels', 'tiktok'],
+    status: 'In Production',
+    scheduledFor: getIsoDateOffset(0),
+    scheduledTime: '19:00',
+    metadataSummary:
+      'Reels #1 Perkenalan @kaidahkerja (Anti-Intro Manifesto · Dua Kacamata) · Siap kirim ke KinetikFlow, obeeMotion & CutFlow + audit MARKETEAM Supervisor QC · Palet #172B45 / #F5F4F0 / #F19A38',
+    body: [
+      '[HOOK — 0:00–0:03]',
+      'Teks Layar: Rajin kerja, kok malah dihukum kerjaan tambahan?',
+      'Narasi: Pernah sadar nggak, di kantor, orang yang kerjanya paling cepat dan rapi justru paling sering dilempari kerjaan tambahan?',
+      '',
+      '[KACAMATA KARYAWAN — 0:04–0:12]',
+      'Teks Layar: Kacamata Karyawan: Capek, tapi nggak enak nolak.',
+      'Narasi: Dari kacamata karyawan, rasanya tidak adil. Gaji sama, jam kerja sama, tapi beban makin numpuk sementara yang santai malah aman-aman saja.',
+      '',
+      '[KACAMATA MANAJEMEN — 0:13–0:22]',
+      'Teks Layar: Kacamata Manajemen: Bukan pilih kasih, tapi cari aman.',
+      'Narasi: Tapi coba lihat dari kacamata manajemen. Saat deadline mepet, atasan tidak sedang menghukum kamu — mereka cuma menyerahkan tugas ke satu-satunya orang yang mereka yakin pasti beres.',
+      '',
+      '[SOLUSI PRAKTIS 5 MENIT — 0:23–0:32]',
+      'Teks Layar: Solusi 5 Menit: Tunjukkan beban, bukan cuma bilang sanggup.',
+      'Narasi: Mulai minggu ini, jangan cuma bilang "siap". Balas dengan data: "Saat ini saya pegang tugas A dan B, kalau C masuk, mana yang prioritasnya kita geser?" Itu bikin atasan lihat kapasitas aslimu.',
+      '',
+      '[PERKENALAN & PENUTUP — 0:33–0:40]',
+      'Teks Layar: Ini @kaidahkerja — Dua Kacamata Dunia Kerja.',
+      'Narasi: Di @kaidahkerja, kita bedah dunia kerja pakai dua kacamata: karyawan dan manajemen. Tanpa motivasi klise, langsung ke cara kerja yang bisa dipakai besok pagi.',
+      '',
+      'CTA: Follow @kaidahkerja sekarang, dan tulis di komentar — kamu paling sering kena bagian yang mana?',
+    ].join('\n'),
+    tiktokCaption:
+      'Kenapa karyawan paling rajin justru paling sering ditambah kerjaan? Ini bedah singkat pakai Dua Kacamata (Karyawan & Manajemen) + skrip 5 menit biar kapasitas kerjamu terlihat. Follow @kaidahkerja untuk panduan kerja yang langsung bisa dipakai besok pagi! #KaidahKerja #DuaKacamata #DuniaKerja #TipsKerja #KarierIndonesia',
+    revisionCount: 0,
+    updatedAt: nowIso,
+  };
+}
+
 export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
   const nowIso = new Date().toISOString();
 
   return [
+    buildKaidahKerjaReelsPerkenalanItem(),
     // #1 — Senin Minggu 1: Carousel 4:5 (DUA KACAMATA)
     {
-      id: KAIDAH_KERJA_STARTER_QUEUE_IDS[0],
+      id: KAIDAH_KERJA_STARTER_QUEUE_IDS[1],
       brandName: 'Kaidah Kerja',
       title: '#1 [DUA KACAMATA] · Kenapa Karyawan Paling Rajin Justru Paling Sering Kena Tambahan Kerjaan?',
       agentSource: 'copywriter',
@@ -435,7 +488,7 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
 
     // #2 — Selasa Minggu 1: Reels 9:16 (SISTEM KERJA RAPI → obeeMotion)
     {
-      id: KAIDAH_KERJA_STARTER_QUEUE_IDS[1],
+      id: KAIDAH_KERJA_STARTER_QUEUE_IDS[2],
       brandName: 'Kaidah Kerja',
       title: '#2 [SISTEM KERJA RAPI · obeeMotion] · Laporan Kerja Mingguan 5 Menit Biar Berhenti Dimikromanajemen',
       agentSource: 'copywriter',
@@ -483,7 +536,7 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
 
     // #3 — Rabu Minggu 1: IG Story 9:16 + Threads (WORKPLACE STORIES)
     {
-      id: KAIDAH_KERJA_STARTER_QUEUE_IDS[2],
+      id: KAIDAH_KERJA_STARTER_QUEUE_IDS[3],
       brandName: 'Kaidah Kerja',
       title: '#3 [STORY & THREADS] · Polling Beban Kerja vs Gaji + Utas Diskusi Curhat Anonim',
       agentSource: 'copywriter',
@@ -546,7 +599,7 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
 
     // #4 — Kamis Minggu 1: Carousel 4:5 (NAIK LEVEL KARIER)
     {
-      id: KAIDAH_KERJA_STARTER_QUEUE_IDS[3],
+      id: KAIDAH_KERJA_STARTER_QUEUE_IDS[4],
       brandName: 'Kaidah Kerja',
       title: '#4 [NAIK LEVEL KARIER] · 5 Hal yang Diam-Diam Dinilai Manajer Sebelum Promosi ke Team Leader',
       agentSource: 'copywriter',
@@ -648,7 +701,7 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
 
     // #5 — Sabtu Minggu 1: Reels 9:16 Ambient Editorial (Hujan / Naik Kereta Pulang Kerja → CutFlow)
     {
-      id: KAIDAH_KERJA_STARTER_QUEUE_IDS[4],
+      id: KAIDAH_KERJA_STARTER_QUEUE_IDS[5],
       brandName: 'Kaidah Kerja',
       title: '#5 [REELS AMBIENT · CutFlow] · Hujan Sore & Naik Kereta Pulang Kerja: Cara Elegan Menolak Tugas “Cuma 5 Menit”',
       agentSource: 'copywriter',
@@ -693,7 +746,7 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
 
     // #6 — Senin Minggu 2: Carousel 4:5 (DUA KACAMATA)
     {
-      id: KAIDAH_KERJA_STARTER_QUEUE_IDS[5],
+      id: KAIDAH_KERJA_STARTER_QUEUE_IDS[6],
       brandName: 'Kaidah Kerja',
       title: '#6 [DUA KACAMATA] · Bukan Atasanmu Selalu Jahat, Bukan Kamu Kurang Loyal: 3 Akar Konflik di Kantor',
       agentSource: 'copywriter',
@@ -792,7 +845,7 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
 
     // #7 — Selasa Minggu 2: Reels 9:16 (SISTEM KERJA RAPI → obeeMotion)
     {
-      id: KAIDAH_KERJA_STARTER_QUEUE_IDS[6],
+      id: KAIDAH_KERJA_STARTER_QUEUE_IDS[7],
       brandName: 'Kaidah Kerja',
       title: '#7 [SISTEM KERJA RAPI · obeeMotion] · Semua Tugas Dibilang “Urgent”? Pakai Aturan 3 Kotak Sebelum Jam 9 Pagi',
       agentSource: 'copywriter',
@@ -838,7 +891,7 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
 
     // #8 — Kamis Minggu 2: Carousel 4:5 (NAIK LEVEL KARIER)
     {
-      id: KAIDAH_KERJA_STARTER_QUEUE_IDS[7],
+      id: KAIDAH_KERJA_STARTER_QUEUE_IDS[8],
       brandName: 'Kaidah Kerja',
       title: '#8 [NAIK LEVEL KARIER] · Jangan Minta Naik Gaji Cuma Bawa Alasan “Sudah Lama Kerja”: Siapkan 4 Bukti Ini',
       agentSource: 'copywriter',

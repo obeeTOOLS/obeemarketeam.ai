@@ -163,8 +163,10 @@ import {
 import {
   applyKaidahKerjaUpgrade,
   buildKaidahKerjaBrandBrain,
+  buildKaidahKerjaReelsPerkenalanItem,
   buildKaidahKerjaStarterQueue,
   isKaidahKerjaBrand,
+  KAIDAH_KERJA_REELS_PERKENALAN_ID,
   KAIDAH_KERJA_STARTER_QUEUE_IDS,
   needsKaidahKerjaUpgrade,
   type KaidahKerjaLogoVariant,
@@ -2367,9 +2369,57 @@ export default function App() {
           ? `${missingItems.length} Draft Peluncuran Kaidah Kerja ditambahkan ke Content Queue.`
           : shouldUpgradeBrand
             ? 'Brand Brain & Logo Kaidah Kerja (@kaidahkerja) berhasil diperbarui!'
-            : 'Brand Brain & 8 Draft Peluncuran Kaidah Kerja sudah lengkap.'
+            : 'Brand Brain & 9 Draft Peluncuran Kaidah Kerja sudah lengkap.'
     );
   }
+
+  // One-time non-destructive insertion of the Reels #0 Perkenalan @kaidahkerja item into Content Queue
+  // so the user can immediately send it to KinetikFlow, obeeMotion, and CutFlow from Content Queue.
+  useEffect(() => {
+    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced');
+    if (!isReady) return;
+    if (!brands.some((b) => isKaidahKerjaBrand(b))) return;
+
+    const storageKey = `marketeam_kaidah_reels0_inserted_v1:${effectiveWorkspaceId || 'local'}`;
+    try {
+      if (window.localStorage.getItem(storageKey) === '1') return;
+    } catch {
+      // ignore storage errors
+    }
+
+    if (queueItemsRef.current.some((q) => q.id === KAIDAH_KERJA_REELS_PERKENALAN_ID)) {
+      try {
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        // ignore storage errors
+      }
+      return;
+    }
+
+    const reelsIntroItem = buildKaidahKerjaReelsPerkenalanItem();
+    try {
+      window.localStorage.setItem(storageKey, '1');
+    } catch {
+      // ignore storage errors
+    }
+
+    const nextQueue = [reelsIntroItem, ...queueItemsRef.current];
+    queueItemsRef.current = nextQueue;
+    setQueueItems(nextQueue);
+
+    if (cloudUser && isOwnWorkspace) {
+      const token = registerPendingQueueUpdate(reelsIntroItem);
+      runImmediateCloudWrite(async (uid) => {
+        try {
+          await insertCloudQueueItemsIfMissing(uid, [reelsIntroItem]);
+          clearPendingQueueUpdate(reelsIntroItem.id, token);
+          setCloudStatus('synced');
+        } catch {
+          clearPendingQueueUpdate(reelsIntroItem.id, token);
+        }
+      });
+    }
+  }, [brands, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
 
   function handleDeleteBrand(id: string) {
     if (!guardCanEdit(true)) return;
