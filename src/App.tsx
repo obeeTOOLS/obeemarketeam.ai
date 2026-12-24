@@ -146,6 +146,7 @@ import {
   applyObeeAcademyVisualUpgrade,
   buildObeeAcademyBrandBrain,
   buildObeeAcademyGrid9Queue,
+  buildObeeAcademyNonFollowerReelsQueue,
   isDeprecatedObeeRebrandQueueItem,
   needsObeeAcademyVisualUpgrade,
   OBEE_ACADEMY_BRAND_ID,
@@ -2416,6 +2417,59 @@ export default function App() {
           setCloudStatus('synced');
         } catch {
           clearPendingQueueUpdate(reelsIntroItem.id, token);
+        }
+      });
+    }
+  }, [brands, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
+
+  // One-time non-destructive insertion of the 3 obeeAcademy Non-Follower Reels into Content Queue
+  // so the user can immediately send them to KinetikFlow, obeeMotion, and CutFlow.
+  useEffect(() => {
+    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced');
+    if (!isReady) return;
+    const obeeBrand = brands.find(
+      (b) =>
+        b.id === OBEE_ACADEMY_BRAND_ID ||
+        b.brandName.trim().toLowerCase().includes('obeeacademy')
+    );
+    if (!obeeBrand) return;
+
+    const storageKey = `marketeam_obee_nf_reels_inserted_v1:${effectiveWorkspaceId || 'local'}`;
+    try {
+      if (window.localStorage.getItem(storageKey) === '1') return;
+    } catch {
+      // ignore storage errors
+    }
+
+    const existingIds = new Set(queueItemsRef.current.map((q) => q.id));
+    const missingReels = buildObeeAcademyNonFollowerReelsQueue(obeeBrand.brandName).filter(
+      (it) => !existingIds.has(it.id)
+    );
+
+    try {
+      window.localStorage.setItem(storageKey, '1');
+    } catch {
+      // ignore storage errors
+    }
+
+    if (missingReels.length === 0) return;
+
+    const nextQueue = [...missingReels, ...queueItemsRef.current];
+    queueItemsRef.current = nextQueue;
+    setQueueItems(nextQueue);
+
+    if (cloudUser && isOwnWorkspace) {
+      const tokens = missingReels.map((it) => ({
+        id: it.id,
+        token: registerPendingQueueUpdate(it),
+      }));
+      runImmediateCloudWrite(async (uid) => {
+        try {
+          await insertCloudQueueItemsIfMissing(uid, missingReels);
+          tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+          setCloudStatus('synced');
+        } catch {
+          tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
         }
       });
     }

@@ -13,6 +13,12 @@ export const OBEE_ACADEMY_GRID9_QUEUE_IDS = [
   'queue_obee_grid_09',
 ] as const;
 
+export const OBEE_ACADEMY_NONFOLLOWER_REELS_IDS = [
+  'queue_obee_reels_nf_01_audit_bio',
+  'queue_obee_reels_nf_02_foto_hp',
+  'queue_obee_reels_nf_03_chat_wa',
+] as const;
+
 export const OBEE_ACADEMY_STARTER_QUEUE_IDS = OBEE_ACADEMY_GRID9_QUEUE_IDS;
 
 export const OBEE_ACADEMY_DEPRECATED_REBRAND_QUEUE_IDS = [
@@ -1823,6 +1829,147 @@ export function buildObeeAcademyGrid9Queue(): ContentQueueItem[] {
         '',
         'ARAHAN VISUAL B2C KHUSUS #9: Aksen Oranye #F28C28 dominan pada Slide 1 (Cover) & Slide 4 (CTA) dengan teks kontras tinggi (#1F3A5F / #FFF7EC), dipadukan latar Warm Cream #FFF7EC & #F5EBDC di Slide 2–3. Tipografi Plus Jakarta Sans, Layout Bold Split, Watermark @obeeacademy.',
       ].join('\n'),
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+  ];
+}
+
+export function buildObeeAcademyNonFollowerReelsQueue(
+  brandNameOverride = 'obeeAcademy'
+): ContentQueueItem[] {
+  const nowIso = new Date().toISOString();
+  const safeBrandName = brandNameOverride.trim() || 'obeeAcademy';
+
+  return [
+    {
+      id: OBEE_ACADEMY_NONFOLLOWER_REELS_IDS[0],
+      brandName: safeBrandName,
+      title: 'Reels #1 [NON-PENGIKUT · KinetikFlow] · Produk Bagus Tapi Cuma Dilihat, Nggak Dibeli? Cek 3 Detik Pertama Profilmu',
+      agentSource: 'copywriter',
+      channel: 'Instagram Reels',
+      contentType: 'Reels 9:16 Discovery Non-Pengikut (28–32 dtk · Siap KinetikFlow, obeeMotion & CutFlow)',
+      mediaType: 'video',
+      imageAspectRatio: '9:16',
+      videoDurationSec: 30,
+      publishTargets: ['instagram_reels', 'tiktok'],
+      leadCtaKeyword: 'AUDIT',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(1),
+      scheduledTime: '19:00',
+      metadataSummary:
+        'Reels Pemecah Non-Pengikut #1 · Mesin Share · Audit 3 Detik Profil & Bio UMKM · CTA Keyword "AUDIT" · Palet #1F3A5F / #FFF7EC / #F28C28',
+      body: [
+        '[HOOK — 0:00–0:03]',
+        'Teks Layar: Produk bagus, tapi cuma di-like teman sendiri?',
+        'Narasi: Produk sudah enak, harga masuk akal, tapi tiap posting cuma dapat like dari teman sendiri? Masalahnya sering bukan di produkmu.',
+        '',
+        '[TITIK BOCOR 1 — 0:04–0:11]',
+        'Teks Layar: 1. Bio masih slogan umum, belum jelas jual apa.',
+        'Narasi: Saat calon pembeli baru mampir ke akun usahamu, mereka cuma butuh 3 detik untuk lanjut atau keluar. Cek pertama: apakah bio kamu sudah jelas menyebut jual apa, untuk siapa, dan kirim dari mana?',
+        '',
+        '[TITIK BOCOR 2 — 0:12–0:18]',
+        'Teks Layar: 2. Tiga foto teratas gelap atau terlalu penuh tulisan.',
+        'Narasi: Kedua: lihat 3 postingan teratasmu. Kalau fotonya gelap atau terlalu penuh tulisan sampai produknya tenggelam, orang langsung ragu.',
+        '',
+        '[TITIK BOCOR 3 — 0:19–0:24]',
+        'Teks Layar: 3. Tidak ada arahan klik atau chat yang jelas.',
+        'Narasi: Ketiga: tidak ada arahan langkah berikutnya. Pembeli bingung harus klik link yang mana atau chat ke mana.',
+        '',
+        '[PENUTUP & CTA — 0:25–0:30]',
+        'Teks Layar: Komen "AUDIT" untuk checklist profil 1 halaman.',
+        'Narasi: Perbaiki 3 hal ini dulu sebelum bayar iklan. Mau checklist audit profil 1 halaman dari @obeeacademy?',
+        '',
+        'CTA: Komen "AUDIT" di bawah, lalu simpan video ini buat cek akunmu sore nanti!',
+      ].join('\n'),
+      tiktokCaption:
+        'Produk bagus tapi jualan masih sepi? Cek 3 detik pertama profil akun usahamu sebelum bayar iklan! Komen "AUDIT" buat checklist 1 halaman dari @obeeacademy. #obeeAcademy #TipsUMKM #BrandingUMKM #JualanOnline #UMKMNaikKelas',
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+    {
+      id: OBEE_ACADEMY_NONFOLLOWER_REELS_IDS[1],
+      brandName: safeBrandName,
+      title: 'Reels #2 [NON-PENGIKUT · obeeMotion] · Kenapa Foto Produk Kelihatan Murah Padahal Aslinya Bagus? (Bukan Salah Kamera HP)',
+      agentSource: 'copywriter',
+      channel: 'Instagram Reels',
+      contentType: 'Reels 9:16 Discovery Non-Pengikut (25–30 dtk · Siap obeeMotion, KinetikFlow & CutFlow)',
+      mediaType: 'video',
+      imageAspectRatio: '9:16',
+      videoDurationSec: 28,
+      publishTargets: ['instagram_reels', 'tiktok'],
+      leadCtaKeyword: 'MODUL',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(3),
+      scheduledTime: '19:00',
+      metadataSummary:
+        'Reels Pemecah Non-Pengikut #2 · Mesin Save · Praktik Foto Produk Pakai HP Biasa · Bukti Praktisi 120+ Brand · CTA Keyword "MODUL"',
+      body: [
+        '[HOOK — 0:00–0:03]',
+        'Teks Layar: Foto produk kelihatan murah? Bukan salah kamera HP.',
+        'Narasi: Banyak pemilik usaha mengira foto produknya kurang menarik karena kamera HP-nya biasa saja. Padahal dari pengalaman mendampingi 120 lebih brand, 80 persen masalahnya ada di cahaya.',
+        '',
+        '[LANGKAH 1 — 0:04–0:10]',
+        'Teks Layar: 1. Matikan lampu kuning, geser ke samping jendela.',
+        'Narasi: Ubah 3 kebiasaan ini sore ini juga pakai HP yang sudah kamu pegang. Pertama: matikan lampu kuning ruangan, geser meja ke samping jendela untuk cahaya alami.',
+        '',
+        '[LANGKAH 2 — 0:11–0:17]',
+        'Teks Layar: 2. Pakai 1 alas polos supaya produk jadi bintang utama.',
+        'Narasi: Kedua: singkirkan latar ramai. Cukup pakai 1 alas polos atau kayu supaya mata pembeli langsung tertuju ke produkmu.',
+        '',
+        '[LANGKAH 3 — 0:18–0:23]',
+        'Teks Layar: 3. Bersihkan lensa & ambil sudut 45 derajat.',
+        'Narasi: Ketiga: bersihkan lensa HP dan turun sedikit ke sudut 45 derajat biar produk terlihat kokoh dan layak dibayar lebih mahal.',
+        '',
+        '[PENUTUP & CTA — 0:24–0:28]',
+        'Teks Layar: Komen "MODUL" untuk panduan foto HP @obeeacademy.',
+        'Narasi: Foto yang rapi bikin kamu nggak perlu terus-terusan perang harga. Simpan video ini buat latihan besok.',
+        '',
+        'CTA: Komen "MODUL" kalau mau panduan praktik foto produk pakai HP dari @obeeacademy!',
+      ].join('\n'),
+      tiktokCaption:
+        'Bukan salah kamera HP — 80% foto produk UMKM kurang menjual karena pencahayaan & sudut ambil. Coba 3 trik 5 menit ini sore nanti! Komen "MODUL" buat panduannya. #obeeAcademy #FotoProdukHP #TipsUMKM #UMKMNaikKelas #BelajarFotoProduk',
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+    {
+      id: OBEE_ACADEMY_NONFOLLOWER_REELS_IDS[2],
+      brandName: safeBrandName,
+      title: 'Reels #3 [NON-PENGIKUT · CutFlow] · Pembeli Cuma Tanya "Berapa Kak?" Lalu Menghilang? Cek Cara Balasnya',
+      agentSource: 'copywriter',
+      channel: 'Instagram Reels',
+      contentType: 'Reels 9:16 Discovery Non-Pengikut (28–32 dtk · Siap CutFlow, KinetikFlow & obeeMotion)',
+      mediaType: 'video',
+      imageAspectRatio: '9:16',
+      videoDurationSec: 30,
+      publishTargets: ['instagram_reels', 'tiktok'],
+      leadCtaKeyword: 'KELAS',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(5),
+      scheduledTime: '19:00',
+      metadataSummary:
+        'Reels Pemecah Non-Pengikut #3 · Mesin Komentar & Konversi · Skrip Closing Chat WA UMKM · CTA Keyword "KELAS" · obeeacademy.vercel.app',
+      body: [
+        '[HOOK — 0:00–0:03]',
+        'Teks Layar: Pembeli tanya "Berapa kak?" lalu menghilang?',
+        'Narasi: Pernah kesal sudah balas chat pembeli cepat-cepat, kasih harga, tapi habis itu cuma di-read lalu menghilang?',
+        '',
+        '[POLA LAMA — 0:04–0:11]',
+        'Teks Layar: Pola Lama: Cuma kirim angka harga → obrolan mati.',
+        'Narasi: Bukan selalu karena kemahalan — sering kali karena balasan kita mematikan obrolan. Kalau cuma balas "Rp 75.000 kak, mau pesan berapa?", pembeli langsung membandingkan harga saja.',
+        '',
+        '[POLA BARU — 0:12–0:23]',
+        'Teks Layar: Pola Baru: Manfaat + Harga + 1 Pertanyaan Ringan.',
+        'Narasi: Coba ubah jadi: sebutkan 1 manfaat utama dulu, baru harga, lalu tutup dengan 1 pertanyaan pilihan ringan. Misalnya: "Harganya Rp 75.000 sudah termasuk garansi dan kirim hari ini. Kakak lagi cari untuk dipakai sendiri atau buat kado?"',
+        '',
+        '[PENUTUP & CTA — 0:24–0:30]',
+        'Teks Layar: Komen "KELAS" untuk ikut kelas praktik @obeeacademy.',
+        'Narasi: Satu pertanyaan penutup yang ramah jauh lebih efektif menjaga percakapan tetap hidup sampai closing. Simpan skrip ini buat tim adminmu.',
+        '',
+        'CTA: Komen "KELAS" kalau mau ikut kelas praktik jualan UMKM bersama @obeeacademy!',
+      ].join('\n'),
+      tiktokCaption:
+        'Chat pembeli berhenti setelah dikasih harga? Ubah 1 kalimat balasannya pakai rumus Manfaat + Harga + Pertanyaan Ringan ini. Simpan buat tim admin & komen "KELAS" buat jadwal kelas @obeeacademy! #obeeAcademy #ClosingWA #TipsJualan #UMKMNaikKelas #KelasUMKM',
       revisionCount: 0,
       updatedAt: nowIso,
     },
