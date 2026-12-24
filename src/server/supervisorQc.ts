@@ -14,6 +14,7 @@ export type SupervisorSourceApp =
 
 export type SupervisorOutputType =
   | 'digital-product'
+  | 'product-draft'
   | 'sales-page'
   | 'meta-ads'
   | 'social-content'
@@ -459,13 +460,13 @@ function collectInspectableCorpus(payload: SupervisorPayloadInput): {
   push('Body Utama', payload.body);
   push('CTA Utama', payload.cta);
 
-  const items = Array.isArray(payload.items) ? payload.items.slice(0, 12) : [];
+  const items = Array.isArray(payload.items) ? payload.items.slice(0, 20) : [];
   items.forEach((item, idx) => {
     const label = item.title
-      ? `Item #${idx + 1} (${cleanStr(item.title, 60)})`
+      ? `Bab/Item #${idx + 1} (${cleanStr(item.title, 70)})`
       : `Item #${idx + 1}`;
     const merged = [item.hook, item.headline, item.body, item.cta]
-      .map((s) => cleanStr(s, 2000))
+      .map((s) => cleanStr(s, 2600))
       .filter(Boolean)
       .join('\n');
     if (merged) sections.push({ location: label, text: merged });
@@ -474,7 +475,7 @@ function collectInspectableCorpus(payload: SupervisorPayloadInput): {
   const combinedText = sections
     .map((s) => `[${s.location}]\n${s.text}`)
     .join('\n\n')
-    .slice(0, 18_000);
+    .slice(0, 24_000);
 
   const ctaSignals = [
     payload.cta,
@@ -635,9 +636,45 @@ function runLayer1DeterministicChecks(
     }
   }
 
-  // 6. Placeholder leftovers check
+  // 6. Product draft depth & actionability check (specifically for eBook / Toolkit / Worksheet PDF drafts)
+  if (req.outputType === 'product-draft') {
+    const itemCount = Array.isArray(req.payload.items) ? req.payload.items.length : 0;
+    if (corpus.combinedText.length < 650 && itemCount < 3) {
+      penalty += 14;
+      findings.push({
+        severity: 'warning',
+        source: 'layer1-rules',
+        category: 'Kedalaman Isi Produk',
+        issue: 'Isi draf eBook/Toolkit masih terlalu singkat untuk langsung dijual sebagai produk PDF berbayar.',
+        suggestion:
+          'Perkaya minimal 3–5 modul/bab berisi langkah konkret, contoh nyata, dan lembar praktik/checklist sebelum dijadikan PDF.',
+      });
+    } else {
+      strengths.push('Struktur draf produk digital sudah cukup padat untuk diaudit kelayakan cetaknya.');
+    }
+
+    const hasPracticalElement =
+      /\b(contoh|skrip|script|template|checklist|langkah|latihan|worksheet|studi\s*kasus|dialog|tabel|format)\b/i.test(
+        corpus.combinedText
+      );
+    if (!hasPracticalElement) {
+      penalty += 10;
+      findings.push({
+        severity: 'info',
+        source: 'layer1-rules',
+        category: 'Nilai Praktik Pembeli',
+        issue: 'Belum terlihat elemen praktik langsung (contoh skrip, template, checklist, atau lembar latihan) pada draf.',
+        suggestion:
+          'Tambahkan minimal 1 contoh siap pakai atau checklist aksi di tiap modul agar pembeli langsung merasakan nilai praktisnya.',
+      });
+    } else {
+      strengths.push('Memuat elemen praktis (contoh/skrip/checklist/template) yang meningkatkan nilai jual produk.');
+    }
+  }
+
+  // 7. Placeholder leftovers check
   const placeholderHit = corpus.sections.find((s) =>
-    /\[(NAMA BRAND|LINK CHECKOUT|HARGA|ISI DI SINI|TODO|PLACEHOLDER)\]/i.test(s.text)
+    /\[(NAMA BRAND|LINK CHECKOUT|HARGA|ISI DI SINI|CONTOH|TODO|PLACEHOLDER)\]/i.test(s.text)
   );
   if (placeholderHit) {
     penalty += 15;
@@ -645,8 +682,8 @@ function runLayer1DeterministicChecks(
       severity: 'warning',
       source: 'layer1-rules',
       category: 'Kesiapan Tayang',
-      issue: 'Masih ada teks placeholder mentah seperti [LINK CHECKOUT] atau [NAMA BRAND] yang belum diganti.',
-      suggestion: 'Lengkapi seluruh placeholder sebelum mempublikasikan atau mengimpor ke Content Queue.',
+      issue: 'Masih ada teks placeholder mentah seperti [ISI DI SINI], [LINK CHECKOUT], atau [NAMA BRAND] yang belum diganti.',
+      suggestion: 'Lengkapi seluruh placeholder sebelum mencetak PDF jualan atau mempublikasikan materi.',
       location: placeholderHit.location,
     });
   }
@@ -791,16 +828,24 @@ export async function runSupervisorQc(req: SupervisorQcRequest): Promise<Supervi
   const ai = getSupervisorGeminiClient();
   const model = 'gemini-helium';
 
+  const productDraftRubric =
+    req.outputType === 'product-draft'
+      ? 'KHUSUS MODE PRODUCT-DRAFT (ISI EBOOK / TOOLKIT / WORKSHEET SEBELUM JADI PDF JUALAN): Fokus audit pada kualitas isi produk berbayar, BUKAN sekadar copy iklan. Periksa: (1) apakah isi benar-benar layak dibayar (spesifik, taktis, ada contoh/skrip/checklist nyata, bukan teori permukaan/AI generik), (2) apakah sudut pandang & karakter Brand Brain konsisten di seluruh bab, (3) apakah janji jumlah hari/modul di judul konsisten dengan isi bab, dan (4) apakah ada teks internal/placeholder yang bocor sebelum dicetak jadi PDF. Nilai offerAndConversionClarity sebagai "Kedalaman Nilai & Kelayakan Bayar Produk" dan readinessToPublish sebagai "Kesiapan Cetak PDF Jualan".'
+      : '';
+
   const systemInstruction = [
     'Anda adalah Chief Brand Supervisor & Quality Control (QC) resmi dari MARKETEAM.',
     'Tugas Anda adalah mengaudit output yang dihasilkan oleh tools eksekusi satelit (obee Business Machine, CutFlow, obeeMotion, atau KineticFlow) terhadap Master Brand Brain yang diberikan.',
     'Bersikaplah jujur, tajam, objektif, dan praktis — seperti senior creative director & marketing strategist. Jangan memberi nilai sempurna jika pesan masih generik, terlalu hard-selling, kurang menyentuh pain point, atau melenceng dari karakter suara brand.',
+    productDraftRubric,
     'Setiap skor harus bilangan bulat 0 sampai 100.',
     'Berikan maksimal 5 findings paling penting dan maksimal 3 rewrittenSuggestions paling berdampak (langsung tulis kalimat revisi siap pakai).',
     req.language === 'en'
       ? 'Write all feedback in concise, natural English.'
       : 'Tulis seluruh feedback dalam Bahasa Indonesia yang jernih, natural, dan langsung bisa dieksekusi.',
-  ].join(' ');
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   const prompt = [
     `=== KONTEKS SUPERVISOR ===`,
@@ -996,6 +1041,7 @@ export function sanitizeSupervisorRequest(rawBody: unknown): {
   const rawType = cleanStr(b.outputType, 48).toLowerCase();
   const outputType: SupervisorOutputType =
     rawType === 'digital-product' ||
+    rawType === 'product-draft' ||
     rawType === 'sales-page' ||
     rawType === 'meta-ads' ||
     rawType === 'social-content' ||
@@ -1079,7 +1125,7 @@ export function sanitizeSupervisorRequest(rawBody: unknown): {
     };
   }
 
-  const rawItems = Array.isArray(rawPayload.items) ? rawPayload.items.slice(0, 12) : [];
+  const rawItems = Array.isArray(rawPayload.items) ? rawPayload.items.slice(0, 20) : [];
   const items: SupervisorContentItemInput[] = [];
   for (const entry of rawItems) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
@@ -1091,7 +1137,7 @@ export function sanitizeSupervisorRequest(rawBody: unknown): {
       angle: cleanStr(item.angle, 80) || undefined,
       hook: cleanStr(item.hook, 400) || undefined,
       headline: cleanStr(item.headline, 240) || undefined,
-      body: cleanStr(item.body, 2500) || undefined,
+      body: cleanStr(item.body, 2800) || undefined,
       cta: cleanStr(item.cta, 240) || undefined,
     });
   }
@@ -1105,8 +1151,8 @@ export function sanitizeSupervisorRequest(rawBody: unknown): {
     usp: cleanStr(rawPayload.usp, 600) || undefined,
     headline: cleanStr(rawPayload.headline, 300) || undefined,
     subheadline: cleanStr(rawPayload.subheadline, 360) || undefined,
-    summary: cleanStr(rawPayload.summary, 1200) || undefined,
-    body: cleanStr(rawPayload.body, 6000) || undefined,
+    summary: cleanStr(rawPayload.summary, 1600) || undefined,
+    body: cleanStr(rawPayload.body, 14_000) || undefined,
     hook: cleanStr(rawPayload.hook, 400) || undefined,
     cta: cleanStr(rawPayload.cta, 300) || undefined,
     items: items.length > 0 ? items : undefined,
