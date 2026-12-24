@@ -23,6 +23,10 @@ import {
   type AuthenticatedApiRequest,
 } from './firebaseAuthGuard.ts';
 import { requireActiveSubscriptionAndCredits } from './subscriptionGuard.ts';
+import {
+  runSupervisorQc,
+  sanitizeSupervisorRequest,
+} from './supervisorQc.ts';
 import { isSuperAdminEmail } from '../shared/saasTypes.ts';
 import {
   GeminiApiError,
@@ -632,6 +636,122 @@ function requireHermesAgentKey(req: Request, res: Response, next: () => void): v
   next();
 }
 
+const DEFAULT_SUPERVISOR_ALLOWED_ORIGINS = [
+  'https://businessmachine.vercel.app',
+];
+
+function resolveSupervisorApiSecret(): string {
+  const raw = process.env.SUPERVISOR_API_SECRET?.trim() || '';
+  return raw.length >= 24 ? raw : '';
+}
+
+function verifySupervisorApiSecret(providedSecret: string, expectedSecret: string): boolean {
+  if (!providedSecret || !expectedSecret || expectedSecret.length < 24) return false;
+  const a = createHash('sha256').update(providedSecret, 'utf8').digest();
+  const b = createHash('sha256').update(expectedSecret, 'utf8').digest();
+  return timingSafeEqual(a, b);
+}
+
+function resolveSupervisorAllowedOrigins(): Set<string> {
+  const envRaw = process.env.SUPERVISOR_ALLOWED_ORIGINS?.trim() || '';
+  const candidates = [
+    ...DEFAULT_SUPERVISOR_ALLOWED_ORIGINS,
+    ...envRaw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  ];
+
+  const allowed = new Set<string>();
+  for (const entry of candidates) {
+    if (entry === '*') continue; // Never allow wildcard CORS on authenticated supervisor endpoints
+    try {
+      const parsed = new URL(entry);
+      const isHttps = parsed.protocol === 'https:';
+      const isLocalDev =
+        parsed.protocol === 'http:' &&
+        (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+      if (isHttps || isLocalDev) {
+        allowed.add(parsed.origin);
+      }
+    } catch {
+      // Ignore malformed origin entries
+    }
+  }
+  return allowed;
+}
+
+function supervisorCorsMiddleware(req: Request, res: Response, next: () => void): void {
+  const rawOrigin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+  if (rawOrigin) {
+    const allowedOrigins = resolveSupervisorAllowedOrigins();
+    const isAllowed = allowedOrigins.has(rawOrigin);
+
+    if (isAllowed) {
+      res.setHeader('Access-Control-Allow-Origin', rawOrigin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Content-Type, Authorization, X-Supervisor-Secret'
+      );
+      res.setHeader('Access-Control-Max-Age', '600');
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+    } else {
+      res.status(403).json({
+        ok: false,
+        error: 'Origin tidak diizinkan untuk mengakses MARKETEAM Supervisor API.',
+        code: 'SUPERVISOR_CORS_FORBIDDEN',
+      });
+      return;
+    }
+  } else if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+
+  next();
+}
+
+function requireSupervisorApiSecret(req: Request, res: Response, next: () => void): void {
+  const expectedSecret = resolveSupervisorApiSecret();
+  if (!expectedSecret) {
+    res.status(503).json({
+      ok: false,
+      error:
+        'MARKETEAM Supervisor API belum aktif di server. Atur environment variable SUPERVISOR_API_SECRET (minimal 24 karakter) terlebih dahulu.',
+      code: 'SUPERVISOR_NOT_CONFIGURED',
+    });
+    return;
+  }
+
+  const rawAuth =
+    typeof req.headers.authorization === 'string' ? req.headers.authorization.trim() : '';
+  const bearerMatch = /^bearer\s+(.+)$/i.exec(rawAuth);
+  const rawHeaderSecret = req.headers['x-supervisor-secret'];
+  const headerSecret =
+    typeof rawHeaderSecret === 'string'
+      ? rawHeaderSecret.trim()
+      : Array.isArray(rawHeaderSecret)
+        ? (rawHeaderSecret[0] || '').trim()
+        : '';
+  const providedSecret = bearerMatch ? bearerMatch[1].trim() : headerSecret;
+
+  if (!verifySupervisorApiSecret(providedSecret, expectedSecret)) {
+    res.status(401).json({
+      ok: false,
+      error: 'Kunci autentikasi MARKETEAM Supervisor tidak valid atau tidak ditemukan.',
+      code: 'SUPERVISOR_UNAUTHORIZED',
+    });
+    return;
+  }
+
+  next();
+}
+
 export function createApiApp(): Express {
   const app = express();
   app.set('trust proxy', true);
@@ -660,6 +780,12 @@ export function createApiApp(): Express {
     maxRequests: 20,
     keyPrefix: 'agent-bridge',
     message: 'Batas permintaan Hermes Agent Bridge per menit tercapai.',
+  });
+  const supervisorRateLimiter = createSlidingWindowRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 25,
+    keyPrefix: 'supervisor-qc',
+    message: 'Batas permintaan MARKETEAM Supervisor QC per menit tercapai.',
   });
 
   // Protect all AI orchestration, agent generation, and outbound webhook routes with verified Firebase Auth, SaaS quota/entitlement guard & rate limits
@@ -717,6 +843,12 @@ export function createApiApp(): Express {
     '/api/agent-bridge',
     agentBridgeRateLimiter,
     requireHermesAgentKey
+  );
+  app.use(
+    '/api/supervisor',
+    supervisorCorsMiddleware,
+    supervisorRateLimiter,
+    requireSupervisorApiSecret
   );
 
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -5280,6 +5412,64 @@ export function createApiApp(): Express {
       res.status(500).json({
         error: err instanceof Error ? err.message : 'Gagal mengirim pesan Telegram.',
       });
+    }
+  });
+
+  // === MARKETEAM SUPERVISOR / QC HUB API (Ecosystem Orchestration for obee Business Machine, CutFlow, obeeMotion, KineticFlow) ===
+  app.get('/api/supervisor/health', (_req: Request, res: Response) => {
+    res.json({
+      ok: true,
+      service: 'marketeam-supervisor-qc',
+      version: '1.0',
+      modes: ['full', 'rules-only'],
+      supportedSources: [
+        'obee-business-machine',
+        'cutflow',
+        'obeemotion',
+        'kineticflow',
+      ],
+      aiReady: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.post('/api/supervisor/qc', async (req: Request, res: Response) => {
+    try {
+      const sanitized = sanitizeSupervisorRequest(req.body);
+      if (!sanitized.ok) {
+        res.status(400).json({
+          ok: false,
+          error: sanitized.error,
+          code: 'SUPERVISOR_INVALID_PAYLOAD',
+        });
+        return;
+      }
+
+      const data = await runSupervisorQc(sanitized.data);
+      res.json({
+        ok: true,
+        data,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('terlalu pendek')) {
+        res.status(400).json({
+          ok: false,
+          error: msg,
+          code: 'SUPERVISOR_PAYLOAD_TOO_SHORT',
+        });
+        return;
+      }
+      if (msg.includes('GEMINI_API_KEY')) {
+        res.status(503).json({
+          ok: false,
+          error:
+            'Layanan AI Supervisor di server MARKETEAM belum siap. Gunakan mode "rules-only" atau periksa konfigurasi server.',
+          code: 'SUPERVISOR_AI_UNAVAILABLE',
+        });
+        return;
+      }
+      sendAgentError(res, err, 'Gagal menjalankan audit MARKETEAM Supervisor QC.');
     }
   });
 
