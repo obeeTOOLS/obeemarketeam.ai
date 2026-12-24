@@ -1,5 +1,6 @@
 import {
   ArrowDown,
+  BookOpen,
   Briefcase,
   Camera,
   Check,
@@ -444,6 +445,11 @@ export function BrandBrainView({
   );
   const [businessMachineUrlError, setBusinessMachineUrlError] = useState<string | null>(null);
   const [exportingDeckFormat, setExportingDeckFormat] = useState<null | 'pptx' | 'pdf'>(null);
+  const [exportingPlaybookMode, setExportingPlaybookMode] = useState<null | 'playbook' | 'ebook'>(
+    null
+  );
+  const [showPlaybookMenu, setShowPlaybookMenu] = useState(false);
+  const playbookMenuRef = useRef<HTMLDivElement | null>(null);
   const [deckExportError, setDeckExportError] = useState<string | null>(null);
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
   const [ingestBrandUrl, setIngestBrandUrl] = useState('');
@@ -686,6 +692,50 @@ export function BrandBrainView({
       onNotify(`Gagal ekspor deck: ${message}`);
     } finally {
       setExportingDeckFormat(null);
+    }
+  }
+
+  useEffect(() => {
+    if (!showPlaybookMenu) return;
+    function handleOutsideClick(event: MouseEvent) {
+      if (
+        playbookMenuRef.current &&
+        !playbookMenuRef.current.contains(event.target as Node)
+      ) {
+        setShowPlaybookMenu(false);
+      }
+    }
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [showPlaybookMenu]);
+
+  async function handleExportBrandPlaybook(mode: 'playbook' | 'ebook') {
+    if (exportingPlaybookMode || exportingDeckFormat) return;
+    setShowPlaybookMenu(false);
+    setExportingPlaybookMode(mode);
+    setDeckExportError(null);
+    try {
+      const { exportActiveBrandPlaybookPdf, exportBrandBrainBlueprintEbookPdf } = await import(
+        '../lib/brandBrainPlaybookExporter'
+      );
+      const fileName =
+        mode === 'playbook'
+          ? await exportActiveBrandPlaybookPdf(buildDraftBrand())
+          : await exportBrandBrainBlueprintEbookPdf();
+      onNotify(
+        mode === 'playbook'
+          ? `Playbook & Worksheet Brand Aktif (A4 PDF) diunduh: ${fileName}`
+          : `eBook The Brand Brain Blueprint 14 Bab (A4 PDF) diunduh: ${fileName} — siap direview & dijadikan produk digital.`
+      );
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Gagal menyusun dokumen A4 PDF.';
+      setDeckExportError(message);
+      onNotify(`Gagal ekspor PDF A4: ${message}`);
+    } finally {
+      setExportingPlaybookMode(null);
     }
   }
 
@@ -1659,6 +1709,66 @@ export function BrandBrainView({
                     )}
                     <span>{exportingDeckFormat === 'pdf' ? 'Menyusun...' : 'Unduh .PDF'}</span>
                   </button>
+                  <div ref={playbookMenuRef} className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setShowPlaybookMenu((prev) => !prev)}
+                      disabled={exportingPlaybookMode !== null || exportingDeckFormat !== null}
+                      className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#1F3A5F] bg-[#FFF7EC] hover:bg-[#FDEBD3] disabled:opacity-60 border border-[#F19A38]/60 rounded-lg whitespace-nowrap transition-colors"
+                    >
+                      {exportingPlaybookMode !== null ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D97706]" />
+                      ) : (
+                        <BookOpen className="w-3.5 h-3.5 text-[#D97706]" />
+                      )}
+                      <span>
+                        {exportingPlaybookMode === 'playbook'
+                          ? 'Menyusun Playbook...'
+                          : exportingPlaybookMode === 'ebook'
+                          ? 'Menyusun eBook...'
+                          : 'Playbook & eBook'}
+                      </span>
+                      <ChevronDown className="w-3.5 h-3.5 text-[#92400E]" />
+                    </button>
+                    {showPlaybookMenu && (
+                      <div className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-72 max-w-[calc(100vw-2rem)] bg-white border border-[#D8D2C7] rounded-xl shadow-lg p-1.5 z-40">
+                        <button
+                          type="button"
+                          onClick={() => handleExportBrandPlaybook('playbook')}
+                          className="w-full text-left px-3 py-2.5 rounded-lg hover:bg-[#F6F9FC] transition-colors flex items-start gap-2.5"
+                        >
+                          <FileText className="w-4 h-4 text-[#1F3A5F] shrink-0 mt-0.5" />
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-[#162A47]">
+                              Playbook &amp; Worksheet Brand (.PDF A4)
+                            </p>
+                            <p className="text-[11px] text-[#64748B] leading-snug mt-0.5">
+                              Panduan lengkap {brandName.trim() || activeBrand.brandName} + checklist
+                              audit &amp; lembar kerja siap cetak.
+                            </p>
+                          </div>
+                        </button>
+                        {isOwner && (
+                          <button
+                            type="button"
+                            onClick={() => handleExportBrandPlaybook('ebook')}
+                            className="w-full text-left px-3 py-2.5 rounded-lg hover:bg-[#FFF7EC] transition-colors flex items-start gap-2.5 border-t border-[#EFECE6] mt-1 pt-2.5"
+                          >
+                            <BookOpen className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-[#162A47]">
+                                eBook The Brand Brain Blueprint (14 Bab)
+                              </p>
+                              <p className="text-[11px] text-[#64748B] leading-snug mt-0.5">
+                                Draf produk digital lengkap + 3 studi kasus nyata, 12 prompt AI,
+                                audit 15 poin &amp; worksheet 12 kotak.
+                              </p>
+                            </div>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                   {(() => {
                     const liveBrandSnapshot: BrandBrain = {
                       ...activeBrand,
