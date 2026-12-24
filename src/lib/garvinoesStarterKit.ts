@@ -34,10 +34,14 @@ function mergeUniqueStrings(existing: string[], incoming: string[], maxItems: nu
   return out;
 }
 
+const GARVINOES_MASTER_ROADMAP_TAG = 'PETA JALAN MONETISASI & VALIDASI (90 HARI)';
+
 export function needsGarvinoesResearchUpgrade(brand?: BrandBrain): boolean {
   if (!brand) return false;
   const docs = brand.knowledgeDocs ?? [];
-  return !docs.some((d) => d.id === GARVINOES_RESEARCH_DOC_ID);
+  const hasResearchDoc = docs.some((d) => d.id === GARVINOES_RESEARCH_DOC_ID);
+  const hasMasterRoadmap = (brand.productDetails || '').includes(GARVINOES_MASTER_ROADMAP_TAG);
+  return !hasResearchDoc || !hasMasterRoadmap;
 }
 
 export function buildGarvinoesBrandBrain(): BrandBrain {
@@ -84,7 +88,7 @@ export function applyGarvinoesResearchUpgrade(existing: BrandBrain): BrandBrain 
 
   return {
     ...existing,
-    productDetails: existing.productDetails.includes('4.8–5.0★')
+    productDetails: existing.productDetails.includes(GARVINOES_MASTER_ROADMAP_TAG)
       ? existing.productDetails
       : fresh.productDetails,
     usp: existing.usp.includes('hypoallergenic') ? existing.usp : fresh.usp,

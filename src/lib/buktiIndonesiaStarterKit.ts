@@ -121,6 +121,12 @@ export const BUKTI_INDONESIA_PRODUCT_DETAILS = [
   '3) Kolaborasi Storytelling Editorial bersama Eco-Resort, Hotel Heritage, dan Brand Kriya/Lokal Nusantara.',
   '4) Lisensi Arsip Visual, Publikasi Khusus / e-Book Arsip Kurasi, dan Merchandise Editorial Bernomor.',
   '',
+  'PETA JALAN AKTIVASI & MONETISASI (90 HARI):',
+  '• Hari 1–30 (Pondasi Arsip Website-First & 4 Rubrik): Terbitkan 12–16 edisi arsip bernomor perdana di buktiindonesia.com beserta distribusi Carousel 4:5 & Reels untuk BUKTI #001, DI BALIK PETA, DULU vs SEKARANG, dan PENJAGA NUSANTARA.',
+  '• Hari 31–60 (Pertumbuhan Save/Share & Komunitas Penjaga): Aktivasi CTA diskusi daerah & kurasi kontributor foto/arsip lokal; pantau target baseline Save > 4%, Share > 2%, dan trafik rujukan konsisten ke buktiindonesia.com.',
+  '• Hari 61–90 (Validasi Kemitraan Editorial & Media Partner): Mulai penawaran resmi Media Partner Festival Budaya, Sponsored Editorial dokumenter bersama museum/Pemda/BUMN/eco-resort, serta paket kurasi arsip institusi.',
+  '• Jangka Panjang (Ekosistem Arsip & Publikasi Khusus): Luncurkan e-Book Arsip Kurasi Nusantara, lisensi dokumentasi visual beretika, dan merchandise editorial bernomor edisi terbatas.',
+  '',
   'PUSTAKA ASET GOOGLE DRIVE TERHUBUNG:',
   `• Folder Pustaka Utama: ${DEFAULT_GOOGLE_DRIVE_FOLDER_URL}`,
   '• Auto-deteksi subfolder "Bukti Indonesia" di Media Vault & AI Photo Prompt Director.',
@@ -168,7 +174,16 @@ export function needsBuktiIndonesiaUpgrade(brand?: BrandBrain): boolean {
   const hasEditorialMediaV2 = Boolean(
     brand.usp?.includes('mendokumentasikan, memverifikasi, dan menceritakan')
   );
-  return !hasBlueprintTag || !hasVisualIdentity || !hasMandatoryFooterRule || !hasEditorialMediaV2;
+  const hasMasterRoadmap = (brand.productDetails || '').includes(
+    'PETA JALAN AKTIVASI & MONETISASI (90 HARI)'
+  );
+  return (
+    !hasBlueprintTag ||
+    !hasVisualIdentity ||
+    !hasMandatoryFooterRule ||
+    !hasEditorialMediaV2 ||
+    !hasMasterRoadmap
+  );
 }
 
 export function buildBuktiIndonesiaBrandBrain(): BrandBrain {

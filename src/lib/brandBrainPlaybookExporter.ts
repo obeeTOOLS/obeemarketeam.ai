@@ -1008,7 +1008,7 @@ function extractBrandPillars(brand: BrandBrain): Array<{ label: string; pct: num
   const parsed: Array<{ label: string; pct: number; desc: string }> = [];
   // Match numbered or bulleted pillars like:
   // "1) Realita Dunia Kerja (25%) - Reach, awareness..." or "- Edukasi (35%): Tips praktis..."
-  const lineRegex = /^(?:[-*]|\d+[.)])?\s*([^(\n:]{3,52})\s*\((\d{1,2})%\)\s*(?:[-–—:]\s*(.+))?$/gm;
+  const lineRegex = /^(?:[-*•]|\d+[.)])?\s*([^(\n:]{3,64})\s*\((\d{1,2})%\)\s*(?:[-–—:]\s*(.+))?$/gm;
   let match: RegExpExecArray | null;
   while ((match = lineRegex.exec(kbText)) !== null) {
     const label = sanitizePdfText(match[1]);

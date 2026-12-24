@@ -9,6 +9,15 @@ export const MARKETEAM_STARTER_QUEUE_IDS = [
 
 export const MARKETEAM_ECOSYSTEM_VERSION_TAG =
   'SINERGI DISTRIBUSI VIA obeeAcademy & EKOSISTEM PRODUK DIGITAL';
+export const MARKETEAM_MASTER_ROADMAP_TAG = 'PETA JALAN AKTIVASI & MONETISASI (90 HARI)';
+
+export const MARKETEAM_MASTER_ROADMAP_SECTION = [
+  `${MARKETEAM_MASTER_ROADMAP_TAG}:`,
+  '• Hari 1–30 (Aktivasi DNA MARK–MARKET–TEAM & Demo Workflow): Publikasikan 3 Pin Manifesto + serial demo nyata 15 menit dari Brand Brain hingga Carousel 4:5, Pitch Deck 12 Slide & Content Queue di Instagram/Threads.',
+  '• Hari 31–60 (Sinergi Show Don\'t Sell obeeAcademy & Lead Magnet): Integrasikan demo live 3–5 menit di sesi kelas obeeAcademy + rilis Lead Magnet Checklist Audit Brand Brain 15 Poin & Playbook A4 untuk menangkap prospek UMKM/agensi.',
+  '• Hari 61–90 (Konversi SaaS, Bundling & Produk Digital): Aktivasi paket akses alumni obeeAcademy, bundling Kelas + MARKETEAM, produk digital The Brand Brain Blueprint, serta pembeda proposal workshop B2B (Dinas/CSR/Komunitas).',
+  '• Jangka Panjang (Ekosistem Multi-Klien & Katalog obeeTools): Perluas adopsi Mode Tim & Agensi Multi-Klien, integrasi studio obeeMotion/CutFlow, dan cross-sell katalog obeeTools lintas divisi.',
+].join('\n');
 
 export const MARKETEAM_ECOSYSTEM_SECTION = [
   `${MARKETEAM_ECOSYSTEM_VERSION_TAG}:`,
@@ -194,6 +203,8 @@ export function buildMarketeamBrandBrain(): BrandBrain {
       '• Bio Media Sosial Resmi: "MARKETEAM | Your Mark. Your Market. Your Team. | Ruang kerja pemasaran lengkap untuk UMKM, kreator & agensi | Brand Brain · Strategi · Studio Visual · Content Queue · Mode Tim".',
       '',
       MARKETEAM_ECOSYSTEM_SECTION,
+      '',
+      MARKETEAM_MASTER_ROADMAP_SECTION,
     ].join('\n'),
     usp: 'Satu ruang kerja pemasaran terpadu yang menyatukan alur MARK → MARKET → TEAM: bangun identitas brand yang konsisten di Brand Brain, ubah menjadi strategi & visual yang relevan bagi pasar, lalu eksekusi rutin bersama sistem & tim dalam satu tempat tanpa pusing pindah-pindah banyak aplikasi.',
     targetAudience: {
@@ -321,6 +332,9 @@ export function needsMarketeamEcosystemUpgrade(brand: BrandBrain | undefined): b
   const hasProductSection = (brand.productDetails || '').includes(
     MARKETEAM_ECOSYSTEM_VERSION_TAG
   );
+  const hasRoadmapSection = (brand.productDetails || '').includes(
+    MARKETEAM_MASTER_ROADMAP_TAG
+  );
   const hasKnowledgeProof = Boolean(
     brand.knowledgeDocs?.some((d) =>
       (d.keyFactsAndProofPoints || []).some((fact) =>
@@ -328,25 +342,29 @@ export function needsMarketeamEcosystemUpgrade(brand: BrandBrain | undefined): b
       )
     )
   );
-  return !hasProductSection || !hasKnowledgeProof;
+  return !hasProductSection || !hasRoadmapSection || !hasKnowledgeProof;
 }
 
 /**
  * Safely appends the obeeAcademy promotion synergy & digital product ecosystem
- * strategy to an existing MARKETEAM BrandBrain without overwriting custom user
- * edits or custom logos.
+ * strategy + 90-day Master Brand Brain roadmap to an existing MARKETEAM BrandBrain
+ * without overwriting custom user edits or custom logos.
  */
 export function applyMarketeamEcosystemUpgrade(existing: BrandBrain): BrandBrain {
   const nowIso = new Date().toISOString();
   const fresh = buildMarketeamBrandBrain();
 
-  const nextProductDetails = (existing.productDetails || '').includes(
-    MARKETEAM_ECOSYSTEM_VERSION_TAG
-  )
-    ? existing.productDetails
-    : [existing.productDetails?.trim(), '', MARKETEAM_ECOSYSTEM_SECTION]
-        .filter((part, idx) => idx === 1 || Boolean(part))
-        .join('\n');
+  let nextProductDetails = existing.productDetails?.trim() || '';
+  if (!nextProductDetails.includes(MARKETEAM_ECOSYSTEM_VERSION_TAG)) {
+    nextProductDetails = [nextProductDetails, '', MARKETEAM_ECOSYSTEM_SECTION]
+      .filter((part, idx) => idx === 1 || Boolean(part))
+      .join('\n');
+  }
+  if (!nextProductDetails.includes(MARKETEAM_MASTER_ROADMAP_TAG)) {
+    nextProductDetails = [nextProductDetails, '', MARKETEAM_MASTER_ROADMAP_SECTION]
+      .filter((part, idx) => idx === 1 || Boolean(part))
+      .join('\n');
+  }
 
   const existingShowcases = existing.showcaseProjects ?? [];
   const hasSynergyShowcase = existingShowcases.some(
