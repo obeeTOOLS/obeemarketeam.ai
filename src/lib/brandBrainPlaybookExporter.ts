@@ -530,9 +530,15 @@ class A4EditorialPublisher {
     const { doc, palette } = this;
     const padX = 5.5;
     const padY = 4.8;
-    const textW = this.contentWidth - padX * 2 - 2.5;
+    const textW = this.contentWidth - padX * 2 - 3;
+    const titleFontSize = 9.6;
+    const titleLineH = 4.6;
     const bodyFontSize = 10;
     const lineH = 4.9;
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(titleFontSize);
+    const titleLines = doc.splitTextToSize(sanitizePdfText(title).toUpperCase(), textW);
 
     const paragraphs = Array.isArray(content) ? content : [content];
     const renderedBlocks: Array<{ lines: string[]; isBullet: boolean }> = [];
@@ -549,7 +555,8 @@ class A4EditorialPublisher {
 
     const totalBodyLines = renderedBlocks.reduce((acc, b) => acc + b.lines.length, 0);
     const blockGaps = Math.max(0, renderedBlocks.length - 1) * 1.8;
-    const boxH = padY * 2 + 6 + totalBodyLines * lineH + blockGaps;
+    const titleBlockH = titleLines.length * titleLineH + 2;
+    const boxH = padY * 2 + titleBlockH + totalBodyLines * lineH + blockGaps + 1;
 
     this.ensureSpace(boxH + 4);
 
@@ -596,10 +603,10 @@ class A4EditorialPublisher {
 
     let ty = this.y + padY + 3.2;
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
+    doc.setFontSize(titleFontSize);
     this.setText(titleHex);
-    doc.text(sanitizePdfText(title).toUpperCase(), this.marginX + padX + 1, ty);
-    ty += 5.8;
+    doc.text(titleLines, this.marginX + padX + 1, ty);
+    ty += titleBlockH;
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(bodyFontSize);
@@ -646,8 +653,12 @@ class A4EditorialPublisher {
     for (const row of rows) {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(fontSize);
-      const lLines = doc.splitTextToSize(`X  ${sanitizePdfText(row.left)}`, colW - 8);
-      const rLines = doc.splitTextToSize(`+  ${sanitizePdfText(row.right)}`, colW - 8);
+      const lLines = doc.splitTextToSize(`X  ${sanitizePdfText(row.left)}`, colW - 9.5);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(fontSize);
+      const rLines = doc.splitTextToSize(`+  ${sanitizePdfText(row.right)}`, colW - 9.5);
+
       const maxLines = Math.max(lLines.length, rLines.length);
       const rowH = Math.max(13, maxLines * lineH + 7);
 
@@ -963,11 +974,41 @@ function collectBrandKnowledgeLines(brand: BrandBrain): string {
   return `${brand.productDetails || ''}\n${docText}`;
 }
 
+function normalizeBrokenList(items: string[]): string[] {
+  const result: string[] = [];
+  for (const raw of items) {
+    const clean = sanitizePdfText(raw);
+    if (!clean) continue;
+    const prev = result[result.length - 1];
+    const prevHasOpenParen =
+      prev !== undefined &&
+      (prev.match(/\(/g)?.length || 0) > (prev.match(/\)/g)?.length || 0);
+    const prevHasOddQuotes =
+      prev !== undefined && (prev.match(/"/g)?.length || 0) % 2 === 1;
+    const looksLikeFragment =
+      prev !== undefined &&
+      (prevHasOpenParen ||
+        prevHasOddQuotes ||
+        /^(atau|dan|serta|bukan|menyalahkan|dramatisasi|statistik|persentase|hasil|kutipan|atasan)\b/i.test(
+          clean
+        ));
+
+    if (looksLikeFragment) {
+      result[result.length - 1] = `${prev}, ${clean}`;
+    } else {
+      result.push(clean);
+    }
+  }
+  return result;
+}
+
 function extractBrandPillars(brand: BrandBrain): Array<{ label: string; pct: number; desc: string }> {
   const kbText = collectBrandKnowledgeLines(brand);
 
   const parsed: Array<{ label: string; pct: number; desc: string }> = [];
-  const lineRegex = /^(?:[-*]|\d+\.)?\s*([^(\n:]{3,48})\s*\((\d{1,2})%\)\s*(?:[-:]\s*(.+))?$/gm;
+  // Match numbered or bulleted pillars like:
+  // "1) Realita Dunia Kerja (25%) - Reach, awareness..." or "- Edukasi (35%): Tips praktis..."
+  const lineRegex = /^(?:[-*]|\d+[.)])?\s*([^(\n:]{3,52})\s*\((\d{1,2})%\)\s*(?:[-–—:]\s*(.+))?$/gm;
   let match: RegExpExecArray | null;
   while ((match = lineRegex.exec(kbText)) !== null) {
     const label = sanitizePdfText(match[1]);
@@ -975,7 +1016,12 @@ function extractBrandPillars(brand: BrandBrain): Array<{ label: string; pct: num
     const desc = sanitizePdfText(
       match[3] || `Fokus pilar ${label} untuk membangun otoritas dan kedekatan audiens.`
     );
-    if (label && pct > 0 && pct <= 100 && !parsed.some((p) => p.label.toLowerCase() === label.toLowerCase())) {
+    if (
+      label &&
+      pct > 0 &&
+      pct <= 100 &&
+      !parsed.some((p) => p.label.toLowerCase() === label.toLowerCase())
+    ) {
       parsed.push({ label, pct, desc });
     }
   }
@@ -1049,13 +1095,15 @@ function extractBrandRoadmap(
   const steps: Array<{ phase: string; title: string; detail: string }> = [];
   for (const line of lines) {
     const m = line.match(
-      /^(?:[-*]|\d+\.)?\s*(Hari\s*1[-–]30|Hari\s*31[-–]60|Hari\s*61[-–]90|Fase\s*\d+|Tahap\s*\d+|Jangka Panjang)\s*(?:\(([^)]+)\))?\s*[:\-–]\s*(.+)$/i
+      /^(?:[-*•]|\d+[.)])?\s*(Hari\s*1[-–—]30|Hari\s*31[-–—]60|Hari\s*61[-–—]90|Fase\s*\d+|Tahap\s*\d+|Jangka Panjang)\s*(?:\(([^)]+)\))?\s*[:\-–—]\s*(.+)$/i
     );
     if (m) {
       const phase = sanitizePdfText(m[1]).toUpperCase();
       const rawTitle = sanitizePdfText(m[2] || m[3].split(/[:.-]/)[0] || phase);
       const detail = sanitizePdfText(m[3]);
-      steps.push({ phase, title: truncateText(rawTitle, 44), detail });
+      if (!steps.some((s) => s.phase === phase)) {
+        steps.push({ phase, title: truncateText(rawTitle, 52), detail });
+      }
     }
   }
 
@@ -1112,11 +1160,9 @@ export async function exportActiveBrandPlaybookPdf(brand: BrandBrain): Promise<s
   const painPoints = (brand.targetAudience.corePainPoints || [])
     .map((p) => sanitizePdfText(p))
     .filter(Boolean);
-  const doUse = (brand.toneOfVoice.doUse || []).map((d) => sanitizePdfText(d)).filter(Boolean);
-  const avoidWords = (brand.toneOfVoice.avoidWords || [])
-    .map((a) => sanitizePdfText(a))
-    .filter(Boolean);
-  const competitors = (brand.competitors || []).map((c) => sanitizePdfText(c)).filter(Boolean);
+  const doUse = normalizeBrokenList(brand.toneOfVoice.doUse || []);
+  const avoidWords = normalizeBrokenList(brand.toneOfVoice.avoidWords || []);
+  const competitors = normalizeBrokenList(brand.competitors || []);
   const showcases = brand.showcaseProjects || [];
   const vp = brand.valuePropositionArchitecture;
 
@@ -1170,10 +1216,49 @@ export async function exportActiveBrandPlaybookPdf(brand: BrandBrain): Promise<s
   });
 
   pub.drawSectionTitle('1.1 Ringkasan Brand, Produk & Ekosistem');
-  pub.drawParagraph(
-    brand.productDetails ||
-      `${brandName} bergerak di bidang ${niche} dengan fokus menghadirkan nilai nyata yang terukur bagi audiens utamanya.`
-  );
+  const kbStory = (brand.knowledgeDocs || [])
+    .map((d) => sanitizePdfText(d.brandStoryAndOverview || ''))
+    .find((s) => s.length > 30);
+  if (kbStory) {
+    pub.drawParagraph(kbStory);
+  }
+
+  const rawDetailLines = sanitizePdfText(brand.productDetails || '', true)
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  if (rawDetailLines.length > 1) {
+    // Render cleanly by separating uppercase section lines from bullet lines
+    let pendingBullets: string[] = [];
+    const flushBullets = () => {
+      if (pendingBullets.length > 0) {
+        pub.drawBullets(pendingBullets);
+        pendingBullets = [];
+      }
+    };
+    for (const line of rawDetailLines) {
+      const isSectionHeader =
+        /^[A-Z0-9\s&()/@.,\-|]+:$/.test(line) ||
+        (/^[A-Z0-9\s&()/@.\-|]{10,}$/.test(line.replace(/:$/, '')) && line.endsWith(':'));
+      const isBullet = /^([-*]|\d+[.)])\s+/.test(line);
+      if (isSectionHeader) {
+        flushBullets();
+        pub.drawParagraph(line.replace(/:$/, ''), { bold: true, fontSize: 10.5 });
+      } else if (isBullet) {
+        pendingBullets.push(line.replace(/^([-*]|\d+[.)])\s+/, ''));
+      } else {
+        flushBullets();
+        pub.drawParagraph(line);
+      }
+    }
+    flushBullets();
+  } else if (!kbStory) {
+    pub.drawParagraph(
+      brand.productDetails ||
+        `${brandName} bergerak di bidang ${niche} dengan fokus menghadirkan nilai nyata yang terukur bagi audiens utamanya.`
+    );
+  }
 
   pub.drawSectionTitle('1.2 Unique Selling Proposition (Pembeda Utama)');
   pub.drawCalloutBox(
@@ -1330,9 +1415,14 @@ export async function exportActiveBrandPlaybookPdf(brand: BrandBrain): Promise<s
     (d) => (d.visualAndPhotoGuidelines || '').trim().length > 12
   );
   if (visualDoc) {
+    const cleanVisualGuide = sanitizePdfText(visualDoc.visualAndPhotoGuidelines || '');
+    const visualBlocks = cleanVisualGuide
+      .split(/(?=(?:TIPOGRAFI & GAYA LAYOUT:|ARAHAN B-ROLL|MODE PRODUKSI|ATURAN VISUAL|STANDAR FOTOGRAFI))/g)
+      .map((s) => s.trim())
+      .filter(Boolean);
     pub.drawCalloutBox(
-      `Arahan Visual & Produksi (${truncateText(visualDoc.docTitle, 48)})`,
-      truncateText(visualDoc.visualAndPhotoGuidelines, 700),
+      `Arahan Visual & Produksi (${visualDoc.docTitle})`,
+      visualBlocks.length > 1 ? visualBlocks : cleanVisualGuide,
       'sand'
     );
   }
