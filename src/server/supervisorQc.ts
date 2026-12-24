@@ -9,6 +9,7 @@ export type SupervisorSourceApp =
   | 'obee-business-machine'
   | 'cutflow'
   | 'obeemotion'
+  | 'kinetikflow'
   | 'kineticflow'
   | 'other';
 
@@ -564,25 +565,70 @@ function runLayer1DeterministicChecks(
     }
   }
 
-  // 3. CTA clarity check for conversion/commercial outputs
+  // 3. CTA clarity check for conversion/commercial & video outputs
   if (
     !corpus.hasAnyCta &&
     (req.outputType === 'digital-product' ||
       req.outputType === 'sales-page' ||
       req.outputType === 'meta-ads' ||
-      req.outputType === 'social-content')
+      req.outputType === 'social-content' ||
+      req.outputType === 'video-script' ||
+      req.outputType === 'motion-storyboard')
   ) {
     penalty += 12;
     findings.push({
       severity: 'warning',
       source: 'layer1-rules',
       category: 'Kelengkapan CTA',
-      issue: 'Belum ditemukan Call-To-Action (CTA) atau arahan langkah berikutnya yang jelas.',
+      issue: 'Belum ditemukan Call-To-Action (CTA) atau kalimat penutup yang mengajak penonton bertindak.',
       suggestion:
-        'Tambahkan 1 CTA spesifik yang ringan (misalnya kata kunci komentar, tombol akses, atau tautan penawaran).',
+        'Tambahkan 1 CTA singkat di 3–5 detik terakhir (misalnya ajakan simpan/bagikan, kata kunci komentar, atau arahkan ke link bio).',
     });
   } else if (corpus.hasAnyCta) {
     strengths.push('Memiliki arahan CTA / langkah aksi lanjutan bagi audiens.');
+  }
+
+  // 3b. Video & Motion Graphics Hook / On-screen Caption readability checks (CutFlow, obeeMotion, KinetikFlow)
+  if (req.outputType === 'video-script' || req.outputType === 'motion-storyboard') {
+    const items = Array.isArray(req.payload.items) ? req.payload.items : [];
+    const hasHook = Boolean(
+      req.payload.hook?.trim() ||
+        req.payload.headline?.trim() ||
+        items[0]?.hook?.trim() ||
+        items[0]?.headline?.trim() ||
+        items[0]?.body?.trim()
+    );
+    if (!hasHook) {
+      penalty += 15;
+      findings.push({
+        severity: 'warning',
+        source: 'layer1-rules',
+        category: 'Hook 3 Detik Pertama',
+        issue: 'Hook pembuka 3 detik pertama belum terdefinisi secara eksplisit.',
+        suggestion:
+          'Tulis 1 kalimat pembuka pendek (maksimal 8–12 kata) yang langsung menyentuh masalah/rasa penasaran audiens di 3 detik pertama.',
+      });
+    } else {
+      strengths.push('Memiliki pembuka / hook awal untuk menahan perhatian penonton di detik pertama.');
+    }
+
+    const crowdedCaptionIdx = items.findIndex((it) => {
+      const screenText = (it.headline || it.hook || '').trim();
+      const wordCount = screenText ? screenText.split(/\s+/).length : 0;
+      return wordCount > 16;
+    });
+    if (crowdedCaptionIdx >= 0) {
+      penalty += 8;
+      findings.push({
+        severity: 'info',
+        source: 'layer1-rules',
+        category: 'Keterbacaan Teks Layar',
+        issue: `Teks layar / caption pada Segmen/Scene #${crowdedCaptionIdx + 1} terlalu panjang (>16 kata) sehingga berisiko padat di layar vertikal 9:16.`,
+        suggestion:
+          'Pecah menjadi 2 segmen singkat atau padatkan menjadi 4–10 kata inti dengan 1–2 kata sorotan (highlight).',
+        location: `Bab/Item #${crowdedCaptionIdx + 1}`,
+      });
+    }
   }
 
   // 4. Brand-specific hard compliance rules
@@ -828,16 +874,20 @@ export async function runSupervisorQc(req: SupervisorQcRequest): Promise<Supervi
   const ai = getSupervisorGeminiClient();
   const model = 'gemini-helium';
 
-  const productDraftRubric =
+  const outputSpecificRubric =
     req.outputType === 'product-draft'
       ? 'KHUSUS MODE PRODUCT-DRAFT (ISI EBOOK / TOOLKIT / WORKSHEET SEBELUM JADI PDF JUALAN): Fokus audit pada kualitas isi produk berbayar, BUKAN sekadar copy iklan. Periksa: (1) apakah isi benar-benar layak dibayar (spesifik, taktis, ada contoh/skrip/checklist nyata, bukan teori permukaan/AI generik), (2) apakah sudut pandang & karakter Brand Brain konsisten di seluruh bab, (3) apakah janji jumlah hari/modul di judul konsisten dengan isi bab, dan (4) apakah ada teks internal/placeholder yang bocor sebelum dicetak jadi PDF. Nilai offerAndConversionClarity sebagai "Kedalaman Nilai & Kelayakan Bayar Produk" dan readinessToPublish sebagai "Kesiapan Cetak PDF Jualan".'
-      : '';
+      : req.outputType === 'video-script'
+        ? 'KHUSUS MODE VIDEO-SCRIPT (TIMELINE SEGMEN, CAPTION & UCAPAN VIDEO DARI CUTFLOW / OBEEMOTION): Fokus audit pada kualitas video pendek vertikal/horizontal sebelum render. Periksa: (1) kekuatan Hook 3 detik pertama agar menghentikan scroll, (2) ritme & retensi antar segmen ucapan (apakah ada segmen bertele-tele atau terlalu kaku untuk diucapkan lisan), (3) ketajaman teks layar/caption & kata sorotan untuk layar HP, (4) keselarasan gaya bahasa & sudut pandang Brand Brain, serta (5) kejelasan penutup/CTA ringan. Nilai offerAndConversionClarity sebagai "Daya Tarik Hook & Retensi" dan readinessToPublish sebagai "Kesiapan Render & Tayang".'
+        : req.outputType === 'motion-storyboard'
+          ? 'KHUSUS MODE MOTION-STORYBOARD (STORYBOARD HOOK-ISI-CTA & NARASI VOICEOVER DARI KINETIKFLOW / OBEEMOTION): Fokus audit pada naskah motion graphics otomatis sebelum render video & audio AI. Periksa: (1) ketajaman Hook visual + teks 2–3 detik pertama, (2) apakah kalimat narasi natural saat dibacakan AI Voiceover (pendek, ritmis, enak didengar, tidak seperti paragraf artikel kaku), (3) kekompakan alur Hook -> Isi -> CTA sesuai karakter Brand Brain, dan (4) kepadatan caption per kata agar tidak menumpuk di layar 9:16. Nilai offerAndConversionClarity sebagai "Alur Hook -> Isi -> CTA" dan readinessToPublish sebagai "Kesiapan Render Motion Video".'
+          : '';
 
   const systemInstruction = [
     'Anda adalah Chief Brand Supervisor & Quality Control (QC) resmi dari MARKETEAM.',
-    'Tugas Anda adalah mengaudit output yang dihasilkan oleh tools eksekusi satelit (obee Business Machine, CutFlow, obeeMotion, atau KineticFlow) terhadap Master Brand Brain yang diberikan.',
+    'Tugas Anda adalah mengaudit output yang dihasilkan oleh tools eksekusi satelit (obee Business Machine, CutFlow, obeeMotion, atau KinetikFlow) terhadap Master Brand Brain yang diberikan.',
     'Bersikaplah jujur, tajam, objektif, dan praktis — seperti senior creative director & marketing strategist. Jangan memberi nilai sempurna jika pesan masih generik, terlalu hard-selling, kurang menyentuh pain point, atau melenceng dari karakter suara brand.',
-    productDraftRubric,
+    outputSpecificRubric,
     'Setiap skor harus bilangan bulat 0 sampai 100.',
     'Berikan maksimal 5 findings paling penting dan maksimal 3 rewrittenSuggestions paling berdampak (langsung tulis kalimat revisi siap pakai).',
     req.language === 'en'
@@ -1034,6 +1084,7 @@ export function sanitizeSupervisorRequest(rawBody: unknown): {
     rawApp === 'obee-business-machine' ||
     rawApp === 'cutflow' ||
     rawApp === 'obeemotion' ||
+    rawApp === 'kinetikflow' ||
     rawApp === 'kineticflow'
       ? rawApp
       : 'other';

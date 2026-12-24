@@ -5426,7 +5426,7 @@ export function createApiApp(): Express {
         'obee-business-machine',
         'cutflow',
         'obeemotion',
-        'kineticflow',
+        'kinetikflow',
       ],
       aiReady: Boolean(process.env.GEMINI_API_KEY?.trim()),
       timestamp: new Date().toISOString(),
