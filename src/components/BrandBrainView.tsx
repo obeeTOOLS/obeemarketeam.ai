@@ -65,6 +65,7 @@ import {
   KAIDAH_KERJA_LOGO_PRIMARY,
   type KaidahKerjaLogoVariant,
 } from '../lib/kaidahKerjaStarterKit';
+import { isLaluMahendraBrand } from '../lib/laluMahendraStarterKit';
 import {
   BRAND_BRAIN_PRESETS,
   BRAND_VISUAL_PRESETS,
@@ -2301,6 +2302,71 @@ export function BrandBrainView({
                   </div>
                 );
               })}
+            </div>
+          </div>
+        )}
+
+        {isLaluMahendraBrand(activeBrand) && (
+          <div className="px-6 py-3.5 bg-[#FAF6F0] border-b border-[#E6DFD5] flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="text-xs font-bold text-[#162A47]">
+                Cover Story Highlight @lalumahendra (4 Ikon Siap Upload ke Instagram)
+              </div>
+              <p className="text-[11px] text-[#475569]">
+                Palet Navy Editorial (<code>#162A47</code> · <code>#FAF6F0</code> ·{' '}
+                <code>#E87D1E</code>) · Rasio 1:1 dengan margin aman lingkaran Highlight.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {(
+                [
+                  {
+                    id: 'mulai',
+                    label: '1. Mulai Di Sini',
+                    src: '/highlights/mulai-di-sini.jpg',
+                    fileName: 'highlight-01-mulai-di-sini.jpg',
+                  },
+                  {
+                    id: 'bedah',
+                    label: '2. Bedah Kasus',
+                    src: '/highlights/bedah-kasus.jpg',
+                    fileName: 'highlight-02-bedah-kasus.jpg',
+                  },
+                  {
+                    id: 'studio',
+                    label: '3. Studio BTS',
+                    src: '/highlights/studio-bts.jpg',
+                    fileName: 'highlight-03-studio-bts.jpg',
+                  },
+                  {
+                    id: 'mentoring',
+                    label: '4. Mentoring',
+                    src: '/highlights/mentoring.jpg',
+                    fileName: 'highlight-04-mentoring.jpg',
+                  },
+                ] as const
+              ).map((item) => (
+                <div
+                  key={item.id}
+                  className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-[#D9D4C8] bg-white"
+                >
+                  <img
+                    src={item.src}
+                    alt={item.label}
+                    referrerPolicy="no-referrer"
+                    className="w-8 h-8 rounded-full object-cover border border-[#E87D1E]/50 shrink-0"
+                  />
+                  <span className="text-[11px] font-bold text-[#162A47]">{item.label}</span>
+                  <a
+                    href={item.src}
+                    download={item.fileName}
+                    className="inline-flex items-center gap-1 h-6 px-2 text-[10px] font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#FFF7ED] border border-[#CBD5E1] rounded-md transition-colors"
+                  >
+                    <Download className="w-2.5 h-2.5 text-[#E87D1E]" />
+                    Unduh
+                  </a>
+                </div>
+              ))}
             </div>
           </div>
         )}
