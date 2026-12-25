@@ -44,13 +44,18 @@ import type {
   FacebookEditorialSummaryOutput,
   GuardrailCheckOutput,
   ImageAspectRatio,
+  InsightEvaluationScope,
+  InsightEvaluatorProvider,
+  InsightEvaluatorProviderStatus,
   MarketResearchOutput,
   NewsToContentFormat,
   NewsToContentOutput,
   NewsToContentPerspective,
   OrchestratorBrief,
+  OrganicInsightEvaluationResult,
   OrganicMetricsInput,
   OrganicRehookOutput,
+  OrganicSpreadsheetSummary,
   OutputLanguage,
   PerformanceAdsOutput,
   PerformanceMemorySnippet,
@@ -597,6 +602,29 @@ export function requestOrganicContentAnalysis(params: {
   language: OutputLanguage;
 }) {
   return postJson<CampaignAnalysisOutput>('/api/agents/analyst-organic', params);
+}
+
+export async function requestInsightEvaluatorProviders(): Promise<InsightEvaluatorProviderStatus[]> {
+  const token = await getFirebaseBearerToken();
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch('/api/agents/insight-evaluator/providers', { headers });
+  if (!res.ok) return [];
+  const json = (await res.json()) as { data?: InsightEvaluatorProviderStatus[] };
+  return Array.isArray(json.data) ? json.data : [];
+}
+
+export function requestOrganicInsightEvaluation(params: {
+  brand: BrandBrain;
+  reviewer?: InsightEvaluatorProvider;
+  insightImages?: Array<{ dataUrl: string; label?: string }>;
+  spreadsheetSummary?: OrganicSpreadsheetSummary;
+  manualMetrics?: Partial<OrganicMetricsInput>;
+  scope?: InsightEvaluationScope;
+  contextNote?: string;
+  language: OutputLanguage;
+}) {
+  return postJson<OrganicInsightEvaluationResult>('/api/agents/insight-evaluator', params);
 }
 
 export function requestAgentRevision<T>(params: {

@@ -5,6 +5,7 @@ import type {
   ContentQueueItem,
   EmailSequenceItem,
   GoogleAdVariation,
+  InsightBreakthroughIdea,
   LandingPageCopy,
   MetaAdVariation,
   OrganicRehookVariation,
@@ -687,6 +688,50 @@ export function buildQueueItemFromOrganicRehook(
     metadataSummary: `Closed-Loop Re-Hook · ${meta.platform}`,
     status: 'Draft',
     scheduledFor: defaultScheduleSlot(24),
+    revisionCount: 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function buildQueueItemFromInsightIdea(
+  idea: InsightBreakthroughIdea,
+  meta: { brandName: string; staggerIndex?: number }
+): ContentQueueItem {
+  const isVideo = idea.format === 'Instagram Reels' || idea.format === 'TikTok';
+  const isCarousel = idea.format === 'Instagram Carousel';
+  const stagger = meta.staggerIndex ?? 0;
+
+  const body = [
+    `[TARGET TOOL: ${idea.targetTool} · SOLUSI: ${idea.bottleneckSolved}]`,
+    `HOOK 3 DETIK:\n${idea.hook3Sec}`,
+    `NASKAH UTAMA:\n${idea.scriptBody}`,
+    `CTA: ${idea.ctaLine}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+    .slice(0, 1950);
+
+  return {
+    id: `q_ins_${Date.now()}_${stagger}_${Math.random().toString(36).slice(2, 6)}`,
+    brandName: meta.brandName,
+    title: `${idea.title} (${idea.targetTool})`,
+    agentSource: 'analyst',
+    channel: idea.format,
+    contentType: isVideo
+      ? `Reels Evaluasi Insight · ${idea.targetTool}`
+      : isCarousel
+        ? 'Carousel Evaluasi Insight'
+        : 'Threads Evaluasi Insight',
+    body,
+    metadataSummary: `Insight Evaluator · Keyword ${idea.ctaKeyword} · ${idea.targetTool}`,
+    status: 'Draft',
+    scheduledFor: defaultScheduleSlot(24 * (stagger + 1)),
+    mediaType: isVideo ? 'video' : isCarousel ? 'image' : undefined,
+    imageAspectRatio: isVideo ? '9:16' : isCarousel ? '4:5' : undefined,
+    videoDurationSec: isVideo ? idea.estimatedDurationSec : undefined,
+    publishTargets: isVideo ? ['instagram_reels', 'tiktok'] : undefined,
+    leadCtaKeyword: idea.ctaKeyword || undefined,
+    tiktokCaption: idea.tiktokCaption || undefined,
     revisionCount: 0,
     updatedAt: new Date().toISOString(),
   };

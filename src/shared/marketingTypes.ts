@@ -963,6 +963,154 @@ export interface BrandConsistencyAuditResult {
   nextPeriodActionPlan: BrandConsistencyNextAction[];
 }
 
+export type InsightEvaluationScope = 'auto' | 'account-dashboard' | 'single-post';
+
+export type InsightEvaluatorProvider = 'gemini' | 'meta-ai' | 'claude';
+
+export interface InsightEvaluatorProviderStatus {
+  id: InsightEvaluatorProvider;
+  label: string;
+  configured: boolean;
+  engineHint: string;
+}
+
+export type InsightChecklistVerdict = 'SEHAT' | 'PERLU_REVISI' | 'KRITIS';
+
+export type InsightChecklistCategory =
+  | 'Akun'
+  | 'Hook'
+  | 'Retensi'
+  | 'Non-Pengikut'
+  | 'Otoritas'
+  | 'Konversi';
+
+export interface OrganicPostMetricRow {
+  title: string;
+  postType: string;
+  publishedAt: string;
+  views: number;
+  reach: number;
+  likes: number;
+  comments: number;
+  shares: number;
+  saves: number;
+  follows: number;
+  permalink?: string;
+}
+
+export interface OrganicSpreadsheetSummary {
+  fileName: string;
+  platformDetected: string;
+  dateRangeLabel: string;
+  totalPosts: number;
+  totalViews: number;
+  totalReach: number;
+  totalLikes: number;
+  totalComments: number;
+  totalShares: number;
+  totalSaves: number;
+  totalFollows: number;
+  commentRatePct: number;
+  saveVsLikeRatio: number;
+  savesExceedLikes: boolean;
+  reachVsViewsRatioPct: number;
+  zeroCommentPostsCount: number;
+  maxPostsInSingleDay: number;
+  longestEmptyGapDays: number;
+  postingPatternSummary: string;
+  topPosts: OrganicPostMetricRow[];
+  bottomPosts: OrganicPostMetricRow[];
+}
+
+export interface InsightChecklistItem {
+  id: string;
+  label: string;
+  category: InsightChecklistCategory;
+  observedValue: string;
+  targetBenchmark: string;
+  score: number;
+  verdict: InsightChecklistVerdict;
+  diagnosis: string;
+  recommendation: string;
+}
+
+export interface InsightExtractedMetrics {
+  platform: string;
+  periodLabel: string;
+  views?: number;
+  viewsDeltaPct?: string;
+  reach?: number;
+  followersCount?: number;
+  newFollows?: number;
+  followerSharePct?: number;
+  nonFollowerSharePct?: number;
+  holdRate3sPct?: number;
+  avgWatchPct?: number;
+  likes?: number;
+  comments?: number;
+  commentRatePct?: number;
+  dmShares?: number;
+  saves?: number;
+  savesExceedLikes?: boolean;
+  profileVisits?: number;
+  topFormatSummary?: string;
+  postingFrequencySummary?: string;
+}
+
+export interface InsightPostBreakdownItem {
+  title: string;
+  format: string;
+  viewsLabel: string;
+  reason: string;
+}
+
+export interface InsightWeeklyDecision {
+  duplicateContent: string;
+  stopHabit: string;
+  fixOneMetricLabel: string;
+  fixOneMetricAction: string;
+  recommendedCta: string;
+  postingPatternVerdict: string;
+  recommendedSchedule: string[];
+}
+
+export interface InsightBreakthroughIdea {
+  id: string;
+  title: string;
+  format: 'Instagram Reels' | 'TikTok' | 'Instagram Carousel' | 'Threads';
+  targetTool: 'KinetikFlow' | 'obeeMotion' | 'CutFlow' | 'Visual Studio';
+  bottleneckSolved: string;
+  hook3Sec: string;
+  scriptBody: string;
+  ctaKeyword: string;
+  ctaLine: string;
+  tiktokCaption: string;
+  estimatedDurationSec: number;
+}
+
+export interface OrganicInsightEvaluationResult {
+  evaluatedAt: string;
+  reviewerUsed?: InsightEvaluatorProvider;
+  reviewerLabel?: string;
+  analyzedFileName?: string;
+  scope: InsightEvaluationScope;
+  scopeLabel: string;
+  analyzedImagesCount: number;
+  overallScore: number;
+  verdict: InsightChecklistVerdict;
+  headlineDiagnosis: string;
+  executiveSummary: string;
+  extractedMetrics: InsightExtractedMetrics;
+  checklist: InsightChecklistItem[];
+  topWinningPosts?: InsightPostBreakdownItem[];
+  bottomLosingPosts?: InsightPostBreakdownItem[];
+  weeklyDecision?: InsightWeeklyDecision;
+  weeklyReportTemplateText?: string;
+  strengths: string[];
+  priorityFixes: string[];
+  breakthroughIdeas: InsightBreakthroughIdea[];
+}
+
 export interface PerformanceReportRecord {
   id: string;
   brandId: string;
@@ -974,6 +1122,7 @@ export interface PerformanceReportRecord {
   metricsSummary: string;
   paidMetrics?: CampaignMetricsInput;
   organicMetrics?: OrganicMetricsInput;
+  insightEvaluation?: OrganicInsightEvaluationResult;
   brandConsistencyAudit?: BrandConsistencyAuditResult;
   analysis: CampaignAnalysisOutput;
   createdAt: string;

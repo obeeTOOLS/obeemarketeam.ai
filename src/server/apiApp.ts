@@ -27,6 +27,10 @@ import {
   runSupervisorQc,
   sanitizeSupervisorRequest,
 } from './supervisorQc.ts';
+import {
+  getInsightEvaluatorProvidersStatus,
+  runOrganicInsightEvaluator,
+} from './insightEvaluator.ts';
 import { isSuperAdminEmail } from '../shared/saasTypes.ts';
 import {
   GeminiApiError,
@@ -99,9 +103,13 @@ import {
   type ContentEvidenceAngle,
   type DrivePhotoCandidate,
   type ImageAspectRatio,
+  type InsightEvaluationScope,
+  type InsightEvaluatorProvider,
   type NewsToContentFormat,
   type NewsToContentPerspective,
   type OrganicMetricsInput,
+  type OrganicPostMetricRow,
+  type OrganicSpreadsheetSummary,
   type OutputLanguage,
   type YoutubeToContentFormat,
   type YoutubeToContentPerspective,
@@ -2442,6 +2450,137 @@ export function createApiApp(): Express {
       res.json({ data, model: AGENT_MODELS.analyst });
     } catch (err) {
       sendAgentError(res, err, 'Audit Poster & Visual Value Proposition gagal diproses.');
+    }
+  });
+
+  app.get('/api/agents/insight-evaluator/providers', (_req: Request, res: Response) => {
+    res.json({ data: getInsightEvaluatorProvidersStatus() });
+  });
+
+  app.post('/api/agents/insight-evaluator', async (req: Request, res: Response) => {
+    try {
+      const {
+        brand,
+        reviewer,
+        insightImages,
+        spreadsheetSummary,
+        manualMetrics,
+        scope,
+        contextNote,
+        language,
+      } = req.body ?? {};
+      if (!isValidBrand(brand)) {
+        res.status(400).json({ error: 'Brand Brain aktif wajib tersedia sebelum evaluasi insight.' });
+        return;
+      }
+
+      const safeReviewer: InsightEvaluatorProvider =
+        reviewer === 'meta-ai' || reviewer === 'claude' ? reviewer : 'gemini';
+      const validImages = sanitizeUploadedImageList(insightImages, 4);
+      const safeScope: InsightEvaluationScope =
+        scope === 'account-dashboard' || scope === 'single-post' ? scope : 'auto';
+      const safeContextNote =
+        typeof contextNote === 'string' ? contextNote.trim().slice(0, 700) : undefined;
+      const safeManualMetrics =
+        manualMetrics && typeof manualMetrics === 'object'
+          ? (manualMetrics as Partial<OrganicMetricsInput>)
+          : undefined;
+
+      const sanitizePostRows = (rows: unknown): OrganicPostMetricRow[] => {
+        if (!Array.isArray(rows)) return [];
+        return rows.slice(0, 3).map((r) => {
+          const obj = (r ?? {}) as Record<string, unknown>;
+          return {
+            title: typeof obj.title === 'string' ? obj.title.trim().slice(0, 120) : 'Konten',
+            postType: typeof obj.postType === 'string' ? obj.postType.trim().slice(0, 40) : 'Post',
+            publishedAt:
+              typeof obj.publishedAt === 'string' ? obj.publishedAt.trim().slice(0, 32) : '-',
+            views: Math.max(0, Math.round(Number(obj.views) || 0)),
+            reach: Math.max(0, Math.round(Number(obj.reach) || 0)),
+            likes: Math.max(0, Math.round(Number(obj.likes) || 0)),
+            comments: Math.max(0, Math.round(Number(obj.comments) || 0)),
+            shares: Math.max(0, Math.round(Number(obj.shares) || 0)),
+            saves: Math.max(0, Math.round(Number(obj.saves) || 0)),
+            follows: Math.max(0, Math.round(Number(obj.follows) || 0)),
+          };
+        });
+      };
+
+      let safeSpreadsheet: OrganicSpreadsheetSummary | undefined;
+      if (spreadsheetSummary && typeof spreadsheetSummary === 'object') {
+        const rawSheet = spreadsheetSummary as Record<string, unknown>;
+        const totalPosts = Math.max(0, Math.min(250, Math.round(Number(rawSheet.totalPosts) || 0)));
+        if (totalPosts > 0) {
+          safeSpreadsheet = {
+            fileName:
+              typeof rawSheet.fileName === 'string'
+                ? rawSheet.fileName.trim().slice(0, 80)
+                : 'meta-insights.csv',
+            platformDetected:
+              typeof rawSheet.platformDetected === 'string'
+                ? rawSheet.platformDetected.trim().slice(0, 60)
+                : 'Instagram / Meta Insights',
+            dateRangeLabel:
+              typeof rawSheet.dateRangeLabel === 'string'
+                ? rawSheet.dateRangeLabel.trim().slice(0, 60)
+                : `${totalPosts} Konten`,
+            totalPosts,
+            totalViews: Math.max(0, Math.round(Number(rawSheet.totalViews) || 0)),
+            totalReach: Math.max(0, Math.round(Number(rawSheet.totalReach) || 0)),
+            totalLikes: Math.max(0, Math.round(Number(rawSheet.totalLikes) || 0)),
+            totalComments: Math.max(0, Math.round(Number(rawSheet.totalComments) || 0)),
+            totalShares: Math.max(0, Math.round(Number(rawSheet.totalShares) || 0)),
+            totalSaves: Math.max(0, Math.round(Number(rawSheet.totalSaves) || 0)),
+            totalFollows: Math.max(0, Math.round(Number(rawSheet.totalFollows) || 0)),
+            commentRatePct: Math.max(0, Math.min(100, Number(rawSheet.commentRatePct) || 0)),
+            saveVsLikeRatio: Math.max(0, Number(rawSheet.saveVsLikeRatio) || 0),
+            savesExceedLikes: Boolean(rawSheet.savesExceedLikes),
+            reachVsViewsRatioPct: Math.max(
+              0,
+              Math.min(500, Number(rawSheet.reachVsViewsRatioPct) || 0)
+            ),
+            zeroCommentPostsCount: Math.max(
+              0,
+              Math.round(Number(rawSheet.zeroCommentPostsCount) || 0)
+            ),
+            maxPostsInSingleDay: Math.max(0, Math.round(Number(rawSheet.maxPostsInSingleDay) || 0)),
+            longestEmptyGapDays: Math.max(0, Math.round(Number(rawSheet.longestEmptyGapDays) || 0)),
+            postingPatternSummary:
+              typeof rawSheet.postingPatternSummary === 'string'
+                ? rawSheet.postingPatternSummary.trim().slice(0, 200)
+                : '',
+            topPosts: sanitizePostRows(rawSheet.topPosts),
+            bottomPosts: sanitizePostRows(rawSheet.bottomPosts),
+          };
+        }
+      }
+
+      if (
+        validImages.length === 0 &&
+        !safeSpreadsheet &&
+        !safeManualMetrics &&
+        (!safeContextNote || safeContextNote.length < 15)
+      ) {
+        res.status(400).json({
+          error:
+            'Unggah minimal 1 screenshot Insights, file CSV/Excel Meta Business Suite, atau isi data metrik organik.',
+        });
+        return;
+      }
+
+      const data = await runOrganicInsightEvaluator({
+        brand,
+        reviewer: safeReviewer,
+        insightImages: validImages,
+        spreadsheetSummary: safeSpreadsheet,
+        manualMetrics: safeManualMetrics,
+        scope: safeScope,
+        contextNote: safeContextNote,
+        language: normalizeLanguage(language ?? brand.defaultLanguage),
+      });
+      res.json({ data, model: data.reviewerLabel || 'gemini-helium' });
+    } catch (err) {
+      sendAgentError(res, err, 'Evaluasi Insight Konten Organik gagal diproses.');
     }
   });
 

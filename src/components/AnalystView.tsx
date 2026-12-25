@@ -45,6 +45,8 @@ import {
   type CampaignKit,
   type CampaignMetricsInput,
   type ContentQueueItem,
+  type InsightExtractedMetrics,
+  type OrganicInsightEvaluationResult,
   type OrganicMetricsInput,
   type OrganicRehookOutput,
   type OutputLanguage,
@@ -55,6 +57,7 @@ import {
 } from '../shared/marketingTypes';
 import { BrandConsistencyAuditPanel } from './BrandConsistencyAuditPanel';
 import { ClientReportPrintModal } from './ClientReportPrintModal';
+import { OrganicInsightEvaluatorPanel } from './OrganicInsightEvaluatorPanel';
 import { PosterVisualAuditPanel } from './PosterVisualAuditPanel';
 import { ProgressDashboardPanel } from './ProgressDashboardPanel';
 import { RefineBar } from './RefineBar';
@@ -116,6 +119,9 @@ export function AnalystView({
   const [analystMode, setAnalystMode] = useState<
     'paid' | 'organic' | 'poster' | 'brand-consistency'
   >(initialLabMode ?? 'paid');
+  const [organicSubMode, setOrganicSubMode] = useState<'evaluator' | 'manual'>('evaluator');
+  const [inspectedInsightResult, setInspectedInsightResult] =
+    useState<OrganicInsightEvaluationResult | null>(null);
 
   useEffect(() => {
     if (!initialLabMode) return;
@@ -203,6 +209,95 @@ export function AnalystView({
     return id;
   }
 
+  function handleSaveInsightEvaluation(
+    evalResult: OrganicInsightEvaluationResult,
+    contextTitle?: string
+  ) {
+    if (!canEdit || !onSavePerformanceReport) return;
+    const nowIso = new Date().toISOString();
+    const id = `rep_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const em = evalResult.extractedMetrics;
+    const summaryParts = [
+      `Skor ${evalResult.overallScore}/100 (${evalResult.verdict})`,
+      em.views !== undefined ? `Views ${em.views.toLocaleString('id-ID')}` : '',
+      em.nonFollowerSharePct !== undefined ? `Non-Follower ${em.nonFollowerSharePct}%` : '',
+      em.holdRate3sPct !== undefined ? `3s Hold ${em.holdRate3sPct}%` : '',
+      em.dmShares !== undefined ? `Shares ${em.dmShares}` : '',
+      em.saves !== undefined ? `Saves ${em.saves}` : '',
+    ].filter(Boolean);
+
+    const mappedAnalysis: CampaignAnalysisOutput = {
+      overallHealth: `${evalResult.verdict} (${evalResult.overallScore}/100)`,
+      executiveSummary: `${evalResult.headlineDiagnosis} — ${evalResult.executiveSummary}`.slice(
+        0,
+        750
+      ),
+      bottlenecks: evalResult.checklist
+        .filter((c) => c.verdict !== 'SEHAT')
+        .slice(0, 4)
+        .map((c) => ({
+          metric: c.label,
+          severity: c.verdict === 'KRITIS' ? 'High' : 'Medium',
+          diagnosis: c.diagnosis,
+          rootCause: `Terbaca: ${c.observedValue} (Target: ${c.targetBenchmark}). ${c.recommendation}`,
+        })),
+      abTests: evalResult.breakthroughIdeas.slice(0, 3).map((idea) => ({
+        hypothesis: idea.bottleneckSolved,
+        variantA: `Pola konten saat ini (${evalResult.scopeLabel})`,
+        variantB: `${idea.title} via ${idea.targetTool} (Hook: ${idea.hook3Sec})`,
+        primaryMetric: 'Non-Follower Reach % & Retensi',
+        expectedImpact: `Dorong aksi CTA keyword "${idea.ctaKeyword}"`,
+      })),
+      priorityActionPlan: evalResult.priorityFixes,
+    };
+
+    const record: PerformanceReportRecord = {
+      id,
+      brandId: activeBrand.id,
+      brandName: activeBrand.brandName,
+      mode: 'organic',
+      title: contextTitle || `${evalResult.scopeLabel} · ${em.platform}`,
+      channel: em.platform || 'Instagram',
+      periodLabel: em.periodLabel || '30 Hari Terakhir',
+      metricsSummary: summaryParts.join(' · '),
+      insightEvaluation: evalResult,
+      analysis: mappedAnalysis,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    onSavePerformanceReport(record);
+    setActiveReportId(id);
+  }
+
+  function handleApplyExtractedToManual(extracted: InsightExtractedMetrics) {
+    const plat = (extracted.platform || '').toLowerCase();
+    const mappedPlatform = plat.includes('tiktok')
+      ? 'TikTok'
+      : plat.includes('youtube')
+        ? 'YouTube Shorts'
+        : plat.includes('threads') || plat.includes('linkedin')
+          ? 'LinkedIn / Threads'
+          : 'Instagram Reels';
+
+    setOrganicMetrics((prev) => ({
+      ...prev,
+      platform: mappedPlatform,
+      views: extracted.views ?? prev.views,
+      holdRate3s: extracted.holdRate3sPct ?? prev.holdRate3s,
+      avgWatchPct: extracted.avgWatchPct ?? prev.avgWatchPct,
+      nonFollowerPct: extracted.nonFollowerSharePct ?? prev.nonFollowerPct,
+      dmShares: extracted.dmShares ?? prev.dmShares,
+      saves: extracted.saves ?? prev.saves,
+      profileVisits: extracted.profileVisits ?? prev.profileVisits,
+      newFollows: extracted.newFollows ?? prev.newFollows,
+      notes: extracted.topFormatSummary
+        ? `Diekstrak dari screenshot (${extracted.periodLabel}): ${extracted.topFormatSummary}`
+        : prev.notes,
+    }));
+    setOrganicSubMode('manual');
+    onNotify('Angka dari screenshot berhasil disalin ke Form Manual.');
+  }
+
   function handleInspectSavedReport(report: PerformanceReportRecord) {
     setSectionTab('lab');
     setActiveReportId(report.id);
@@ -215,7 +310,19 @@ export function AnalystView({
     }
     setInspectedBrandReport(null);
     setAnalystMode(report.mode);
+    if (report.mode === 'organic' && report.insightEvaluation) {
+      setOrganicSubMode('evaluator');
+      setInspectedInsightResult(report.insightEvaluation);
+      setAnalysis(null);
+      setChallengerAds(null);
+      setRehookResult(null);
+      setError(null);
+      onNotify(`Evaluasi Insight "${report.title}" dimuat dari riwayat Cloud.`);
+      return;
+    }
+    setInspectedInsightResult(null);
     if (report.mode === 'organic' && report.organicMetrics) {
+      setOrganicSubMode('manual');
       setOrganicMetrics(report.organicMetrics);
     } else if (report.mode === 'paid' && report.paidMetrics) {
       setMetrics(report.paidMetrics);
@@ -724,7 +831,7 @@ export function AnalystView({
                 }`}
               >
                 <BarChart3 className="w-3.5 h-3.5" />
-                <span>Organik Kreator (Post-Publish Lab)</span>
+                <span>Insight Evaluator &amp; Audit Organik</span>
               </button>
               <button
                 type="button"
@@ -761,7 +868,7 @@ export function AnalystView({
               {analystMode === 'paid'
                 ? 'Audit CTR, CPC, ROAS, CSV Meta/Google Ads & buat iklan Challenger'
                 : analystMode === 'organic'
-                  ? 'Audit 3s Hold Rate, Avg Watch %, Non-Follower Reach, DM Shares & Saves'
+                  ? 'Upload Screenshot IG/TikTok Insights (AI Vision) atau input manual untuk skor checklist 0–100 & 3 ide perbaikan'
                   : analystMode === 'poster'
                     ? 'Silent Selling Tester: Uji Estetika vs Kekuatan VP, Tabrakan Segmen, BPOM Guardrail & 3 Alat Uji VP'
                     : 'Audit Berkala (Bulanan/Kustom): Keselarasan Campaign, Value Proposition, Poster & Visual Identity Grid Feed'}
@@ -815,7 +922,57 @@ export function AnalystView({
         )}
 
         {sectionTab === 'lab' && analystMode === 'organic' && (
-          <form onSubmit={handleAnalyzeOrganic} className="p-6 space-y-5">
+          <div className="bg-[#FAF6F0]/40">
+            <div className="px-6 pt-4 pb-3 border-b border-[#E6DFD5] bg-[#FAF6F0]/70 flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex p-1 bg-white border border-[#E6DFD5] rounded-lg gap-1">
+                <button
+                  type="button"
+                  onClick={() => setOrganicSubMode('evaluator')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                    organicSubMode === 'evaluator'
+                      ? 'bg-[#1A7A62] text-white'
+                      : 'text-[#475569] hover:text-[#162A47]'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Evaluator Screenshot &amp; AI (Rekomendasi)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOrganicSubMode('manual')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                    organicSubMode === 'manual'
+                      ? 'bg-[#162A47] text-white'
+                      : 'text-[#475569] hover:text-[#162A47]'
+                  }`}
+                >
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  <span>Input Angka Manual &amp; Re-Hook</span>
+                </button>
+              </div>
+              <span className="text-[11px] text-[#64748B]">
+                {organicSubMode === 'evaluator'
+                  ? 'Unggah screenshot Dasbor IG/TikTok atau Insight Postingan untuk audit skor 0–100 + 3 naskah perbaikan'
+                  : 'Ketik manual 8 metrik organik untuk audit & 3 variasi script Re-Hook'}
+              </span>
+            </div>
+
+            {organicSubMode === 'evaluator' ? (
+              <div className="p-6">
+                <OrganicInsightEvaluatorPanel
+                  activeBrand={activeBrand}
+                  language={language}
+                  onChangeLanguage={setLanguage}
+                  publishedBrandQueueItems={publishedBrandQueueItems}
+                  initialResult={inspectedInsightResult}
+                  onSaveInsightReport={handleSaveInsightEvaluation}
+                  onApplyExtractedMetricsToManual={handleApplyExtractedToManual}
+                  onAddQueueItems={onAddQueueItems}
+                  onNotify={onNotify}
+                />
+              </div>
+            ) : (
+          <form onSubmit={handleAnalyzeOrganic} className="p-6 bg-white space-y-5">
             {publishedBrandQueueItems.length > 0 && (
               <div className="p-3.5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl space-y-2">
                 <label
@@ -1095,6 +1252,8 @@ export function AnalystView({
               </p>
             )}
           </form>
+            )}
+          </div>
         )}
 
         {sectionTab === 'lab' && analystMode === 'paid' && (
@@ -1428,6 +1587,7 @@ export function AnalystView({
       {sectionTab === 'lab' &&
         analystMode !== 'poster' &&
         analystMode !== 'brand-consistency' &&
+        !(analystMode === 'organic' && organicSubMode === 'evaluator') &&
         analysis && (
         <div className="bg-white border border-[#E6DFD5] rounded-2xl p-6 space-y-6 shadow-[0_2px_12px_rgba(22,42,71,0.05)]">
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-[#E6DFD5]">
