@@ -2483,7 +2483,8 @@ export default function App() {
   }, [brands, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
 
   // One-time non-destructive upgrade of the personal Founder Kreatif / Lalu Mahendra Brand Brain
-  // to Lalu Mahendra's verified Master Context Profile + insertion of 6 Phase-1 Signal Phase queue items.
+  // to Lalu Mahendra's verified Master Context Profile + insertion of Phase-1 Signal Phase & IG Story Highlight queue items.
+  const laluMahendraSyncInFlightRef = useRef<string | null>(null);
   useEffect(() => {
     const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced');
     if (!isReady) return;
@@ -2491,7 +2492,8 @@ export default function App() {
     const existingBrand = brands.find((b) => isLaluMahendraBrand(b));
     if (!existingBrand) return;
 
-    const storageKey = `marketeam_lalu_mahendra_upgrade_v22:${effectiveWorkspaceId || 'local'}`;
+    const storageKey = `marketeam_lalu_mahendra_upgrade_v23:${effectiveWorkspaceId || 'local'}`;
+    if (laluMahendraSyncInFlightRef.current === storageKey) return;
     try {
       if (window.localStorage.getItem(storageKey) === '1') return;
     } catch {
@@ -2535,13 +2537,12 @@ export default function App() {
       (it) => !existingIds.has(it.id)
     );
 
-    try {
-      window.localStorage.setItem(storageKey, '1');
-    } catch {
-      // ignore storage errors
-    }
-
     if (!shouldUpgradeBrand && renamedOldItems.length === 0 && missingItems.length === 0) {
+      try {
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        // ignore storage errors
+      }
       return;
     }
 
@@ -2560,6 +2561,7 @@ export default function App() {
     }
 
     if (cloudUser && isOwnWorkspace) {
+      laluMahendraSyncInFlightRef.current = storageKey;
       const brandToken = shouldUpgradeBrand ? registerPendingBrandUpsert(targetBrand) : null;
       const renamedTokens = renamedOldItems.map((it) => ({
         id: it.id,
@@ -2587,13 +2589,28 @@ export default function App() {
           }
           missingTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
 
+          try {
+            window.localStorage.setItem(storageKey, '1');
+          } catch {
+            // ignore storage errors
+          }
           setCloudStatus('synced');
         } catch {
           if (brandToken !== null) clearPendingBrandUpsert(targetBrand.id, brandToken);
           renamedTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
           missingTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+        } finally {
+          if (laluMahendraSyncInFlightRef.current === storageKey) {
+            laluMahendraSyncInFlightRef.current = null;
+          }
         }
       });
+    } else {
+      try {
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        // ignore storage errors
+      }
     }
   }, [brands, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
 
