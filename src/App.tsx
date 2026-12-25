@@ -177,6 +177,7 @@ import {
   buildLaluMahendraStarterQueue,
   isLaluMahendraBrand,
   needsLaluMahendraUpgrade,
+  patchLaluMahendraOperationalWording,
 } from './lib/laluMahendraStarterKit';
 import { auth } from './lib/firebase';
 import {
@@ -2490,7 +2491,7 @@ export default function App() {
     const existingBrand = brands.find((b) => isLaluMahendraBrand(b));
     if (!existingBrand) return;
 
-    const storageKey = `marketeam_lalu_mahendra_upgrade_v2:${effectiveWorkspaceId || 'local'}`;
+    const storageKey = `marketeam_lalu_mahendra_upgrade_v21:${effectiveWorkspaceId || 'local'}`;
     try {
       if (window.localStorage.getItem(storageKey) === '1') return;
     } catch {
@@ -2503,17 +2504,31 @@ export default function App() {
       : existingBrand;
 
     const oldBrandName = existingBrand.brandName.trim();
-    const renamedOldItems: ContentQueueItem[] =
-      shouldUpgradeBrand && oldBrandName && oldBrandName !== targetBrand.brandName
-        ? queueItemsRef.current
-            .filter((q) => q.brandName.trim().toLowerCase() === oldBrandName.toLowerCase())
-            .map((q) => ({
-              ...q,
-              brandName: targetBrand.brandName,
-              updatedAt: new Date().toISOString(),
-            }))
-        : [];
-    const renamedById = new Map(renamedOldItems.map((q) => [q.id, q]));
+    const updatedOldItemsMap = new Map<string, ContentQueueItem>();
+    for (const q of queueItemsRef.current) {
+      let nextItem: ContentQueueItem | null = null;
+      if (
+        shouldUpgradeBrand &&
+        oldBrandName &&
+        oldBrandName !== targetBrand.brandName &&
+        q.brandName.trim().toLowerCase() === oldBrandName.toLowerCase()
+      ) {
+        nextItem = {
+          ...q,
+          brandName: targetBrand.brandName,
+          updatedAt: new Date().toISOString(),
+        };
+      }
+      const patched = patchLaluMahendraOperationalWording(nextItem ?? q);
+      if (patched) {
+        nextItem = patched;
+      }
+      if (nextItem) {
+        updatedOldItemsMap.set(q.id, nextItem);
+      }
+    }
+    const renamedOldItems = Array.from(updatedOldItemsMap.values());
+    const renamedById = updatedOldItemsMap;
 
     const existingIds = new Set(queueItemsRef.current.map((q) => q.id));
     const missingItems = buildLaluMahendraStarterQueue(targetBrand.brandName).filter(

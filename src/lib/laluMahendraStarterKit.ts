@@ -1,12 +1,12 @@
 import type { BrandBrain, ContentQueueItem, ShowcaseProject } from '../shared/marketingTypes';
 
 export const LALU_MAHENDRA_BRAND_ID = 'brand_personal_founder';
-export const LALU_MAHENDRA_MASTER_DOC_ID = 'doc_lalu_mahendra_master_context_v2';
+export const LALU_MAHENDRA_MASTER_DOC_ID = 'doc_lalu_mahendra_master_context_v21';
 export const LALU_MAHENDRA_ECOSYSTEM_DOC_ID = 'doc_lalu_mahendra_obee_ecosystem_v2';
 export const LALU_MAHENDRA_ROADMAP_DOC_ID = 'doc_lalu_mahendra_roadmap_90d_v2';
 
 export const LALU_MAHENDRA_VERSION_TAG =
-  'PRACTITIONER – EDUCATOR – FOUNDER · OBEE CREATIVES ECOSYSTEM v2.0';
+  'PRACTITIONER – EDUCATOR – FOUNDER · OBEE CREATIVES ECOSYSTEM v2.1';
 
 export const LALU_MAHENDRA_STARTER_QUEUE_IDS = [
   'queue_lalu_p1_01_reels_foto_belum_laku',
@@ -22,7 +22,7 @@ export const LALU_MAHENDRA_TONE_STYLE =
 
 export const LALU_MAHENDRA_MANDATORY_DO_USE: string[] = [
   'Jaga positioning inti PRACTITIONER – EDUCATOR – FOUNDER: selalu tautkan keputusan teknis (foto, video, lighting, desain, kemasan, sound) ke kebutuhan klien, standar produksi, operasional, dan hasil bisnis — bukan tutorial alat semata',
-  'Gunakan rekam jejak nyata secara jujur dan proporsional (berkarya sejak 2006, S.E. Akuntansi, eks Manajer Operasional PT Batu Karang, eks SMM Anang Hermansyah & Ashanty, Wakil Ketua GEKRAFS Batu 2024–2027, Mentor MJC Jawa Timur, Ketua Strobistfighter Malang Raya)',
+  'Gunakan rekam jejak nyata secara jujur dan proporsional (berkarya sejak 2006, S.E. Akuntansi, Manajer Operasional aktif PT Batu Karang / PT BKR, eks SMM Anang Hermansyah & Ashanty, Wakil Ketua GEKRAFS Batu 2024–2027, Mentor MJC Jawa Timur, Ketua Strobistfighter Malang Raya)',
   'Sebut Obee Creatives secara konsisten sebagai Master Brand / Branded House ("Creative Business Ecosystem — Empowering Brands, Creating Talents, Producing Ideas") dengan 3 unit bisnis inti (@obeephotography, @obeeacademy, @obeevideo) serta layanan desain, kemasan, branding, SMM, strategi konten & web di bawah Master Brand',
   'Terapkan 4 Pilar Konten Resmi secara terukur: Bedah Kasus & Transformasi Nyata (25%), Realitas Agensi & Opini (20%), Applied Technical Craft (30%), serta Live Mentoring, Studio & Collaboration Showcase (25%)',
   'Jalankan sistem One Idea = Multiple Content Assets & optimalkan Instagram Collab lintas akun (@lalumahendra × @obeecreatives / @obeephotography / @obeeacademy / @obeevideo) dengan CTA natural yang memicu diskusi 2 arah atau lead berkualitas',
@@ -70,9 +70,9 @@ export const LALU_MAHENDRA_SHOWCASE_PROJECTS: ShowcaseProject[] = [
     id: 'proj_lalu_leadership_mentoring',
     projectName: 'Kepemimpinan Komunitas, Mentoring & Perspektif Operasional',
     clientOrContext:
-      'Wakil Ketua GEKRAFS Batu (2024–2027) · Mentor MJC Jawa Timur · Ketua Strobistfighter Malang Raya · Eks Manajer Operasional PT Batu Karang',
+      'Wakil Ketua GEKRAFS Batu (2024–2027) · Mentor MJC Jawa Timur · Ketua Strobistfighter Malang Raya · Manajer Operasional PT Batu Karang (PT BKR)',
     visualHook:
-      'Memadukan kepekaan praktisi kreatif sejak 2006 (termasuk pengalaman mengelola SMM Anang Hermansyah & Ashanty) dengan disiplin manajemen operasional & latar belakang Akuntansi (S.E.) dalam setiap kelas, workshop, dan diskusi bisnis.',
+      'Memadukan kepekaan praktisi kreatif sejak 2006 (termasuk pengalaman mengelola SMM Anang Hermansyah & Ashanty) dengan disiplin manajemen operasional aktif & latar belakang Akuntansi (S.E.) dalam setiap kelas, workshop, dan diskusi bisnis.',
   },
 ];
 
@@ -81,7 +81,7 @@ export const LALU_MAHENDRA_PRODUCT_DETAILS = [
   '• Nama Lengkap: Lalu Mahendra Ali Akbar | Nama Personal Brand: Lalu Mahendra (@lalumahendra) | Pendidikan: Sarjana Akuntansi (S.E.) | Basis: Malang Raya & Kota Batu, Jawa Timur (orientasi regional & nasional).',
   '• Positioning Utama: PRACTITIONER – EDUCATOR – FOUNDER. Bukan sekadar operator kamera atau kreator tutorial alat; selalu menghubungkan teknik kreatif dengan keputusan kreatif, kebutuhan klien, standar produksi, manajemen operasional, dan dampak bisnis.',
   '• Rekam Jejak Sejak 2006: Fotografi komersial & produk, videografi & produksi audiovisual, musik/komposisi/sound design, desain grafis, branding & identitas visual, desain kemasan siap cetak, social media management (termasuk pernah menangani SMM Anang Hermansyah & Ashanty), strategi konten & digital marketing, pengembangan bisnis kreatif, operasional tim produksi, serta mentoring UMKM.',
-  '• Keunggulan Perspektif Ganda: Pernah menjabat Manajer Operasional di PT BATU KARANG (industri rokok/tembakau) + S.E. Akuntansi — memadukan ketajaman estetika kreatif dengan realitas operasional, sistem kerja, dan hitung-hitungan bisnis.',
+  '• Keunggulan Perspektif Ganda: Saat ini aktif menjabat Manajer Operasional di PT BATU KARANG / PT BKR (industri rokok/tembakau) + S.E. Akuntansi — memadukan ketajaman estetika kreatif dengan realitas operasional, sistem kerja, dan hitung-hitungan bisnis sehari-hari.',
   '• Peran Komunitas & Institusi: Wakil Ketua GEKRAFS Batu (2024–2027), Mentor MJC Jawa Timur, Ketua Strobistfighter Malang Raya.',
   '',
   'ARSITEKTUR EKOSISTEM OBEE CREATIVES (MASTER BRAND / BRANDED HOUSE — BUKAN HOLDING COMPANY):',
@@ -153,7 +153,7 @@ export function buildLaluMahendraBrandBrain(): BrandBrain {
     industryNiche:
       'Personal Brand Practitioner – Educator – Founder · Creative Business Ecosystem, Produksi Visual Komersial, Branding/Kemasan & Edukasi UMKM',
     productDetails: LALU_MAHENDRA_PRODUCT_DETAILS,
-    usp: 'Kombinasi langka sejak 2006: praktisi produksi visual komersial lintas disiplin (foto, video, audio/musik, desain grafis, branding & kemasan) + Sarjana Akuntansi (S.E.) & eks Manajer Operasional (PT Batu Karang) + pendidik/mentor aktif (Wakil Ketua GEKRAFS Batu, Mentor MJC Jatim, Ketua Strobistfighter Malang Raya, Founder Obee Creatives). Selalu menjembatani rasa visual dengan sistem operasional dan dampak bisnis nyata.',
+    usp: 'Kombinasi langka sejak 2006: praktisi produksi visual komersial lintas disiplin (foto, video, audio/musik, desain grafis, branding & kemasan) + Sarjana Akuntansi (S.E.) & Manajer Operasional aktif di PT Batu Karang (PT BKR) + pendidik/mentor aktif (Wakil Ketua GEKRAFS Batu, Mentor MJC Jatim, Ketua Strobistfighter Malang Raya, Founder Obee Creatives). Selalu menjembatani rasa visual dengan sistem operasional dan dampak bisnis nyata.',
     targetAudience: {
       demographics:
         '3 Segmen Utama (Malang Raya, Kota Batu, Jawa Timur & Nasional): (1) Kreator & Talenta Kreatif (fotografer, videografer, desainer grafis, kreator konten, mahasiswa, freelancer); (2) Pemilik Bisnis & UMKM (brand lokal, F&B, skincare, fashion, KTH & bisnis daerah); (3) Institusi & Pengambil Keputusan (kampus, dinas/pemerintah, EO, perusahaan & brand manager).',
@@ -195,7 +195,7 @@ export function buildLaluMahendraBrandBrain(): BrandBrain {
         category: 'brandbook',
         uploadedAt: nowIso,
         brandStoryAndOverview:
-          'Lalu Mahendra Ali Akbar (Lalu Mahendra, @lalumahendra) adalah praktisi kreatif lintas disiplin sejak 2006, pendidik/mentor, sekaligus Founder Obee Creatives yang berbasis di Malang Raya & Kota Batu, Jawa Timur dengan orientasi regional dan nasional. Berlatar belakang Sarjana Akuntansi (S.E.) dan pengalaman operasional sebagai Manajer Operasional di PT Batu Karang, Lalu Mahendra membawa sudut pandang ganda yang langka: ketajaman produksi visual komersial dipadu disiplin manajemen operasional dan bisnis.',
+          'Lalu Mahendra Ali Akbar (Lalu Mahendra, @lalumahendra) adalah praktisi kreatif lintas disiplin sejak 2006, pendidik/mentor, Manajer Operasional aktif di PT Batu Karang (PT BKR), sekaligus Founder Obee Creatives yang berbasis di Malang Raya & Kota Batu, Jawa Timur dengan orientasi regional dan nasional. Berlatar belakang Sarjana Akuntansi (S.E.) dan tanggung jawab operasional aktif, Lalu Mahendra membawa sudut pandang ganda yang langka: ketajaman produksi visual komersial dipadu disiplin manajemen operasional dan bisnis.',
         brandValues: [
           'Positioning Inti: PRACTITIONER – EDUCATOR – FOUNDER (bukan sekadar operator kamera atau pembuat tutorial gear)',
           'Creativity Meets Operational Reality: setiap keputusan visual wajib terhubung ke kebutuhan klien, standar produksi, dan dampak bisnis',
@@ -215,7 +215,7 @@ export function buildLaluMahendraBrandBrain(): BrandBrain {
         visualAndPhotoGuidelines: LALU_MAHENDRA_VISUAL_GUIDELINES,
         keyFactsAndProofPoints: [
           'Berkarya lintas disiplin sejak 2006: fotografi komersial & produk, videografi & audiovisual, musik/sound design, desain grafis, branding, desain kemasan siap cetak, SMM, strategi konten, operasional tim, dan pendampingan UMKM.',
-          'Rekam jejak unik: Sarjana Akuntansi (S.E.), eks Manajer Operasional PT Batu Karang (industri rokok/tembakau), dan pernah menangani Social Media Management Anang Hermansyah & Ashanty.',
+          'Rekam jejak unik: Sarjana Akuntansi (S.E.), saat ini aktif menjabat Manajer Operasional PT Batu Karang / PT BKR (industri rokok/tembakau), dan pernah menangani Social Media Management Anang Hermansyah & Ashanty.',
           'Kepemimpinan komunitas aktif: Wakil Ketua GEKRAFS Batu (2024–2027), Mentor MJC Jawa Timur, Ketua Strobistfighter Malang Raya.',
           'Portofolio tercatat di Master Context Profile: Ardent Watch, Garvinoes, POCO, DS-70 Studio Monitor, DRW, Pansela, BR shoes, produk fashion & lifestyle, serta pendampingan rebranding & kemasan komersial UMKM dan Kelompok Tani Hutan (KTH).',
         ],
@@ -287,6 +287,7 @@ export function buildLaluMahendraBrandBrain(): BrandBrain {
 export function applyLaluMahendraUpgrade(existing: BrandBrain): BrandBrain {
   const fresh = buildLaluMahendraBrandBrain();
   const managedDocIds = new Set([
+    'doc_lalu_mahendra_master_context_v2',
     LALU_MAHENDRA_MASTER_DOC_ID,
     LALU_MAHENDRA_ECOSYSTEM_DOC_ID,
     LALU_MAHENDRA_ROADMAP_DOC_ID,
@@ -349,7 +350,7 @@ export function buildLaluMahendraStarterQueue(
       id: LALU_MAHENDRA_STARTER_QUEUE_IDS[0],
       brandName: brandNameOverride,
       title:
-        '#1 [REELS · PILAR 2 OPINI] · Kenapa Foto Produk Bagus Belum Tentu Laku? (Pelajaran Sejak 2006 + Eks Manajer Operasional)',
+        '#1 [REELS · PILAR 2 OPINI] · Kenapa Foto Produk Bagus Belum Tentu Laku? (Pelajaran Sejak 2006 + Manajer Operasional)',
       agentSource: 'copywriter',
       channel: 'Instagram Reels',
       contentType:
@@ -366,7 +367,7 @@ export function buildLaluMahendraStarterQueue(
       body: [
         '[HOOK — 0:00–0:03]',
         'Teks Layar: Foto produk sudah estetik, tapi penjualan tetap sepi?',
-        'Narasi: Sejak 2006 pegang produksi visual sampai pernah jadi manajer operasional, aku sering lihat satu kesalahan yang sama: produk difoto super estetik, tapi tetap susah laku.',
+        'Narasi: Sejak 2006 pegang produksi visual sambil juga menjalankan peran manajer operasional, aku sering lihat satu kesalahan yang sama: produk difoto super estetik, tapi tetap susah laku.',
         '',
         '[MASALAH NYATA — 0:04–0:13]',
         'Teks Layar: Estetik buat fotografer ≠ jelas buat pembeli.',
@@ -383,7 +384,7 @@ export function buildLaluMahendraStarterQueue(
         'CTA: Tulis "BEDAH" di komentar kalau kamu mau aku bikin contoh langsung bedah foto produk yang estetik vs yang benar-benar siap jual.',
       ].join('\n'),
       tiktokCaption:
-        'Foto produk sudah bagus tapi tetap susah jualan? Dari pengalaman visual komersial sejak 2006 sampai pernah duduk di sisi operasional bisnis, masalahnya sering bukan di kamera — tapi di keputusan kreatif sebelum motret. Tulis "BEDAH" di komentar kalau mau lihat studi kasusnya! #LaluMahendra #ObeeCreatives #FotoProdukKomersial #StrategiVisual #UMKMNaikKelas',
+        'Foto produk sudah bagus tapi tetap susah jualan? Dari pengalaman visual komersial sejak 2006 sambil aktif di manajemen operasional bisnis, masalahnya sering bukan di kamera — tapi di keputusan kreatif sebelum motret. Tulis "BEDAH" di komentar kalau mau lihat studi kasusnya! #LaluMahendra #ObeeCreatives #FotoProdukKomersial #StrategiVisual #UMKMNaikKelas',
       revisionCount: 0,
       updatedAt: nowIso,
     },
@@ -674,7 +675,7 @@ export function buildLaluMahendraStarterQueue(
       metadataSummary:
         'Fase 1 Signal Phase · Pilar 2 Realitas Agensi & Opini + Pilar 4 Mentoring · Tujuan: Komentar 2 Arah & Riset Masalah Nyata Audiens (@lalumahendra)',
       body: [
-        'Jujur sebagai orang yang lama berkarya di produksi kreatif sejak 2006 dan pernah duduk di kursi manajer operasional:',
+        'Jujur sebagai orang yang lama berkarya di produksi kreatif sejak 2006 sekaligus aktif duduk di kursi manajer operasional:',
         '',
         'Hal tersulit di bisnis kreatif itu ternyata bukan kehabisan ide.',
         '',
@@ -690,4 +691,41 @@ export function buildLaluMahendraStarterQueue(
       updatedAt: nowIso,
     },
   ];
+}
+
+export function patchLaluMahendraOperationalWording(
+  item: ContentQueueItem
+): ContentQueueItem | null {
+  if (
+    item.id !== LALU_MAHENDRA_STARTER_QUEUE_IDS[0] &&
+    item.id !== LALU_MAHENDRA_STARTER_QUEUE_IDS[5]
+  ) {
+    return null;
+  }
+  const hasOldWording =
+    /Eks Manajer Operasional|pernah jadi manajer operasional|pernah duduk di sisi operasional|pernah duduk di kursi manajer operasional/i.test(
+      `${item.title}\n${item.body}\n${item.tiktokCaption ?? ''}`
+    );
+  if (!hasOldWording) return null;
+
+  return {
+    ...item,
+    title: item.title.replace(/Eks Manajer Operasional/gi, 'Manajer Operasional'),
+    body: item.body
+      .replace(
+        /sampai pernah jadi manajer operasional/gi,
+        'sambil juga menjalankan peran manajer operasional'
+      )
+      .replace(
+        /dan pernah duduk di kursi manajer operasional/gi,
+        'sekaligus aktif duduk di kursi manajer operasional'
+      ),
+    tiktokCaption: item.tiktokCaption
+      ? item.tiktokCaption.replace(
+          /sampai pernah duduk di sisi operasional bisnis/gi,
+          'sambil aktif di manajemen operasional bisnis'
+        )
+      : item.tiktokCaption,
+    updatedAt: new Date().toISOString(),
+  };
 }
