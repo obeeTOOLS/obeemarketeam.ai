@@ -2308,44 +2308,60 @@ export const BRAND_BRAIN_PRESETS: BrandBrain[] = [
   },
   {
     id: 'brand_personal_founder',
-    brandName: 'Founder Kreatif (Personal)',
+    brandName: 'Lalu Mahendra',
     brandMode: 'personal',
     personalProfile: {
-      roleTitle: 'Founder & Creative Director — Visual Branding & Ekonomi Kreatif',
+      roleTitle: 'Practitioner – Educator – Founder · Obee Creatives (Sejak 2006)',
       pronoun: 'aku',
       storyPillars: [
-        'Behind-the-scenes proyek fotografi komersial & arah visual klien',
-        'Pelajaran membangun agensi kreatif, tim freelancer, dan ekosistem UMKM',
-        'Opini jujur tentang tren visual branding, fotografi, dan positioning bisnis',
-        'Cerita perjalanan founder & kolaborasi komunitas kreatif daerah',
+        'Bedah Kasus & Transformasi Nyata (25%) — Rebranding, kemasan siap cetak, foto katalog & studi kasus UMKM/brand lokal',
+        'Realitas Agensi & Opini (20%) — Perspektif founder & operasional, pricing kreatif, dinamika klien–agensi, strategi di atas estetika',
+        'Applied Technical Craft (30%) — Foto produk, lighting, video, art direction & sound design yang langsung berdampak komersial',
+        'Live Mentoring, Studio & Collaboration Showcase (25%) — Workshop GEKRAFS/MJC/Obee Academy, BTS studio & ekosistem @obeecreatives',
       ],
-      affiliatedBusiness: '@obeecreatives (obeecreatives.com)',
-      signatureSignOff: 'Kalau di proyek atau bisnismu sendiri gimana pengalamannya? Tulis di komentar ya.',
+      affiliatedBusiness: '@obeecreatives (www.obeecreatives.com) · @obeephotography · @obeeacademy · @obeevideo',
+      signatureSignOff: 'Kalau di proyek atau bisnismu sendiri gimana kondisinya? Tulis di kolom komentar, kita bedah bareng.',
     },
-    industryNiche: 'Personal Brand Founder · Creative Direction, Fotografi Komersial & Ekosistem UMKM',
+    industryNiche:
+      'Personal Brand Practitioner – Educator – Founder · Creative Business Ecosystem, Produksi Visual Komersial, Branding/Kemasan & Edukasi UMKM',
     productDetails:
-      'Berbagi pengalaman nyata sebagai founder studio kreatif dan praktisi produksi visual komersial (portrait, company profile, advertising), mentoring freelancer kreatif, serta kolaborasi pengembangan brand lokal.',
-    usp: 'Perspektif praktisi lapangan yang menggabungkan rasa estetika visual dengan realitas bisnis klien—bercerita jujur dari balik layar, bukan teori buku teks atau jualan keras.',
+      'Lalu Mahendra Ali Akbar (@lalumahendra, S.E. Akuntansi, basis Malang Raya & Kota Batu) — praktisi produksi visual komersial lintas disiplin sejak 2006 (foto produk, video iklan, audio/sound design, desain grafis, branding, kemasan siap cetak, SMM termasuk pernah menangani Anang Hermansyah & Ashanty, strategi konten & operasional tim), eks Manajer Operasional PT Batu Karang, Wakil Ketua GEKRAFS Batu (2024–2027), Mentor MJC Jawa Timur, Ketua Strobistfighter Malang Raya, dan Founder Master Brand Obee Creatives (Branded House, bukan holding company) dengan 3 unit inti: Obee Photography (@obeephotography), Obee Academy (@obeeacademy), dan Obee Video (@obeevideo).',
+    usp: 'Kombinasi langka sejak 2006: praktisi produksi visual komersial lintas disiplin + Sarjana Akuntansi (S.E.) & eks Manajer Operasional (PT Batu Karang) + pendidik/mentor aktif (GEKRAFS Batu, MJC Jatim, Obee Academy). Selalu menghubungkan keputusan kreatif langsung dengan standar produksi, operasional, dan dampak bisnis.',
     targetAudience: {
-      demographics: 'Pemilik bisnis, founder UMKM naik kelas, brand manager, kreator muda, dan fotografer/desainer usia 23–42 tahun di Indonesia',
+      demographics:
+        '3 Segmen Utama (Malang Raya, Kota Batu, Jawa Timur & Nasional): (1) Kreator & Talenta Kreatif (fotografer, videografer, desainer grafis, kreator konten, mahasiswa, freelancer); (2) Pemilik Bisnis & UMKM (brand lokal, F&B, skincare, fashion, KTH); (3) Institusi & Pengambil Keputusan (kampus, dinas, EO, perusahaan & brand manager).',
       psychographics:
-        'Haus akan insight nyata dari praktisi yang benar-benar terjun di lapangan, bosan dengan konten motivasi klise atau hard-selling, menghargai kejujuran proses dan kualitas karya.',
+        'Menghargai insight nyata dari praktisi lapangan yang jujur di balik layar, bosan motivasi klise atau tutorial alat dangkal; mencari standar kerja profesional, cara berpikir kreatif-strategis, serta partner/mentor yang paham estetika sekaligus realitas operasional bisnis.',
       corePainPoints: [
-        'Bingung menerjemahkan identitas bisnis ke arah visual yang meyakinkan dan menjual',
-        'Kesulitan membangun konsistensi karya sekaligus mengelola klien dan tim kreatif',
-        'Merasa akun bisnis terlalu kaku sehingga audiens sulit membangun rasa percaya secara personal',
+        'Pemilik bisnis & UMKM sudah keluar biaya foto atau kemasan, tapi tampilan produk belum meyakinkan di rak komersial maupun marketplace',
+        'Kreator & freelancer terjebak jadi operator teknis yang perang harga, bingung mengatur brief, revisi, dan komunikasi klien secara profesional',
+        'Founder agensi/tim kreatif kesulitan menjaga kualitas visual tetap konsisten sekaligus membangun sistem operasional yang rapi tanpa burnout',
+        'Institusi, kampus, dan brand manager kesulitan menemukan pembicara, mentor, atau mitra produksi yang benar-benar menguasai praktik lapangan sekaligus bisnis',
       ],
     },
     toneOfVoice: {
-      style: 'Orang pertama (aku) yang hangat, reflektif, lugas seperti ngobrol santai dengan rekan kreatif/bisnis, kaya cerita lapangan',
+      style:
+        'Orang pertama (aku / saya natural) yang hangat, membumi, strategis, analitis, dan berpengalaman tanpa menggurui; terbuka membedah proses berpikir di balik layar dan selalu mengaitkan teknik ke dampak bisnis',
       doUse: [
-        'Cerita nyata dari pengalaman proyek dan balik layar',
-        'Kalimat mengalir yang mengajak diskusi dua arah',
-        'Sudut pandang jujur yang membumi tanpa menggurui',
+        'Jaga positioning PRACTITIONER – EDUCATOR – FOUNDER (tautkan teknik ke kebutuhan klien & bisnis)',
+        'Sebut Obee Creatives sebagai Master Brand / Branded House — bukan holding company',
+        'Gunakan pengalaman nyata sejak 2006, PT Batu Karang, GEKRAFS/MJC & ekosistem Obee Creatives',
+        'Terapkan One Idea = Multiple Content Assets & Instagram Collab lintas ekosistem',
       ],
-      avoidWords: ['Promo spesial', 'Diskon besar-besaran', 'Solusi terbaik no. 1', 'Jangan lewatkan', 'Buruan order'],
+      avoidWords: [
+        'Holding company',
+        'Promo spesial',
+        'Diskon besar-besaran',
+        'Solusi terbaik no. 1',
+        'Jangan lewatkan',
+        'Buruan order',
+      ],
     },
-    competitors: ['Creative Director & Founder lokal', 'Praktisi Visual Branding'],
+    competitors: [
+      'Creative Director & Agency Founder nasional',
+      'Commercial Photographer & Visual Educator',
+      'Konsultan Branding, Kemasan & Mentor UMKM',
+    ],
     defaultLanguage: 'id',
     visualIdentity: {
       primaryColor: '#FAF6F0',
@@ -2354,9 +2370,9 @@ export const BRAND_BRAIN_PRESETS: BrandBrain[] = [
       textColor: '#162A47',
       fontStyle: 'editorial-serif',
       layoutStyle: 'minimal-frame',
-      watermarkHandle: '@founder.kreatif',
+      watermarkHandle: '@lalumahendra',
     },
-    updatedAt: '2026-11-30T09:00:00.000Z',
+    updatedAt: '2026-12-25T09:00:00.000Z',
   },
 ];
 

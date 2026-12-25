@@ -172,6 +172,12 @@ import {
   needsKaidahKerjaUpgrade,
   type KaidahKerjaLogoVariant,
 } from './lib/kaidahKerjaStarterKit';
+import {
+  applyLaluMahendraUpgrade,
+  buildLaluMahendraStarterQueue,
+  isLaluMahendraBrand,
+  needsLaluMahendraUpgrade,
+} from './lib/laluMahendraStarterKit';
 import { auth } from './lib/firebase';
 import {
   acceptWorkspaceInvite,
@@ -2470,6 +2476,107 @@ export default function App() {
           setCloudStatus('synced');
         } catch {
           tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+        }
+      });
+    }
+  }, [brands, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
+
+  // One-time non-destructive upgrade of the personal Founder Kreatif / Lalu Mahendra Brand Brain
+  // to Lalu Mahendra's verified Master Context Profile + insertion of 6 Phase-1 Signal Phase queue items.
+  useEffect(() => {
+    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced');
+    if (!isReady) return;
+
+    const existingBrand = brands.find((b) => isLaluMahendraBrand(b));
+    if (!existingBrand) return;
+
+    const storageKey = `marketeam_lalu_mahendra_upgrade_v2:${effectiveWorkspaceId || 'local'}`;
+    try {
+      if (window.localStorage.getItem(storageKey) === '1') return;
+    } catch {
+      // ignore storage errors
+    }
+
+    const shouldUpgradeBrand = needsLaluMahendraUpgrade(existingBrand);
+    const targetBrand = shouldUpgradeBrand
+      ? applyLaluMahendraUpgrade(existingBrand)
+      : existingBrand;
+
+    const oldBrandName = existingBrand.brandName.trim();
+    const renamedOldItems: ContentQueueItem[] =
+      shouldUpgradeBrand && oldBrandName && oldBrandName !== targetBrand.brandName
+        ? queueItemsRef.current
+            .filter((q) => q.brandName.trim().toLowerCase() === oldBrandName.toLowerCase())
+            .map((q) => ({
+              ...q,
+              brandName: targetBrand.brandName,
+              updatedAt: new Date().toISOString(),
+            }))
+        : [];
+    const renamedById = new Map(renamedOldItems.map((q) => [q.id, q]));
+
+    const existingIds = new Set(queueItemsRef.current.map((q) => q.id));
+    const missingItems = buildLaluMahendraStarterQueue(targetBrand.brandName).filter(
+      (it) => !existingIds.has(it.id)
+    );
+
+    try {
+      window.localStorage.setItem(storageKey, '1');
+    } catch {
+      // ignore storage errors
+    }
+
+    if (!shouldUpgradeBrand && renamedOldItems.length === 0 && missingItems.length === 0) {
+      return;
+    }
+
+    if (shouldUpgradeBrand) {
+      setBrands((prev) => prev.map((b) => (b.id === targetBrand.id ? targetBrand : b)));
+    }
+
+    if (renamedOldItems.length > 0 || missingItems.length > 0) {
+      const updatedExistingQueue =
+        renamedById.size > 0
+          ? queueItemsRef.current.map((q) => renamedById.get(q.id) ?? q)
+          : queueItemsRef.current;
+      const nextQueue = [...missingItems, ...updatedExistingQueue];
+      queueItemsRef.current = nextQueue;
+      setQueueItems(nextQueue);
+    }
+
+    if (cloudUser && isOwnWorkspace) {
+      const brandToken = shouldUpgradeBrand ? registerPendingBrandUpsert(targetBrand) : null;
+      const renamedTokens = renamedOldItems.map((it) => ({
+        id: it.id,
+        token: registerPendingQueueUpdate(it),
+      }));
+      const missingTokens = missingItems.map((it) => ({
+        id: it.id,
+        token: registerPendingQueueUpdate(it),
+      }));
+
+      runImmediateCloudWrite(async (uid) => {
+        try {
+          if (shouldUpgradeBrand) {
+            await upsertCloudBrand(uid, targetBrand);
+          }
+          if (brandToken !== null) clearPendingBrandUpsert(targetBrand.id, brandToken);
+
+          if (renamedOldItems.length > 0) {
+            await upsertCloudQueueItems(uid, renamedOldItems);
+          }
+          renamedTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+
+          if (missingItems.length > 0) {
+            await insertCloudQueueItemsIfMissing(uid, missingItems);
+          }
+          missingTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+
+          setCloudStatus('synced');
+        } catch {
+          if (brandToken !== null) clearPendingBrandUpsert(targetBrand.id, brandToken);
+          renamedTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+          missingTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
         }
       });
     }

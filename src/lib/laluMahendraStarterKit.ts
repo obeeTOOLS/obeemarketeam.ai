@@ -1,0 +1,693 @@
+import type { BrandBrain, ContentQueueItem, ShowcaseProject } from '../shared/marketingTypes';
+
+export const LALU_MAHENDRA_BRAND_ID = 'brand_personal_founder';
+export const LALU_MAHENDRA_MASTER_DOC_ID = 'doc_lalu_mahendra_master_context_v2';
+export const LALU_MAHENDRA_ECOSYSTEM_DOC_ID = 'doc_lalu_mahendra_obee_ecosystem_v2';
+export const LALU_MAHENDRA_ROADMAP_DOC_ID = 'doc_lalu_mahendra_roadmap_90d_v2';
+
+export const LALU_MAHENDRA_VERSION_TAG =
+  'PRACTITIONER – EDUCATOR – FOUNDER · OBEE CREATIVES ECOSYSTEM v2.0';
+
+export const LALU_MAHENDRA_STARTER_QUEUE_IDS = [
+  'queue_lalu_p1_01_reels_foto_belum_laku',
+  'queue_lalu_p1_02_reels_bedah_kemasan_kth',
+  'queue_lalu_p1_03_reels_applied_lighting',
+  'queue_lalu_p1_04_carousel_operator_vs_practitioner',
+  'queue_lalu_p1_05_carousel_one_idea_ecosystem',
+  'queue_lalu_p1_06_threads_sistem_operasional',
+] as const;
+
+export const LALU_MAHENDRA_TONE_STYLE =
+  'Orang pertama (aku / saya natural) yang hangat, membumi, strategis, analitis, dan berpengalaman tanpa menggurui. Terbuka membedah proses berpikir di balik layar (bukan sekadar pamer hasil akhir), selalu menghubungkan teknik visual/produksi dengan keputusan kreatif, kebutuhan klien, manajemen operasional, dan dampak bisnis nyata.';
+
+export const LALU_MAHENDRA_MANDATORY_DO_USE: string[] = [
+  'Jaga positioning inti PRACTITIONER – EDUCATOR – FOUNDER: selalu tautkan keputusan teknis (foto, video, lighting, desain, kemasan, sound) ke kebutuhan klien, standar produksi, operasional, dan hasil bisnis — bukan tutorial alat semata',
+  'Gunakan rekam jejak nyata secara jujur dan proporsional (berkarya sejak 2006, S.E. Akuntansi, eks Manajer Operasional PT Batu Karang, eks SMM Anang Hermansyah & Ashanty, Wakil Ketua GEKRAFS Batu 2024–2027, Mentor MJC Jawa Timur, Ketua Strobistfighter Malang Raya)',
+  'Sebut Obee Creatives secara konsisten sebagai Master Brand / Branded House ("Creative Business Ecosystem — Empowering Brands, Creating Talents, Producing Ideas") dengan 3 unit bisnis inti (@obeephotography, @obeeacademy, @obeevideo) serta layanan desain, kemasan, branding, SMM, strategi konten & web di bawah Master Brand',
+  'Terapkan 4 Pilar Konten Resmi secara terukur: Bedah Kasus & Transformasi Nyata (25%), Realitas Agensi & Opini (20%), Applied Technical Craft (30%), serta Live Mentoring, Studio & Collaboration Showcase (25%)',
+  'Jalankan sistem One Idea = Multiple Content Assets & optimalkan Instagram Collab lintas akun (@lalumahendra × @obeecreatives / @obeephotography / @obeeacademy / @obeevideo) dengan CTA natural yang memicu diskusi 2 arah atau lead berkualitas',
+  'Jaga integritas fakta: hanya gunakan portofolio & peran yang tercatat di Master Context Profile (Ardent Watch, Garvinoes, POCO, DS-70 Studio Monitor, DRW, Pansela, BR shoes, UMKM & KTH) dan dilarang mengarang klien, angka, atau klaim palsu',
+];
+
+export const LALU_MAHENDRA_AVOID_WORDS: string[] = [
+  'Holding company (Obee Creatives adalah Master Brand / Branded House, bukan holding company)',
+  'Promo spesial',
+  'Diskon besar-besaran',
+  'Solusi terbaik no. 1',
+  'Jangan lewatkan',
+  'Buruan order',
+  'Tutorial kamera pemula tanpa konteks bisnis atau kebutuhan klien',
+  'Motivasi klise tanpa studi kasus atau realitas lapangan',
+  'Pamer gear atau teori buku teks yang terpisah dari eksekusi nyata',
+];
+
+export const LALU_MAHENDRA_SHOWCASE_PROJECTS: ShowcaseProject[] = [
+  {
+    id: 'proj_lalu_obee_ecosystem',
+    projectName: 'Obee Creatives — Creative Business Ecosystem (Master Brand)',
+    clientOrContext:
+      'www.obeecreatives.com · @obeecreatives · Branded House (Obee Photography, Obee Academy, Obee Video)',
+    visualHook:
+      'Arsitektur Master Brand yang menyatukan produksi foto komersial (@obeephotography), edukasi & mentoring kreatif (@obeeacademy), produksi video & sound komersial (@obeevideo), serta layanan desain grafis, kemasan siap cetak, branding, SMM, strategi konten, dan website di bawah satu standar kualitas.',
+  },
+  {
+    id: 'proj_lalu_commercial_portfolio',
+    projectName: 'Portofolio Visual Komersial & Produk Nasional–Lokal',
+    clientOrContext:
+      'Ardent Watch, Garvinoes, POCO, DS-70 Studio Monitor, DRW, Pansela, BR Shoes, Fashion & Lifestyle',
+    visualHook:
+      'Produksi foto produk, katalog, advertising, dan video komersial yang dirancang bukan hanya agar enak dipandang, tetapi agar pesan produk terbaca cepat dan siap meningkatkan daya saing di marketplace maupun kampanye iklan.',
+  },
+  {
+    id: 'proj_lalu_umkm_kth_rebranding',
+    projectName: 'Pendampingan Rebranding & Kemasan Siap Cetak UMKM & KTH',
+    clientOrContext:
+      'UMKM Daerah & Kelompok Tani Hutan (KTH) · Malang Raya, Kota Batu & Jawa Timur',
+    visualHook:
+      'Transformasi nyata kemasan, identitas visual, dan foto katalog produk lokal agar naik kelas dari tampilan seadanya menjadi produk siap bersaing di pasar komersial modern.',
+  },
+  {
+    id: 'proj_lalu_leadership_mentoring',
+    projectName: 'Kepemimpinan Komunitas, Mentoring & Perspektif Operasional',
+    clientOrContext:
+      'Wakil Ketua GEKRAFS Batu (2024–2027) · Mentor MJC Jawa Timur · Ketua Strobistfighter Malang Raya · Eks Manajer Operasional PT Batu Karang',
+    visualHook:
+      'Memadukan kepekaan praktisi kreatif sejak 2006 (termasuk pengalaman mengelola SMM Anang Hermansyah & Ashanty) dengan disiplin manajemen operasional & latar belakang Akuntansi (S.E.) dalam setiap kelas, workshop, dan diskusi bisnis.',
+  },
+];
+
+export const LALU_MAHENDRA_PRODUCT_DETAILS = [
+  'IDENTITAS & POSITIONING INTI — LALU MAHENDRA (@lalumahendra):',
+  '• Nama Lengkap: Lalu Mahendra Ali Akbar | Nama Personal Brand: Lalu Mahendra (@lalumahendra) | Pendidikan: Sarjana Akuntansi (S.E.) | Basis: Malang Raya & Kota Batu, Jawa Timur (orientasi regional & nasional).',
+  '• Positioning Utama: PRACTITIONER – EDUCATOR – FOUNDER. Bukan sekadar operator kamera atau kreator tutorial alat; selalu menghubungkan teknik kreatif dengan keputusan kreatif, kebutuhan klien, standar produksi, manajemen operasional, dan dampak bisnis.',
+  '• Rekam Jejak Sejak 2006: Fotografi komersial & produk, videografi & produksi audiovisual, musik/komposisi/sound design, desain grafis, branding & identitas visual, desain kemasan siap cetak, social media management (termasuk pernah menangani SMM Anang Hermansyah & Ashanty), strategi konten & digital marketing, pengembangan bisnis kreatif, operasional tim produksi, serta mentoring UMKM.',
+  '• Keunggulan Perspektif Ganda: Pernah menjabat Manajer Operasional di PT BATU KARANG (industri rokok/tembakau) + S.E. Akuntansi — memadukan ketajaman estetika kreatif dengan realitas operasional, sistem kerja, dan hitung-hitungan bisnis.',
+  '• Peran Komunitas & Institusi: Wakil Ketua GEKRAFS Batu (2024–2027), Mentor MJC Jawa Timur, Ketua Strobistfighter Malang Raya.',
+  '',
+  'ARSITEKTUR EKOSISTEM OBEE CREATIVES (MASTER BRAND / BRANDED HOUSE — BUKAN HOLDING COMPANY):',
+  '• Master Brand: Obee Creatives (www.obeecreatives.com · @obeecreatives) — Positioning: "OBEE CREATIVES — Creative Business Ecosystem" | Tagline: "Empowering Brands, Creating Talents, Producing Ideas."',
+  '• 3 Unit Bisnis Inti: (1) Obee Photography (@obeephotography) — foto produk komersial, katalog, advertising, marketplace/e-commerce, art direction; (2) Obee Academy (@obeeacademy) — kelas foto/video/desain, workshop kreatif, pelatihan UMKM, mentoring & pelatihan institusi/korporasi; (3) Obee Video (@obeevideo) — video komersial, iklan, video produk, company profile, campaign/social video, sound design.',
+  '• Layanan Resmi di Bawah Master Brand (bukan sub-brand terpisah): Desain grafis, desain kemasan siap cetak, branding & visual identity, company profile, social media management, strategi konten, pengembangan website.',
+  '• Portofolio Tercatat: Ardent Watch, Garvinoes, POCO, DS-70 Studio Monitor, DRW, Pansela, BR shoes, produk fashion & lifestyle, serta pendampingan rebranding & kemasan komersial UMKM dan Kelompok Tani Hutan (KTH).',
+  '',
+  '4 PILAR KONTEN RESMI (@lalumahendra):',
+  '1) Bedah Kasus & Transformasi Nyata (25%) — Rebranding, transformasi kemasan, identitas visual, foto katalog, studi kasus UMKM/brand lokal (target: jangkauan audiens baru & share).',
+  '2) Realitas Agensi & Opini (20%) — Realitas founder, penetapan harga kreatif, dinamika klien–agensi, manajemen tim & revisi, strategi di atas sekadar estetika (target: otoritas & diskusi).',
+  '3) Applied Technical Craft (30%) — Fotografi produk, lighting, videografi, art direction, sound design — SELALU dikaitkan dengan proyek nyata & dampak komersial (target: bukti keahlian).',
+  '4) Live Mentoring, Studio & Collaboration Showcase (25%) — Aktivitas mengajar, workshop GEKRAFS/MJC/Obee Academy, BTS studio, directing tim, kolaborasi (target: bukti sosial & kepercayaan).',
+  '',
+  'SISTEM KONTEN & PETA JALAN 90 HARI:',
+  '• Prinsip: One Idea = Multiple Content Assets (1 proyek → edukasi di @lalumahendra, portofolio @obeephotography, studi kasus B2B @obeecreatives, materi belajar @obeeacademy, plus BTS & Threads; optimalkan Instagram Collab).',
+  '• Fase 1 (Minggu 1–4 · Signal Phase): Benahi bio/profil, konten pin, uji Reels & Carousel dari 4 pilar, daur ulang portofolio yang sudah ada.',
+  '• Fase 2 (Minggu 5–8 · Momentum Phase): Bangun serial konten, aktifkan Instagram Collab lintas akun ekosistem, balas komentar dengan konten, duplikasi pemenang.',
+  '• Fase 3 (Minggu 9–12+ · Authority Flywheel): Lead magnet, aliran leads layanan agensi, kelas/mentoring, undangan narasumber/pembicara, delegasi produksi ke tim.',
+].join('\n');
+
+export const LALU_MAHENDRA_VISUAL_GUIDELINES =
+  'Estetika Editorial Hangat & Dewasa (Personal Brand Practitioner–Educator–Founder): dominan kanvas hangat #FAF6F0 & #EFE6DA dengan teks Navy tegas #162A47 dan aksen Oranye Obee #E87D1E maksimal 10–15% untuk angka, garis pemisah, dan kata kunci sorotan. Tipografi Playfair Display (headline editorial berwibawa) dipadu Plus Jakarta Sans (isi super terbaca). Gaya layout Minimal-Frame dengan watermark resmi @lalumahendra. Untuk foto/video: tampilkan suasana kerja asli di studio, meja desain, proses pencahayaan, atau momen mentoring nyata (hindari stock photo generik atau desain poster promo penuh diskon).';
+
+export function isLaluMahendraBrand(brand: BrandBrain): boolean {
+  const id = (brand.id || '').trim().toLowerCase();
+  const name = (brand.brandName || '').trim().toLowerCase();
+  const handle = (brand.visualIdentity?.watermarkHandle || '').trim().toLowerCase();
+  return (
+    id === LALU_MAHENDRA_BRAND_ID ||
+    id === 'brand_lalu_mahendra' ||
+    name.includes('lalu mahendra') ||
+    name === 'founder kreatif (personal)' ||
+    handle === '@lalumahendra' ||
+    handle === '@founder.kreatif'
+  );
+}
+
+export function needsLaluMahendraUpgrade(brand: BrandBrain): boolean {
+  const hasMasterDoc = (brand.knowledgeDocs ?? []).some(
+    (d) => d.id === LALU_MAHENDRA_MASTER_DOC_ID
+  );
+  const nameMatches = brand.brandName.trim().toLowerCase() === 'lalu mahendra';
+  const handleMatches =
+    (brand.visualIdentity?.watermarkHandle || '').trim().toLowerCase() === '@lalumahendra';
+  return !hasMasterDoc || !nameMatches || !handleMatches;
+}
+
+export function buildLaluMahendraBrandBrain(): BrandBrain {
+  const nowIso = new Date().toISOString();
+  return {
+    id: LALU_MAHENDRA_BRAND_ID,
+    brandName: 'Lalu Mahendra',
+    brandMode: 'personal',
+    personalProfile: {
+      roleTitle: 'Practitioner – Educator – Founder · Obee Creatives (Sejak 2006)',
+      pronoun: 'aku',
+      storyPillars: [
+        'Bedah Kasus & Transformasi Nyata (25%) — Rebranding, kemasan siap cetak, foto katalog & studi kasus UMKM/brand lokal',
+        'Realitas Agensi & Opini (20%) — Perspektif founder & operasional, pricing kreatif, dinamika klien–agensi, strategi di atas estetika',
+        'Applied Technical Craft (30%) — Foto produk, lighting, video, art direction & sound design yang langsung berdampak komersial',
+        'Live Mentoring, Studio & Collaboration Showcase (25%) — Workshop GEKRAFS/MJC/Obee Academy, BTS studio & ekosistem @obeecreatives',
+      ],
+      affiliatedBusiness:
+        '@obeecreatives (www.obeecreatives.com) · @obeephotography · @obeeacademy · @obeevideo',
+      signatureSignOff:
+        'Kalau di proyek atau bisnismu sendiri gimana kondisinya? Tulis di kolom komentar, kita bedah bareng.',
+    },
+    industryNiche:
+      'Personal Brand Practitioner – Educator – Founder · Creative Business Ecosystem, Produksi Visual Komersial, Branding/Kemasan & Edukasi UMKM',
+    productDetails: LALU_MAHENDRA_PRODUCT_DETAILS,
+    usp: 'Kombinasi langka sejak 2006: praktisi produksi visual komersial lintas disiplin (foto, video, audio/musik, desain grafis, branding & kemasan) + Sarjana Akuntansi (S.E.) & eks Manajer Operasional (PT Batu Karang) + pendidik/mentor aktif (Wakil Ketua GEKRAFS Batu, Mentor MJC Jatim, Ketua Strobistfighter Malang Raya, Founder Obee Creatives). Selalu menjembatani rasa visual dengan sistem operasional dan dampak bisnis nyata.',
+    targetAudience: {
+      demographics:
+        '3 Segmen Utama (Malang Raya, Kota Batu, Jawa Timur & Nasional): (1) Kreator & Talenta Kreatif (fotografer, videografer, desainer grafis, kreator konten, mahasiswa, freelancer); (2) Pemilik Bisnis & UMKM (brand lokal, F&B, skincare, fashion, KTH & bisnis daerah); (3) Institusi & Pengambil Keputusan (kampus, dinas/pemerintah, EO, perusahaan & brand manager).',
+      psychographics:
+        'Menghargai insight nyata dari praktisi yang benar-benar turun di lapangan sejak lama, bosan dengan motivasi klise atau tutorial alat tanpa konteks bisnis. Mencari standar kerja profesional, cara berpikir kreatif-strategis, serta partner/mentor yang paham estetika sekaligus realitas operasional bisnis.',
+      corePainPoints: [
+        'Pemilik bisnis & UMKM sudah keluar biaya foto atau kemasan, tapi tampilan produk belum meyakinkan di rak komersial maupun marketplace',
+        'Kreator & freelancer terjebak jadi operator teknis yang perang harga, bingung mengatur brief, revisi, dan komunikasi klien secara profesional',
+        'Founder agensi/tim kreatif kesulitan menjaga kualitas visual tetap konsisten sekaligus membangun sistem operasional yang rapi tanpa burnout',
+        'Institusi, kampus, dan brand manager kesulitan menemukan pembicara, mentor, atau mitra produksi yang benar-benar menguasai praktik lapangan sekaligus bisnis',
+      ],
+    },
+    toneOfVoice: {
+      style: LALU_MAHENDRA_TONE_STYLE,
+      doUse: [...LALU_MAHENDRA_MANDATORY_DO_USE],
+      avoidWords: [...LALU_MAHENDRA_AVOID_WORDS],
+    },
+    competitors: [
+      'Creative Director & Agency Founder nasional',
+      'Commercial Photographer & Visual Educator',
+      'Konsultan Branding, Kemasan & Mentor UMKM',
+    ],
+    defaultLanguage: 'id',
+    visualIdentity: {
+      primaryColor: '#FAF6F0',
+      secondaryColor: '#EFE6DA',
+      accentColor: '#E87D1E',
+      textColor: '#162A47',
+      fontStyle: 'editorial-serif',
+      layoutStyle: 'minimal-frame',
+      watermarkHandle: '@lalumahendra',
+    },
+    showcaseProjects: LALU_MAHENDRA_SHOWCASE_PROJECTS.map((p) => ({ ...p })),
+    knowledgeDocs: [
+      {
+        id: LALU_MAHENDRA_MASTER_DOC_ID,
+        fileName: 'MASTER_CONTEXT_PROFILE_LALU_MAHENDRA_OBEE_CREATIVES.md',
+        docTitle: 'Master Context Profile — Lalu Mahendra (@lalumahendra · Practitioner–Educator–Founder)',
+        category: 'brandbook',
+        uploadedAt: nowIso,
+        brandStoryAndOverview:
+          'Lalu Mahendra Ali Akbar (Lalu Mahendra, @lalumahendra) adalah praktisi kreatif lintas disiplin sejak 2006, pendidik/mentor, sekaligus Founder Obee Creatives yang berbasis di Malang Raya & Kota Batu, Jawa Timur dengan orientasi regional dan nasional. Berlatar belakang Sarjana Akuntansi (S.E.) dan pengalaman operasional sebagai Manajer Operasional di PT Batu Karang, Lalu Mahendra membawa sudut pandang ganda yang langka: ketajaman produksi visual komersial dipadu disiplin manajemen operasional dan bisnis.',
+        brandValues: [
+          'Positioning Inti: PRACTITIONER – EDUCATOR – FOUNDER (bukan sekadar operator kamera atau pembuat tutorial gear)',
+          'Creativity Meets Operational Reality: setiap keputusan visual wajib terhubung ke kebutuhan klien, standar produksi, dan dampak bisnis',
+          'Honest Behind-The-Scenes Thinking: berbagi proses berpikir & keputusan nyata di lapangan tanpa menggurui dan tanpa klaim berlebihan',
+          'Anti-Fabrikasi: hanya merujuk rekam jejak, portofolio, dan peran nyata yang tercatat di Master Context Profile',
+        ],
+        taglines: [
+          'Practitioner – Educator – Founder.',
+          'Menghubungkan Keputusan Kreatif dengan Standar Produksi & Dampak Bisnis.',
+        ],
+        keyProductsOrServices: [
+          'Edukasi, Mentoring & Workshop Kreatif / UMKM (via @obeeacademy, MJC Jatim, GEKRAFS Batu)',
+          'Produksi Visual Komersial, Foto Produk & Video Iklan (via @obeephotography & @obeevideo)',
+          'Branding, Desain Kemasan Siap Cetak, SMM, Strategi Konten & Website (via Master Brand @obeecreatives)',
+          'Narasumber, Pembicara, Fasilitator & Creative Partner untuk Kampus, Dinas & Korporasi',
+        ],
+        visualAndPhotoGuidelines: LALU_MAHENDRA_VISUAL_GUIDELINES,
+        keyFactsAndProofPoints: [
+          'Berkarya lintas disiplin sejak 2006: fotografi komersial & produk, videografi & audiovisual, musik/sound design, desain grafis, branding, desain kemasan siap cetak, SMM, strategi konten, operasional tim, dan pendampingan UMKM.',
+          'Rekam jejak unik: Sarjana Akuntansi (S.E.), eks Manajer Operasional PT Batu Karang (industri rokok/tembakau), dan pernah menangani Social Media Management Anang Hermansyah & Ashanty.',
+          'Kepemimpinan komunitas aktif: Wakil Ketua GEKRAFS Batu (2024–2027), Mentor MJC Jawa Timur, Ketua Strobistfighter Malang Raya.',
+          'Portofolio tercatat di Master Context Profile: Ardent Watch, Garvinoes, POCO, DS-70 Studio Monitor, DRW, Pansela, BR shoes, produk fashion & lifestyle, serta pendampingan rebranding & kemasan komersial UMKM dan Kelompok Tani Hutan (KTH).',
+        ],
+      },
+      {
+        id: LALU_MAHENDRA_ECOSYSTEM_DOC_ID,
+        fileName: 'Arsitektur_Ekosistem_Obee_Creatives_Master_Brand.md',
+        docTitle: 'Arsitektur Obee Creatives — Master Brand / Branded House & Sistem Multi-Aset',
+        category: 'company-profile',
+        uploadedAt: nowIso,
+        brandStoryAndOverview:
+          'Obee Creatives (www.obeecreatives.com · @obeecreatives) dibangun dengan arsitektur Master Brand / Branded House — BUKAN holding company. Positioning resminya adalah "OBEE CREATIVES — Creative Business Ecosystem" dengan tagline "Empowering Brands, Creating Talents, Producing Ideas." Personal brand @lalumahendra berperan sebagai wajah pemikir, praktisi, pendidik, dan gerbang kepercayaan utama menuju seluruh ekosistem.',
+        brandValues: [
+          'Master Brand / Branded House — BUKAN Holding Company',
+          'One Idea = Multiple Content Assets: 1 proyek menghasilkan aset edukasi, portofolio, studi kasus B2B, materi kelas & diskusi',
+          'Kolaborasi Lintas Akun Ekosistem (Instagram Collab) untuk memperluas jangkauan secara organik dan saling menguatkan',
+        ],
+        taglines: [
+          'OBEE CREATIVES — Creative Business Ecosystem.',
+          'Empowering Brands, Creating Talents, Producing Ideas.',
+        ],
+        keyProductsOrServices: [
+          'Unit Inti #1 · Obee Photography (@obeephotography): foto produk komersial, katalog, advertising, marketplace/e-commerce, art direction',
+          'Unit Inti #2 · Obee Academy (@obeeacademy): kelas foto/video/desain, workshop kreatif, pelatihan UMKM, mentoring & pelatihan institusi',
+          'Unit Inti #3 · Obee Video (@obeevideo): produksi video komersial, iklan, video produk, company profile, campaign/social video, sound design',
+          'Layanan Resmi Master Brand (@obeecreatives): desain grafis, desain kemasan siap cetak, branding & visual identity, company profile, social media management, strategi konten, pengembangan website',
+        ],
+        visualAndPhotoGuidelines:
+          'Saat membuat konten untuk @lalumahendra yang menyentuh studi kasus klien, studio, atau workshop, cantumkan jembatan natural ke akun ekosistem terkait (@obeecreatives, @obeephotography, @obeeacademy, @obeevideo) melalui skema Instagram Collab tanpa terasa jualan keras.',
+        keyFactsAndProofPoints: [
+          'Struktur resmi hanya memiliki 3 unit bisnis inti (Obee Photography, Obee Academy, Obee Video); desain grafis, kemasan, branding, SMM, strategi konten, dan website tetap berada di bawah Master Brand Obee Creatives.',
+          'Pola repurposing ekosistem: 1 proyek nyata → bedah keputusan kreatif di @lalumahendra → hasil akhir di @obeephotography/@obeevideo → studi kasus B2B di @obeecreatives → materi belajar di @obeeacademy → opini ringan di Threads.',
+        ],
+      },
+      {
+        id: LALU_MAHENDRA_ROADMAP_DOC_ID,
+        fileName: 'Roadmap_90_Hari_4_Pilar_Lalu_Mahendra.md',
+        docTitle: '4 Pilar Konten Resmi (25/20/30/25) & Peta Jalan 90 Hari (@lalumahendra)',
+        category: 'other',
+        uploadedAt: nowIso,
+        brandStoryAndOverview:
+          'Strategi pertumbuhan 90 hari personal brand @lalumahendra berjalan dalam 3 fase terukur: Minggu 1–4 Signal Phase (benahi bio/profil, konten pin, uji Reels & Carousel dari 4 pilar, daur ulang portofolio), Minggu 5–8 Momentum Phase (serial konten, Collab ekosistem, balas komentar dengan konten, ulangi format pemenang), dan Minggu 9–12+ Authority Flywheel (lead magnet, leads layanan, kelas/mentoring, undangan pembicara, delegasi ke tim).',
+        brandValues: [
+          'Komposisi 4 Pilar Resmi: Bedah Kasus & Transformasi Nyata (25%), Realitas Agensi & Opini (20%), Applied Technical Craft (30%), Live Mentoring, Studio & Collaboration Showcase (25%)',
+          'Setiap pilar melayani tujuan spesifik: Reach & Share (Pilar 1), Authority & Diskusi (Pilar 2), Proof of Expertise (Pilar 3), Social Proof & Trust (Pilar 4)',
+          'Evaluasi mingguan melalui MARKETEAM Insight Evaluator: duplikasi pemenang, hentikan format lemah, perbaiki 1 angka prioritas',
+        ],
+        taglines: [
+          'Signal Phase → Momentum Phase → Authority Flywheel.',
+          'One Idea = Multiple Content Assets.',
+        ],
+        keyProductsOrServices: [
+          'Fase 1 (Minggu 1–4 · Signal Phase): Uji Reels 9:16 + Carousel Editorial 4:5 + Threads Diskusi',
+          'Fase 2 (Minggu 5–8 · Momentum Phase): Serial Bedah Kasus UMKM/Kemasan + Collab Lintas Ekosistem Obee',
+          'Fase 3 (Minggu 9–12+ · Authority Flywheel): Lead Magnet Praktis, Inbound Brief B2B, Kelas Obee Academy & Undangan Pembicara',
+        ],
+        visualAndPhotoGuidelines:
+          'Carousel 4:5 menggunakan gaya Minimal-Frame editorial (#FAF6F0 / #EFE6DA / #162A47 / #E87D1E) di MARKETEAM Visual Studio. Reels 9:16 (35–45 detik) dirancang siap kirim ke KinetikFlow, obeeMotion, dan CutFlow dengan subtitle highlight oranye #E87D1E.',
+        keyFactsAndProofPoints: [
+          '3 Segmen Audiens wajib terwakili secara bergantian setiap minggu: Kreator & Talenta Kreatif, Pemilik Bisnis & UMKM, serta Institusi & Pengambil Keputusan.',
+          'CTA diarahkan natural dan ringan (komentar kata kunci spesifik seperti BEDAH, KEMASAN, CAHAYA, SISTEM, EKOSISTEM atau pertanyaan 2 arah) — nol hard-selling agresif.',
+        ],
+      },
+    ],
+    updatedAt: nowIso,
+  };
+}
+
+export function applyLaluMahendraUpgrade(existing: BrandBrain): BrandBrain {
+  const fresh = buildLaluMahendraBrandBrain();
+  const managedDocIds = new Set([
+    LALU_MAHENDRA_MASTER_DOC_ID,
+    LALU_MAHENDRA_ECOSYSTEM_DOC_ID,
+    LALU_MAHENDRA_ROADMAP_DOC_ID,
+  ]);
+  const existingDocs = existing.knowledgeDocs ?? [];
+  const mergedDocs = [
+    ...existingDocs.filter((d) => !managedDocIds.has(d.id)),
+    ...(fresh.knowledgeDocs ?? []),
+  ].slice(0, 10);
+
+  return {
+    ...existing,
+    brandName: fresh.brandName,
+    brandMode: 'personal',
+    personalProfile: { ...fresh.personalProfile! },
+    industryNiche: fresh.industryNiche,
+    productDetails: fresh.productDetails,
+    usp: fresh.usp,
+    targetAudience: {
+      demographics: fresh.targetAudience.demographics,
+      psychographics: fresh.targetAudience.psychographics,
+      corePainPoints: [...fresh.targetAudience.corePainPoints],
+    },
+    toneOfVoice: {
+      style: fresh.toneOfVoice.style,
+      doUse: [...fresh.toneOfVoice.doUse],
+      avoidWords: [...fresh.toneOfVoice.avoidWords],
+    },
+    competitors: [...fresh.competitors],
+    defaultLanguage: 'id',
+    visualIdentity: {
+      ...fresh.visualIdentity!,
+      ...(existing.visualIdentity?.logoDataUrl
+        ? { logoDataUrl: existing.visualIdentity.logoDataUrl }
+        : {}),
+    },
+    showcaseProjects: fresh.showcaseProjects?.map((p) => ({ ...p })),
+    knowledgeDocs: mergedDocs,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function getIsoDateOffset(daysFromToday: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + daysFromToday);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function buildLaluMahendraStarterQueue(
+  brandNameOverride = 'Lalu Mahendra'
+): ContentQueueItem[] {
+  const nowIso = new Date().toISOString();
+
+  return [
+    // #1 — Reels (Pilar 2 · Realitas Agensi & Opini)
+    {
+      id: LALU_MAHENDRA_STARTER_QUEUE_IDS[0],
+      brandName: brandNameOverride,
+      title:
+        '#1 [REELS · PILAR 2 OPINI] · Kenapa Foto Produk Bagus Belum Tentu Laku? (Pelajaran Sejak 2006 + Eks Manajer Operasional)',
+      agentSource: 'copywriter',
+      channel: 'Instagram Reels',
+      contentType:
+        'Reels / TikTok 9:16 (38–42 dtk · Pilar 2 Realitas Agensi & Opini · Siap KinetikFlow, obeeMotion & CutFlow)',
+      mediaType: 'video',
+      imageAspectRatio: '9:16',
+      videoDurationSec: 40,
+      publishTargets: ['instagram_reels', 'tiktok'],
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(0),
+      scheduledTime: '19:00',
+      metadataSummary:
+        'Fase 1 Signal Phase · Pilar 2 Realitas Agensi & Opini (20%) · Segmen: Pemilik Bisnis/UMKM & Kreator · Positioning: Practitioner–Educator–Founder · Palet #FAF6F0 / #162A47 / #E87D1E',
+      body: [
+        '[HOOK — 0:00–0:03]',
+        'Teks Layar: Foto produk sudah estetik, tapi penjualan tetap sepi?',
+        'Narasi: Sejak 2006 pegang produksi visual sampai pernah jadi manajer operasional, aku sering lihat satu kesalahan yang sama: produk difoto super estetik, tapi tetap susah laku.',
+        '',
+        '[MASALAH NYATA — 0:04–0:13]',
+        'Teks Layar: Estetik buat fotografer ≠ jelas buat pembeli.',
+        'Narasi: Karena fokusnya cuma bikin foto kelihatan keren di mata kreator, bukan menjawab keraguan pembeli di 3 detik pertama. Ukuran produk nggak kebaca, fungsinya kabur, dan kelas harganya nggak terasa.',
+        '',
+        '[PERSPEKTIF PRAKTISI + OPERASIONAL — 0:14–0:27]',
+        'Teks Layar: Visual komersial = Keputusan bisnis, bukan sekadar angle.',
+        'Narasi: Di ruang produksi @obeecreatives, sebelum kamera dinyalakan kita tanya 3 hal dulu: produk ini dijual ke siapa, bersaing di rak atau marketplace mana, dan 1 alasan utama orang harus percaya.',
+        '',
+        '[SOLUSI LANGSUNG — 0:28–0:36]',
+        'Teks Layar: Cek 1 hal sebelum pemotretan berikutnya.',
+        'Narasi: Sebelum foto ulang, tulis dulu 1 pesan utama yang harus langsung ditangkap pembeli tanpa baca caption. Baru pilih lighting dan propertinya.',
+        '',
+        'CTA: Tulis "BEDAH" di komentar kalau kamu mau aku bikin contoh langsung bedah foto produk yang estetik vs yang benar-benar siap jual.',
+      ].join('\n'),
+      tiktokCaption:
+        'Foto produk sudah bagus tapi tetap susah jualan? Dari pengalaman visual komersial sejak 2006 sampai pernah duduk di sisi operasional bisnis, masalahnya sering bukan di kamera — tapi di keputusan kreatif sebelum motret. Tulis "BEDAH" di komentar kalau mau lihat studi kasusnya! #LaluMahendra #ObeeCreatives #FotoProdukKomersial #StrategiVisual #UMKMNaikKelas',
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+
+    // #2 — Reels (Pilar 1 · Bedah Kasus & Transformasi Nyata)
+    {
+      id: LALU_MAHENDRA_STARTER_QUEUE_IDS[1],
+      brandName: brandNameOverride,
+      title:
+        '#2 [REELS · PILAR 1 BEDAH KASUS] · Bedah Kemasan UMKM & KTH: 3 Keputusan Desain yang Bikin Produk Lokal Siap Masuk Rak Komersial',
+      agentSource: 'copywriter',
+      channel: 'Instagram Reels',
+      contentType:
+        'Reels / TikTok 9:16 (40–45 dtk · Pilar 1 Bedah Kasus & Transformasi · Collab @obeecreatives)',
+      mediaType: 'video',
+      imageAspectRatio: '9:16',
+      videoDurationSec: 42,
+      publishTargets: ['instagram_reels', 'tiktok'],
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(1),
+      scheduledTime: '19:00',
+      metadataSummary:
+        'Fase 1 Signal Phase · Pilar 1 Bedah Kasus & Transformasi Nyata (25%) · Target: Reach Non-Pengikut & Share · Segmen: UMKM, Brand Lokal & Institusi · Collab @obeecreatives',
+      body: [
+        '[HOOK — 0:00–0:03]',
+        'Teks Layar: Produknya enak, tapi kalah telak cuma gara-gara kemasan.',
+        'Narasi: Saat mendampingi UMKM dan Kelompok Tani Hutan, aku sering ketemu produk yang kualitas isinya bagus banget — tapi begitu ditaruh di rak, orang langsung lewat.',
+        '',
+        '[3 KEPUTUSAN DESAIN — 0:04–0:26]',
+        'Teks Layar: 1. Hierarki nama produk · 2. Kontras warna rak · 3. Spesifikasi siap cetak.',
+        'Narasi: Waktu kami rebranding kemasan di @obeecreatives, ada 3 hal yang paling cepat mengubah persepsi nilai. Pertama, rapikan hierarki teks supaya nama produk dan keunggulannya terbaca dari jarak satu meter. Kedua, jangan tempel semua warna — pilih kontras yang bikin produk menonjol di sebelah kompetitor. Ketiga, desain wajib siap cetak dari awal supaya hasil produksi tidak meleset dan biaya cetak tetap masuk hitungan margin.',
+        '',
+        '[DAMPAK BISNIS — 0:27–0:36]',
+        'Teks Layar: Kemasan rapi = Pembeli berani bayar harga lebih sehat.',
+        'Narasi: Begitu kemasannya naik kelas, produk lokal tidak lagi dipandang sekadar oleh-oleh murah — tapi siap masuk pasar komersial dengan percaya diri.',
+        '',
+        'CTA: Tulis "KEMASAN" di komentar atau sebut jenis produkmu, biar aku buatkan checklist audit kemasan siap cetak di konten berikutnya.',
+      ].join('\n'),
+      tiktokCaption:
+        'Sering lihat produk lokal atau UMKM yang isinya enak tapi susah naik harga? Biasanya bukan salah produknya, tapi 3 keputusan dasar di kemasannya. Ini catatan lapangan saat mendampingi rebranding kemasan UMKM & KTH bersama @obeecreatives. Tulis "KEMASAN" kalau mau checklist auditnya! #LaluMahendra #DesainKemasan #BrandingUMKM #ObeeCreatives #KemasanProduk',
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+
+    // #3 — Reels (Pilar 3 · Applied Technical Craft)
+    {
+      id: LALU_MAHENDRA_STARTER_QUEUE_IDS[2],
+      brandName: brandNameOverride,
+      title:
+        '#3 [REELS · PILAR 3 APPLIED CRAFT] · Bukan Kamera Mahal: 1 Keputusan Arah Cahaya yang Bikin Foto Produk Terlihat Kelas Komersial',
+      agentSource: 'copywriter',
+      channel: 'Instagram Reels',
+      contentType:
+        'Reels / TikTok 9:16 (35–40 dtk · Pilar 3 Applied Technical Craft · Collab @obeephotography & @obeeacademy)',
+      mediaType: 'video',
+      imageAspectRatio: '9:16',
+      videoDurationSec: 38,
+      publishTargets: ['instagram_reels', 'tiktok'],
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(2),
+      scheduledTime: '19:00',
+      metadataSummary:
+        'Fase 1 Signal Phase · Pilar 3 Applied Technical Craft (30%) · Target: Proof of Expertise & Save · Segmen: Kreator/Fotografer & Pemilik Brand · Collab @obeephotography & @obeeacademy',
+      body: [
+        '[HOOK — 0:00–0:03]',
+        'Teks Layar: Produk mahal bisa kelihatan murah cuma karena 1 salah arah cahaya.',
+        'Narasi: Banyak yang mengira foto produk komersial kayak jam tangan, elektronik, atau skincare itu rahasianya kamera paling mahal. Padahal kuncinya ada di satu keputusan cahaya.',
+        '',
+        '[APPLIED CRAFT — 0:04–0:24]',
+        'Teks Layar: Cahaya dari depan = Datar. Cahaya samping + kontrol refleksi = Dimensi.',
+        'Narasi: Kalau cahaya kamu tembak lurus dari depan, tekstur produk langsung hilang dan kemasan jadi datar kayak brosur fotokopian. Di studio @obeephotography, kita geser sumber cahaya ke samping atau sedikit belakang untuk memunculkan dimensi bentuk, lalu kontrol pantulannya sesuai karakter material — logam, kaca, atau doff.',
+        '',
+        '[DAMPAK KE KLIEN — 0:25–0:33]',
+        'Teks Layar: Dimensi terbaca = Persepsi kualitas produk langsung naik.',
+        'Narasi: Ketika material produk terasa nyata di layar, klien lebih mudah menjual di harga premium tanpa harus perang diskon.',
+        '',
+        'CTA: Tulis "CAHAYA" di komentar kalau kamu mau aku bedah skema lighting simpel untuk produk berbahan kaca, logam, atau kemasan plastik.',
+      ].join('\n'),
+      tiktokCaption:
+        'Bukan soal kamera paling mahal. Di fotografi komersial, 1 keputusan arah cahaya + kontrol refleksi menentukan apakah produk terlihat premium atau datar. Ini prinsip yang selalu kami pakai di @obeephotography dan kami ajarkan di @obeeacademy. Tulis "CAHAYA" di komentar untuk bedah skema lighting berikutnya! #LaluMahendra #FotografiProduk #LightingProduk #ObeePhotography #ObeeAcademy',
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+
+    // #4 — Carousel 4:5 (Pilar 2 · Realitas Agensi & Karier Kreatif)
+    {
+      id: LALU_MAHENDRA_STARTER_QUEUE_IDS[3],
+      brandName: brandNameOverride,
+      title:
+        '#4 [CAROUSEL 4:5 · PILAR 2] · Belajar Sejak 2006: Bedanya Operator Teknis vs Creative Practitioner & Founder',
+      agentSource: 'copywriter',
+      channel: 'Instagram',
+      contentType: 'Instagram Carousel (6 Slide · 4:5 · Pilar 2 Realitas Agensi & Karier Kreatif)',
+      mediaType: 'carousel',
+      imageAspectRatio: '4:5',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(3),
+      scheduledTime: '19:00',
+      metadataSummary:
+        'Fase 1 Signal Phase · Pilar 2 Realitas Agensi & Opini (20%) · Segmen: Kreator, Freelancer & Agency Owner · Visual Studio Editorial Serif Minimal-Frame (@lalumahendra)',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'minimal-frame',
+        fontStyle: 'editorial-serif',
+        savedAt: nowIso,
+        carousel: {
+          aspectRatio: '4:5',
+          slides: [
+            {
+              id: 'lm_p1_4_s1',
+              role: 'cover',
+              kicker: 'CATATAN PRAKTISI SEJAK 2006',
+              headline: 'Bedanya Operator Teknis vs Creative Practitioner',
+              body: 'Kenapa banyak kreator yang skill teknisnya bagus, tapi tarifnya mentok dan sering terjebak revisi tanpa ujung?',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'editorial-fade',
+            },
+            {
+              id: 'lm_p1_4_s2',
+              role: 'content',
+              kicker: '01 · CARA MEMULAI PROYEK',
+              headline: 'Operator Tanya "Mau Gaya Apa?" — Praktisi Tanya "Mau Jual ke Siapa?"',
+              body: 'Operator langsung eksekusi sesuai selera visual. Praktisi membedah target pasar, kanal jualan, dan pesan utama sebelum menentukan konsep.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'editorial-fade',
+            },
+            {
+              id: 'lm_p1_4_s3',
+              role: 'content',
+              kicker: '02 · CARA MENJELASKAN KARYA',
+              headline: 'Bukan Sekadar "Biar Estetik", Tapi Punya Alasan Komersial',
+              body: 'Saat klien bertanya kenapa warnanya atau arah cahayanya seperti itu, praktisi menjawab dengan logika audiens dan dampak bisnis — bukan selera pribadi.',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'editorial-fade',
+            },
+            {
+              id: 'lm_p1_4_s4',
+              role: 'content',
+              kicker: '03 · CARA MENGELOLA PROSES',
+              headline: 'Punya Brief Tertulis, Timeline & Batas Revisi yang Jelas',
+              body: 'Pengalamanku di manajemen operasional mengajarkan satu hal: bakat kreatif akan cepat habis kalau tidak dijaga oleh sistem kerja yang rapi.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'editorial-fade',
+            },
+            {
+              id: 'lm_p1_4_s5',
+              role: 'content',
+              kicker: '04 · DAMPAK KE NILAI JUAL',
+              headline: 'Operator Dibayar Per Jam — Praktisi Dipercaya Sebagai Partner',
+              body: 'Begitu klien melihat kamu membantu bisnis mereka tumbuh, percakapan bergeser dari "bisa lebih murah?" menjadi "kapan kita mulai proyek berikutnya?".',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'editorial-fade',
+            },
+            {
+              id: 'lm_p1_4_s6',
+              role: 'cta',
+              kicker: 'DISKUSI · @LALUMAHENDRA',
+              headline: 'Di Proyek Terakhirmu, Mana yang Masih Paling Berat Diatur?',
+              body: 'Tulis "SISTEM" di komentar kalau kamu mau aku bagikan struktur brief & alur kerja klien yang kupakai di ekosistem @obeecreatives.',
+              slideBgTone: 'brand-accent',
+              photoLayout: 'editorial-fade',
+            },
+          ],
+        },
+      },
+      body: [
+        'Salah satu titik balik terbesarku sejak mulai berkarya di 2006 bukan saat beli alat baru — tapi saat berhenti memosisikan diri sekadar sebagai operator teknis.',
+        '',
+        'Banyak fotografer, videografer, dan desainer yang karyanya rapi banget, tapi tetap kesulitan menaikkan nilai jasa. Biasanya karena obrolan dengan klien masih berhenti di teknis, belum menyentuh tujuan bisnis klien.',
+        '',
+        'Geser 6 slide di atas untuk melihat 4 pembeda paling terasa antara operator teknis vs creative practitioner.',
+        '',
+        'CTA: Simpan postingan ini buat bahan evaluasi proyek berikutnya. Tulis "SISTEM" di komentar kalau kamu ingin aku bedah format brief awal yang bikin klien lebih tenang dan revisi lebih terkendali.',
+      ].join('\n'),
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+
+    // #5 — Carousel 4:5 (Pilar 4 · Mentoring, Studio & Ecosystem Showcase)
+    {
+      id: LALU_MAHENDRA_STARTER_QUEUE_IDS[4],
+      brandName: brandNameOverride,
+      title:
+        '#5 [CAROUSEL 4:5 · PILAR 4 EKOSISTEM] · One Idea = 5 Aset Konten: Cara Aku Menggerakkan Ekosistem @obeecreatives Tanpa Burnout',
+      agentSource: 'copywriter',
+      channel: 'Instagram',
+      contentType:
+        'Instagram Carousel (6 Slide · 4:5 · Pilar 4 Studio & Ecosystem · Collab @obeecreatives)',
+      mediaType: 'carousel',
+      imageAspectRatio: '4:5',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(5),
+      scheduledTime: '19:00',
+      metadataSummary:
+        'Fase 1 Signal Phase · Pilar 4 Live Mentoring, Studio & Collaboration Showcase (25%) · Segmen: Founder, Kreator & Institusi · Arsitektur Master Brand Obee Creatives (Bukan Holding)',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'minimal-frame',
+        fontStyle: 'editorial-serif',
+        savedAt: nowIso,
+        carousel: {
+          aspectRatio: '4:5',
+          slides: [
+            {
+              id: 'lm_p1_5_s1',
+              role: 'cover',
+              kicker: 'SISTEM PRODUKSI · @LALUMAHENDRA',
+              headline: 'One Idea = 5 Aset Konten di Ekosistem Obee Creatives',
+              body: 'Cara kami mengelola 1 proyek nyata di studio menjadi konten untuk personal brand, portofolio, B2B, hingga materi kelas tanpa kehabisan tenaga.',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'editorial-fade',
+            },
+            {
+              id: 'lm_p1_5_s2',
+              role: 'content',
+              kicker: '01 · AKUN PERSONAL (@LALUMAHENDRA)',
+              headline: 'Bedah Proses Berpikir & Keputusan Kreatif',
+              body: 'Bukan cuma pamer hasil akhir, tapi menjelaskan kenapa konsep, pencahayaan, atau desain kemasan itu dipilih demi menjawab masalah klien.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'editorial-fade',
+            },
+            {
+              id: 'lm_p1_5_s3',
+              role: 'content',
+              kicker: '02 · UNIT PRODUKSI (@OBEEPHOTOGRAPHY & @OBEEVIDEO)',
+              headline: 'Etalase Portofolio Komersial & Applied Craft',
+              body: 'Hasil foto katalog, video produk, dan potongan BTS eksekusi studio menjadi bukti nyata standar kualitas produksi komersial.',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'editorial-fade',
+            },
+            {
+              id: 'lm_p1_5_s4',
+              role: 'content',
+              kicker: '03 · MASTER BRAND (@OBEECREATIVES)',
+              headline: 'Studi Kasus B2B & Transformasi Brand',
+              body: 'Sebagai Master Brand Creative Business Ecosystem, @obeecreatives merangkum dampak menyeluruh dari branding, kemasan, konten, sampai website.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'editorial-fade',
+            },
+            {
+              id: 'lm_p1_5_s5',
+              role: 'content',
+              kicker: '04 · UNIT EDUKASI (@OBEEACADEMY) & THREADS',
+              headline: 'Materi Belajar Praktis & Diskusi Komunitas',
+              body: 'Pelajaran lapangan dari proyek nyata diturunkan jadi studi kasus kelas di @obeeacademy serta pemantik diskusi dua arah di Threads.',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'editorial-fade',
+            },
+            {
+              id: 'lm_p1_5_s6',
+              role: 'cta',
+              kicker: 'KOLABORASI · EMPOWERING BRANDS, CREATING TALENTS',
+              headline: 'Satu Proyek, Banyak Dampak — Tanpa Bikin Ide dari Nol Tiap Hari',
+              body: 'Tulis "EKOSISTEM" di komentar kalau kamu mau aku bagikan alur dokumentasi BTS 10 menit di studio biar setiap proyek langsung jadi bahan konten.',
+              slideBgTone: 'brand-accent',
+              photoLayout: 'editorial-fade',
+            },
+          ],
+        },
+      },
+      body: [
+        'Salah satu pertanyaan yang paling sering muncul waktu diskusi di komunitas atau mentoring UMKM: "Mas, gimana caranya bisa tetap produksi proyek klien, ngajar, dan tetap rutin bikin konten tanpa burnout?"',
+        '',
+        'Jawabannya bukan bikin 5 ide berbeda setiap hari — tapi menjalankan sistem "One Idea = Multiple Content Assets" di dalam ekosistem Master Brand @obeecreatives.',
+        '',
+        'Dari satu proyek nyata, masing-masing kanal punya peran jelas: @lalumahendra membedah keputusan kreatifnya, @obeephotography & @obeevideo menampilkan portofolio komersialnya, @obeecreatives merangkum studi kasus B2B-nya, dan @obeeacademy menjadikannya materi belajar.',
+        '',
+        'CTA: Simpan slide ini buat referensi sistem kontenmu. Tulis "EKOSISTEM" di komentar kalau mau aku share checklist dokumentasi BTS cepat di lokasi kerja.',
+      ].join('\n'),
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+
+    // #6 — Threads / Diskusi Komunitas (Pilar 2 & 4 · Realitas Agensi & Operasional)
+    {
+      id: LALU_MAHENDRA_STARTER_QUEUE_IDS[5],
+      brandName: brandNameOverride,
+      title:
+        '#6 [THREADS · PILAR 2 & 4 DISKUSI] · Hal Tersulit di Bisnis Kreatif Bukan Cari Ide, Tapi Menjaga Standar Saat Tim Jalan',
+      agentSource: 'copywriter',
+      channel: 'Threads',
+      contentType: 'Threads Diskusi Komunitas (Pilar 2 Realitas Agensi & Pilar 4 Mentoring)',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(6),
+      scheduledTime: '20:00',
+      metadataSummary:
+        'Fase 1 Signal Phase · Pilar 2 Realitas Agensi & Opini + Pilar 4 Mentoring · Tujuan: Komentar 2 Arah & Riset Masalah Nyata Audiens (@lalumahendra)',
+      body: [
+        'Jujur sebagai orang yang lama berkarya di produksi kreatif sejak 2006 dan pernah duduk di kursi manajer operasional:',
+        '',
+        'Hal tersulit di bisnis kreatif itu ternyata bukan kehabisan ide.',
+        '',
+        'Yang paling berat justru 2 hal ini:',
+        '1. Menurunkan selera & standar kualitas di kepala founder jadi alur kerja yang bisa dipahami tim tanpa bikin mereka kaku.',
+        '2. Menjelaskan ke klien bahwa keputusan visual yang tepat butuh riset dan proses — bukan sekadar cepat jadi dan murah.',
+        '',
+        'Buat teman-teman kreator, founder agensi, atau pemilik brand di sini: sekarang kamu lagi paling pusing di nomor 1 atau nomor 2?',
+        '',
+        'CTA: Tulis "1" atau "2" di balasan, plus 1 cerita singkat kondisimu sekarang — nanti yang paling banyak muncul aku bedah jadi Reels khusus minggu depan.',
+      ].join('\n'),
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+  ];
+}
