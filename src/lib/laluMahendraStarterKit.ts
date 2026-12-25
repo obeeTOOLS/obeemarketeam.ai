@@ -8,7 +8,11 @@ export const LALU_MAHENDRA_ROADMAP_DOC_ID = 'doc_lalu_mahendra_roadmap_90d_v2';
 export const LALU_MAHENDRA_VERSION_TAG =
   'PRACTITIONER – EDUCATOR – FOUNDER · OBEE CREATIVES ECOSYSTEM v2.1';
 
+export const LALU_MAHENDRA_STORY_HIGHLIGHTS_ID =
+  'queue_lalu_p1_00_story_highlights_4frame';
+
 export const LALU_MAHENDRA_STARTER_QUEUE_IDS = [
+  LALU_MAHENDRA_STORY_HIGHLIGHTS_ID,
   'queue_lalu_p1_01_reels_foto_belum_laku',
   'queue_lalu_p1_02_reels_bedah_kemasan_kth',
   'queue_lalu_p1_03_reels_applied_lighting',
@@ -339,15 +343,114 @@ function getIsoDateOffset(daysFromToday: number): string {
   return `${year}-${month}-${day}`;
 }
 
+export function buildLaluMahendraStoryHighlightsItem(
+  brandNameOverride = 'Lalu Mahendra'
+): ContentQueueItem {
+  const nowIso = new Date().toISOString();
+
+  return {
+    id: LALU_MAHENDRA_STORY_HIGHLIGHTS_ID,
+    brandName: brandNameOverride,
+    title:
+      '#0 [IG STORY HIGHLIGHT · 4 FRAME 9:16] · Mulai Di Sini, Bedah Kasus, Studio BTS & Mentoring (@lalumahendra)',
+    agentSource: 'copywriter',
+    channel: 'Instagram Story',
+    contentType: 'Instagram Story Highlight Pack (4 Frame · 9:16 · Siap Visual Studio)',
+    mediaType: 'carousel',
+    imageAspectRatio: '9:16',
+    status: 'In Production',
+    scheduledFor: getIsoDateOffset(0),
+    scheduledTime: '18:30',
+    metadataSummary:
+      '4 Frame Story Highlight resmi @lalumahendra (Mulai Di Sini · Bedah Kasus · Studio BTS · Mentoring) · Rasio 9:16 siap edit & export di Visual Studio + zona aman stiker IG bawah',
+    visualDraft: {
+      mode: 'carousel',
+      theme: 'brand-guideline',
+      layoutStyle: 'minimal-frame',
+      fontStyle: 'editorial-serif',
+      savedAt: nowIso,
+      carousel: {
+        aspectRatio: '9:16',
+        slides: [
+          {
+            id: 'lm_hl_s1_mulai',
+            role: 'cover',
+            kicker: 'HIGHLIGHT 01 · MULAI DI SINI',
+            headline: 'Halo, Aku Lalu Mahendra',
+            body: 'Praktisi visual komersial sejak 2006 sekaligus aktif sebagai Manajer Operasional. Founder Master Brand @obeecreatives (Obee Photography · Obee Academy · Obee Video). Di sini aku bedah cara mengubah foto produk, kemasan & sistem kerja kreatif jadi dampak bisnis nyata.',
+            slideBgTone: 'brand-primary',
+            photoLayout: 'editorial-fade',
+            storyStickerHint: '🔗 Link: desty.page/lalumahendra (Brand · Kelas · Mentoring)',
+          },
+          {
+            id: 'lm_hl_s2_bedah',
+            role: 'content',
+            kicker: 'HIGHLIGHT 02 · BEDAH KASUS',
+            headline: 'Bukan Cuma Estetik — Harus Siap Jual',
+            body: 'Produk lokal bagus sering kalah di rak bukan karena kualitas isinya, tapi kemasan & fotonya tidak terbaca dalam 3 detik. Di @obeecreatives kami benahi hierarki teks, kontras warna rak, pencahayaan, sampai spesifikasi siap cetak.',
+            slideBgTone: 'brand-soft',
+            photoLayout: 'editorial-fade',
+            storyStickerHint: '💬 Question Box / DM: Tulis "KEMASAN" untuk diskusi produkmu',
+          },
+          {
+            id: 'lm_hl_s3_studio',
+            role: 'content',
+            kicker: 'HIGHLIGHT 03 · STUDIO BTS',
+            headline: 'Di Balik Layar Produksi Komersial',
+            body: 'Bukan soal kamera paling mahal — tapi keputusan arah cahaya, kontrol pantulan material, dan brief bisnis sebelum pemotretan dimulai bersama @obeephotography & @obeevideo.',
+            slideBgTone: 'brand-primary',
+            photoLayout: 'editorial-fade',
+            storyStickerHint: '📊 Poll: Mau BTS apa minggu ini? (Lighting Produk / Brief Klien)',
+          },
+          {
+            id: 'lm_hl_s4_mentoring',
+            role: 'cta',
+            kicker: 'HIGHLIGHT 04 · MENTORING',
+            headline: 'Kelas, Workshop & Mentoring Lapangan',
+            body: 'Berbagi praktik lapangan nyata untuk kreator, UMKM, kampus & institusi — tanpa motivasi klise. Aktif di @obeeacademy · Wakil Ketua GEKRAFS Batu · Mentor MJC Jatim · Strobistfighter Malang Raya.',
+            slideBgTone: 'brand-accent',
+            photoLayout: 'editorial-fade',
+            storyStickerHint: '🔗 Link: desty.page/lalumahendra (Undang Narasumber / Info Kelas)',
+          },
+        ],
+      },
+    },
+    body: [
+      '=== FRAME 1 · HIGHLIGHT: MULAI DI SINI ===',
+      'Saran Foto Latar: Foto diri rapi di studio/panggung (misal baju hitam-merah latar peta dunia).',
+      'Teks: Praktisi visual komersial sejak 2006 sekaligus aktif sebagai Manajer Operasional. Founder Master Brand @obeecreatives (Obee Photography · Obee Academy · Obee Video). Di sini aku bedah cara mengubah foto produk, kemasan & sistem kerja kreatif jadi dampak bisnis nyata.',
+      'Stiker IG Bawah: Link desty.page/lalumahendra → "Brand · Kelas · Mentoring"',
+      '',
+      '=== FRAME 2 · HIGHLIGHT: BEDAH KASUS ===',
+      'Saran Foto Latar: Before–After kemasan Bunga Telang (obeephoto MAGIC) atau foto 2 Jam Tangan @obeephotography.',
+      'Teks: Bukan Cuma Estetik — Harus Siap Jual. Di @obeecreatives kami benahi hierarki teks, kontras warna rak, pencahayaan, sampai spesifikasi siap cetak agar produk lokal naik kelas.',
+      'Stiker IG Bawah: Question Box / DM "KEMASAN" untuk diskusi brand & kemasan.',
+      '',
+      '=== FRAME 3 · HIGHLIGHT: STUDIO BTS ===',
+      'Saran Foto Latar: Foto/klip penyetelan lampu studio (LIGHTING components) atau diskusi tim di studio.',
+      'Teks: Bukan soal kamera paling mahal — tapi keputusan arah cahaya, kontrol pantulan material, dan brief bisnis sebelum pemotretan dimulai bersama @obeephotography & @obeevideo.',
+      'Stiker IG Bawah: Polling "Mau lihat BTS apa minggu ini?" (Lighting Produk / Bedah Brief Klien).',
+      '',
+      '=== FRAME 4 · HIGHLIGHT: MENTORING ===',
+      'Saran Foto Latar: Foto mengajar Pelatihan Visual Identity GEKRAFS Batu atau Klinik Usaha Mikro Diskopindag.',
+      'Teks: Berbagi praktik lapangan nyata untuk kreator, UMKM, kampus & institusi — tanpa motivasi klise. Aktif di @obeeacademy · Wakil Ketua GEKRAFS Batu · Mentor MJC Jatim · Strobistfighter Malang Raya.',
+      'Stiker IG Bawah: Link desty.page/lalumahendra → "Undang Narasumber / Info Kelas"',
+    ].join('\n'),
+    revisionCount: 0,
+    updatedAt: nowIso,
+  };
+}
+
 export function buildLaluMahendraStarterQueue(
   brandNameOverride = 'Lalu Mahendra'
 ): ContentQueueItem[] {
   const nowIso = new Date().toISOString();
 
   return [
+    buildLaluMahendraStoryHighlightsItem(brandNameOverride),
     // #1 — Reels (Pilar 2 · Realitas Agensi & Opini)
     {
-      id: LALU_MAHENDRA_STARTER_QUEUE_IDS[0],
+      id: LALU_MAHENDRA_STARTER_QUEUE_IDS[1],
       brandName: brandNameOverride,
       title:
         '#1 [REELS · PILAR 2 OPINI] · Kenapa Foto Produk Bagus Belum Tentu Laku? (Pelajaran Sejak 2006 + Manajer Operasional)',
@@ -391,7 +494,7 @@ export function buildLaluMahendraStarterQueue(
 
     // #2 — Reels (Pilar 1 · Bedah Kasus & Transformasi Nyata)
     {
-      id: LALU_MAHENDRA_STARTER_QUEUE_IDS[1],
+      id: LALU_MAHENDRA_STARTER_QUEUE_IDS[2],
       brandName: brandNameOverride,
       title:
         '#2 [REELS · PILAR 1 BEDAH KASUS] · Bedah Kemasan UMKM & KTH: 3 Keputusan Desain yang Bikin Produk Lokal Siap Masuk Rak Komersial',
@@ -431,7 +534,7 @@ export function buildLaluMahendraStarterQueue(
 
     // #3 — Reels (Pilar 3 · Applied Technical Craft)
     {
-      id: LALU_MAHENDRA_STARTER_QUEUE_IDS[2],
+      id: LALU_MAHENDRA_STARTER_QUEUE_IDS[3],
       brandName: brandNameOverride,
       title:
         '#3 [REELS · PILAR 3 APPLIED CRAFT] · Bukan Kamera Mahal: 1 Keputusan Arah Cahaya yang Bikin Foto Produk Terlihat Kelas Komersial',
@@ -471,7 +574,7 @@ export function buildLaluMahendraStarterQueue(
 
     // #4 — Carousel 4:5 (Pilar 2 · Realitas Agensi & Karier Kreatif)
     {
-      id: LALU_MAHENDRA_STARTER_QUEUE_IDS[3],
+      id: LALU_MAHENDRA_STARTER_QUEUE_IDS[4],
       brandName: brandNameOverride,
       title:
         '#4 [CAROUSEL 4:5 · PILAR 2] · Belajar Sejak 2006: Bedanya Operator Teknis vs Creative Practitioner & Founder',
@@ -566,7 +669,7 @@ export function buildLaluMahendraStarterQueue(
 
     // #5 — Carousel 4:5 (Pilar 4 · Mentoring, Studio & Ecosystem Showcase)
     {
-      id: LALU_MAHENDRA_STARTER_QUEUE_IDS[4],
+      id: LALU_MAHENDRA_STARTER_QUEUE_IDS[5],
       brandName: brandNameOverride,
       title:
         '#5 [CAROUSEL 4:5 · PILAR 4 EKOSISTEM] · One Idea = 5 Aset Konten: Cara Aku Menggerakkan Ekosistem @obeecreatives Tanpa Burnout',
@@ -662,7 +765,7 @@ export function buildLaluMahendraStarterQueue(
 
     // #6 — Threads / Diskusi Komunitas (Pilar 2 & 4 · Realitas Agensi & Operasional)
     {
-      id: LALU_MAHENDRA_STARTER_QUEUE_IDS[5],
+      id: LALU_MAHENDRA_STARTER_QUEUE_IDS[6],
       brandName: brandNameOverride,
       title:
         '#6 [THREADS · PILAR 2 & 4 DISKUSI] · Hal Tersulit di Bisnis Kreatif Bukan Cari Ide, Tapi Menjaga Standar Saat Tim Jalan',
@@ -697,8 +800,8 @@ export function patchLaluMahendraOperationalWording(
   item: ContentQueueItem
 ): ContentQueueItem | null {
   if (
-    item.id !== LALU_MAHENDRA_STARTER_QUEUE_IDS[0] &&
-    item.id !== LALU_MAHENDRA_STARTER_QUEUE_IDS[5]
+    item.id !== LALU_MAHENDRA_STARTER_QUEUE_IDS[1] &&
+    item.id !== LALU_MAHENDRA_STARTER_QUEUE_IDS[6]
   ) {
     return null;
   }
