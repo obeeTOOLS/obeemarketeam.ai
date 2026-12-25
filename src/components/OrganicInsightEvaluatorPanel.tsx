@@ -177,6 +177,22 @@ export const OrganicInsightEvaluatorPanel: React.FC<OrganicInsightEvaluatorPanel
     };
   }, []);
 
+  const prevBrandIdRef = useRef(activeBrand.id);
+
+  useEffect(() => {
+    if (prevBrandIdRef.current !== activeBrand.id) {
+      prevBrandIdRef.current = activeBrand.id;
+      setScreenshots([]);
+      setSpreadsheetSummary(null);
+      setFileError(null);
+      setSelectedQueueId('');
+      setContextNote('');
+      setError(null);
+      setQueuedIdeaIds({});
+      setResultsByProvider({});
+    }
+  }, [activeBrand.id]);
+
   useEffect(() => {
     if (initialResult) {
       const prov = initialResult.reviewerUsed || 'gemini';
@@ -491,7 +507,7 @@ export const OrganicInsightEvaluatorPanel: React.FC<OrganicInsightEvaluatorPanel
               </button>
               <button
                 type="button"
-                onClick={downloadSampleOrganicInsightsCsv}
+                onClick={() => downloadSampleOrganicInsightsCsv(activeBrand.brandName)}
                 className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] hover:bg-[#F2EAE0] rounded-lg whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5" />

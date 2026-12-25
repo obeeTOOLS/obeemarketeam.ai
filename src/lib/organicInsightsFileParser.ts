@@ -412,20 +412,25 @@ export async function parseOrganicInsightsFile(file: File): Promise<OrganicSprea
   );
 }
 
-export function downloadSampleOrganicInsightsCsv(): void {
+export function downloadSampleOrganicInsightsCsv(brandName?: string): void {
+  const safeBrand = (brandName || 'Brand')
+    .replace(/["\r\n,]+/g, ' ')
+    .trim()
+    .slice(0, 40);
+  const slug = safeBrand.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'brand';
   const sample = [
     'Publish time,Post type,Description,Views,Reach,Likes,Comments,Shares,Saves,Follows',
-    '2026-12-18 19:00,IG Reel,"Galeri HP penuh tapi produk belum jadi duit? Ini 3 foto wajib jualan",620,490,34,9,18,41,8',
-    '2026-12-19 19:15,IG Carousel,"Cek bio jualanmu dalam 3 detik: 3 kesalahan yang bikin orang kabur",310,165,22,4,6,29,4',
-    '2026-12-21 12:00,IG Image,"Tips branding 12/17: teori warna dasar bisnis",88,42,7,0,0,2,0',
-    '2026-12-23 19:00,IG Reel,"Chat WA pembeli cuma nanya harga lalu hilang? Ganti 1 kalimat ini",540,420,28,7,14,35,6',
-    '2026-12-24 10:00,IG Carousel,"Update kelas minggu ini - daftar sekarang",95,48,8,0,1,3,0',
+    `2026-12-18 19:00,IG Reel,"3 kesalahan umum audiens ${safeBrand} yang paling sering bikin rugi waktu",1240,980,68,16,31,84,14`,
+    `2026-12-19 19:15,IG Carousel,"Checklist 3 menit sebelum ambil keputusan — panduan praktis ${safeBrand}",620,390,41,8,12,59,7`,
+    `2026-12-21 12:00,IG Image,"Info umum seri 12/17: teori dasar industri",115,62,9,0,0,3,0`,
+    `2026-12-23 19:00,IG Reel,"Perbandingan cara lama vs cara praktis ${safeBrand} dalam 30 detik",980,790,54,13,26,71,11`,
+    `2026-12-24 10:00,IG Carousel,"Pengumuman jadwal & update terbaru ${safeBrand}",140,78,11,0,1,4,1`,
   ].join('\n');
   const blob = new Blob([sample], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'contoh-meta-business-suite-insights.csv';
+  link.download = `contoh-meta-insights-${slug}.csv`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
