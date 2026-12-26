@@ -1,12 +1,12 @@
 import type { BrandBrain, ContentQueueItem, ShowcaseProject } from '../shared/marketingTypes';
 
 export const LALU_MAHENDRA_BRAND_ID = 'brand_personal_founder';
-export const LALU_MAHENDRA_MASTER_DOC_ID = 'doc_lalu_mahendra_master_context_v23';
+export const LALU_MAHENDRA_MASTER_DOC_ID = 'doc_lalu_mahendra_master_context_v24';
 export const LALU_MAHENDRA_ECOSYSTEM_DOC_ID = 'doc_lalu_mahendra_obee_ecosystem_v23';
 export const LALU_MAHENDRA_ROADMAP_DOC_ID = 'doc_lalu_mahendra_roadmap_90d_v2';
 
 export const LALU_MAHENDRA_VERSION_TAG =
-  'PRACTITIONER – EDUCATOR – FOUNDER · obeecreatives ECOSYSTEM v2.3';
+  'PRACTITIONER – EDUCATOR – FOUNDER · obeecreatives ECOSYSTEM v2.4';
 
 export const LALU_MAHENDRA_STORY_HIGHLIGHTS_ID =
   'queue_lalu_p1_00_story_highlights_4frame';
@@ -92,7 +92,7 @@ export const LALU_MAHENDRA_PRODUCT_DETAILS = [
   '',
   'ARSITEKTUR EKOSISTEM obeecreatives (MASTER BRAND / BRANDED HOUSE — BUKAN HOLDING COMPANY):',
   '• Aturan Penulisan Resmi: Master Brand selalu ditulis "obeecreatives" (huruf kecil semua & menyatu tanpa spasi). Setiap unit/produk turunan selalu menggunakan "obee" (huruf kecil semua) diikuti spasi + nama unit (obee Photography, obee Video / obee Videography, obee Academy, obee LinkHub).',
-  '• Master Brand: obeecreatives (www.obeecreatives.com · obeelinkhub.vercel.app · @obeecreatives) — Positioning: "obeecreatives — Creative Business Ecosystem" | Tagline: "Empowering Brands, Creating Talents, Producing Ideas." | Official Hub @lalumahendra: obeelinkhub.vercel.app/lalumahendra.',
+  '• Master Brand: obeecreatives (www.obeecreatives.com · obeelinkhub.vercel.app · @obeecreatives) — Positioning: "obeecreatives — Creative Business Ecosystem" | Tagline: "Empowering Brands, Creating Talents, Producing Ideas." | Official Hub @lalumahendra: obeelinkhub.vercel.app/lalumahendra | WhatsApp Resmi: 081335125277 (wa.me/6281335125277).',
   '• 3 Unit Bisnis Inti: (1) obee Photography (@obeephotography) — foto produk komersial, katalog, advertising, marketplace/e-commerce, art direction; (2) obee Academy (@obeeacademy) — kelas foto/video/desain, workshop kreatif, pelatihan UMKM, mentoring & pelatihan institusi/korporasi; (3) obee Video / obee Videography (@obeevideo) — video komersial, iklan, video produk, company profile, campaign/social video, sound design.',
   '• Layanan Resmi di Bawah Master Brand (bukan sub-brand terpisah): Desain grafis, desain kemasan siap cetak, branding & visual identity, company profile, social media management, strategi konten, pengembangan website.',
   '• Portofolio Tercatat: Ardent Watch, Garvinoes, POCO, DS-70 Studio Monitor, DRW, Pansela, BR shoes, produk fashion & lifestyle, serta pendampingan rebranding & kemasan komersial UMKM dan Kelompok Tani Hutan (KTH).',
@@ -306,6 +306,7 @@ export function applyLaluMahendraUpgrade(existing: BrandBrain): BrandBrain {
     'doc_lalu_mahendra_master_context_v2',
     'doc_lalu_mahendra_master_context_v21',
     'doc_lalu_mahendra_master_context_v22',
+    'doc_lalu_mahendra_master_context_v23',
     'doc_lalu_mahendra_obee_ecosystem_v2',
     'doc_lalu_mahendra_obee_ecosystem_v22',
     LALU_MAHENDRA_MASTER_DOC_ID,

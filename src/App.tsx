@@ -2494,7 +2494,7 @@ export default function App() {
     const existingBrand = brands.find((b) => isLaluMahendraBrand(b));
     if (!existingBrand) return;
 
-    const storageKey = `marketeam_lalu_mahendra_upgrade_v27:${effectiveWorkspaceId || 'local'}`;
+    const storageKey = `marketeam_lalu_mahendra_upgrade_v28:${effectiveWorkspaceId || 'local'}`;
     if (laluMahendraSyncInFlightRef.current === storageKey) return;
     try {
       if (window.localStorage.getItem(storageKey) === '1') return;
