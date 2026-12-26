@@ -133,6 +133,7 @@ import { DailyCommandCenterPanel } from './DailyCommandCenterPanel';
 import { InstagramTagCollabPanel } from './InstagramTagCollabPanel';
 import { MobileHandoffModal } from './MobileHandoffModal';
 import { NewsToContentModal } from './NewsToContentModal';
+import QueueCleanupModal from './QueueCleanupModal';
 import { ProductionBriefModal } from './ProductionBriefModal';
 import { QStashRecoveryModal } from './QStashRecoveryModal';
 import { QuickDailyStoryModal } from './QuickDailyStoryModal';
@@ -573,6 +574,7 @@ export function ContentQueueView({
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const [bulkScheduleOpen, setBulkScheduleOpen] = useState(false);
   const [bulkTransferOpen, setBulkTransferOpen] = useState(false);
+  const [cleanupModalOpen, setCleanupModalOpen] = useState(false);
   const [previewItemId, setPreviewItemId] = useState<string | null>(null);
   const [actionMenuItemId, setActionMenuItemId] = useState<string | null>(null);
   const [teleprompterItem, setTeleprompterItem] = useState<ContentQueueItem | null>(null);
@@ -2045,6 +2047,16 @@ export function ContentQueueView({
                   <span>Agency Hub &amp; Hermes</span>
                 </button>
               )}
+              {canEdit && items.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setCleanupModalOpen(true)}
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] border border-[#FCA5A5]/40 rounded-lg whitespace-nowrap"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-[#FECACA] shrink-0" />
+                  <span>Rapikan / Hapus</span>
+                </button>
+              )}
               <button
                 type="button"
                 disabled={filteredItems.length === 0}
@@ -2204,6 +2216,17 @@ export function ContentQueueView({
                 >
                   <Bot className="w-3.5 h-3.5 text-[#DDD6FE]" />
                   <span>Agency Hub &amp; Hermes</span>
+                </button>
+              )}
+              {canEdit && items.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setCleanupModalOpen(true)}
+                  title="Pilih cepat draft lama/duplikat, arsipkan, atau hapus massal secara aman"
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] border border-[#FCA5A5]/40 rounded-lg whitespace-nowrap shadow-xs"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-[#FECACA]" />
+                  <span>Rapikan / Hapus Massal</span>
                 </button>
               )}
               <button
@@ -5854,6 +5877,69 @@ export function ContentQueueView({
             </div>
           </div>
         </div>
+      )}
+
+      {canEdit && (
+        <QueueCleanupModal
+          isOpen={cleanupModalOpen}
+          onClose={() => setCleanupModalOpen(false)}
+          items={items}
+          activeBrand={activeBrand}
+          brands={brands}
+          onBulkDelete={(idsToDelete) => {
+            if (selectedId && idsToDelete.includes(selectedId)) {
+              setSelectedId(null);
+            }
+            const deletedSet = new Set(idsToDelete);
+            setSelectedBulkIds((prev) => prev.filter((id) => !deletedSet.has(id)));
+            if (onBulkDeleteItems) {
+              onBulkDeleteItems(idsToDelete);
+            } else {
+              idsToDelete.forEach((id) => onDeleteItem(id));
+            }
+          }}
+          onBulkUpdateStatus={(targetItems, nextStatus) => {
+            const now = new Date().toISOString();
+            const updated = targetItems.map((it) => {
+              if (
+                (nextStatus === 'Published' || nextStatus === 'Draft') &&
+                it.cloudScheduleMessageId
+              ) {
+                void requestCancelCloudWebhookSchedule(it.cloudScheduleMessageId).catch(
+                  () => undefined
+                );
+              }
+              return {
+                ...it,
+                status: nextStatus,
+                publishedAt:
+                  nextStatus === 'Published' ? it.publishedAt || now : undefined,
+                autoPublishEnabled:
+                  nextStatus === 'Published' || nextStatus === 'Draft'
+                    ? false
+                    : it.autoPublishEnabled,
+                cloudScheduleMessageId:
+                  nextStatus === 'Published' || nextStatus === 'Draft'
+                    ? undefined
+                    : it.cloudScheduleMessageId,
+                cloudScheduleAtIso:
+                  nextStatus === 'Published' || nextStatus === 'Draft'
+                    ? undefined
+                    : it.cloudScheduleAtIso,
+                updatedAt: now,
+              };
+            });
+            if (onBulkUpdateItems) {
+              onBulkUpdateItems(updated);
+            } else {
+              updated.forEach((it) => onUpdateItem(it));
+            }
+            onNotify(
+              `${updated.length} konten berhasil diubah statusnya menjadi "${nextStatus}".`
+            );
+          }}
+          onNotify={onNotify}
+        />
       )}
     </div>
   );

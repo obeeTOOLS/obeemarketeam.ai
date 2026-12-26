@@ -3205,7 +3205,9 @@ export default function App() {
         window.clearTimeout(pending.timerId);
         debouncedTimersRef.current.delete(`queue:${id}`);
       }
+      pendingQueueUpdatesRef.current.delete(id);
     }
+    queueItemsRef.current = queueItemsRef.current.filter((item) => !idSet.has(item.id));
     setQueueItems((prev) => prev.filter((item) => !idSet.has(item.id)));
     runImmediateCloudWrite((wsId) => deleteCloudQueueItems(wsId, ids));
   }
