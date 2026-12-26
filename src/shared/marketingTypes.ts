@@ -282,6 +282,32 @@ export const BRAND_VISUAL_PRESETS: BrandVisualPreset[] = [
       layoutStyle: 'editorial-card',
     },
   },
+  {
+    id: 'obee-studio-red',
+    name: 'Obee Studio Red (Editorial Agency)',
+    description: 'Obee Creatives, Obee Photography & Obee Video · Obsidian, Warm White & Crimson Red',
+    identity: {
+      primaryColor: '#0D1117',
+      secondaryColor: '#161B22',
+      accentColor: '#D92626',
+      textColor: '#F6F4EF',
+      fontStyle: 'bold-promo',
+      layoutStyle: 'minimal-frame',
+    },
+  },
+  {
+    id: 'obee-academy-light',
+    name: 'Obee Academy & Founder Light',
+    description: 'Obee Academy & @lalumahendra · Warm Cream, Navy & Orange (Sans-Serif Bersih)',
+    identity: {
+      primaryColor: '#FAF6F0',
+      secondaryColor: '#EFE6DA',
+      accentColor: '#E87D1E',
+      textColor: '#162A47',
+      fontStyle: 'modern-sans',
+      layoutStyle: 'minimal-frame',
+    },
+  },
 ];
 
 const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
@@ -2380,7 +2406,7 @@ export const BRAND_BRAIN_PRESETS: BrandBrain[] = [
       secondaryColor: '#EFE6DA',
       accentColor: '#E87D1E',
       textColor: '#162A47',
-      fontStyle: 'editorial-serif',
+      fontStyle: 'modern-sans',
       layoutStyle: 'minimal-frame',
       watermarkHandle: '@lalumahendra',
     },

@@ -1,12 +1,12 @@
 import type { BrandBrain, ContentQueueItem, ShowcaseProject } from '../shared/marketingTypes';
 
 export const LALU_MAHENDRA_BRAND_ID = 'brand_personal_founder';
-export const LALU_MAHENDRA_MASTER_DOC_ID = 'doc_lalu_mahendra_master_context_v21';
-export const LALU_MAHENDRA_ECOSYSTEM_DOC_ID = 'doc_lalu_mahendra_obee_ecosystem_v2';
+export const LALU_MAHENDRA_MASTER_DOC_ID = 'doc_lalu_mahendra_master_context_v22';
+export const LALU_MAHENDRA_ECOSYSTEM_DOC_ID = 'doc_lalu_mahendra_obee_ecosystem_v22';
 export const LALU_MAHENDRA_ROADMAP_DOC_ID = 'doc_lalu_mahendra_roadmap_90d_v2';
 
 export const LALU_MAHENDRA_VERSION_TAG =
-  'PRACTITIONER – EDUCATOR – FOUNDER · OBEE CREATIVES ECOSYSTEM v2.1';
+  'PRACTITIONER – EDUCATOR – FOUNDER · OBEE CREATIVES ECOSYSTEM v2.2';
 
 export const LALU_MAHENDRA_STORY_HIGHLIGHTS_ID =
   'queue_lalu_p1_00_story_highlights_4frame';
@@ -105,10 +105,16 @@ export const LALU_MAHENDRA_PRODUCT_DETAILS = [
   '• Fase 1 (Minggu 1–4 · Signal Phase): Benahi bio/profil, konten pin, uji Reels & Carousel dari 4 pilar, daur ulang portofolio yang sudah ada.',
   '• Fase 2 (Minggu 5–8 · Momentum Phase): Bangun serial konten, aktifkan Instagram Collab lintas akun ekosistem, balas komentar dengan konten, duplikasi pemenang.',
   '• Fase 3 (Minggu 9–12+ · Authority Flywheel): Lead magnet, aliran leads layanan agensi, kelas/mentoring, undangan narasumber/pembicara, delegasi produksi ke tim.',
+  '',
+  'ARSITEKTUR IDENTITAS VISUAL & TIPOGRAFI FINAL EKOSISTEM:',
+  '• Tipografi Utama: Geometric Sans-Serif bersih tanpa kaki ala ITC Avant Garde Gothic (web/Visual Studio: Outfit / Montserrat / Plus Jakarta Sans) — mudah dibaca cepat di layar HP, sejalan dengan logo cincin O Obee Creatives.',
+  '• Jalur Agensi & Produksi (Obee Creatives, Obee Photography, Obee Video & Workspace OS): Editorial Studio Red — Obsidian #0D1117, Charcoal #161B22, Warm Off-White #F6F4EF, aksen Studio Crimson Red #D92626 (maks 10% area; label kecil di latar gelap #F87171).',
+  '• Jalur Edukasi & Personal Authority (@obeeacademy & @lalumahendra): Navy #162A47, Warm Cream #FAF6F0 / #EFE6DA, aksen Oranye #E87D1E (terang, hangat, ramah belajar & berwibawa).',
+  '• Jalur Produk SaaS (MARKETEAM by Obee Creatives): Kanvas UI netral + aksen teknologi agar tidak bentrok dengan desain klien.',
 ].join('\n');
 
 export const LALU_MAHENDRA_VISUAL_GUIDELINES =
-  'Estetika Editorial Hangat & Dewasa (Personal Brand Practitioner–Educator–Founder): dominan kanvas hangat #FAF6F0 & #EFE6DA dengan teks Navy tegas #162A47 dan aksen Oranye Obee #E87D1E maksimal 10–15% untuk angka, garis pemisah, dan kata kunci sorotan. Tipografi Playfair Display (headline editorial berwibawa) dipadu Plus Jakarta Sans (isi super terbaca). Gaya layout Minimal-Frame dengan watermark resmi @lalumahendra. Untuk foto/video: tampilkan suasana kerja asli di studio, meja desain, proses pencahayaan, atau momen mentoring nyata (hindari stock photo generik atau desain poster promo penuh diskon).';
+  'Estetika Editorial Modern & Bersih (Personal Brand Practitioner–Educator–Founder · Jalur Edukasi & Personal Authority): dominan kanvas hangat #FAF6F0 & #EFE6DA dengan teks Navy tegas #162A47 dan aksen Oranye #E87D1E maksimal 10–15% (selaras dengan @obeeacademy). Tipografi Geometric Sans-Serif tanpa kaki ala Avant Garde (Plus Jakarta Sans / Outfit / Montserrat) agar judul sangat tegas dan mudah dibaca cepat di mobile. Untuk aset resmi Master Brand Obee Creatives, Obee Photography & Obee Video gunakan Editorial Studio Red (#0D1117 / #161B22 / #F6F4EF / aksen #D92626 maks 10%). Gaya layout Minimal-Frame dengan watermark resmi @lalumahendra dan foto kerja asli di studio/mentoring (hindari stock photo generik atau poster promo penuh diskon).';
 
 export function isLaluMahendraBrand(brand: BrandBrain): boolean {
   const id = (brand.id || '').trim().toLowerCase();
@@ -186,7 +192,7 @@ export function buildLaluMahendraBrandBrain(): BrandBrain {
       secondaryColor: '#EFE6DA',
       accentColor: '#E87D1E',
       textColor: '#162A47',
-      fontStyle: 'editorial-serif',
+      fontStyle: 'modern-sans',
       layoutStyle: 'minimal-frame',
       watermarkHandle: '@lalumahendra',
     },
@@ -248,9 +254,10 @@ export function buildLaluMahendraBrandBrain(): BrandBrain {
           'Layanan Resmi Master Brand (@obeecreatives): desain grafis, desain kemasan siap cetak, branding & visual identity, company profile, social media management, strategi konten, pengembangan website',
         ],
         visualAndPhotoGuidelines:
-          'Saat membuat konten untuk @lalumahendra yang menyentuh studi kasus klien, studio, atau workshop, cantumkan jembatan natural ke akun ekosistem terkait (@obeecreatives, @obeephotography, @obeeacademy, @obeevideo) melalui skema Instagram Collab tanpa terasa jualan keras.',
+          'Arsitektur Warna & Tipografi Branded House Final: Pemersatu keluarga adalah ikon cincin O + wordmark obee dan tipografi Geometric Sans-Serif tanpa kaki ala ITC Avant Garde Gothic (Outfit / Montserrat / Plus Jakarta Sans). Warna dibedakan berdasarkan peran divisi: (1) Jalur Agensi & Produksi — Obee Creatives, Obee Photography, Obee Video & Workspace OS memakai Editorial Studio Red (Obsidian #0D1117, Charcoal #161B22, Warm Off-White #F6F4EF, aksen Crimson Red #D92626 maks 10%); (2) Jalur Edukasi & Personal Authority — Obee Academy & @lalumahendra memakai Warm Cream #FAF6F0, Navy #162A47, Oranye #E87D1E; (3) Jalur Produk SaaS — MARKETEAM by Obee Creatives memakai UI netral. Gunakan Instagram Collab lintas akun secara natural.',
         keyFactsAndProofPoints: [
           'Struktur resmi hanya memiliki 3 unit bisnis inti (Obee Photography, Obee Academy, Obee Video); desain grafis, kemasan, branding, SMM, strategi konten, dan website tetap berada di bawah Master Brand Obee Creatives.',
+          'Arsitektur warna final Branded House: Studio Red (#0D1117/#F6F4EF/#D92626) untuk Master Brand, Photography & Video; Navy–Cream–Oranye (#162A47/#FAF6F0/#E87D1E) untuk Obee Academy & @lalumahendra; tipografi utama Geometric Sans-Serif ala Avant Garde tanpa kaki.',
           'Pola repurposing ekosistem: 1 proyek nyata → bedah keputusan kreatif di @lalumahendra → hasil akhir di @obeephotography/@obeevideo → studi kasus B2B di @obeecreatives → materi belajar di @obeeacademy → opini ringan di Threads.',
         ],
       },
@@ -292,6 +299,8 @@ export function applyLaluMahendraUpgrade(existing: BrandBrain): BrandBrain {
   const fresh = buildLaluMahendraBrandBrain();
   const managedDocIds = new Set([
     'doc_lalu_mahendra_master_context_v2',
+    'doc_lalu_mahendra_master_context_v21',
+    'doc_lalu_mahendra_obee_ecosystem_v2',
     LALU_MAHENDRA_MASTER_DOC_ID,
     LALU_MAHENDRA_ECOSYSTEM_DOC_ID,
     LALU_MAHENDRA_ROADMAP_DOC_ID,
@@ -326,6 +335,9 @@ export function applyLaluMahendraUpgrade(existing: BrandBrain): BrandBrain {
       ...fresh.visualIdentity!,
       ...(existing.visualIdentity?.logoDataUrl
         ? { logoDataUrl: existing.visualIdentity.logoDataUrl }
+        : {}),
+      ...(existing.visualIdentity?.canvaWorkspaceUrl
+        ? { canvaWorkspaceUrl: existing.visualIdentity.canvaWorkspaceUrl }
         : {}),
     },
     showcaseProjects: fresh.showcaseProjects?.map((p) => ({ ...p })),
