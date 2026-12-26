@@ -6,11 +6,21 @@ import './index.css';
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   if (import.meta.env.PROD) {
-    registerSW({
+    const updateSW = registerSW({
       immediate: true,
+      onNeedRefresh() {
+        window.dispatchEvent(
+          new CustomEvent('marketeam-sw-update-available', {
+            detail: { updateSW },
+          })
+        );
+      },
       onRegisteredSW(_swUrl, registration) {
         if (registration) {
-          void registration.update();
+          // Check passively once after load without forcing controller takeover
+          window.setTimeout(() => {
+            void registration.update().catch(() => {});
+          }, 15_000);
         }
       },
     });

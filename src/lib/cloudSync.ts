@@ -2481,13 +2481,8 @@ export async function insertCloudQueueItemsIfMissing(
       slice.map(async (item) => {
         const safeId = sanitizeFirestoreId(item.id, 'q');
         const ref = doc(db, 'workspaces', uid, 'queue', safeId);
-        try {
-          const snap = await getDoc(ref);
-          if (snap.exists()) {
-            return;
-          }
-        } catch {
-          // If existence check fails, refuse to risk overwriting an existing user document
+        const snap = await getDoc(ref);
+        if (snap.exists()) {
           return;
         }
         await upsertCloudQueueItem(uid, item);

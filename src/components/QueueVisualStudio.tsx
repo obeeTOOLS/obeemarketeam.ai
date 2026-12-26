@@ -640,12 +640,136 @@ export function QueueVisualStudio({
   const lastPersistedSignatureRef = useRef<string>('');
   const hostedAssetCacheRef = useRef<Map<string, string>>(new Map());
   const cloudDraftSyncTimerRef = useRef<number | null>(null);
+  const pendingLocalDraftRef = useRef<{
+    itemId: string;
+    draftCore: Omit<QueueVisualDraft, 'savedAt'>;
+    signature: string;
+    syncFn?: (draft: QueueVisualDraft) => void;
+  } | null>(null);
+  const pendingCloudDraftRef = useRef<{
+    itemId: string;
+    draft: QueueVisualDraft;
+    syncFn: (draft: QueueVisualDraft) => void;
+  } | null>(null);
   const onSyncVisualDraftRef = useRef(onSyncVisualDraft);
   onSyncVisualDraftRef.current = onSyncVisualDraft;
   const onAttachVisualRef = useRef(onAttachVisual);
   onAttachVisualRef.current = onAttachVisual;
   const onAttachCarouselRef = useRef(onAttachCarousel);
   onAttachCarouselRef.current = onAttachCarousel;
+
+  function flushPendingVisualDraftSync() {
+    if (pendingLocalDraftRef.current) {
+      const localPending = pendingLocalDraftRef.current;
+      pendingLocalDraftRef.current = null;
+      const nowIso = new Date().toISOString();
+      lastPersistedSignatureRef.current = localPending.signature;
+      lastSavedAtRef.current = nowIso;
+      ownSavedAtSetRef.current.add(nowIso);
+      if (ownSavedAtSetRef.current.size > 40) {
+        const oldest = ownSavedAtSetRef.current.values().next().value;
+        if (oldest) ownSavedAtSetRef.current.delete(oldest);
+      }
+      hasPendingLocalEditRef.current = false;
+      const draftPayload: QueueVisualDraft = {
+        ...localPending.draftCore,
+        savedAt: nowIso,
+      };
+      void saveLocalVisualDraft(localPending.itemId, draftPayload);
+      if (localPending.syncFn) {
+        pendingCloudDraftRef.current = {
+          itemId: localPending.itemId,
+          draft: draftPayload,
+          syncFn: localPending.syncFn,
+        };
+      }
+    }
+
+    if (cloudDraftSyncTimerRef.current) {
+      window.clearTimeout(cloudDraftSyncTimerRef.current);
+      cloudDraftSyncTimerRef.current = null;
+    }
+
+    if (!pendingCloudDraftRef.current) return;
+    const pending = pendingCloudDraftRef.current;
+    pendingCloudDraftRef.current = null;
+
+    void (async () => {
+      const cache = hostedAssetCacheRef.current;
+      const draftPayload = pending.draft;
+      const singleRatio = draftPayload.single?.aspectRatio || '1:1';
+      const slidesRatio = draftPayload.carousel?.aspectRatio || '4:5';
+      const hostedBg = await ensureHostedAssetUrl(
+        draftPayload.single?.bgPhotoUrl,
+        singleRatio,
+        cache
+      );
+      const hostedSingleSecondary = await ensureHostedAssetUrl(
+        draftPayload.single?.secondaryPhotoUrl,
+        singleRatio,
+        cache
+      );
+      const hostedSlides = await Promise.all(
+        (draftPayload.carousel?.slides ?? []).map(async (slide) => {
+          const hostedPhoto = await ensureHostedAssetUrl(slide.photoDataUrl, slidesRatio, cache);
+          const hostedSecondary = await ensureHostedAssetUrl(
+            slide.secondaryPhotoDataUrl,
+            slidesRatio,
+            cache
+          );
+          return {
+            ...slide,
+            photoDataUrl: hostedPhoto,
+            secondaryPhotoDataUrl: hostedSecondary,
+          };
+        })
+      );
+      const cloudDraft: QueueVisualDraft = {
+        ...draftPayload,
+        single: draftPayload.single
+          ? {
+              ...draftPayload.single,
+              bgPhotoUrl: hostedBg,
+              secondaryPhotoUrl: hostedSingleSecondary,
+            }
+          : undefined,
+        carousel: draftPayload.carousel
+          ? {
+              ...draftPayload.carousel,
+              slides: hostedSlides,
+            }
+          : undefined,
+      };
+      pending.syncFn(cloudDraft);
+    })();
+  }
+
+  // Guarantee in-progress Visual Studio edits flush to IndexedDB & Cloud on item switch, close, or tab hide
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingVisualDraftSync();
+      }
+    };
+    const handlePageHide = () => {
+      flushPendingVisualDraftSync();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('beforeunload', handlePageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('beforeunload', handlePageHide);
+      flushPendingVisualDraftSync();
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      flushPendingVisualDraftSync();
+    };
+  }, [item.id]);
   const [photoLoadedTick, setPhotoLoadedTick] = useState(0);
   const [secondaryPhotoLoadedTick, setSecondaryPhotoLoadedTick] = useState(0);
   const [logoLoadedTick, setLogoLoadedTick] = useState(0);
@@ -1072,11 +1196,20 @@ export function QueueVisualStudio({
     if (signature === lastPersistedSignatureRef.current) return;
 
     hasPendingLocalEditRef.current = true;
+    const syncFnForItem = cloudWorkspaceId ? onSyncVisualDraftRef.current : undefined;
+    pendingLocalDraftRef.current = {
+      itemId: item.id,
+      draftCore,
+      signature,
+      syncFn: syncFnForItem,
+    };
     const timer = window.setTimeout(() => {
       if (isHydratingRef.current || hydratedItemIdRef.current !== item.id) {
         hasPendingLocalEditRef.current = false;
+        pendingLocalDraftRef.current = null;
         return;
       }
+      pendingLocalDraftRef.current = null;
       const nowIso = new Date().toISOString();
       lastPersistedSignatureRef.current = signature;
       lastSavedAtRef.current = nowIso;
@@ -1104,76 +1237,25 @@ export function QueueVisualStudio({
         );
       })();
 
-      // Also sync in-progress Visual Studio draft to Cloud Firestore (debounced 1.8s)
-      // so all devices immediately see slide copy, styles, and uploaded photos.
+      // Also sync in-progress Visual Studio draft to Cloud Firestore (debounced 950ms,
+      // and guaranteed to flush immediately on close/item switch/tab hide).
       if (cloudWorkspaceId && onSyncVisualDraftRef.current) {
+        pendingCloudDraftRef.current = {
+          itemId: item.id,
+          draft: draftPayload,
+          syncFn: onSyncVisualDraftRef.current,
+        };
         if (cloudDraftSyncTimerRef.current) {
           window.clearTimeout(cloudDraftSyncTimerRef.current);
         }
-        const targetItemId = item.id;
         cloudDraftSyncTimerRef.current = window.setTimeout(() => {
-          cloudDraftSyncTimerRef.current = null;
-          if (isHydratingRef.current || hydratedItemIdRef.current !== targetItemId) return;
-          void (async () => {
-            const cache = hostedAssetCacheRef.current;
-            const hostedBg = await ensureHostedAssetUrl(
-              draftPayload.single?.bgPhotoUrl,
-              draftPayload.single?.aspectRatio || aspectRatio,
-              cache
-            );
-            const hostedSingleSecondary = await ensureHostedAssetUrl(
-              draftPayload.single?.secondaryPhotoUrl,
-              draftPayload.single?.aspectRatio || aspectRatio,
-              cache
-            );
-            const hostedSlides = await Promise.all(
-              (draftPayload.carousel?.slides ?? []).map(async (slide) => {
-                const hostedPhoto = await ensureHostedAssetUrl(
-                  slide.photoDataUrl,
-                  draftPayload.carousel?.aspectRatio || carouselRatio,
-                  cache
-                );
-                const hostedSecondary = await ensureHostedAssetUrl(
-                  slide.secondaryPhotoDataUrl,
-                  draftPayload.carousel?.aspectRatio || carouselRatio,
-                  cache
-                );
-                return {
-                  ...slide,
-                  photoDataUrl: hostedPhoto,
-                  secondaryPhotoDataUrl: hostedSecondary,
-                };
-              })
-            );
-            if (isHydratingRef.current || hydratedItemIdRef.current !== targetItemId) return;
-            const cloudDraft: QueueVisualDraft = {
-              ...draftPayload,
-              single: draftPayload.single
-                ? {
-                    ...draftPayload.single,
-                    bgPhotoUrl: hostedBg,
-                    secondaryPhotoUrl: hostedSingleSecondary,
-                  }
-                : undefined,
-              carousel: draftPayload.carousel
-                ? {
-                    ...draftPayload.carousel,
-                    slides: hostedSlides,
-                  }
-                : undefined,
-            };
-            onSyncVisualDraftRef.current?.(cloudDraft);
-          })();
-        }, 1800);
+          flushPendingVisualDraftSync();
+        }, 950);
       }
     }, 500);
 
     return () => {
       window.clearTimeout(timer);
-      if (cloudDraftSyncTimerRef.current) {
-        window.clearTimeout(cloudDraftSyncTimerRef.current);
-        cloudDraftSyncTimerRef.current = null;
-      }
     };
   }, [
     item.id,

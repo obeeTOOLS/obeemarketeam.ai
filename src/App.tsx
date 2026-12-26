@@ -1,5 +1,5 @@
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { AlertTriangle, Briefcase, Download, Loader2, Lock } from 'lucide-react';
+import { AlertTriangle, Briefcase, Download, Loader2, Lock, RefreshCw, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { TopNav, type CloudSyncStatus, type WorkspaceTab } from './components/TopNav';
@@ -541,11 +541,41 @@ export default function App() {
     Map<string, { item: ContentQueueItem; token: number; expiresAt: number }>
   >(new Map());
   const pendingQueueTokenRef = useRef<number>(0);
+  const lastSyncedQueueItemRef = useRef<Map<string, ContentQueueItem>>(new Map());
+  const cloudQueueHydratedRef = useRef(false);
+  const [cloudQueueHydrated, setCloudQueueHydrated] = useState(false);
+  const [swUpdateHandler, setSwUpdateHandler] = useState<
+    ((reloadPage?: boolean) => Promise<void>) | null
+  >(null);
+  const [isApplyingSwUpdate, setIsApplyingSwUpdate] = useState(false);
+  const skipClientTrialBootstrapRef = useRef<boolean>(false);
+  const isSuperAdminRef = useRef<boolean>(isSuperAdmin);
+  skipClientTrialBootstrapRef.current =
+    isPureTeamAssistant || (!isSuperAdmin && hasTeamAffiliation && !explicitOwnWorkspace);
+  isSuperAdminRef.current = isSuperAdmin;
+  const kaidahSyncInFlightRef = useRef<string | null>(null);
+  const obeeNfSyncInFlightRef = useRef<string | null>(null);
+  const obeeAlgoSyncInFlightRef = useRef<string | null>(null);
   const pendingBrandUpsertsRef = useRef<
     Map<string, { brand: BrandBrain; token: number; expiresAt: number }>
   >(new Map());
   const pendingBrandTokenRef = useRef<number>(0);
   const pendingCloudActiveBrandRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const handleSwUpdateAvailable = (event: Event) => {
+      const customEvent = event as CustomEvent<{
+        updateSW?: (reloadPage?: boolean) => Promise<void>;
+      }>;
+      if (typeof customEvent.detail?.updateSW === 'function') {
+        setSwUpdateHandler(() => customEvent.detail.updateSW!);
+      }
+    };
+    window.addEventListener('marketeam-sw-update-available', handleSwUpdateAvailable);
+    return () => {
+      window.removeEventListener('marketeam-sw-update-available', handleSwUpdateAvailable);
+    };
+  }, []);
   const latestBundleRef = useRef<LocalWorkspaceBundle>({
     brands,
     activeBrandId,
@@ -765,6 +795,17 @@ export default function App() {
     );
   }
 
+  function markCloudSyncedIfIdle() {
+    if (
+      debouncedTimersRef.current.size === 0 &&
+      pendingQueueUpdatesRef.current.size === 0 &&
+      pendingBrandUpsertsRef.current.size === 0
+    ) {
+      setCloudStatus('synced');
+      setCloudError(null);
+    }
+  }
+
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
@@ -774,13 +815,24 @@ export default function App() {
     const handlePageHide = () => {
       flushDebouncedCloudWrites();
     };
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      const hasPendingWrites =
+        debouncedTimersRef.current.size > 0 ||
+        pendingQueueUpdatesRef.current.size > 0 ||
+        pendingBrandUpsertsRef.current.size > 0;
+      flushDebouncedCloudWrites();
+      if (hasPendingWrites) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('pagehide', handlePageHide);
-    window.addEventListener('beforeunload', handlePageHide);
+    window.addEventListener('beforeunload', handleBeforeUnload);
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pagehide', handlePageHide);
-      window.removeEventListener('beforeunload', handlePageHide);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
     };
   }, []);
 
@@ -788,6 +840,9 @@ export default function App() {
     const existing = debouncedTimersRef.current.get(key);
     if (existing) {
       window.clearTimeout(existing.timerId);
+    }
+    if (cloudUser && cloudIdentity.isVerified) {
+      setCloudStatus('syncing');
     }
     const timerId = window.setTimeout(() => {
       debouncedTimersRef.current.delete(key);
@@ -857,7 +912,15 @@ export default function App() {
       }
     });
 
+    let activeAuthUid: string | null = null;
     const unsubAuth = onAuthStateChanged(auth, (user) => {
+      // Ignore Firebase background token refreshes for the exact same signed-in user
+      // so we never tear down active listeners or discard unsaved debounced writes.
+      if (user && activeAuthUid === user.uid && unsubOwned && unsubIncoming) {
+        setCloudUser(user);
+        return;
+      }
+
       if (unsubOwned) {
         unsubOwned();
         unsubOwned = null;
@@ -866,14 +929,18 @@ export default function App() {
         unsubIncoming();
         unsubIncoming = null;
       }
-      clearDebouncedTimers();
 
       if (!user) {
+        activeAuthUid = null;
+        clearDebouncedTimers();
         const hadSignedInUser = previousSignedInUidRef.current !== null;
         previousSignedInUidRef.current = null;
         clearKnownCloudTimestamps();
         pendingQueueUpdatesRef.current.clear();
         pendingBrandUpsertsRef.current.clear();
+        lastSyncedQueueItemRef.current.clear();
+        cloudQueueHydratedRef.current = false;
+        setCloudQueueHydrated(false);
         if (hadSignedInUser) {
           clearAllLocalWorkspaceData();
           resetWorkspaceMemoryToClean();
@@ -894,6 +961,7 @@ export default function App() {
         return;
       }
 
+      activeAuthUid = user.uid;
       const identity = resolveUserIdentity(user);
       const prevLocalOwnerUid = getLocalWorkspaceOwnerUid();
       const switchedAccount = Boolean(
@@ -903,9 +971,13 @@ export default function App() {
       previousSignedInUidRef.current = user.uid;
 
       if (switchedAccount) {
+        clearDebouncedTimers();
         clearKnownCloudTimestamps();
         pendingQueueUpdatesRef.current.clear();
         pendingBrandUpsertsRef.current.clear();
+        lastSyncedQueueItemRef.current.clear();
+        cloudQueueHydratedRef.current = false;
+        setCloudQueueHydrated(false);
         clearAllLocalWorkspaceData();
         resetWorkspaceMemoryToClean(identity.displayName || undefined);
       }
@@ -968,7 +1040,7 @@ export default function App() {
 
     return () => {
       cancelled = true;
-      clearDebouncedTimers();
+      flushDebouncedCloudWrites();
       if (unsubOwned) unsubOwned();
       if (unsubIncoming) unsubIncoming();
       unsubAuth();
@@ -1264,30 +1336,33 @@ export default function App() {
   }, [cloudUser?.uid, cloudIdentity.isVerified, effectiveWorkspaceId, isSuperAdmin]);
 
   // 2. Subscribe to Active Firestore Workspace (Own Workspace or Shared Team Workspace)
+  const workspaceSubscriptionReady = Boolean(
+    cloudUser &&
+      cloudIdentity.isVerified &&
+      effectiveWorkspaceId &&
+      (effectiveWorkspaceId !== cloudUser.uid ||
+        (incomingLoaded && !pendingInviteTokenId && !pendingWorkspaceId))
+  );
+
   useEffect(() => {
-    if (!cloudUser || !cloudIdentity.isVerified || !effectiveWorkspaceId) return;
+    if (!workspaceSubscriptionReady || !cloudUser || !effectiveWorkspaceId) return;
     const targetWsId = effectiveWorkspaceId;
     const viewingOwn = targetWsId === cloudUser.uid;
-
-    // Wait until incoming team memberships & URL invite/workspace links resolve before
-    // bootstrapping a personal workspace or client Trial subscription.
-    if (viewingOwn && (!incomingLoaded || pendingInviteTokenId || pendingWorkspaceId)) {
-      return;
-    }
-
-    // Pure team assistants never bootstrap a personal Trial or personal cloud workspace
-    const skipClientTrialBootstrap =
-      isPureTeamAssistant || (!isSuperAdmin && hasTeamAffiliation && !explicitOwnWorkspace);
+    const skipClientTrialBootstrap = skipClientTrialBootstrapRef.current;
+    const isCurrentSuperAdmin = isSuperAdminRef.current;
 
     let cancelled = false;
     let unsubCloud: (() => void) | null = null;
     let cleanupRetry: (() => void) | null = null;
 
-    clearDebouncedTimers();
+    flushDebouncedCloudWrites();
     clearKnownCloudTimestamps();
     pendingQueueUpdatesRef.current.clear();
     pendingBrandUpsertsRef.current.clear();
-    setWorkspaceIsSuperAdminOwned(viewingOwn && isSuperAdmin);
+    lastSyncedQueueItemRef.current.clear();
+    cloudQueueHydratedRef.current = false;
+    setCloudQueueHydrated(false);
+    setWorkspaceIsSuperAdminOwned(viewingOwn && isCurrentSuperAdmin);
     setCloudStatus('syncing');
     setCloudError(null);
 
@@ -1330,7 +1405,7 @@ export default function App() {
               targetWsId,
               latestBundleRef.current,
               {
-                isSuperAdmin,
+                isSuperAdmin: isCurrentSuperAdmin,
                 ownerDisplayName: cloudIdentity.displayName || undefined,
               }
             );
@@ -1349,6 +1424,7 @@ export default function App() {
         }
 
         cloudQueueHydratedRef.current = false;
+        setCloudQueueHydrated(false);
         unsubCloud = subscribeCloudWorkspace(targetWsId, {
           onMeta: (meta) => {
             if (cancelled) return;
@@ -1383,8 +1459,7 @@ export default function App() {
             if (meta.activeBrandId && !fallbackMetaBrandId) {
               fallbackMetaBrandId = meta.activeBrandId;
             }
-            setCloudStatus('synced');
-            setCloudError(null);
+            markCloudSyncedIfIdle();
           },
           onBrands: (cloudBrands) => {
             if (cancelled) return;
@@ -1421,13 +1496,20 @@ export default function App() {
               }
               return mergedBrands[0].id;
             });
-            setCloudStatus('synced');
-            setCloudError(null);
+            markCloudSyncedIfIdle();
           },
           onQueue: (cloudQueue) => {
             if (cancelled) return;
             const nowMs = Date.now();
-            const mergedQueue = cloudQueue.map((cloudItem) => {
+            const nextSyncedMap = new Map<string, ContentQueueItem>();
+            const cloudIdSet = new Set<string>();
+            for (const cloudItem of cloudQueue) {
+              nextSyncedMap.set(cloudItem.id, cloudItem);
+              cloudIdSet.add(cloudItem.id);
+            }
+            lastSyncedQueueItemRef.current = nextSyncedMap;
+
+            const mergedFromCloud = cloudQueue.map((cloudItem) => {
               const pending = pendingQueueUpdatesRef.current.get(cloudItem.id);
               if (!pending) return cloudItem;
               if (pending.expiresAt <= nowMs) {
@@ -1436,10 +1518,28 @@ export default function App() {
               }
               return pending.item;
             });
+
+            // Preserve newly created in-flight items not yet echoed back by Firestore
+            const pendingNewItems: ContentQueueItem[] = [];
+            for (const [itemId, pending] of pendingQueueUpdatesRef.current.entries()) {
+              if (pending.expiresAt <= nowMs) {
+                pendingQueueUpdatesRef.current.delete(itemId);
+                continue;
+              }
+              if (!cloudIdSet.has(itemId)) {
+                pendingNewItems.push(pending.item);
+              }
+            }
+
+            const mergedQueue =
+              pendingNewItems.length > 0
+                ? [...pendingNewItems, ...mergedFromCloud]
+                : mergedFromCloud;
+            queueItemsRef.current = mergedQueue;
             setQueueItems(mergedQueue);
             cloudQueueHydratedRef.current = true;
-            setCloudStatus('synced');
-            setCloudError(null);
+            setCloudQueueHydrated(true);
+            markCloudSyncedIfIdle();
           },
           onCampaigns: (cloudCampaigns) => {
             if (cancelled) return;
@@ -1448,20 +1548,17 @@ export default function App() {
               if (prev && cloudCampaigns.some((c) => c.id === prev)) return prev;
               return cloudCampaigns[0]?.id ?? null;
             });
-            setCloudStatus('synced');
-            setCloudError(null);
+            markCloudSyncedIfIdle();
           },
           onCalendars: (cloudCalendars) => {
             if (cancelled) return;
             setCalendarsByBrand(cloudCalendars);
-            setCloudStatus('synced');
-            setCloudError(null);
+            markCloudSyncedIfIdle();
           },
           onPerformanceReports: (cloudReports) => {
             if (cancelled) return;
             setPerformanceReports(cloudReports);
-            setCloudStatus('synced');
-            setCloudError(null);
+            markCloudSyncedIfIdle();
           },
           onResearchReports: (cloudResearch) => {
             if (cancelled) return;
@@ -1480,8 +1577,7 @@ export default function App() {
                 ...cloudResearch.audienceVoiceByBrand,
               },
             }));
-            setCloudStatus('synced');
-            setCloudError(null);
+            markCloudSyncedIfIdle();
           },
           onError: (err) => {
             if (cancelled) return;
@@ -1492,7 +1588,7 @@ export default function App() {
         });
 
         offlineReconnectAttemptsRef.current = 0;
-        setCloudStatus('synced');
+        markCloudSyncedIfIdle();
       } catch (err) {
         if (cancelled) return;
         console.error('Cloud workspace initialization error:', err);
@@ -1519,7 +1615,7 @@ export default function App() {
 
     return () => {
       cancelled = true;
-      clearDebouncedTimers();
+      flushDebouncedCloudWrites();
       if (cleanupRetry) cleanupRetry();
       if (unsubCloud) unsubCloud();
     };
@@ -1527,13 +1623,7 @@ export default function App() {
     cloudUser?.uid,
     cloudIdentity.isVerified,
     effectiveWorkspaceId,
-    incomingLoaded,
-    pendingInviteTokenId,
-    pendingWorkspaceId,
-    hasTeamAffiliation,
-    isPureTeamAssistant,
-    explicitOwnWorkspace,
-    isSuperAdmin,
+    workspaceSubscriptionReady,
     cloudReconnectNonce,
   ]);
 
@@ -2389,12 +2479,13 @@ export default function App() {
   // launch items (#0-#8) — adds 9:16 Reels covers (#0, #2, #5, #7) + 6 modern photo layouts (#1, #4, #6, #8)
   // without touching Published items or custom uploaded photos.
   useEffect(() => {
-    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced');
+    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced' && cloudQueueHydrated);
     if (!isReady) return;
     const kaidahBrand = brands.find((b) => isKaidahKerjaBrand(b));
     if (!kaidahBrand) return;
 
-    const storageKey = `marketeam_kaidah_launch_9pack_v2:${effectiveWorkspaceId || 'local'}`;
+    const storageKey = `marketeam_kaidah_launch_9pack_v3:${effectiveWorkspaceId || 'local'}`;
+    if (kaidahSyncInFlightRef.current === storageKey) return;
     try {
       if (window.localStorage.getItem(storageKey) === '1') return;
     } catch {
@@ -2418,13 +2509,14 @@ export default function App() {
       }))
       .filter((item) => !existingIds.has(item.id));
 
-    try {
-      window.localStorage.setItem(storageKey, '1');
-    } catch {
-      // ignore storage errors
+    if (missingKaidahItems.length === 0 && upgradedItems.length === 0) {
+      try {
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        // ignore storage errors
+      }
+      return;
     }
-
-    if (missingKaidahItems.length === 0 && upgradedItems.length === 0) return;
 
     const updatedExistingQueue =
       upgradedMap.size > 0
@@ -2435,6 +2527,7 @@ export default function App() {
     setQueueItems(nextQueue);
 
     if (cloudUser && isOwnWorkspace) {
+      kaidahSyncInFlightRef.current = storageKey;
       const allTouched = [...upgradedItems, ...missingKaidahItems];
       const tokens = allTouched.map((item) => ({
         id: item.id,
@@ -2448,72 +2541,36 @@ export default function App() {
           if (missingKaidahItems.length > 0) {
             await insertCloudQueueItemsIfMissing(uid, missingKaidahItems);
           }
+          allTouched.forEach((item) => lastSyncedQueueItemRef.current.set(item.id, item));
           tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
-          setCloudStatus('synced');
-        } catch {
+          try {
+            window.localStorage.setItem(storageKey, '1');
+          } catch {
+            // ignore storage errors
+          }
+          markCloudSyncedIfIdle();
+        } catch (err) {
           tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+          console.error('Kaidah Kerja starter queue sync error:', err);
+        } finally {
+          if (kaidahSyncInFlightRef.current === storageKey) {
+            kaidahSyncInFlightRef.current = null;
+          }
         }
       });
+    } else {
+      try {
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        // ignore storage errors
+      }
     }
-  }, [brands, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
+  }, [brands, cloudQueueHydrated, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
 
-  // One-time non-destructive insertion of the 3 obeeAcademy Non-Follower Reels into Content Queue
+  // One-time non-destructive insertion of the 3 obee Academy Non-Follower Reels into Content Queue
   // so the user can immediately send them to KinetikFlow, obeeMotion, and CutFlow.
   useEffect(() => {
-    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced');
-    if (!isReady) return;
-    const obeeBrand = brands.find(
-      (b) =>
-        b.id === OBEE_ACADEMY_BRAND_ID ||
-        b.brandName.trim().toLowerCase().includes('obeeacademy')
-    );
-    if (!obeeBrand) return;
-
-    const storageKey = `marketeam_obee_nf_reels_inserted_v1:${effectiveWorkspaceId || 'local'}`;
-    try {
-      if (window.localStorage.getItem(storageKey) === '1') return;
-    } catch {
-      // ignore storage errors
-    }
-
-    const existingIds = new Set(queueItemsRef.current.map((q) => q.id));
-    const missingReels = buildObeeAcademyNonFollowerReelsQueue(obeeBrand.brandName).filter(
-      (it) => !existingIds.has(it.id)
-    );
-
-    try {
-      window.localStorage.setItem(storageKey, '1');
-    } catch {
-      // ignore storage errors
-    }
-
-    if (missingReels.length === 0) return;
-
-    const nextQueue = [...missingReels, ...queueItemsRef.current];
-    queueItemsRef.current = nextQueue;
-    setQueueItems(nextQueue);
-
-    if (cloudUser && isOwnWorkspace) {
-      const tokens = missingReels.map((it) => ({
-        id: it.id,
-        token: registerPendingQueueUpdate(it),
-      }));
-      runImmediateCloudWrite(async (uid) => {
-        try {
-          await insertCloudQueueItemsIfMissing(uid, missingReels);
-          tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
-          setCloudStatus('synced');
-        } catch {
-          tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
-        }
-      });
-    }
-  }, [brands, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
-
-  // One-time non-destructive insertion of the 4 Algorithm-Driven @obeeacademy Sprint items
-  // engineered directly from live IG Insights (Share-heavy Thread Carousel, Collab Reels, Contrarian Carousel, Interactive Story).
-  useEffect(() => {
-    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced');
+    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced' && cloudQueueHydrated);
     if (!isReady) return;
     const obeeBrand = brands.find((b) => {
       const n = b.brandName.trim().toLowerCase();
@@ -2525,7 +2582,84 @@ export default function App() {
     });
     if (!obeeBrand) return;
 
-    const storageKey = `marketeam_obee_algo_sprint_v1:${effectiveWorkspaceId || 'local'}`;
+    const storageKey = `marketeam_obee_nf_reels_inserted_v2:${effectiveWorkspaceId || 'local'}`;
+    if (obeeNfSyncInFlightRef.current === storageKey) return;
+    try {
+      if (window.localStorage.getItem(storageKey) === '1') return;
+    } catch {
+      // ignore storage errors
+    }
+
+    const existingIds = new Set(queueItemsRef.current.map((q) => q.id));
+    const missingReels = buildObeeAcademyNonFollowerReelsQueue(obeeBrand.brandName).filter(
+      (it) => !existingIds.has(it.id)
+    );
+
+    if (missingReels.length === 0) {
+      try {
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        // ignore storage errors
+      }
+      return;
+    }
+
+    const nextQueue = [...missingReels, ...queueItemsRef.current];
+    queueItemsRef.current = nextQueue;
+    setQueueItems(nextQueue);
+
+    if (cloudUser && isOwnWorkspace) {
+      obeeNfSyncInFlightRef.current = storageKey;
+      const tokens = missingReels.map((it) => ({
+        id: it.id,
+        token: registerPendingQueueUpdate(it),
+      }));
+      runImmediateCloudWrite(async (uid) => {
+        try {
+          await insertCloudQueueItemsIfMissing(uid, missingReels);
+          missingReels.forEach((it) => lastSyncedQueueItemRef.current.set(it.id, it));
+          tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+          try {
+            window.localStorage.setItem(storageKey, '1');
+          } catch {
+            // ignore storage errors
+          }
+          markCloudSyncedIfIdle();
+        } catch (err) {
+          tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+          console.error('obee Academy NF Reels starter sync error:', err);
+        } finally {
+          if (obeeNfSyncInFlightRef.current === storageKey) {
+            obeeNfSyncInFlightRef.current = null;
+          }
+        }
+      });
+    } else {
+      try {
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [brands, cloudQueueHydrated, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
+
+  // One-time non-destructive insertion of the 4 Algorithm-Driven @obeeacademy Sprint items
+  // engineered directly from live IG Insights (Share-heavy Thread Carousel, Collab Reels, Contrarian Carousel, Interactive Story).
+  useEffect(() => {
+    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced' && cloudQueueHydrated);
+    if (!isReady) return;
+    const obeeBrand = brands.find((b) => {
+      const n = b.brandName.trim().toLowerCase();
+      return (
+        b.id === OBEE_ACADEMY_BRAND_ID ||
+        n.includes('obeeacademy') ||
+        n.includes('obee academy')
+      );
+    });
+    if (!obeeBrand) return;
+
+    const storageKey = `marketeam_obee_algo_sprint_v2:${effectiveWorkspaceId || 'local'}`;
+    if (obeeAlgoSyncInFlightRef.current === storageKey) return;
     try {
       if (window.localStorage.getItem(storageKey) === '1') return;
     } catch {
@@ -2537,19 +2671,21 @@ export default function App() {
       (it) => !existingIds.has(it.id)
     );
 
-    try {
-      window.localStorage.setItem(storageKey, '1');
-    } catch {
-      // ignore storage errors
+    if (missingSprintItems.length === 0) {
+      try {
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        // ignore storage errors
+      }
+      return;
     }
-
-    if (missingSprintItems.length === 0) return;
 
     const nextQueue = [...missingSprintItems, ...queueItemsRef.current];
     queueItemsRef.current = nextQueue;
     setQueueItems(nextQueue);
 
     if (cloudUser && isOwnWorkspace) {
+      obeeAlgoSyncInFlightRef.current = storageKey;
       const tokens = missingSprintItems.map((it) => ({
         id: it.id,
         token: registerPendingQueueUpdate(it),
@@ -2557,26 +2693,43 @@ export default function App() {
       runImmediateCloudWrite(async (uid) => {
         try {
           await insertCloudQueueItemsIfMissing(uid, missingSprintItems);
+          missingSprintItems.forEach((it) => lastSyncedQueueItemRef.current.set(it.id, it));
           tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
-          setCloudStatus('synced');
-        } catch {
+          try {
+            window.localStorage.setItem(storageKey, '1');
+          } catch {
+            // ignore storage errors
+          }
+          markCloudSyncedIfIdle();
+        } catch (err) {
           tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+          console.error('obee Academy Algo Sprint starter sync error:', err);
+        } finally {
+          if (obeeAlgoSyncInFlightRef.current === storageKey) {
+            obeeAlgoSyncInFlightRef.current = null;
+          }
         }
       });
+    } else {
+      try {
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        // ignore storage errors
+      }
     }
-  }, [brands, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
+  }, [brands, cloudQueueHydrated, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
 
   // One-time non-destructive upgrade of the personal Founder Kreatif / Lalu Mahendra Brand Brain
   // to Lalu Mahendra's verified Master Context Profile + insertion of Phase-1 Signal Phase & IG Story Highlight queue items.
   const laluMahendraSyncInFlightRef = useRef<string | null>(null);
   useEffect(() => {
-    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced');
+    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced' && cloudQueueHydrated);
     if (!isReady) return;
 
     const existingBrand = brands.find((b) => isLaluMahendraBrand(b));
     if (!existingBrand) return;
 
-    const storageKey = `marketeam_lalu_mahendra_upgrade_v29:${effectiveWorkspaceId || 'local'}`;
+    const storageKey = `marketeam_lalu_mahendra_upgrade_v30:${effectiveWorkspaceId || 'local'}`;
     if (laluMahendraSyncInFlightRef.current === storageKey) return;
     try {
       if (window.localStorage.getItem(storageKey) === '1') return;
@@ -2673,11 +2826,13 @@ export default function App() {
 
           if (renamedOldItems.length > 0) {
             await upsertCloudQueueItems(uid, renamedOldItems);
+            renamedOldItems.forEach((it) => lastSyncedQueueItemRef.current.set(it.id, it));
           }
           renamedTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
 
           if (missingItems.length > 0) {
             await insertCloudQueueItemsIfMissing(uid, missingItems);
+            missingItems.forEach((it) => lastSyncedQueueItemRef.current.set(it.id, it));
           }
           missingTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
 
@@ -2686,11 +2841,12 @@ export default function App() {
           } catch {
             // ignore storage errors
           }
-          setCloudStatus('synced');
-        } catch {
+          markCloudSyncedIfIdle();
+        } catch (err) {
           if (brandToken !== null) clearPendingBrandUpsert(targetBrand.id, brandToken);
           renamedTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
           missingTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+          console.error('Lalu Mahendra starter queue sync error:', err);
         } finally {
           if (laluMahendraSyncInFlightRef.current === storageKey) {
             laluMahendraSyncInFlightRef.current = null;
@@ -2704,7 +2860,7 @@ export default function App() {
         // ignore storage errors
       }
     }
-  }, [brands, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
+  }, [brands, cloudQueueHydrated, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
 
   function handleDeleteBrand(id: string) {
     if (!guardCanEdit(true)) return;
@@ -2841,7 +2997,28 @@ export default function App() {
     const updatedCount = toPersist.length - newlyAdded.length;
     queueItemsRef.current = workingList;
     setQueueItems(workingList);
-    runImmediateCloudWrite((wsId) => upsertCloudQueueItems(wsId, toPersist));
+    if (cloudUser && cloudIdentity.isVerified && effectiveWorkspaceId) {
+      const targetWs = effectiveWorkspaceId;
+      const tokens = toPersist.map((it) => ({
+        id: it.id,
+        token: registerPendingQueueUpdate(it),
+      }));
+      setCloudStatus('syncing');
+      void upsertCloudQueueItems(targetWs, toPersist)
+        .then(() => {
+          toPersist.forEach((it) => lastSyncedQueueItemRef.current.set(it.id, it));
+          tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+          markCloudSyncedIfIdle();
+        })
+        .catch((err) => {
+          tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+          const msg = formatCloudErrorMessage(err);
+          console.error('Cloud sync add queue items error:', err);
+          setCloudStatus('error');
+          setCloudError(msg);
+          notify(`Gagal menyimpan konten baru ke Cloud: ${msg}`);
+        });
+    }
     if (updatedCount > 0 && newlyAdded.length === 0) {
       // Keep toast feedback honest if a caller already showed generic add toast
       window.setTimeout(() => {
@@ -2859,7 +3036,7 @@ export default function App() {
     pendingQueueUpdatesRef.current.set(item.id, {
       item,
       token,
-      expiresAt: Date.now() + 12_000,
+      expiresAt: Date.now() + 15_000,
     });
     return token;
   }
@@ -2895,19 +3072,25 @@ export default function App() {
       const targetWs = effectiveWorkspaceId;
       const token = registerPendingQueueUpdate(updated);
       const executeWrite = async () => {
+        // Always diff against the true last Firestore-committed baseline so multi-field edits
+        // within the 450ms debounce window never drop earlier changed fields.
+        const baselinePrevItem = lastSyncedQueueItemRef.current.get(updated.id) ?? prevItem;
         try {
-          await syncCloudQueueItemUpdate(targetWs, updated, prevItem);
+          setCloudStatus('syncing');
+          await syncCloudQueueItemUpdate(targetWs, updated, baselinePrevItem);
+          lastSyncedQueueItemRef.current.set(updated.id, updated);
           clearPendingQueueUpdate(updated.id, token);
-          setCloudStatus('synced');
-          setCloudError(null);
+          markCloudSyncedIfIdle();
         } catch (err) {
+          const isStillLatestPending =
+            pendingQueueUpdatesRef.current.get(updated.id)?.token === token;
           clearPendingQueueUpdate(updated.id, token);
-          if (prevItem) {
+          if (isStillLatestPending && baselinePrevItem) {
             queueItemsRef.current = queueItemsRef.current.map((item) =>
-              item.id === updated.id ? prevItem : item
+              item.id === updated.id ? baselinePrevItem : item
             );
             setQueueItems((prev) =>
-              prev.map((item) => (item.id === updated.id ? prevItem : item))
+              prev.map((item) => (item.id === updated.id ? baselinePrevItem : item))
             );
           }
           const msg = formatCloudErrorMessage(err);
@@ -2946,20 +3129,24 @@ export default function App() {
     if (cloudUser && cloudIdentity.isVerified && effectiveWorkspaceId) {
       const targetWs = effectiveWorkspaceId;
       const token = registerPendingQueueUpdate(updated);
-      void syncCloudQueueItemUpdate(targetWs, updated, prevItem)
+      const baselinePrevItem = lastSyncedQueueItemRef.current.get(updated.id) ?? prevItem;
+      setCloudStatus('syncing');
+      void syncCloudQueueItemUpdate(targetWs, updated, baselinePrevItem)
         .then(() => {
+          lastSyncedQueueItemRef.current.set(updated.id, updated);
           clearPendingQueueUpdate(updated.id, token);
-          setCloudStatus('synced');
-          setCloudError(null);
+          markCloudSyncedIfIdle();
         })
         .catch((err) => {
+          const isStillLatestPending =
+            pendingQueueUpdatesRef.current.get(updated.id)?.token === token;
           clearPendingQueueUpdate(updated.id, token);
-          if (prevItem) {
+          if (isStillLatestPending && baselinePrevItem) {
             queueItemsRef.current = queueItemsRef.current.map((item) =>
-              item.id === updated.id ? prevItem : item
+              item.id === updated.id ? baselinePrevItem : item
             );
             setQueueItems((prev) =>
-              prev.map((item) => (item.id === updated.id ? prevItem : item))
+              prev.map((item) => (item.id === updated.id ? baselinePrevItem : item))
             );
           }
           const msg = formatCloudErrorMessage(err);
@@ -2987,15 +3174,20 @@ export default function App() {
     if (cloudUser && cloudIdentity.isVerified && effectiveWorkspaceId) {
       const targetWs = effectiveWorkspaceId;
       const token = registerPendingQueueUpdate(updatedItem);
+      setCloudStatus('syncing');
       void patchCloudQueueVisualDraft(targetWs, itemId, visualDraft, updatedItem)
         .then(() => {
+          lastSyncedQueueItemRef.current.set(itemId, updatedItem);
           clearPendingQueueUpdate(itemId, token);
-          setCloudStatus('synced');
-          setCloudError(null);
+          markCloudSyncedIfIdle();
         })
         .catch((err) => {
           clearPendingQueueUpdate(itemId, token);
+          const msg = formatCloudErrorMessage(err);
           console.error('Cloud sync visual draft error:', err);
+          setCloudStatus('error');
+          setCloudError(msg);
+          notify(`Draft visual tersimpan lokal, namun gagal sinkron ke Cloud: ${msg}`);
         });
     }
   }
@@ -3007,7 +3199,6 @@ export default function App() {
     });
   }
 
-  const cloudQueueHydratedRef = useRef(false);
   const autoSnapshotRunningRef = useRef(false);
 
   // Silent daily Cloud Queue auto-snapshot (1x/day WIB, strictly read-only on queue/*)
@@ -4693,6 +4884,58 @@ export default function App() {
                 : 'Sedang melanjutkan permintaan AI secara otomatis...'}
             </p>
           </div>
+        </div>
+      )}
+
+      {swUpdateHandler && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 left-4 z-[75] w-[calc(100%-2rem)] max-w-sm px-4 py-3 bg-[#162A47] text-white rounded-xl border border-[#E87D1E]/60 shadow-xl flex items-start gap-3"
+        >
+          <RefreshCw
+            className={`w-4 h-4 text-[#FBBF24] shrink-0 mt-0.5 ${isApplyingSwUpdate ? 'animate-spin' : ''}`}
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold text-white">Pembaruan MARKETEAM tersedia</p>
+            <p className="text-[11px] text-slate-300 mt-0.5 leading-snug">
+              Aplikasi tidak akan memuat ulang otomatis agar draf yang sedang dikerjakan tetap aman.
+            </p>
+            <div className="flex items-center gap-2 mt-2.5">
+              <button
+                type="button"
+                disabled={isApplyingSwUpdate}
+                onClick={async () => {
+                  setIsApplyingSwUpdate(true);
+                  try {
+                    await flushDebouncedCloudWritesAsync();
+                    await swUpdateHandler(true);
+                  } finally {
+                    setIsApplyingSwUpdate(false);
+                  }
+                }}
+                className="px-3 py-1.5 rounded-lg bg-[#E87D1E] hover:bg-[#D06B14] text-white text-[11px] font-semibold transition-colors disabled:opacity-60"
+              >
+                {isApplyingSwUpdate ? 'Menyimpan & Memuat Ulang...' : 'Simpan & Perbarui'}
+              </button>
+              <button
+                type="button"
+                disabled={isApplyingSwUpdate}
+                onClick={() => setSwUpdateHandler(null)}
+                className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 text-[11px] font-medium transition-colors"
+              >
+                Nanti
+              </button>
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Tutup pemberitahuan pembaruan"
+            onClick={() => setSwUpdateHandler(null)}
+            className="text-slate-400 hover:text-white p-0.5"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
