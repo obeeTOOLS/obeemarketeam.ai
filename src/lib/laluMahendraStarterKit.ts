@@ -695,12 +695,12 @@ export function buildLaluMahendraStarterQueue(
       scheduledFor: getIsoDateOffset(5),
       scheduledTime: '19:00',
       metadataSummary:
-        'Fase 1 Signal Phase · Pilar 4 Live Mentoring, Studio & Collaboration Showcase (25%) · Segmen: Founder, Kreator & Institusi · Arsitektur Master Brand Obee Creatives (Bukan Holding)',
+        'Fase 1 Signal Phase · Pilar 4 Live Mentoring, Studio & Collaboration Showcase (25%) · Segmen: Founder, Kreator & Institusi · Collab @obeecreatives · 6 Gaya Foto Modern (Sans-Serif Bersih)',
       visualDraft: {
         mode: 'carousel',
         theme: 'brand-guideline',
         layoutStyle: 'minimal-frame',
-        fontStyle: 'editorial-serif',
+        fontStyle: 'modern-sans',
         savedAt: nowIso,
         carousel: {
           aspectRatio: '4:5',
@@ -710,27 +710,27 @@ export function buildLaluMahendraStarterQueue(
               role: 'cover',
               kicker: 'SISTEM PRODUKSI · @LALUMAHENDRA',
               headline: 'One Idea = 5 Aset Konten di Ekosistem Obee Creatives',
-              body: 'Cara kami mengelola 1 proyek nyata di studio menjadi konten untuk personal brand, portofolio, B2B, hingga materi kelas tanpa kehabisan tenaga.',
+              body: 'Cara kami mengelola 1 proyek nyata di studio menjadi konten personal brand, portofolio, B2B, hingga materi kelas tanpa kehabisan tenaga.',
               slideBgTone: 'brand-primary',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'magazine-cover',
             },
             {
               id: 'lm_p1_5_s2',
               role: 'content',
               kicker: '01 · AKUN PERSONAL (@LALUMAHENDRA)',
               headline: 'Bedah Proses Berpikir & Keputusan Kreatif',
-              body: 'Bukan cuma pamer hasil akhir, tapi menjelaskan kenapa konsep, pencahayaan, atau desain kemasan itu dipilih demi menjawab masalah klien.',
+              body: 'Bukan cuma pamer hasil akhir, tapi menjelaskan kenapa konsep, arah cahaya, atau desain kemasan itu dipilih demi menjawab masalah klien.',
               slideBgTone: 'brand-soft',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'swiss-grid',
             },
             {
               id: 'lm_p1_5_s3',
               role: 'content',
               kicker: '02 · UNIT PRODUKSI (@OBEEPHOTOGRAPHY & @OBEEVIDEO)',
               headline: 'Etalase Portofolio Komersial & Applied Craft',
-              body: 'Hasil foto katalog, video produk, dan potongan BTS eksekusi studio menjadi bukti nyata standar kualitas produksi komersial.',
+              body: '- Arah cahaya bentuk dimensi material\n- Komposisi rapi siap marketplace & iklan\n- Potongan BTS jadi bukti standar studio',
               slideBgTone: 'brand-primary',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'callout-spotlight',
             },
             {
               id: 'lm_p1_5_s4',
@@ -739,7 +739,7 @@ export function buildLaluMahendraStarterQueue(
               headline: 'Studi Kasus B2B & Transformasi Brand',
               body: 'Sebagai Master Brand Creative Business Ecosystem, @obeecreatives merangkum dampak menyeluruh dari branding, kemasan, konten, sampai website.',
               slideBgTone: 'brand-soft',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'cinema-letterbox',
             },
             {
               id: 'lm_p1_5_s5',
@@ -748,16 +748,16 @@ export function buildLaluMahendraStarterQueue(
               headline: 'Materi Belajar Praktis & Diskusi Komunitas',
               body: 'Pelajaran lapangan dari proyek nyata diturunkan jadi studi kasus kelas di @obeeacademy serta pemantik diskusi dua arah di Threads.',
               slideBgTone: 'brand-primary',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'polaroid-frame',
             },
             {
               id: 'lm_p1_5_s6',
               role: 'cta',
               kicker: 'KOLABORASI · EMPOWERING BRANDS, CREATING TALENTS',
-              headline: 'Satu Proyek, Banyak Dampak — Tanpa Bikin Ide dari Nol Tiap Hari',
+              headline: 'Satu Proyek, Banyak Dampak — Tanpa Bikin Ide dari Nol',
               body: 'Tulis "EKOSISTEM" di komentar kalau kamu mau aku bagikan alur dokumentasi BTS 10 menit di studio biar setiap proyek langsung jadi bahan konten.',
               slideBgTone: 'brand-accent',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'glass-card',
             },
           ],
         },
@@ -841,6 +841,34 @@ export function patchLaluMahendraOperationalWording(
           'sambil aktif di manajemen operasional bisnis'
         )
       : item.tiktokCaption,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function upgradeLaluMahendraCarousel5Draft(
+  item: ContentQueueItem
+): ContentQueueItem | null {
+  if (item.id !== LALU_MAHENDRA_STARTER_QUEUE_IDS[5]) return null;
+  if (item.status === 'Published') return null;
+
+  const existingSlides = item.visualDraft?.carousel?.slides ?? [];
+  const hasCustomPhotos = existingSlides.some((s) => Boolean(s.photoDataUrl));
+  if (hasCustomPhotos) return null;
+
+  const alreadyUpgraded =
+    item.visualDraft?.fontStyle === 'modern-sans' &&
+    existingSlides.some((s) => s.photoLayout === 'magazine-cover');
+  if (alreadyUpgraded) return null;
+
+  const freshItem = buildLaluMahendraStarterQueue(item.brandName).find(
+    (q) => q.id === LALU_MAHENDRA_STARTER_QUEUE_IDS[5]
+  );
+  if (!freshItem?.visualDraft) return null;
+
+  return {
+    ...item,
+    metadataSummary: freshItem.metadataSummary,
+    visualDraft: freshItem.visualDraft,
     updatedAt: new Date().toISOString(),
   };
 }
