@@ -478,25 +478,57 @@ export function buildLaluMahendraStarterQueue(
       scheduledFor: getIsoDateOffset(0),
       scheduledTime: '19:00',
       metadataSummary:
-        'Fase 1 Signal Phase · Pilar 2 Realitas Agensi & Opini (20%) · Segmen: Pemilik Bisnis/UMKM & Kreator · Positioning: Practitioner–Educator–Founder · Palet #FAF6F0 / #162A47 / #E87D1E',
+        'Fase 1 Signal Phase · Pilar 2 Realitas Agensi & Opini (20%) · Segmen: Pemilik Bisnis/UMKM & Kreator · Cover Reels 9:16 Siap Visual Studio (Magazine Cover · Sans-Serif · Reels Safe Zone)',
+      visualDraft: {
+        mode: 'studio',
+        theme: 'brand-guideline',
+        layoutStyle: 'minimal-frame',
+        fontStyle: 'modern-sans',
+        single: {
+          aspectRatio: '9:16',
+          photoStyle: 'magazine-cover',
+          badgeText: 'OPINI PRAKTISI · SEJAK 2006',
+          headline: 'Foto Produk Bagus Belum Tentu Laku',
+          subcopy: 'Bedah keputusan kreatif & bisnis sebelum kamera dinyalakan',
+          ctaText: 'Tulis "BEDAH" di komentar',
+          reelsSafeZone: true,
+          bgOverlayTone: 'dark-cinematic',
+          bgOverlayOpacity: 55,
+          bgTextTone: 'light',
+        },
+        savedAt: nowIso,
+      },
       body: [
         '[HOOK — 0:00–0:03]',
+        'Visual / Shot: Medium close-up Lalu Mahendra di studio (seragam hitam-merah, latar lampu softbox menyala) sambil pegang 1 produk/kemasan di tangan.',
         'Teks Layar: Foto produk sudah estetik, tapi penjualan tetap sepi?',
         'Narasi: Sejak 2006 pegang produksi visual sambil juga menjalankan peran manajer operasional, aku sering lihat satu kesalahan yang sama: produk difoto super estetik, tapi tetap susah laku.',
         '',
         '[MASALAH NYATA — 0:04–0:13]',
+        'Visual / Shot: Cut B-roll cepat (2–3 detik) foto produk yang terlalu penuh properti/gelap vs close-up kemasan yang kurang terbaca, lalu kembali ke talking-head.',
         'Teks Layar: Estetik buat fotografer ≠ jelas buat pembeli.',
         'Narasi: Karena fokusnya cuma bikin foto kelihatan keren di mata kreator, bukan menjawab keraguan pembeli di 3 detik pertama. Ukuran produk nggak kebaca, fungsinya kabur, dan kelas harganya nggak terasa.',
         '',
         '[PERSPEKTIF PRAKTISI + OPERASIONAL — 0:14–0:27]',
-        'Teks Layar: Visual komersial = Keputusan bisnis, bukan sekadar angle.',
+        'Visual / Shot: B-roll setting lampu studio / diskusi brief di layar laptop bersama tim @obeecreatives (munculkan 3 poin singkat di layar).',
+        'Teks Layar: Visual komersial = Keputusan bisnis, bukan sekadar angle. (1) Dijual ke siapa? (2) Bersaing di rak/marketplace mana? (3) 1 alasan orang harus percaya?',
         'Narasi: Di ruang produksi @obeecreatives, sebelum kamera dinyalakan kita tanya 3 hal dulu: produk ini dijual ke siapa, bersaing di rak atau marketplace mana, dan 1 alasan utama orang harus percaya.',
         '',
         '[SOLUSI LANGSUNG — 0:28–0:36]',
-        'Teks Layar: Cek 1 hal sebelum pemotretan berikutnya.',
+        'Visual / Shot: Kembali ke Lalu Mahendra (sedikit punch-in 105% biar terasa dekat & tegas) + tunjukkan hasil foto produk akhir yang bersih & tajam.',
+        'Teks Layar: Tulis 1 pesan utama SEBELUM motret.',
         'Narasi: Sebelum foto ulang, tulis dulu 1 pesan utama yang harus langsung ditangkap pembeli tanpa baca caption. Baru pilih lighting dan propertinya.',
         '',
-        'CTA: Tulis "BEDAH" di komentar kalau kamu mau aku bikin contoh langsung bedah foto produk yang estetik vs yang benar-benar siap jual.',
+        '[CTA — 0:37–0:40]',
+        'Teks Layar: Tulis "BEDAH" di komentar 👇',
+        'Narasi: Tulis "BEDAH" di komentar kalau kamu mau aku bikin contoh langsung bedah foto produk yang estetik vs yang benar-benar siap jual.',
+        '',
+        '--- CAPTION IG REELS ---',
+        'Foto produk yang keren di mata fotografer belum tentu langsung bikin pembeli yakin checkout.',
+        '',
+        'Dari pengalaman produksi visual sejak 2006 sambil aktif menjalankan peran manajer operasional bisnis, masalahnya sering bukan di kamera — tapi di 3 pertanyaan bisnis yang terlewat sebelum pemotretan dimulai.',
+        '',
+        'Tulis "BEDAH" di komentar kalau kamu mau aku buatkan video bedah langsung perbandingan foto yang sekadar estetik vs foto yang benar-benar siap jual.',
       ].join('\n'),
       tiktokCaption:
         'Foto produk sudah bagus tapi tetap susah jualan? Dari pengalaman visual komersial sejak 2006 sambil aktif di manajemen operasional bisnis, masalahnya sering bukan di kamera — tapi di keputusan kreatif sebelum motret. Tulis "BEDAH" di komentar kalau mau lihat studi kasusnya! #LaluMahendra #ObeeCreatives #FotoProdukKomersial #StrategiVisual #UMKMNaikKelas',
@@ -868,6 +900,31 @@ export function upgradeLaluMahendraCarousel5Draft(
   return {
     ...item,
     metadataSummary: freshItem.metadataSummary,
+    visualDraft: freshItem.visualDraft,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function upgradeLaluMahendraReels1Draft(
+  item: ContentQueueItem
+): ContentQueueItem | null {
+  if (item.id !== LALU_MAHENDRA_STARTER_QUEUE_IDS[1]) return null;
+  if (item.status === 'Published') return null;
+
+  if (item.visualDraft?.single?.bgPhotoUrl) return null;
+  if (item.visualDraft?.single?.photoStyle === 'magazine-cover' && item.body.includes('Visual / Shot:')) {
+    return null;
+  }
+
+  const freshItem = buildLaluMahendraStarterQueue(item.brandName).find(
+    (q) => q.id === LALU_MAHENDRA_STARTER_QUEUE_IDS[1]
+  );
+  if (!freshItem?.visualDraft) return null;
+
+  return {
+    ...item,
+    metadataSummary: freshItem.metadataSummary,
+    body: freshItem.body,
     visualDraft: freshItem.visualDraft,
     updatedAt: new Date().toISOString(),
   };

@@ -179,6 +179,7 @@ import {
   needsLaluMahendraUpgrade,
   patchLaluMahendraOperationalWording,
   upgradeLaluMahendraCarousel5Draft,
+  upgradeLaluMahendraReels1Draft,
 } from './lib/laluMahendraStarterKit';
 import { auth } from './lib/firebase';
 import {
@@ -2493,7 +2494,7 @@ export default function App() {
     const existingBrand = brands.find((b) => isLaluMahendraBrand(b));
     if (!existingBrand) return;
 
-    const storageKey = `marketeam_lalu_mahendra_upgrade_v25:${effectiveWorkspaceId || 'local'}`;
+    const storageKey = `marketeam_lalu_mahendra_upgrade_v26:${effectiveWorkspaceId || 'local'}`;
     if (laluMahendraSyncInFlightRef.current === storageKey) return;
     try {
       if (window.localStorage.getItem(storageKey) === '1') return;
@@ -2529,6 +2530,10 @@ export default function App() {
       const upgradedCarousel5 = upgradeLaluMahendraCarousel5Draft(nextItem ?? q);
       if (upgradedCarousel5) {
         nextItem = upgradedCarousel5;
+      }
+      const upgradedReels1 = upgradeLaluMahendraReels1Draft(nextItem ?? q);
+      if (upgradedReels1) {
+        nextItem = upgradedReels1;
       }
       if (nextItem) {
         updatedOldItemsMap.set(q.id, nextItem);
