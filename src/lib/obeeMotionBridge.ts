@@ -163,19 +163,113 @@ function extractCtaFromBody(body: string): string {
   return '';
 }
 
+function sanitizeVideoDisplayTitle(rawTitle: string, item: ContentQueueItem): string {
+  const visualHeadline = item.visualDraft?.single?.headline?.trim();
+  if (visualHeadline && visualHeadline.length >= 6 && visualHeadline.length <= 90) {
+    return visualHeadline;
+  }
+
+  let cleaned = (rawTitle || '').trim();
+  // Strip queue prefixes like "#1 [REELS · PILAR 2 OPINI] · ", "ALGO #2 [...] · ", "Reels #1 [...] · "
+  cleaned = cleaned.replace(
+    /^(?:(?:ALGO|REELS|CAROUSEL|THREADS|STORY)\s*)?#?\d+\s*(?:\[[^\]]*\]\s*)?(?:[·\-–:|]\s*)?/i,
+    ''
+  );
+  cleaned = cleaned.replace(/^\[[^\]]+\]\s*(?:[·\-–:|]\s*)?/, '');
+  // Strip trailing parenthetical production notes if title is still long
+  if (cleaned.length > 72) {
+    cleaned = cleaned.replace(/\s*\([^)]{10,}\)\s*$/, '').trim();
+  }
+  return cleaned || 'Tanpa Judul';
+}
+
+/**
+ * Extracts clean spoken narration suitable for TTS voiceover & synced subtitles
+ * in KinetikFlow / obeeMotion / CutFlow. Removes bracketed section headers
+ * ([HOOK — 0:00–0:03]), Visual/Shot instructions, Teks Layar lines, caption/hashtag
+ * footers, and speaker labels ("Narasi:", "CTA:").
+ */
+export function extractCleanSpokenScript(rawBody: string): string {
+  const raw = (rawBody || '').trim();
+  if (!raw) return '';
+
+  // Cut off non-spoken footers (IG captions, footage production notes, hashtags)
+  const footerMatch = raw.search(
+    /^\s*(?:---\s*(?:CAPTION|CATATAN|FOOTAGE|AUDIO|MUSIK)|===\s*(?:PANDUAN|CATATAN)|CATATAN\s+FOOTAGE|ARAHAN\s+VISUAL)/im
+  );
+  const working = (footerMatch >= 0 ? raw.slice(0, footerMatch) : raw).trim();
+  const lines = working.split(/\r?\n/);
+
+  const spokenParts: string[] = [];
+  const hasExplicitNarasiLines = lines.some((l) => /^\s*(?:\*{0,2})?(?:narasi|voiceover|vo|ucapan)\s*[:\-–]/i.test(l));
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    // Skip divider lines, warnings, hashtag-only lines, or bracket-only headers
+    if (/^[-=_•*]{3,}$/.test(line)) continue;
+    if (/^⚠️\s*CATATAN/i.test(line)) continue;
+    if (/^(?:#[a-zA-Z0-9_]+\s*)+$/.test(line)) continue;
+    if (/^\[[^\]]+\]$/.test(line)) continue;
+    // Skip visual/shot/on-screen-text stage directions
+    if (/^(?:\*{0,2})?(?:visual(?:\s*\/\s*shot)?|shot|b-roll|teks\s*layar|on[- ]?screen|stiker\s*ig|saran\s*foto|musik|audio|klip\s*\d+)\s*[:\-–]/i.test(line)) {
+      continue;
+    }
+
+    // Extract clean speech from labeled "Narasi: ..." or "CTA: ..." lines
+    const narasiMatch = line.match(
+      /^(?:\*{0,2})?(?:narasi|voiceover|vo|ucapan)(?:\*{0,2})?\s*[:\-–]\s*(.+)$/i
+    );
+    if (narasiMatch && narasiMatch[1]) {
+      spokenParts.push(narasiMatch[1].replace(/\*{1,2}/g, '').trim());
+      continue;
+    }
+
+    const ctaMatch = line.match(
+      /^(?:\*{0,2})?(?:cta|call\s+to\s+action)(?:\*{0,2})?\s*[:\-–]\s*(.+)$/i
+    );
+    if (ctaMatch && ctaMatch[1]) {
+      // Only include CTA line if it's not duplicating the immediately preceding Narasi line
+      const cleanedCta = ctaMatch[1].replace(/\*{1,2}/g, '').trim();
+      const prev = spokenParts[spokenParts.length - 1] || '';
+      if (!prev || !prev.toLowerCase().includes(cleanedCta.slice(0, 20).toLowerCase())) {
+        spokenParts.push(cleanedCta);
+      }
+      continue;
+    }
+
+    // If script doesn't use explicit "Narasi:" labels (e.g. Kaidah Kerja Reels #2/#5/#7),
+    // keep regular spoken sentences after stripping inline bracket tags & markdown bold.
+    if (!hasExplicitNarasiLines) {
+      const cleanedLine = line
+        .replace(/\[[^\]]*\]/g, '')
+        .replace(/^[•\-–]\s*/, '')
+        .replace(/\*{1,2}/g, '')
+        .trim();
+      if (cleanedLine) {
+        spokenParts.push(cleanedLine);
+      }
+    }
+  }
+
+  return spokenParts.join('\n\n').trim() || working;
+}
+
 function resolveBrandTagline(brand: BrandBrain | undefined, item: ContentQueueItem): string {
-  if (brand?.personalProfile?.signatureSignOff?.trim()) {
-    return brand.personalProfile.signatureSignOff.trim().slice(0, 140);
+  const visualBadge = item.visualDraft?.single?.badgeText?.trim();
+  if (visualBadge && visualBadge.length <= 70) {
+    return visualBadge;
+  }
+  const watermark = brand?.visualIdentity?.watermarkHandle?.trim();
+  if (watermark) {
+    return watermark;
   }
   if (brand?.personalProfile?.roleTitle?.trim()) {
-    return brand.personalProfile.roleTitle.trim().slice(0, 140);
+    return brand.personalProfile.roleTitle.trim().slice(0, 80);
   }
   if (brand?.usp?.trim()) {
     const firstSentence = brand.usp.trim().split(/[.!?\n]/)[0]?.trim() || brand.usp.trim();
-    return firstSentence.slice(0, 140);
-  }
-  if (item.metadataSummary?.trim()) {
-    return item.metadataSummary.trim().slice(0, 140);
+    return firstSentence.slice(0, 80);
   }
   return '';
 }
@@ -214,17 +308,19 @@ export function toObeeMotionExportItem(
   brands: BrandBrain[]
 ): ObeeMotionExportItem {
   const brand = findMatchingBrand(item, brands);
-  const cleanBody = (item.body || '').trim();
+  const rawBody = (item.body || '').trim();
+  const cleanSpokenScript = extractCleanSpokenScript(rawBody);
+  const cleanTitle = sanitizeVideoDisplayTitle(item.title || 'Tanpa Judul', item);
   const cta = item.leadCtaKeyword?.trim()
     ? `Komentar "${item.leadCtaKeyword.trim()}"`
-    : extractCtaFromBody(cleanBody);
+    : item.visualDraft?.single?.ctaText?.trim() || extractCtaFromBody(rawBody);
   const brandColor = resolveBrandAccentColor(brand);
 
   return {
     id: item.id,
     brand: (item.brandName || brand?.brandName || 'Brand').trim(),
-    title: (item.title || 'Tanpa Judul').trim(),
-    script: cleanBody,
+    title: cleanTitle,
+    script: cleanSpokenScript,
     tagline: resolveBrandTagline(brand, item),
     channel: (item.channel || 'Instagram').trim(),
     cta,
