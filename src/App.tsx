@@ -171,6 +171,7 @@ import {
   KAIDAH_KERJA_REELS_PERKENALAN_ID,
   KAIDAH_KERJA_STARTER_QUEUE_IDS,
   needsKaidahKerjaUpgrade,
+  upgradeKaidahKerjaVisualDraft,
   type KaidahKerjaLogoVariant,
 } from './lib/kaidahKerjaStarterKit';
 import {
@@ -2384,49 +2385,73 @@ export default function App() {
     );
   }
 
-  // One-time non-destructive insertion of the Reels #0 Perkenalan @kaidahkerja item into Content Queue
-  // so the user can immediately send it to KinetikFlow, obeeMotion, and CutFlow from Content Queue.
+  // One-time non-destructive insertion & Visual Studio upgrade of all 9 Kaidah Kerja (@kaidahkerja)
+  // launch items (#0-#8) — adds 9:16 Reels covers (#0, #2, #5, #7) + 6 modern photo layouts (#1, #4, #6, #8)
+  // without touching Published items or custom uploaded photos.
   useEffect(() => {
     const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced');
     if (!isReady) return;
-    if (!brands.some((b) => isKaidahKerjaBrand(b))) return;
+    const kaidahBrand = brands.find((b) => isKaidahKerjaBrand(b));
+    if (!kaidahBrand) return;
 
-    const storageKey = `marketeam_kaidah_reels0_inserted_v1:${effectiveWorkspaceId || 'local'}`;
+    const storageKey = `marketeam_kaidah_launch_9pack_v2:${effectiveWorkspaceId || 'local'}`;
     try {
       if (window.localStorage.getItem(storageKey) === '1') return;
     } catch {
       // ignore storage errors
     }
 
-    if (queueItemsRef.current.some((q) => q.id === KAIDAH_KERJA_REELS_PERKENALAN_ID)) {
-      try {
-        window.localStorage.setItem(storageKey, '1');
-      } catch {
-        // ignore storage errors
+    const upgradedMap = new Map<string, ContentQueueItem>();
+    for (const q of queueItemsRef.current) {
+      const upgraded = upgradeKaidahKerjaVisualDraft(q);
+      if (upgraded) {
+        upgradedMap.set(q.id, upgraded);
       }
-      return;
     }
+    const upgradedItems = Array.from(upgradedMap.values());
 
-    const reelsIntroItem = buildKaidahKerjaReelsPerkenalanItem();
+    const existingIds = new Set(queueItemsRef.current.map((q) => q.id));
+    const missingKaidahItems = buildKaidahKerjaStarterQueue()
+      .map((item) => ({
+        ...item,
+        brandName: kaidahBrand.brandName || item.brandName,
+      }))
+      .filter((item) => !existingIds.has(item.id));
+
     try {
       window.localStorage.setItem(storageKey, '1');
     } catch {
       // ignore storage errors
     }
 
-    const nextQueue = [reelsIntroItem, ...queueItemsRef.current];
+    if (missingKaidahItems.length === 0 && upgradedItems.length === 0) return;
+
+    const updatedExistingQueue =
+      upgradedMap.size > 0
+        ? queueItemsRef.current.map((q) => upgradedMap.get(q.id) ?? q)
+        : queueItemsRef.current;
+    const nextQueue = [...missingKaidahItems, ...updatedExistingQueue];
     queueItemsRef.current = nextQueue;
     setQueueItems(nextQueue);
 
     if (cloudUser && isOwnWorkspace) {
-      const token = registerPendingQueueUpdate(reelsIntroItem);
+      const allTouched = [...upgradedItems, ...missingKaidahItems];
+      const tokens = allTouched.map((item) => ({
+        id: item.id,
+        token: registerPendingQueueUpdate(item),
+      }));
       runImmediateCloudWrite(async (uid) => {
         try {
-          await insertCloudQueueItemsIfMissing(uid, [reelsIntroItem]);
-          clearPendingQueueUpdate(reelsIntroItem.id, token);
+          if (upgradedItems.length > 0) {
+            await upsertCloudQueueItems(uid, upgradedItems);
+          }
+          if (missingKaidahItems.length > 0) {
+            await insertCloudQueueItemsIfMissing(uid, missingKaidahItems);
+          }
+          tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
           setCloudStatus('synced');
         } catch {
-          clearPendingQueueUpdate(reelsIntroItem.id, token);
+          tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
         }
       });
     }

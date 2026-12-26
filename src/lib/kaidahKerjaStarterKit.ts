@@ -350,7 +350,26 @@ export function buildKaidahKerjaReelsPerkenalanItem(): ContentQueueItem {
     scheduledFor: getIsoDateOffset(0),
     scheduledTime: '19:00',
     metadataSummary:
-      'Reels #1 Perkenalan @kaidahkerja (Anti-Intro Manifesto · Dua Kacamata) · Siap kirim ke KinetikFlow, obeeMotion & CutFlow + audit MARKETEAM Supervisor QC · Palet #172B45 / #F5F4F0 / #F19A38',
+      'Reels #1 Perkenalan @kaidahkerja (Anti-Intro Manifesto · Dua Kacamata) · Siap kirim ke KinetikFlow, obeeMotion & CutFlow + Cover Reels 9:16 Siap Visual Studio (Magazine Cover · Sans-Serif · Reels Safe Zone)',
+    visualDraft: {
+      mode: 'studio',
+      theme: 'brand-guideline',
+      layoutStyle: 'minimal-frame',
+      fontStyle: 'modern-sans',
+      savedAt: nowIso,
+      single: {
+        aspectRatio: '9:16',
+        photoStyle: 'magazine-cover',
+        badgeText: 'DUA KACAMATA · @KAIDAHKERJA',
+        headline: 'Rajin Kerja Malah Dihukum Tambahan Tugas?',
+        subcopy: 'Bedah jujur kacamata Karyawan & Manajemen + skrip 5 menit',
+        ctaText: 'Follow @kaidahkerja',
+        reelsSafeZone: true,
+        bgOverlayTone: 'dark-cinematic',
+        bgOverlayOpacity: 56,
+        bgTextTone: 'light',
+      },
+    },
     body: [
       '[HOOK — 0:00–0:03]',
       'Teks Layar: Rajin kerja, kok malah dihukum kerjaan tambahan?',
@@ -400,11 +419,11 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
       scheduledFor: getIsoDateOffset(1),
       scheduledTime: '19:00',
       metadataSummary:
-        'Minggu 1 · Senin · Pilar 1 Realita Dunia Kerja + Pilar 4 Manajemen · Tujuan: Reach, Save & Diskusi Dua Kacamata · Palet #172B45 / #F5F4F0 / #F19A38',
+        'Minggu 1 · Senin · Pilar 1 Realita Dunia Kerja + Pilar 4 Manajemen · 6 Gaya Foto Modern Visual Studio (Sans-Serif · Navy Editorial #172B45 / #F5F4F0 / #F19A38)',
       visualDraft: {
         mode: 'carousel',
         theme: 'brand-guideline',
-        layoutStyle: 'editorial-card',
+        layoutStyle: 'minimal-frame',
         fontStyle: 'modern-sans',
         savedAt: nowIso,
         carousel: {
@@ -417,7 +436,7 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
               headline: 'Kenapa Karyawan Paling Rajin Justru Paling Sering Kena Tambahan Kerjaan?',
               body: 'Ini alasan jujurnya — bukan cuma dari rasa capek karyawan, tapi juga dari apa yang terjadi di kepala manajer.',
               slideBgTone: 'brand-primary',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'magazine-cover',
             },
             {
               id: 'kk_w1_1_s2',
@@ -426,16 +445,16 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
               headline: '“Kerjaanku Beres Cepat, Hadiahnya Malah Kerjaan Baru”',
               body: 'Sementara rekan yang lebih lambat dibiarkan santai. Lama-lama muncul rasa tidak adil, lelah mental, dan niat kerja secukupnya saja.',
               slideBgTone: 'brand-soft',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'swiss-grid',
             },
             {
               id: 'kk_w1_1_s3',
               role: 'content',
               kicker: '02 · KACAMATA MANAJER',
-              headline: 'Bukan Selalu Jahat — Tapi Sering Terjebak “Jalur Paling Aman”',
-              body: 'Saat dikejar deadline, manajer cenderung melimpahkan tugas ke orang yang paling bisa diandalkan agar risiko gagal kecil dan tidak perlu banyak mengawasi.',
+              headline: 'Bukan Selalu Jahat — Tapi Terjebak “Jalur Paling Aman”',
+              body: '- Deadline mepet memicu refleks pilih orang paling cepat\n- Risiko revisi kecil & tidak perlu banyak pengawasan\n- Tanpa peta beban tim, manajer mengira kamu masih longgar',
               slideBgTone: 'brand-primary',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'callout-spotlight',
             },
             {
               id: 'kk_w1_1_s4',
@@ -444,7 +463,7 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
               headline: 'Tidak Ada Sistem Kapasitas Beban Kerja yang Terlihat',
               body: 'Karena semua tugas kamu selesai mulus tanpa mengeluh, atasan mengira kapasitasmu masih longgar — padahal kamu sudah lembur diam-diam.',
               slideBgTone: 'brand-soft',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'cinema-letterbox',
             },
             {
               id: 'kk_w1_1_s5',
@@ -453,7 +472,7 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
               headline: 'Tunjukkan Prioritas, Bukan Emosi',
               body: 'Coba jawab: “Siap Pak/Bu, saya bisa pegang tugas X. Saat ini antrean saya ada A (deadline besok) dan B (Kamis). Mana yang sebaiknya digeser agar kualitasnya tetap rapi?”',
               slideBgTone: 'brand-primary',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'polaroid-frame',
             },
             {
               id: 'kk_w1_1_s6',
@@ -462,7 +481,7 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
               headline: 'Pernah Jadi “Karyawan Andalan” yang Akhirnya Kewalahan?',
               body: 'Simpan skrip di slide 5 untuk minggu depan. Tulis di komentar: di kantormu, pembagian beban kerja sudah adil atau masih berat sebelah?',
               slideBgTone: 'brand-accent',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'glass-card',
             },
           ],
         },
@@ -503,7 +522,26 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
       scheduledFor: getIsoDateOffset(2),
       scheduledTime: '19:00',
       metadataSummary:
-        'Minggu 1 · Selasa · Pilar 3 Productivity & Work System · Siap Kirim obeeMotion (Highlight #F19A38) · CTA Lead Magnet "RAPI"',
+        'Minggu 1 · Selasa · Pilar 3 Productivity & Work System · Siap Kirim obeeMotion (Highlight #F19A38) · CTA "RAPI" · Cover Reels 9:16 Siap Visual Studio',
+      visualDraft: {
+        mode: 'studio',
+        theme: 'brand-guideline',
+        layoutStyle: 'minimal-frame',
+        fontStyle: 'modern-sans',
+        savedAt: nowIso,
+        single: {
+          aspectRatio: '9:16',
+          photoStyle: 'magazine-cover',
+          badgeText: 'SISTEM KERJA RAPI · @KAIDAHKERJA',
+          headline: 'Laporan 5 Menit Biar Berhenti Dimikromanajemen',
+          subcopy: 'Format 4 baris Jumat sore sebelum atasan sempat bertanya',
+          ctaText: 'Komen "RAPI" untuk template',
+          reelsSafeZone: true,
+          bgOverlayTone: 'dark-cinematic',
+          bgOverlayOpacity: 55,
+          bgTextTone: 'light',
+        },
+      },
       body: [
         '[HOOK — 0:00–0:04]',
         'Capek tiap dua jam ditanya atasan: “Progresnya sudah sampai mana?”',
@@ -552,11 +590,12 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
       visualDraft: {
         mode: 'studio',
         theme: 'brand-guideline',
-        layoutStyle: 'editorial-card',
+        layoutStyle: 'minimal-frame',
         fontStyle: 'modern-sans',
         savedAt: nowIso,
         single: {
           aspectRatio: '9:16',
+          photoStyle: 'magazine-cover',
           badgeText: 'DISKUSI SIANG · @KAIDAHKERJA',
           headline: 'Jujur: di kantormu sekarang, beban kerjamu sebanding dengan gajimu?',
           subcopy: 'Pilih jawaban paling jujur di stiker polling — semua jawaban jadi bahan bedah Dua Kacamata minggu depan.',
@@ -611,11 +650,11 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
       scheduledFor: getIsoDateOffset(4),
       scheduledTime: '19:00',
       metadataSummary:
-        'Minggu 1 · Kamis · Pilar 2 Career Development + Pilar 4 Leadership · Tujuan: Save Rate Tinggi & Otoritas Beachhead (Staf Senior → TL)',
+        'Minggu 1 · Kamis · Pilar 2 Career Development + Pilar 4 Leadership · 6 Gaya Foto Modern Visual Studio (Sans-Serif · Navy Editorial)',
       visualDraft: {
         mode: 'carousel',
         theme: 'brand-guideline',
-        layoutStyle: 'editorial-card',
+        layoutStyle: 'minimal-frame',
         fontStyle: 'modern-sans',
         savedAt: nowIso,
         carousel: {
@@ -625,11 +664,10 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
               id: 'kk_w1_4_s1',
               role: 'cover',
               kicker: 'NAIK LEVEL KARIER · STAF SENIOR → TEAM LEADER',
-              headline: '5 Hal yang Diam-Diam Dinilai Manajer Sebelum Mempromosikanmu (Bukan Cuma Rajin Lembur)',
-              body: 'Kenapa jago teknis saja sering belum cukup untuk naik ke posisi pemimpin tim?',
+              headline: '5 Hal yang Diam-Diam Dinilai Manajer Sebelum Mempromosikanmu',
+              body: 'Bukan cuma rajin lembur — ini alasan kenapa jago teknis saja sering belum cukup untuk naik jadi pemimpin tim.',
               slideBgTone: 'brand-primary',
-              photoLayout: 'big-stat',
-              statValue: '5 TANDA',
+              photoLayout: 'magazine-cover',
             },
             {
               id: 'kk_w1_4_s2',
@@ -638,16 +676,16 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
               headline: 'Bawa Opsi Solusi & Bisa Dipercaya Tanpa Pengawasan Ketat',
               body: '1) Saat ada masalah, kamu tidak berhenti di laporan “error”, tapi membawa 2 opsi jalan keluar. 2) Targetmu selesai konsisten tanpa harus diingatkan berkali-kali.',
               slideBgTone: 'brand-soft',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'swiss-grid',
             },
             {
               id: 'kk_w1_4_s3',
               role: 'content',
               kicker: '03 · KOMUNIKASI LINTAS TIM',
               headline: 'Mampu Menjembatani Divisi Lain Tanpa Drama',
-              body: 'Pemimpin tim dinilai dari seberapa tenang ia menyelaraskan perbedaan target antar divisi — bukan siapa yang paling keras suaranya di rapat.',
+              body: '- Menyelaraskan beda target antar divisi dengan kepala dingin\n- Mengutamakan kejelasan keputusan, bukan suara paling keras\n- Menjaga kepercayaan tim lain saat koordinasi lintas peran',
               slideBgTone: 'brand-primary',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'callout-spotlight',
             },
             {
               id: 'kk_w1_4_s4',
@@ -656,7 +694,7 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
               headline: 'Membuat Orang di Sekitarmu Ikut Lebih Rapi, Bukan Cuma Hebat Sendiri',
               body: 'Staf bintang fokus pada hasil pribadi; calon Team Leader mulai mendokumentasikan cara kerja, membantu junior, dan mengurangi kesalahan berulang di tim.',
               slideBgTone: 'brand-soft',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'cinema-letterbox',
             },
             {
               id: 'kk_w1_4_s5',
@@ -665,7 +703,7 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
               headline: 'Tetap Jernih Saat Target Berubah Mendadak',
               body: 'Manajemen memperhatikan siapa yang tetap bisa memilah prioritas saat situasi genting — karena sikap pemimpin langsung menular ke seluruh tim.',
               slideBgTone: 'brand-primary',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'polaroid-frame',
             },
             {
               id: 'kk_w1_4_s6',
@@ -674,7 +712,7 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
               headline: 'Dari 5 Poin Tadi, Nomor Berapa yang Sedang Kamu Latih Tahun Ini?',
               body: 'Simpan buat evaluasi diri sebelum review kinerja semester ini. Tulis angkanya (1–5) di kolom komentar!',
               slideBgTone: 'brand-accent',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'glass-card',
             },
           ],
         },
@@ -715,7 +753,26 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
       scheduledFor: getIsoDateOffset(6),
       scheduledTime: '17:30',
       metadataSummary:
-        'Minggu 1 · Sabtu · Gaya Ambient Editorial (Footage Hujan / Kereta Pulang Kerja + Teks & Audio Narator) · Siap Kirim CutFlow (Accent #F19A38)',
+        'Minggu 1 · Sabtu · Gaya Ambient Editorial (Footage Hujan / Kereta Pulang Kerja + Teks & Audio Narator) · Siap Kirim CutFlow + Cover Reels 9:16 Siap Visual Studio',
+      visualDraft: {
+        mode: 'studio',
+        theme: 'brand-guideline',
+        layoutStyle: 'minimal-frame',
+        fontStyle: 'modern-sans',
+        savedAt: nowIso,
+        single: {
+          aspectRatio: '9:16',
+          photoStyle: 'magazine-cover',
+          badgeText: 'TERJEMAHAN KANTOR · @KAIDAHKERJA',
+          headline: 'Cara Elegan Menolak Tugas “Cuma 5 Menit”',
+          subcopy: '2 kalimat tenang saat chat kantor masuk di jam pulang',
+          ctaText: 'Simpan buat minggu depan',
+          reelsSafeZone: true,
+          bgOverlayTone: 'dark-cinematic',
+          bgOverlayOpacity: 58,
+          bgTextTone: 'light',
+        },
+      },
       body: [
         '[HOOK — 0:00–0:05 | Visual: Hujan di kaca jendela / orang berdiri di kereta pulang kerja sore]',
         'Pernah nggak, lagi di kereta pulang kerja pas hujan… badan capek, tapi chat kantor masih masuk: “Tolong bantu sebentar ya, ini cuma 5 menit kok.”',
@@ -758,11 +815,11 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
       scheduledFor: getIsoDateOffset(8),
       scheduledTime: '19:00',
       metadataSummary:
-        'Minggu 2 · Senin · Pilar 1 Realita Dunia Kerja + Pilar 4 Manajemen · Tujuan: Diferensiasi Brand & Diskusi Dewasa',
+        'Minggu 2 · Senin · Pilar 1 Realita Dunia Kerja + Pilar 4 Manajemen · 6 Gaya Foto Modern Visual Studio (Sans-Serif · Navy Editorial)',
       visualDraft: {
         mode: 'carousel',
         theme: 'brand-guideline',
-        layoutStyle: 'editorial-card',
+        layoutStyle: 'minimal-frame',
         fontStyle: 'modern-sans',
         savedAt: nowIso,
         carousel: {
@@ -775,7 +832,7 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
               headline: 'Bukan Atasanmu Selalu Jahat, Bukan Juga Kamu Kurang Loyal',
               body: 'Sebagian besar konflik kantor ternyata berawal dari 3 hal teknis yang jarang dibicarakan terbuka.',
               slideBgTone: 'brand-primary',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'magazine-cover',
             },
             {
               id: 'kk_w2_6_s2',
@@ -784,16 +841,16 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
               headline: '“Saya Kira Kamu Sudah Paham Maksudnya”',
               body: 'Atasan mengira instruksi lisan singkat sudah cukup jelas; karyawan mengira sudah mengerjakan sesuai arahan. Hasilnya: revisi berulang dan saling kesal.',
               slideBgTone: 'brand-soft',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'swiss-grid',
             },
             {
               id: 'kk_w2_6_s3',
               role: 'content',
               kicker: 'AKAR #2 · PERBEDAAN UKURAN SUKSES',
               headline: 'Karyawan Mengukur Usaha, Manajemen Mengukur Dampak',
-              body: 'Karyawan merasa sudah bekerja keras seharian; manajer melihat target akhir belum bergerak. Tanpa indikator yang disepakati di awal, keduanya merasa benar.',
+              body: '- Karyawan menilai dari seberapa penuh jam kerjanya\n- Manajer menilai dari target akhir yang benar-benar bergerak\n- Tanpa indikator di awal, keduanya sama-sama merasa benar',
               slideBgTone: 'brand-primary',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'callout-spotlight',
             },
             {
               id: 'kk_w2_6_s4',
@@ -802,7 +859,7 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
               headline: 'Perubahan Mendadak Tanpa Penjelasan “Kenapa”',
               body: 'Keputusan dari rapat manajemen sering turun sebagai perintah mendadak. Tanpa konteks latar belakangnya, tim merasa dikerjai dan kehilangan rasa memiliki.',
               slideBgTone: 'brand-soft',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'cinema-letterbox',
             },
             {
               id: 'kk_w2_6_s5',
@@ -811,7 +868,7 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
               headline: 'Biasakan 3 Pertanyaan Pengunci Sebelum Eksekusi',
               body: '1) Hasil akhir seperti apa yang dianggap selesai? 2) Mana prioritas paling utama kalau ada bentrok jadwal? 3) Kapan titik cek progres pertamanya?',
               slideBgTone: 'brand-primary',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'polaroid-frame',
             },
             {
               id: 'kk_w2_6_s6',
@@ -820,7 +877,7 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
               headline: 'Dari 3 Akar Konflik Ini, Mana yang Paling Sering Terjadi di Timmu?',
               body: 'Tulis #1, #2, atau #3 di komentar. Follow @kaidahkerja untuk bedah dunia kerja yang objektif dan solutif.',
               slideBgTone: 'brand-accent',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'glass-card',
             },
           ],
         },
@@ -860,7 +917,26 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
       scheduledFor: getIsoDateOffset(9),
       scheduledTime: '19:00',
       metadataSummary:
-        'Minggu 2 · Selasa · Pilar 3 Productivity & Work System · Siap Kirim obeeMotion · CTA Lead Magnet "RAPI"',
+        'Minggu 2 · Selasa · Pilar 3 Productivity & Work System · Siap Kirim obeeMotion · CTA "RAPI" · Cover Reels 9:16 Siap Visual Studio',
+      visualDraft: {
+        mode: 'studio',
+        theme: 'brand-guideline',
+        layoutStyle: 'minimal-frame',
+        fontStyle: 'modern-sans',
+        savedAt: nowIso,
+        single: {
+          aspectRatio: '9:16',
+          photoStyle: 'magazine-cover',
+          badgeText: 'SISTEM KERJA RAPI · @KAIDAHKERJA',
+          headline: 'Semua Tugas Dibilang “Urgent”? Pakai Aturan 3 Kotak',
+          subcopy: 'Ritual 5 menit sebelum jam 9 pagi biar kerjaan inti beres',
+          ctaText: 'Komen "RAPI" untuk lembar kerja',
+          reelsSafeZone: true,
+          bgOverlayTone: 'dark-cinematic',
+          bgOverlayOpacity: 55,
+          bgTextTone: 'light',
+        },
+      },
       body: [
         '[HOOK — 0:00–0:04]',
         'Kalau di kantormu semua tugas dikasih label “urgent”, artinya sebenarnya tidak ada satu pun yang benar-benar terkelola.',
@@ -903,11 +979,11 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
       scheduledFor: getIsoDateOffset(11),
       scheduledTime: '19:00',
       metadataSummary:
-        'Minggu 2 · Kamis · Pilar 2 Career Development · Tujuan: Save Rate Tinggi, Authority & Persiapan Negosiasi Objektif',
+        'Minggu 2 · Kamis · Pilar 2 Career Development · 6 Gaya Foto Modern Visual Studio (Sans-Serif · Navy Editorial)',
       visualDraft: {
         mode: 'carousel',
         theme: 'brand-guideline',
-        layoutStyle: 'editorial-card',
+        layoutStyle: 'minimal-frame',
         fontStyle: 'modern-sans',
         savedAt: nowIso,
         carousel: {
@@ -920,8 +996,7 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
               headline: 'Jangan Minta Naik Gaji Cuma Bawa Alasan “Sudah Lama Kerja”',
               body: 'Siapkan 4 bukti objektif ini 60 hari sebelumnya — agar atasanmu punya amunisi kuat untuk memperjuangkanmu ke manajemen.',
               slideBgTone: 'brand-primary',
-              photoLayout: 'big-stat',
-              statValue: '60 HARI',
+              photoLayout: 'magazine-cover',
             },
             {
               id: 'kk_w2_8_s2',
@@ -930,16 +1005,16 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
               headline: 'Ubah Daftar Aktivitas Menjadi Bukti Hasil Nyata',
               body: 'Bukan “saya handle laporan rutin”, melainkan “saya merapikan alur laporan sehingga waktu rekap mingguan turun dan keterlambatan berkurang”.',
               slideBgTone: 'brand-soft',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'swiss-grid',
             },
             {
               id: 'kk_w2_8_s3',
               role: 'content',
               kicker: 'BUKTI #2 · PERLUASAN TANGGUNG JAWAB',
-              headline: 'Bandingkan Jobdesk Awal vs Peran yang Kamu Pegang Sekarang',
-              body: 'Catat dengan tenang tugas tambahan apa saja yang sudah kamu jalankan konsisten dalam 6–12 bulan terakhir di luar kontrak awalmu.',
+              headline: 'Bandingkan Jobdesk Awal vs Peran Aktual Sekarang',
+              body: '- Catat tanggung jawab tambahan selama 6–12 bulan terakhir\n- Sorot peran kritis yang berjalan konsisten di luar kontrak awal\n- Sampaikan dengan tenang berbasis fakta, bukan keluhan',
               slideBgTone: 'brand-primary',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'callout-spotlight',
             },
             {
               id: 'kk_w2_8_s4',
@@ -948,7 +1023,7 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
               headline: 'Pahami Kisaran Gaji Posisimu di Industri & Kota yang Sama',
               body: 'Gunakan survei gaji kredibel atau data lowongan sejenis sebagai pembanding objektif — bukan sekadar membandingkan dengan kebutuhan pribadi.',
               slideBgTone: 'brand-soft',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'cinema-letterbox',
             },
             {
               id: 'kk_w2_8_s5',
@@ -957,7 +1032,7 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
               headline: 'Tunjukkan Apa yang Akan Kamu Selesaikan Setelah Naik Gaji',
               body: 'Dari kacamata manajemen, penyesuaian gaji jauh lebih mudah disetujui saat terlihat sebagai investasi pada hasil tim di masa depan.',
               slideBgTone: 'brand-primary',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'polaroid-frame',
             },
             {
               id: 'kk_w2_8_s6',
@@ -966,7 +1041,7 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
               headline: 'Sudah Pernah Mencatat Prestasi Kerjamu Sendiri Tiap Bulan?',
               body: 'Simpan panduan ini untuk persiapan review kinerja berikutnya. Kalau butuh template pencatatan kinerja, tulis "BUTUH" di komentar ya.',
               slideBgTone: 'brand-accent',
-              photoLayout: 'editorial-fade',
+              photoLayout: 'glass-card',
             },
           ],
         },
@@ -990,4 +1065,46 @@ export function buildKaidahKerjaStarterQueue(): ContentQueueItem[] {
       updatedAt: nowIso,
     },
   ];
+}
+
+export function upgradeKaidahKerjaVisualDraft(
+  item: ContentQueueItem
+): ContentQueueItem | null {
+  if (item.status === 'Published') return null;
+  if (!(KAIDAH_KERJA_STARTER_QUEUE_IDS as readonly string[]).includes(item.id)) {
+    return null;
+  }
+
+  // Never overwrite custom user-uploaded photos
+  if (item.visualDraft?.single?.bgPhotoUrl) return null;
+  if (item.visualDraft?.carousel?.slides?.some((s) => Boolean(s.photoDataUrl))) {
+    return null;
+  }
+
+  // Check if already upgraded to modern Visual Studio layouts / 9:16 Reels cover
+  const isCarousel = item.mediaType === 'carousel';
+  if (isCarousel) {
+    const slides = item.visualDraft?.carousel?.slides ?? [];
+    if (
+      item.visualDraft?.fontStyle === 'modern-sans' &&
+      slides.some((s) => s.photoLayout === 'magazine-cover') &&
+      slides.some((s) => s.photoLayout === 'glass-card')
+    ) {
+      return null;
+    }
+  } else {
+    if (item.visualDraft?.single?.photoStyle === 'magazine-cover') {
+      return null;
+    }
+  }
+
+  const freshItem = buildKaidahKerjaStarterQueue().find((q) => q.id === item.id);
+  if (!freshItem?.visualDraft) return null;
+
+  return {
+    ...item,
+    metadataSummary: freshItem.metadataSummary,
+    visualDraft: freshItem.visualDraft,
+    updatedAt: new Date().toISOString(),
+  };
 }
