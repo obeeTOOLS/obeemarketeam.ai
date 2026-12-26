@@ -4138,6 +4138,12 @@ export function QueueVisualStudio({
                       { id: 'before-after', label: 'Before / After (2 Foto)' },
                       { id: 'social-card', label: 'Social Post / Notes' },
                       { id: 'big-stat', label: 'Big Stat (Angka Hero)' },
+                      { id: 'magazine-cover', label: 'Magazine Cover' },
+                      { id: 'polaroid-frame', label: 'Polaroid / Film' },
+                      { id: 'callout-spotlight', label: 'Callout Bedah Visual' },
+                      { id: 'glass-card', label: 'Glass Card (Blur)' },
+                      { id: 'swiss-grid', label: 'Swiss Grid' },
+                      { id: 'cinema-letterbox', label: 'Cinema Letterbox' },
                     ] as Array<{ id: SinglePosterPhotoStyle; label: string }>
                   ).map((opt) => {
                     const active = singlePhotoStyle === opt.id;
@@ -4362,7 +4368,13 @@ export function QueueVisualStudio({
                   singlePhotoStyle === 'editorial-fade' ||
                   singlePhotoStyle === 'before-after' ||
                   singlePhotoStyle === 'social-card' ||
-                  singlePhotoStyle === 'big-stat' ? (
+                  singlePhotoStyle === 'big-stat' ||
+                  singlePhotoStyle === 'magazine-cover' ||
+                  singlePhotoStyle === 'polaroid-frame' ||
+                  singlePhotoStyle === 'callout-spotlight' ||
+                  singlePhotoStyle === 'glass-card' ||
+                  singlePhotoStyle === 'swiss-grid' ||
+                  singlePhotoStyle === 'cinema-letterbox' ? (
                     <input
                       id="vs-cta"
                       type="text"
@@ -5455,6 +5467,18 @@ export function QueueVisualStudio({
                 isStory?: boolean;
                 options: Array<{ id: CarouselPhotoLayout; label: string }>;
               }> = [
+                {
+                  groupLabel: 'Tren Modern & Bedah Visual (6 Gaya Baru)',
+                  shortGroup: 'Tren Modern',
+                  options: [
+                    { id: 'magazine-cover', label: 'Magazine Cover (Sampul Majalah)' },
+                    { id: 'polaroid-frame', label: 'Polaroid / Film Frame (Analog)' },
+                    { id: 'callout-spotlight', label: 'Callout Bedah Visual (Anotasi)' },
+                    { id: 'glass-card', label: 'Glass Card (Kartu Kaca Blur)' },
+                    { id: 'swiss-grid', label: 'Swiss Editorial Grid (Presisi)' },
+                    { id: 'cinema-letterbox', label: 'Cinematic Letterbox (2.35:1)' },
+                  ],
+                },
                 {
                   groupLabel: 'Editorial & Berita (6 Gaya)',
                   shortGroup: 'Editorial',
@@ -6772,6 +6796,12 @@ export function QueueVisualStudio({
                       )}
 
                       {/* Contextual Controls for IG Story Templates */}
+                      {selectedSlide.photoLayout === 'callout-spotlight' && (
+                        <div className="p-2.5 rounded-lg bg-[#FFF7ED] border border-[#FED7AA] text-[11px] text-[#9A3412] leading-relaxed">
+                          <strong>Tips Callout Bedah Visual:</strong> Tulis 2–3 poin singkat di kolom <em>Isi / Body</em> (pisahkan dengan baris baru atau tanda <code>·</code>), misalnya: <code>Arah cahaya samping</code>, <code>Hierarki nama produk</code>, <code>Kontras warna rak</code> — otomatis jadi pin anotasi di atas foto.
+                        </div>
+                      )}
+
                       {isIgStoryPhotoLayout(selectedSlide.photoLayout) && (
                         <div className="p-2.5 bg-[#FFF9F2] border border-[#E87D1E]/35 rounded-lg space-y-2.5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -7264,9 +7294,11 @@ export function QueueVisualStudio({
                                 const slideLayoutForPos = selectedSlide.photoLayout ?? 'split-top';
                                 const defaultPos: CarouselTextPosition =
                                   slideLayoutForPos === 'headline-highlight' ||
-                                  slideLayoutForPos === 'before-after'
+                                  slideLayoutForPos === 'before-after' ||
+                                  slideLayoutForPos === 'glass-card'
                                     ? 'bottom'
-                                    : slideLayoutForPos === 'editorial-fade'
+                                    : slideLayoutForPos === 'editorial-fade' ||
+                                        slideLayoutForPos === 'swiss-grid'
                                       ? 'top'
                                       : 'center';
                                 const active = (selectedSlide.textPosition ?? defaultPos) === pos.id;
@@ -7299,12 +7331,19 @@ export function QueueVisualStudio({
                               ).map((al) => {
                                 const slideLayout = selectedSlide.photoLayout ?? 'split-top';
                                 const defaultAlign: CarouselTextAlign =
-                                  slideLayout === 'before-after' || slideLayout === 'viral-hook'
+                                  slideLayout === 'before-after' ||
+                                  slideLayout === 'viral-hook' ||
+                                  slideLayout === 'magazine-cover' ||
+                                  slideLayout === 'polaroid-frame' ||
+                                  slideLayout === 'cinema-letterbox'
                                     ? 'center'
                                     : slideLayout === 'headline-highlight' ||
                                         slideLayout === 'editorial-fade' ||
                                         slideLayout === 'social-card' ||
-                                        slideLayout === 'big-stat'
+                                        slideLayout === 'big-stat' ||
+                                        slideLayout === 'callout-spotlight' ||
+                                        slideLayout === 'glass-card' ||
+                                        slideLayout === 'swiss-grid'
                                       ? 'left'
                                       : layoutStyle === 'minimal-frame' || selectedSlide.role === 'cta'
                                         ? 'center'

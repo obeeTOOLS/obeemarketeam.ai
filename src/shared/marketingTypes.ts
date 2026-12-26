@@ -1376,7 +1376,13 @@ export type CarouselPhotoLayout =
   | 'story-teaser-link'
   | 'story-qa'
   | 'story-fact-quote'
-  | 'story-diary';
+  | 'story-diary'
+  | 'magazine-cover'
+  | 'polaroid-frame'
+  | 'callout-spotlight'
+  | 'glass-card'
+  | 'swiss-grid'
+  | 'cinema-letterbox';
 export type TornPaperPosition = 'top' | 'center' | 'bottom';
 export type BeforeAfterSplitDirection = 'horizontal' | 'vertical';
 export type SinglePosterPhotoStyle =
@@ -1388,7 +1394,13 @@ export type SinglePosterPhotoStyle =
   | 'torn-paper'
   | 'before-after'
   | 'social-card'
-  | 'big-stat';
+  | 'big-stat'
+  | 'magazine-cover'
+  | 'polaroid-frame'
+  | 'callout-spotlight'
+  | 'glass-card'
+  | 'swiss-grid'
+  | 'cinema-letterbox';
 export type CarouselTextPosition = 'top' | 'center' | 'bottom';
 export type CarouselTextAlign = 'left' | 'center';
 export type CarouselBodyAlign = 'inherit' | 'left' | 'center' | 'right';

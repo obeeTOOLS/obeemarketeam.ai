@@ -1448,7 +1448,13 @@ export function renderPosterOnCanvas(canvas: HTMLCanvasElement, options: RenderP
     photoStyle === 'torn-paper' ||
     photoStyle === 'before-after' ||
     photoStyle === 'social-card' ||
-    photoStyle === 'big-stat'
+    photoStyle === 'big-stat' ||
+    photoStyle === 'magazine-cover' ||
+    photoStyle === 'polaroid-frame' ||
+    photoStyle === 'callout-spotlight' ||
+    photoStyle === 'glass-card' ||
+    photoStyle === 'swiss-grid' ||
+    photoStyle === 'cinema-letterbox'
   ) {
     renderCarouselSlideOnCanvas(canvas, {
       activeBrand,
@@ -3676,6 +3682,12 @@ export function renderCarouselSlideOnCanvas(
   const isSocialCardLayout = photoMode === 'social-card';
   const isBigStatLayout = photoMode === 'big-stat';
   const isPhotoOnlyLayout = photoMode === 'photo-only';
+  const isMagazineCoverLayout = photoMode === 'magazine-cover';
+  const isPolaroidFrameLayout = photoMode === 'polaroid-frame';
+  const isCalloutSpotlightLayout = photoMode === 'callout-spotlight';
+  const isGlassCardLayout = photoMode === 'glass-card';
+  const isSwissGridLayout = photoMode === 'swiss-grid';
+  const isCinemaLetterboxLayout = photoMode === 'cinema-letterbox';
   const isStoryLayout = isIgStoryPhotoLayout(photoMode);
 
   const isFullBgPhoto = photoMode === 'full-bg';
@@ -3692,7 +3704,9 @@ export function renderCarouselSlideOnCanvas(
     isHeadlineHighlightLayout ||
     isViralHookLayout ||
     isBeforeAfterLayout ||
-    isBigStatLayout;
+    isBigStatLayout ||
+    isMagazineCoverLayout ||
+    isGlassCardLayout;
   const photoFocusY = typeof slide.photoFocusY === 'number' ? slide.photoFocusY : 35;
   const textPosition = slide.textPosition ?? 'center';
 
@@ -6190,6 +6204,1343 @@ export function renderCarouselSlideOnCanvas(
       ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
       ctx.fillText(watermarkText, width - ePadX, footY);
     }
+    ctx.restore();
+    return;
+  }
+
+  // =========================================================================
+  // TREND TEMPLATE A: MAGAZINE COVER (magazine-cover)
+  // Forbes / Kinfolk-inspired modern editorial cover: full-bleed subject photo,
+  // crisp top masthead bar, oversized display title across upper frame,
+  // and unobstructed middle portrait with clean bottom teaser & footer.
+  // =========================================================================
+  if (isMagazineCoverLayout) {
+    const isWide = aspectRatio === '16:9';
+    const isTall = aspectRatio === '9:16';
+    const mPadX = Math.round(width * 0.064);
+    const mMaxW = width - mPadX * 2;
+    const accentHex =
+      slide.overlayTone === 'custom' && slide.overlayCustomColor
+        ? sanitizeHexColor(slide.overlayCustomColor, basePalette.accent)
+        : basePalette.accent;
+
+    // 1. Full-bleed photo or deep luxury texture
+    if (slidePhotoImg) {
+      drawCoverImageInBox(ctx, slidePhotoImg, 0, 0, width, height, 0, photoFocusY);
+    } else {
+      drawSoftFabricTexture(
+        ctx,
+        0,
+        0,
+        width,
+        height,
+        darkenHex(slideOverrideBgHex ?? basePalette.bgTop, 0.72),
+        accentHex
+      );
+    }
+
+    // 2. Top masthead gradient + bottom teaser vignette (leaves center subject crystal clear)
+    const topScrimH = Math.round(height * (isWide ? 0.42 : 0.36));
+    const topGrad = ctx.createLinearGradient(0, 0, 0, topScrimH);
+    topGrad.addColorStop(0, 'rgba(8, 13, 24, 0.84)');
+    topGrad.addColorStop(0.55, 'rgba(8, 13, 24, 0.46)');
+    topGrad.addColorStop(1, 'rgba(8, 13, 24, 0)');
+    ctx.fillStyle = topGrad;
+    ctx.fillRect(0, 0, width, topScrimH);
+
+    const botScrimH = Math.round(height * (isWide ? 0.48 : 0.46));
+    const botGrad = ctx.createLinearGradient(0, height - botScrimH, 0, height);
+    botGrad.addColorStop(0, 'rgba(8, 13, 24, 0)');
+    botGrad.addColorStop(0.45, 'rgba(8, 13, 24, 0.62)');
+    botGrad.addColorStop(1, 'rgba(8, 13, 24, 0.92)');
+    ctx.fillStyle = botGrad;
+    ctx.fillRect(0, height - botScrimH, width, botScrimH);
+
+    // 3. Top editorial issue metadata strip
+    const topMetaY = Math.round(height * (isTall ? 0.062 : isWide ? 0.05 : 0.042));
+    const issueLabel = (slide.kicker?.trim() || activeBrand.brandName || 'EDITORIAL')
+      .toUpperCase()
+      .slice(0, 42);
+    const issueCode =
+      totalSlides > 1
+        ? `EDISI ${String(slideIndex + 1).padStart(2, '0')} / ${String(totalSlides).padStart(2, '0')}`
+        : watermarkText.toUpperCase();
+
+    ctx.save();
+    ctx.textBaseline = 'top';
+    ctx.font = `700 ${isWide ? 15 : 18}px "JetBrains Mono", monospace`;
+    ctx.fillStyle = accentHex;
+    ctx.textAlign = 'left';
+    ctx.fillText(issueLabel, mPadX, topMetaY);
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
+    ctx.textAlign = 'right';
+    ctx.fillText(issueCode, width - mPadX, topMetaY);
+
+    const ruleY = topMetaY + (isWide ? 28 : 34);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
+    ctx.fillRect(mPadX, ruleY, mMaxW, 1.5);
+    ctx.restore();
+
+    // 4. Oversized Masthead Headline right below top rule
+    const mastheadText = (slide.headline || activeBrand.brandName).trim();
+    const isMastheadCentered = slide.textAlign ? slide.textAlign === 'center' : true;
+    let mHeadSize = Math.round((isWide ? 56 : isTall ? 78 : 74) * scaleMul.headline);
+    const minMHead = Math.round(40 * scaleMul.minHeadlineMul);
+    ctx.font = `800 ${mHeadSize}px ${headingFont}`;
+    let mHeadLines = wrapTextLines(ctx, mastheadText, mMaxW, isWide ? 2 : 3);
+    while (mHeadSize > minMHead && mHeadLines.length > (isWide ? 2 : 3)) {
+      mHeadSize -= 4;
+      ctx.font = `800 ${mHeadSize}px ${headingFont}`;
+      mHeadLines = wrapTextLines(ctx, mastheadText, mMaxW, isWide ? 2 : 3);
+    }
+    const mHeadLH = Math.round(mHeadSize * 1.08);
+    const mHeadStartY = ruleY + Math.round(height * 0.018);
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.48)';
+    ctx.shadowBlur = 16;
+    ctx.textBaseline = 'top';
+    ctx.textAlign = isMastheadCentered ? 'center' : 'left';
+    ctx.font = `800 ${mHeadSize}px ${headingFont}`;
+    const mHeadX = isMastheadCentered ? Math.round(width / 2) : mPadX;
+    const mHeadColor = hasTextToneOverride ? surfaceTextColors.titleColor : '#FFFFFF';
+    mHeadLines.forEach((ln, idx) => {
+      ctx.fillStyle = idx === 0 && mHeadLines.length > 1 ? mHeadColor : idx === mHeadLines.length - 1 && mHeadLines.length > 1 ? '#FAF6F0' : mHeadColor;
+      ctx.fillText(ln, mHeadX, mHeadStartY + idx * mHeadLH);
+    });
+    ctx.restore();
+
+    // 5. Bottom magazine cover teaser block (subheadline + body lines with accent vertical rail)
+    const bodyText = cleanSlideMultiline(slide.body);
+    const footY = height - Math.round(height * (isTall ? 0.055 : 0.036));
+    const teaserMaxW = Math.round(mMaxW * (isWide ? 0.68 : 0.88));
+    const railW = 5;
+    const railGap = 18;
+    const teaserTextW = teaserMaxW - railW - railGap;
+
+    const fittedSub = fitSubheadline(
+      slideSubheadline,
+      teaserTextW,
+      Math.round((isWide ? 24 : 30) * scaleMul.body),
+      20,
+      2
+    );
+    const fittedBody = fitParagraphBody(
+      bodyText,
+      teaserTextW,
+      Math.round(height * (isWide ? 0.24 : 0.26)),
+      Math.round((isWide ? 22 : isTall ? 30 : 28) * effectiveBodyScale),
+      20,
+      '500'
+    );
+
+    const teaserInnerH =
+      (fittedSub.lines.length > 0 ? fittedSub.blockHeight + 10 : 0) +
+      fittedBody.blockHeight;
+
+    if (teaserInnerH > 0) {
+      const teaserTopY = footY - Math.round(height * 0.048) - teaserInnerH;
+      // Accent vertical rail
+      ctx.fillStyle = accentHex;
+      drawRoundedRect(ctx, mPadX, teaserTopY + 4, railW, Math.max(28, teaserInnerH - 6), 3);
+      ctx.fill();
+
+      let curY = teaserTopY;
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+      ctx.shadowBlur = 10;
+      ctx.textBaseline = 'top';
+      ctx.textAlign = 'left';
+      if (fittedSub.lines.length > 0) {
+        ctx.font = `700 ${fittedSub.size}px ${bodyFont}`;
+        ctx.fillStyle = accentHex;
+        fittedSub.lines.forEach((ln, idx) => {
+          ctx.fillText(ln, mPadX + railW + railGap, curY + idx * fittedSub.lineHeight);
+        });
+        curY += fittedSub.blockHeight + 10;
+      }
+      if (fittedBody.lines.length > 0) {
+        ctx.font = `500 ${fittedBody.size}px ${bodyFont}`;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+        drawMultilineText(
+          ctx,
+          fittedBody.lines,
+          mPadX + railW + railGap,
+          curY,
+          fittedBody.lineHeight,
+          footY - 24,
+          { markerColor: accentHex, fontSize: fittedBody.size, fontFamily: bodyFont }
+        );
+      }
+      ctx.restore();
+    }
+
+    // 6. Clean magazine barcode-style footer strip
+    ctx.save();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+    ctx.fillRect(mPadX, footY - 26, mMaxW, 1);
+    ctx.textBaseline = 'bottom';
+    ctx.font = `600 ${isWide ? 15 : 17}px "JetBrains Mono", monospace`;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+    ctx.textAlign = 'left';
+    ctx.fillText(watermarkText, mPadX, footY);
+    if (logoImg) {
+      drawContainedLogo(ctx, logoImg, width - mPadX - 96, footY - 34, 96, 30);
+    } else {
+      ctx.textAlign = 'right';
+      ctx.fillStyle = accentHex;
+      ctx.fillText(activeBrand.brandName.toUpperCase().slice(0, 28), width - mPadX, footY);
+    }
+    ctx.restore();
+    return;
+  }
+
+  // =========================================================================
+  // TREND TEMPLATE B: POLAROID / FILM FRAME (polaroid-frame)
+  // Warm analog editorial canvas with realistic tilted matte white Polaroid
+  // print card, film code stamp on chin, and clean storytelling copy below.
+  // =========================================================================
+  if (isPolaroidFrameLayout) {
+    const isWide = aspectRatio === '16:9';
+    const isTall = aspectRatio === '9:16';
+    const surfaceHex = slideOverrideBgHex ?? basePalette.bgTop;
+    const isLightSurface = getRelativeLuminance(surfaceHex) > 0.52;
+    const accentHex =
+      slide.overlayTone === 'custom' && slide.overlayCustomColor
+        ? sanitizeHexColor(slide.overlayCustomColor, basePalette.accent)
+        : basePalette.accent;
+    const titleHex = surfaceTextColors.titleColor;
+    const bodyHex = hasTextToneOverride
+      ? surfaceTextColors.bodyColor
+      : isLightSurface
+        ? '#334155'
+        : 'rgba(255, 255, 255, 0.86)';
+    const mutedHex = isLightSurface ? '#64748B' : 'rgba(255, 255, 255, 0.65)';
+
+    // 1. Matte textured editorial backdrop
+    ctx.fillStyle = surfaceHex;
+    ctx.fillRect(0, 0, width, height);
+    // Subtle editorial grid paper dot accents in corners
+    ctx.save();
+    ctx.strokeStyle = withAlpha(titleHex, isLightSurface ? 0.08 : 0.1);
+    ctx.lineWidth = 1.5;
+    const marginF = Math.round(width * 0.042);
+    ctx.strokeRect(marginF, marginF, width - marginF * 2, height - marginF * 2);
+    ctx.restore();
+
+    const pPadX = Math.round(width * 0.072);
+    const pMaxW = width - pPadX * 2;
+    const topY = Math.round(height * (isTall ? 0.068 : isWide ? 0.06 : 0.05));
+
+    // Top analog metadata bar
+    ctx.save();
+    ctx.textBaseline = 'top';
+    ctx.font = `700 ${isWide ? 15 : 17}px "JetBrains Mono", monospace`;
+    ctx.fillStyle = accentHex;
+    ctx.textAlign = 'left';
+    ctx.fillText(
+      (slide.kicker?.trim() || `FRAME ${String(slideIndex + 1).padStart(2, '0')}A`).toUpperCase().slice(0, 38),
+      pPadX,
+      topY
+    );
+    ctx.fillStyle = mutedHex;
+    ctx.textAlign = 'right';
+    ctx.fillText(
+      totalSlides > 1
+        ? `${String(slideIndex + 1).padStart(2, '0')} / ${String(totalSlides).padStart(2, '0')}`
+        : watermarkText,
+      width - pPadX,
+      topY
+    );
+    ctx.restore();
+
+    // 2. Polaroid Card geometry (side-by-side on 16:9, stacked top-center on 4:5/1:1/9:16)
+    const cardW = isWide ? Math.round(width * 0.36) : Math.round(width * (isTall ? 0.72 : 0.68));
+    const framePad = Math.round(cardW * 0.055);
+    const chinH = Math.round(cardW * 0.165);
+    const innerPhotoH = isWide
+      ? Math.round(cardW * 0.82)
+      : Math.round(cardW * (isTall ? 0.88 : 0.72));
+    const cardH = framePad + innerPhotoH + chinH;
+
+    const cardCenterX = isWide ? Math.round(pPadX + cardW * 0.52) : Math.round(width / 2);
+    const cardCenterY = isWide
+      ? Math.round(height * 0.52)
+      : Math.round(topY + (isTall ? 54 : 44) + cardH / 2);
+
+    ctx.save();
+    ctx.translate(cardCenterX, cardCenterY);
+    ctx.rotate(-0.024); // subtle -1.4deg organic analog tilt
+
+    // Realistic Polaroid drop shadow
+    ctx.shadowColor = isLightSurface ? 'rgba(15, 23, 42, 0.22)' : 'rgba(0, 0, 0, 0.52)';
+    ctx.shadowBlur = 38;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 18;
+    ctx.fillStyle = '#FFFFFF';
+    drawRoundedRect(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 8);
+    ctx.fill();
+
+    // Crisp hairline border on Polaroid paper
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.08)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Inner photo inside Polaroid frame
+    const imgX = -cardW / 2 + framePad;
+    const imgY = -cardH / 2 + framePad;
+    const imgW = cardW - framePad * 2;
+    if (slidePhotoImg) {
+      drawCoverImageInBox(ctx, slidePhotoImg, imgX, imgY, imgW, innerPhotoH, 3, photoFocusY);
+    } else {
+      drawSoftFabricTexture(
+        ctx,
+        imgX,
+        imgY,
+        imgW,
+        innerPhotoH,
+        darkenHex(basePalette.bgBottom, 0.76),
+        accentHex
+      );
+    }
+
+    // Subtle analog film border inside photo
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.08)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(imgX, imgY, imgW, innerPhotoH);
+
+    // Polaroid bottom chin analog stamp
+    const chinMidY = imgY + innerPhotoH + Math.round(chinH * 0.5);
+    ctx.textBaseline = 'middle';
+    ctx.font = `600 ${Math.max(15, Math.round(cardW * 0.026))}px "JetBrains Mono", monospace`;
+    ctx.fillStyle = '#1E293B';
+    ctx.textAlign = 'left';
+    const filmCode = (slide.photoCredit?.trim() || `${String(slideIndex + 1).padStart(2, '0')}A · ${activeBrand.brandName}`).slice(0, 32);
+    ctx.fillText(filmCode, imgX + 4, chinMidY);
+
+    ctx.fillStyle = accentHex;
+    ctx.textAlign = 'right';
+    ctx.fillText(watermarkText.slice(0, 22), imgX + imgW - 4, chinMidY);
+    ctx.restore();
+
+    // 3. Storytelling Typography Block (right column on 16:9, bottom block on vertical/square)
+    const copyX = isWide ? Math.round(pPadX + cardW + width * 0.06) : pPadX;
+    const copyW = isWide ? width - copyX - pPadX : pMaxW;
+    const isPolCentered = isWide ? false : slide.textAlign ? slide.textAlign === 'center' : true;
+    const copyAnchorX = isPolCentered ? Math.round(copyX + copyW / 2) : copyX;
+    const copyStartY = isWide
+      ? Math.round(height * 0.24)
+      : Math.round(cardCenterY + cardH / 2 + height * (isTall ? 0.042 : 0.036));
+    const footY = height - Math.round(height * (isTall ? 0.055 : 0.042));
+
+    let pHeadSize = Math.round((isWide ? 44 : isTall ? 56 : 50) * scaleMul.headline);
+    const minPHead = Math.round(32 * scaleMul.minHeadlineMul);
+    ctx.font = `${headingWeight} ${pHeadSize}px ${headingFont}`;
+    let pHeadLines = wrapTextLines(ctx, slide.headline || activeBrand.brandName, copyW, 3);
+    while (pHeadSize > minPHead && pHeadLines.length > 3) {
+      pHeadSize -= 3;
+      ctx.font = `${headingWeight} ${pHeadSize}px ${headingFont}`;
+      pHeadLines = wrapTextLines(ctx, slide.headline || activeBrand.brandName, copyW, 3);
+    }
+    const pHeadLH = Math.round(pHeadSize * 1.15);
+
+    ctx.save();
+    ctx.textBaseline = 'top';
+    ctx.textAlign = isPolCentered ? 'center' : 'left';
+    ctx.fillStyle = titleHex;
+    ctx.font = `${headingWeight} ${pHeadSize}px ${headingFont}`;
+    pHeadLines.forEach((ln, idx) => {
+      ctx.fillText(ln, copyAnchorX, copyStartY + idx * pHeadLH);
+    });
+
+    const accentRuleY = copyStartY + pHeadLines.length * pHeadLH + 14;
+    ctx.fillStyle = accentHex;
+    const accentRuleW = 54;
+    ctx.fillRect(
+      isPolCentered ? copyAnchorX - accentRuleW / 2 : copyX,
+      accentRuleY,
+      accentRuleW,
+      4
+    );
+
+    const bodyText = cleanSlideMultiline(slide.body);
+    const bodyStartY = accentRuleY + 20;
+    const availBodyH = Math.max(80, footY - 34 - bodyStartY);
+    const fittedBody = fitParagraphBody(
+      bodyText,
+      copyW,
+      availBodyH,
+      Math.round((isWide ? 24 : isTall ? 32 : 29) * effectiveBodyScale),
+      20,
+      '500'
+    );
+    if (fittedBody.lines.length > 0) {
+      const bAlign = resolveBodyAlign(isPolCentered ? 'center' : 'left');
+      const bX = resolveBodyAnchorX(bAlign, copyX, copyW, Math.round(copyX + copyW / 2));
+      ctx.font = `500 ${fittedBody.size}px ${bodyFont}`;
+      ctx.fillStyle = bodyHex;
+      ctx.textAlign = bAlign;
+      drawMultilineText(ctx, fittedBody.lines, bX, bodyStartY, fittedBody.lineHeight, footY - 26, {
+        markerColor: accentHex,
+        fontSize: fittedBody.size,
+        fontFamily: bodyFont,
+      });
+    }
+    ctx.restore();
+    return;
+  }
+
+  // =========================================================================
+  // TREND TEMPLATE C: CALLOUT BEDAH VISUAL (callout-spotlight)
+  // Product / Packaging / Lighting breakdown: focal framed photo with 2–3
+  // crisp floating callout badges + leader dots & lines parsed from body copy.
+  // =========================================================================
+  if (isCalloutSpotlightLayout) {
+    const isWide = aspectRatio === '16:9';
+    const isTall = aspectRatio === '9:16';
+    const surfaceHex = slideOverrideBgHex ?? basePalette.bgTop;
+    const isLightSurface = getRelativeLuminance(surfaceHex) > 0.52;
+    const accentHex =
+      slide.overlayTone === 'custom' && slide.overlayCustomColor
+        ? sanitizeHexColor(slide.overlayCustomColor, basePalette.accent)
+        : basePalette.accent;
+    const titleHex = surfaceTextColors.titleColor;
+    const bodyHex = hasTextToneOverride
+      ? surfaceTextColors.bodyColor
+      : isLightSurface
+        ? '#334155'
+        : 'rgba(255, 255, 255, 0.84)';
+
+    ctx.fillStyle = surfaceHex;
+    ctx.fillRect(0, 0, width, height);
+
+    const cPadX = Math.round(width * 0.064);
+    const cMaxW = width - cPadX * 2;
+    const topY = Math.round(height * (isTall ? 0.062 : isWide ? 0.05 : 0.044));
+
+    // 1. Header kicker + bold breakdown headline
+    ctx.save();
+    ctx.textBaseline = 'top';
+    ctx.font = `700 ${isWide ? 15 : 17}px "JetBrains Mono", monospace`;
+    ctx.fillStyle = accentHex;
+    ctx.textAlign = 'left';
+    ctx.fillText(
+      (slide.kicker?.trim() || 'BEDAH VISUAL · CALLOUT').toUpperCase().slice(0, 42),
+      cPadX,
+      topY
+    );
+    ctx.fillStyle = withAlpha(titleHex, 0.55);
+    ctx.textAlign = 'right';
+    ctx.fillText(
+      totalSlides > 1
+        ? `${String(slideIndex + 1).padStart(2, '0')} / ${String(totalSlides).padStart(2, '0')}`
+        : watermarkText,
+      width - cPadX,
+      topY
+    );
+
+    const headStartY = topY + (isWide ? 28 : 34);
+    let cHeadSize = Math.round((isWide ? 40 : isTall ? 56 : 52) * scaleMul.headline);
+    const minCHead = Math.round(30 * scaleMul.minHeadlineMul);
+    ctx.font = `${headingWeight} ${cHeadSize}px ${headingFont}`;
+    let cHeadLines = wrapTextLines(ctx, slide.headline || activeBrand.brandName, cMaxW, 2);
+    while (cHeadSize > minCHead && cHeadLines.length > 2) {
+      cHeadSize -= 3;
+      ctx.font = `${headingWeight} ${cHeadSize}px ${headingFont}`;
+      cHeadLines = wrapTextLines(ctx, slide.headline || activeBrand.brandName, cMaxW, 2);
+    }
+    const cHeadLH = Math.round(cHeadSize * 1.14);
+    const isCalloutCentered = slide.textAlign === 'center';
+    ctx.textAlign = isCalloutCentered ? 'center' : 'left';
+    ctx.fillStyle = titleHex;
+    cHeadLines.forEach((ln, idx) => {
+      ctx.fillText(
+        ln,
+        isCalloutCentered ? Math.round(width / 2) : cPadX,
+        headStartY + idx * cHeadLH
+      );
+    });
+    ctx.restore();
+
+    // 2. Focal Photo Container with clean precision border
+    const photoTopY = headStartY + cHeadLines.length * cHeadLH + Math.round(height * 0.026);
+    const footAreaH = Math.round(height * (isWide ? 0.14 : isTall ? 0.16 : 0.16));
+    const photoH = Math.max(Math.round(height * 0.42), height - photoTopY - footAreaH);
+
+    ctx.save();
+    ctx.shadowColor = isLightSurface ? 'rgba(15, 23, 42, 0.16)' : 'rgba(0, 0, 0, 0.44)';
+    ctx.shadowBlur = 28;
+    ctx.shadowOffsetY = 12;
+    drawRoundedRect(ctx, cPadX, photoTopY, cMaxW, photoH, 20);
+    ctx.fillStyle = darkenHex(basePalette.bgBottom, 0.8);
+    ctx.fill();
+    ctx.restore();
+
+    if (slidePhotoImg) {
+      drawCoverImageInBox(ctx, slidePhotoImg, cPadX, photoTopY, cMaxW, photoH, 20, photoFocusY);
+    } else {
+      ctx.save();
+      drawRoundedRect(ctx, cPadX, photoTopY, cMaxW, photoH, 20);
+      ctx.clip();
+      drawSoftFabricTexture(
+        ctx,
+        cPadX,
+        photoTopY,
+        cMaxW,
+        photoH,
+        darkenHex(basePalette.bgBottom, 0.72),
+        accentHex
+      );
+      ctx.restore();
+    }
+
+    // Subtle dark edge scrim so floating white callout pills pop cleanly
+    ctx.save();
+    drawRoundedRect(ctx, cPadX, photoTopY, cMaxW, photoH, 20);
+    ctx.clip();
+    const scrimGrad = ctx.createLinearGradient(cPadX, photoTopY, cPadX, photoTopY + photoH);
+    scrimGrad.addColorStop(0, 'rgba(8, 13, 24, 0.22)');
+    scrimGrad.addColorStop(0.5, 'rgba(8, 13, 24, 0.06)');
+    scrimGrad.addColorStop(1, 'rgba(8, 13, 24, 0.34)');
+    ctx.fillStyle = scrimGrad;
+    ctx.fillRect(cPadX, photoTopY, cMaxW, photoH);
+    ctx.restore();
+
+    ctx.save();
+    drawRoundedRect(ctx, cPadX, photoTopY, cMaxW, photoH, 20);
+    ctx.strokeStyle = withAlpha(accentHex, 0.55);
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+
+    // 3. Extract up to 3 concise callout tags from slide.body (split by newline, ·, |, or ;)
+    const rawBody = cleanSlideMultiline(slide.body);
+    const parsedChunks = rawBody
+      .split(/\n|[·|;]+/)
+      .map((s) => s.replace(/^[-•*\d.)\s]+/, '').trim())
+      .filter((s) => s.length >= 3);
+    const calloutItems = (
+      parsedChunks.length >= 2
+        ? parsedChunks.slice(0, 3)
+        : rawBody
+          ? rawBody
+              .split(/(?<=[.!?])\s+/)
+              .map((s) => s.trim())
+              .filter(Boolean)
+              .slice(0, 3)
+          : ['Hierarki Visual', 'Arah Cahaya', 'Kontras Utama']
+    ).map((t) => (t.length > 34 ? `${t.slice(0, 31).trim()}...` : t));
+
+    // Pin coordinates (percentage inside photo frame) — non-overlapping diagonal rhythm
+    const pinPresets = [
+      { dotX: 0.34, dotY: 0.28, badgeX: 0.05, badgeY: 0.09, alignRight: false },
+      { dotX: 0.68, dotY: 0.52, badgeX: 0.95, badgeY: 0.36, alignRight: true },
+      { dotX: 0.42, dotY: 0.74, badgeX: 0.05, badgeY: 0.82, alignRight: false },
+    ];
+
+    const badgeFontSize = isWide ? 18 : isTall ? 22 : 21;
+    calloutItems.forEach((label, idx) => {
+      const preset = pinPresets[idx % pinPresets.length];
+      const dotX = Math.round(cPadX + cMaxW * preset.dotX);
+      const dotY = Math.round(photoTopY + photoH * preset.dotY);
+
+      ctx.save();
+      ctx.font = `700 ${badgeFontSize}px ${bodyFont}`;
+      const numText = `0${idx + 1}`;
+      const numW = ctx.measureText(numText).width + 18;
+      const lblW = ctx.measureText(label).width;
+      const badgePadX = 16;
+      const badgeH = badgeFontSize + 22;
+      const badgeW = Math.min(Math.round(cMaxW * 0.62), Math.round(numW + lblW + badgePadX * 2));
+      const bx = preset.alignRight
+        ? Math.round(cPadX + cMaxW * preset.badgeX - badgeW)
+        : Math.round(cPadX + cMaxW * preset.badgeX);
+      const by = Math.round(photoTopY + photoH * preset.badgeY - badgeH / 2);
+
+      // Leader line from badge edge to spotlight dot
+      const lineStartX = preset.alignRight ? bx : bx + badgeW;
+      const lineStartY = Math.round(by + badgeH / 2);
+      ctx.beginPath();
+      ctx.moveTo(lineStartX, lineStartY);
+      ctx.lineTo(dotX, dotY);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Target spotlight ring + accent center dot
+      ctx.beginPath();
+      ctx.arc(dotX, dotY, 13, 0, Math.PI * 2);
+      ctx.fillStyle = withAlpha(accentHex, 0.35);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(dotX, dotY, 7, 0, Math.PI * 2);
+      ctx.fillStyle = accentHex;
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Crisp floating callout pill
+      ctx.shadowColor = 'rgba(8, 13, 24, 0.38)';
+      ctx.shadowBlur = 16;
+      ctx.shadowOffsetY = 6;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+      drawRoundedRect(ctx, bx, by, badgeW, badgeH, 12);
+      ctx.fill();
+      ctx.shadowColor = 'transparent';
+
+      // Number badge accent chip inside pill
+      ctx.fillStyle = accentHex;
+      drawRoundedRect(ctx, bx + 6, by + 6, numW, badgeH - 12, 8);
+      ctx.fill();
+
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `700 ${badgeFontSize - 2}px "JetBrains Mono", monospace`;
+      ctx.fillText(numText, bx + 6 + numW / 2, by + badgeH / 2 + 1);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#0F172A';
+      ctx.font = `700 ${badgeFontSize}px ${bodyFont}`;
+      const maxLabelW = badgeW - numW - badgePadX - 14;
+      let displayLabel = label;
+      while (ctx.measureText(displayLabel).width > maxLabelW && displayLabel.length > 6) {
+        displayLabel = `${displayLabel.slice(0, -4).trim()}...`;
+      }
+      ctx.fillText(displayLabel, bx + 6 + numW + 10, by + badgeH / 2 + 1);
+      ctx.restore();
+    });
+
+    // 4. Bottom takeaway note + brand watermark
+    const footStartY = photoTopY + photoH + Math.round(height * 0.022);
+    const footY = height - Math.round(height * (isTall ? 0.048 : 0.032));
+    const subNote = slideSubheadline || (parsedChunks.length < 2 ? rawBody : '');
+    if (subNote) {
+      const fittedNote = fitParagraphBody(
+        subNote,
+        cMaxW,
+        Math.max(40, footY - 30 - footStartY),
+        Math.round((isWide ? 20 : 24) * effectiveBodyScale),
+        18,
+        '500'
+      );
+      ctx.save();
+      ctx.textBaseline = 'top';
+      ctx.textAlign = isCalloutCentered ? 'center' : 'left';
+      ctx.font = `500 ${fittedNote.size}px ${bodyFont}`;
+      ctx.fillStyle = bodyHex;
+      drawMultilineText(
+        ctx,
+        fittedNote.lines.slice(0, 2),
+        isCalloutCentered ? Math.round(width / 2) : cPadX,
+        footStartY,
+        fittedNote.lineHeight,
+        footY - 28,
+        { markerColor: accentHex, fontSize: fittedNote.size, fontFamily: bodyFont }
+      );
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.textBaseline = 'bottom';
+    ctx.font = `600 ${isWide ? 15 : 17}px "JetBrains Mono", monospace`;
+    ctx.fillStyle = withAlpha(titleHex, 0.72);
+    ctx.textAlign = 'left';
+    ctx.fillText(watermarkText, cPadX, footY);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = accentHex;
+    ctx.fillText(activeBrand.brandName.toUpperCase().slice(0, 28), width - cPadX, footY);
+    ctx.restore();
+    return;
+  }
+
+  // =========================================================================
+  // TREND TEMPLATE D: GLASS CARD (glass-card)
+  // Full-bleed edge-to-edge crisp photo with genuine frosted-glass blur card
+  // floating at top / center / bottom, specular glass border, & high contrast.
+  // =========================================================================
+  if (isGlassCardLayout) {
+    const isWide = aspectRatio === '16:9';
+    const isTall = aspectRatio === '9:16';
+    const gPadX = Math.round(width * 0.06);
+    const cardMarginX = Math.round(width * 0.056);
+    const cardW = width - cardMarginX * 2;
+    const cardInnerPadX = Math.round(cardW * 0.064);
+    const cardInnerPadY = Math.round(height * (isWide ? 0.044 : 0.036));
+    const cardTextW = cardW - cardInnerPadX * 2;
+
+    const accentHex =
+      slide.overlayTone === 'custom' && slide.overlayCustomColor
+        ? sanitizeHexColor(slide.overlayCustomColor, basePalette.accent)
+        : basePalette.accent;
+    const useLightGlass =
+      Boolean(slideOverrideBgHex && getRelativeLuminance(slideOverrideBgHex) > 0.62) ||
+      slide.overlayTone === 'brand-light';
+    const glassTitleColor = hasTextToneOverride
+      ? surfaceTextColors.titleColor
+      : useLightGlass
+        ? '#0F172A'
+        : '#FFFFFF';
+    const glassBodyColor = hasTextToneOverride
+      ? surfaceTextColors.bodyColor
+      : useLightGlass
+        ? '#334155'
+        : 'rgba(241, 245, 249, 0.92)';
+
+    // 1. Sharp full-bleed background photo
+    if (slidePhotoImg) {
+      drawCoverImageInBox(ctx, slidePhotoImg, 0, 0, width, height, 0, photoFocusY);
+    } else {
+      drawSoftFabricTexture(
+        ctx,
+        0,
+        0,
+        width,
+        height,
+        darkenHex(slideOverrideBgHex ?? basePalette.bgTop, 0.72),
+        accentHex
+      );
+    }
+
+    // Subtle top scrim for header bar
+    const topBarGrad = ctx.createLinearGradient(0, 0, 0, Math.round(height * 0.16));
+    topBarGrad.addColorStop(0, 'rgba(8, 13, 24, 0.54)');
+    topBarGrad.addColorStop(1, 'rgba(8, 13, 24, 0)');
+    ctx.fillStyle = topBarGrad;
+    ctx.fillRect(0, 0, width, Math.round(height * 0.16));
+
+    // Top brand header
+    const topY = Math.round(height * (isTall ? 0.06 : isWide ? 0.05 : 0.04));
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+    ctx.shadowBlur = 10;
+    ctx.textBaseline = 'top';
+    let headerX = gPadX;
+    if (logoImg) {
+      const { drawW } = drawContainedLogo(ctx, logoImg, gPadX, topY - 4, 96, 38);
+      headerX = gPadX + drawW + 12;
+    }
+    ctx.font = `700 ${isWide ? 17 : 20}px ${bodyFont}`;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'left';
+    ctx.fillText(activeBrand.brandName, headerX, topY);
+    ctx.font = `600 ${isWide ? 15 : 17}px "JetBrains Mono", monospace`;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.textAlign = 'right';
+    ctx.fillText(
+      totalSlides > 1
+        ? `${String(slideIndex + 1).padStart(2, '0')} / ${String(totalSlides).padStart(2, '0')}`
+        : watermarkText,
+      width - gPadX,
+      topY + 2
+    );
+    ctx.restore();
+
+    // 2. Measure copy inside glass card
+    const gPos: CarouselTextPosition = slide.textPosition ?? 'bottom';
+    const gCentered = slide.textAlign === 'center';
+    const kickerText = (slide.kicker?.trim() || '').toUpperCase().slice(0, 44);
+    const kickerH = kickerText ? (isWide ? 28 : 34) : 0;
+
+    let gHeadSize = Math.round((isWide ? 42 : isTall ? 58 : 54) * scaleMul.headline);
+    const minGHead = Math.round(32 * scaleMul.minHeadlineMul);
+    ctx.font = `${headingWeight} ${gHeadSize}px ${headingFont}`;
+    let gHeadLines = wrapTextLines(ctx, slide.headline || activeBrand.brandName, cardTextW, 3);
+    while (gHeadSize > minGHead && gHeadLines.length > 3) {
+      gHeadSize -= 3;
+      ctx.font = `${headingWeight} ${gHeadSize}px ${headingFont}`;
+      gHeadLines = wrapTextLines(ctx, slide.headline || activeBrand.brandName, cardTextW, 3);
+    }
+    const gHeadLH = Math.round(gHeadSize * 1.15);
+    const gHeadH = gHeadLines.length * gHeadLH;
+
+    const fittedSub = fitSubheadline(
+      slideSubheadline,
+      cardTextW,
+      Math.round((isWide ? 24 : 30) * scaleMul.body),
+      20,
+      2
+    );
+    const subGap = fittedSub.lines.length > 0 ? 12 : 0;
+    const subTotalH = fittedSub.lines.length > 0 ? subGap + fittedSub.blockHeight : 0;
+
+    const bodyText = cleanSlideMultiline(slide.body);
+    const fittedBody = fitParagraphBody(
+      bodyText,
+      cardTextW,
+      Math.round(height * (isWide ? 0.28 : 0.30)),
+      Math.round((isWide ? 22 : isTall ? 31 : 28) * effectiveBodyScale),
+      20,
+      '500'
+    );
+    const bodyGap = fittedBody.lines.length > 0 ? 16 : 0;
+    const bodyTotalH = fittedBody.lines.length > 0 ? bodyGap + fittedBody.blockHeight : 0;
+    const footStripH = 26;
+
+    const cardH = Math.min(
+      Math.round(height * 0.72),
+      cardInnerPadY * 2 + kickerH + gHeadH + subTotalH + bodyTotalH + footStripH
+    );
+    const bottomSafe = Math.round(height * (isTall ? 0.08 : isWide ? 0.06 : 0.055));
+    const topSafe = Math.round(height * (isTall ? 0.14 : 0.13));
+    const cardY =
+      gPos === 'top'
+        ? topSafe
+        : gPos === 'center'
+          ? Math.round((height - cardH) / 2)
+          : height - bottomSafe - cardH;
+
+    // 3. Draw true frosted-glass clipped backdrop blur + translucent glass fill
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.34)';
+    ctx.shadowBlur = 32;
+    ctx.shadowOffsetY = 14;
+    drawRoundedRect(ctx, cardMarginX, cardY, cardW, cardH, 26);
+    ctx.fillStyle = useLightGlass ? 'rgba(255, 255, 255, 0.76)' : 'rgba(15, 23, 42, 0.62)';
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    drawRoundedRect(ctx, cardMarginX, cardY, cardW, cardH, 26);
+    ctx.clip();
+    if (slidePhotoImg) {
+      ctx.save();
+      ctx.filter = 'blur(18px)';
+      drawCoverImageInBox(ctx, slidePhotoImg, 0, 0, width, height, 0, photoFocusY);
+      ctx.restore();
+    }
+    const overlayStrength =
+      typeof slide.overlayOpacity === 'number'
+        ? Math.max(0.32, Math.min(0.88, slide.overlayOpacity / 100))
+        : useLightGlass
+          ? 0.78
+          : 0.62;
+    ctx.fillStyle = useLightGlass
+      ? `rgba(250, 246, 240, ${overlayStrength})`
+      : `rgba(14, 22, 38, ${overlayStrength})`;
+    ctx.fillRect(cardMarginX, cardY, cardW, cardH);
+
+    // Subtle top specular glass sheen
+    const sheen = ctx.createLinearGradient(cardMarginX, cardY, cardMarginX, cardY + cardH * 0.45);
+    sheen.addColorStop(0, useLightGlass ? 'rgba(255, 255, 255, 0.5)' : 'rgba(255, 255, 255, 0.14)');
+    sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(cardMarginX, cardY, cardW, cardH * 0.45);
+    ctx.restore();
+
+    // Crisp 1.5px frosted rim highlight
+    ctx.save();
+    drawRoundedRect(ctx, cardMarginX, cardY, cardW, cardH, 26);
+    ctx.strokeStyle = useLightGlass ? 'rgba(255, 255, 255, 0.85)' : 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 1.75;
+    ctx.stroke();
+    ctx.restore();
+
+    // 4. Render copy inside glass card
+    let curY = cardY + cardInnerPadY;
+    const textLeftX = cardMarginX + cardInnerPadX;
+    const textAnchorX = gCentered ? Math.round(cardMarginX + cardW / 2) : textLeftX;
+
+    ctx.save();
+    ctx.textBaseline = 'top';
+    if (kickerText) {
+      ctx.font = `700 ${isWide ? 15 : 17}px "JetBrains Mono", monospace`;
+      ctx.fillStyle = accentHex;
+      ctx.textAlign = gCentered ? 'center' : 'left';
+      ctx.fillText(kickerText, textAnchorX, curY);
+      curY += kickerH;
+    }
+
+    ctx.font = `${headingWeight} ${gHeadSize}px ${headingFont}`;
+    ctx.fillStyle = glassTitleColor;
+    ctx.textAlign = gCentered ? 'center' : 'left';
+    gHeadLines.forEach((ln, idx) => {
+      ctx.fillText(ln, textAnchorX, curY + idx * gHeadLH);
+    });
+    curY += gHeadH;
+
+    if (fittedSub.lines.length > 0) {
+      curY += subGap;
+      ctx.font = `700 ${fittedSub.size}px ${bodyFont}`;
+      ctx.fillStyle = accentHex;
+      fittedSub.lines.forEach((ln, idx) => {
+        ctx.fillText(ln, textAnchorX, curY + idx * fittedSub.lineHeight);
+      });
+      curY += fittedSub.blockHeight;
+    }
+
+    if (fittedBody.lines.length > 0) {
+      curY += bodyGap;
+      const gBodyAlign = resolveBodyAlign(gCentered ? 'center' : 'left');
+      const gBodyX = resolveBodyAnchorX(
+        gBodyAlign,
+        textLeftX,
+        cardTextW,
+        Math.round(cardMarginX + cardW / 2)
+      );
+      ctx.font = `500 ${fittedBody.size}px ${bodyFont}`;
+      ctx.fillStyle = glassBodyColor;
+      ctx.textAlign = gBodyAlign;
+      drawMultilineText(
+        ctx,
+        fittedBody.lines,
+        gBodyX,
+        curY,
+        fittedBody.lineHeight,
+        cardY + cardH - cardInnerPadY - 22,
+        { markerColor: accentHex, fontSize: fittedBody.size, fontFamily: bodyFont }
+      );
+    }
+
+    // Subtle bottom watermark inside glass card
+    const cardFootY = cardY + cardH - Math.round(cardInnerPadY * 0.62);
+    ctx.textBaseline = 'bottom';
+    ctx.font = `600 ${isWide ? 14 : 16}px "JetBrains Mono", monospace`;
+    ctx.fillStyle = useLightGlass ? 'rgba(15, 23, 42, 0.56)' : 'rgba(255, 255, 255, 0.64)';
+    ctx.textAlign = 'left';
+    ctx.fillText(watermarkText, textLeftX, cardFootY);
+    ctx.restore();
+    return;
+  }
+
+  // =========================================================================
+  // TREND TEMPLATE E: SWISS EDITORIAL GRID (swiss-grid)
+  // Precision architectural hairline grid with oversized editorial index number,
+  // clean structured typography block, and sharply framed photo cell.
+  // =========================================================================
+  if (isSwissGridLayout) {
+    const isWide = aspectRatio === '16:9';
+    const isTall = aspectRatio === '9:16';
+    const surfaceHex = slideOverrideBgHex ?? basePalette.bgTop;
+    const isLightSurface = getRelativeLuminance(surfaceHex) > 0.52;
+    const accentHex =
+      slide.overlayTone === 'custom' && slide.overlayCustomColor
+        ? sanitizeHexColor(slide.overlayCustomColor, basePalette.accent)
+        : basePalette.accent;
+    const titleHex = surfaceTextColors.titleColor;
+    const bodyHex = hasTextToneOverride
+      ? surfaceTextColors.bodyColor
+      : isLightSurface
+        ? '#334155'
+        : 'rgba(255, 255, 255, 0.85)';
+    const gridLineColor = withAlpha(titleHex, isLightSurface ? 0.16 : 0.2);
+
+    ctx.fillStyle = surfaceHex;
+    ctx.fillRect(0, 0, width, height);
+
+    const frameX = Math.round(width * 0.052);
+    const frameY = Math.round(height * (isTall ? 0.055 : 0.044));
+    const frameW = width - frameX * 2;
+    const frameH = height - frameY * 2;
+
+    // Outer architectural border
+    ctx.strokeStyle = gridLineColor;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(frameX, frameY, frameW, frameH);
+
+    // Top metadata strip
+    const headerH = Math.round(height * (isWide ? 0.12 : 0.088));
+    const splitHeaderX = frameX + Math.round(frameW * 0.72);
+    ctx.beginPath();
+    ctx.moveTo(frameX, frameY + headerH);
+    ctx.lineTo(frameX + frameW, frameY + headerH);
+    ctx.moveTo(splitHeaderX, frameY);
+    ctx.lineTo(splitHeaderX, frameY + headerH);
+    ctx.stroke();
+
+    const cellPad = Math.round(width * 0.036);
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    ctx.font = `700 ${isWide ? 16 : 18}px "JetBrains Mono", monospace`;
+    ctx.fillStyle = titleHex;
+    ctx.textAlign = 'left';
+    ctx.fillText(
+      (slide.kicker?.trim() || activeBrand.brandName).toUpperCase().slice(0, 38),
+      frameX + cellPad,
+      frameY + headerH / 2
+    );
+
+    // Oversized Swiss index number in top-right cell
+    ctx.font = `800 ${isWide ? 36 : 44}px ${headingFont}`;
+    ctx.fillStyle = accentHex;
+    ctx.textAlign = 'center';
+    ctx.fillText(
+      String(slideIndex + 1).padStart(2, '0'),
+      splitHeaderX + (frameX + frameW - splitHeaderX) / 2,
+      frameY + headerH / 2 + 2
+    );
+    ctx.restore();
+
+    // Footer bar inside grid
+    const footerH = Math.round(height * (isWide ? 0.095 : 0.068));
+    const bodyAreaY = frameY + headerH;
+    const bodyAreaH = frameH - headerH - footerH;
+    ctx.beginPath();
+    ctx.moveTo(frameX, frameY + frameH - footerH);
+    ctx.lineTo(frameX + frameW, frameY + frameH - footerH);
+    ctx.stroke();
+
+    if (isWide) {
+      // Side-by-side 2-column Swiss grid for 16:9
+      const colSplitX = frameX + Math.round(frameW * 0.54);
+      ctx.beginPath();
+      ctx.moveTo(colSplitX, bodyAreaY);
+      ctx.lineTo(colSplitX, bodyAreaY + bodyAreaH);
+      ctx.stroke();
+
+      const textCellW = colSplitX - frameX - cellPad * 2;
+      let sHeadSize = Math.round(42 * scaleMul.headline);
+      ctx.font = `${headingWeight} ${sHeadSize}px ${headingFont}`;
+      let sHeadLines = wrapTextLines(ctx, slide.headline || activeBrand.brandName, textCellW, 3);
+      while (sHeadSize > 28 && sHeadLines.length > 3) {
+        sHeadSize -= 3;
+        ctx.font = `${headingWeight} ${sHeadSize}px ${headingFont}`;
+        sHeadLines = wrapTextLines(ctx, slide.headline || activeBrand.brandName, textCellW, 3);
+      }
+      const sHeadLH = Math.round(sHeadSize * 1.15);
+      ctx.save();
+      ctx.textBaseline = 'top';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = titleHex;
+      sHeadLines.forEach((ln, i) => {
+        ctx.fillText(ln, frameX + cellPad, bodyAreaY + cellPad + i * sHeadLH);
+      });
+      const bStartY = bodyAreaY + cellPad + sHeadLines.length * sHeadLH + 20;
+      const fittedBody = fitParagraphBody(
+        cleanSlideMultiline(slide.body),
+        textCellW,
+        Math.max(80, bodyAreaY + bodyAreaH - cellPad - bStartY),
+        Math.round(23 * effectiveBodyScale),
+        18,
+        '500'
+      );
+      if (fittedBody.lines.length > 0) {
+        ctx.font = `500 ${fittedBody.size}px ${bodyFont}`;
+        ctx.fillStyle = bodyHex;
+        drawMultilineText(
+          ctx,
+          fittedBody.lines,
+          frameX + cellPad,
+          bStartY,
+          fittedBody.lineHeight,
+          bodyAreaY + bodyAreaH - cellPad,
+          { markerColor: accentHex, fontSize: fittedBody.size, fontFamily: bodyFont }
+        );
+      }
+      ctx.restore();
+
+      // Right photo cell
+      const px = colSplitX + cellPad;
+      const py = bodyAreaY + cellPad;
+      const pw = frameX + frameW - colSplitX - cellPad * 2;
+      const ph = bodyAreaH - cellPad * 2;
+      if (slidePhotoImg) {
+        drawCoverImageInBox(ctx, slidePhotoImg, px, py, pw, ph, 6, photoFocusY);
+      } else {
+        drawSoftFabricTexture(ctx, px, py, pw, ph, darkenHex(basePalette.bgBottom, 0.76), accentHex);
+      }
+      ctx.strokeStyle = gridLineColor;
+      ctx.strokeRect(px, py, pw, ph);
+    } else {
+      // Vertical 2-row precision Swiss grid (Text cell + Framed Photo cell)
+      const isPhotoFirst = slide.textPosition === 'bottom';
+      const photoRowH = Math.round(bodyAreaH * (isTall ? 0.44 : 0.46));
+      const textRowH = bodyAreaH - photoRowH;
+      const splitRowY = isPhotoFirst ? bodyAreaY + photoRowH : bodyAreaY + textRowH;
+
+      ctx.beginPath();
+      ctx.moveTo(frameX, splitRowY);
+      ctx.lineTo(frameX + frameW, splitRowY);
+      ctx.stroke();
+
+      const textRowY = isPhotoFirst ? splitRowY : bodyAreaY;
+      const photoRowY = isPhotoFirst ? bodyAreaY : splitRowY;
+      const textCellW = frameW - cellPad * 2;
+
+      let sHeadSize = Math.round((isTall ? 56 : 50) * scaleMul.headline);
+      const minSHead = Math.round(32 * scaleMul.minHeadlineMul);
+      ctx.font = `${headingWeight} ${sHeadSize}px ${headingFont}`;
+      let sHeadLines = wrapTextLines(ctx, slide.headline || activeBrand.brandName, textCellW, 3);
+      while (sHeadSize > minSHead && sHeadLines.length > 3) {
+        sHeadSize -= 3;
+        ctx.font = `${headingWeight} ${sHeadSize}px ${headingFont}`;
+        sHeadLines = wrapTextLines(ctx, slide.headline || activeBrand.brandName, textCellW, 3);
+      }
+      const sHeadLH = Math.round(sHeadSize * 1.14);
+      const isSwissCentered = slide.textAlign === 'center';
+
+      ctx.save();
+      ctx.textBaseline = 'top';
+      ctx.textAlign = isSwissCentered ? 'center' : 'left';
+      ctx.fillStyle = titleHex;
+      const headX = isSwissCentered ? Math.round(width / 2) : frameX + cellPad;
+      sHeadLines.forEach((ln, i) => {
+        ctx.fillText(ln, headX, textRowY + cellPad + i * sHeadLH);
+      });
+
+      const bStartY = textRowY + cellPad + sHeadLines.length * sHeadLH + 18;
+      const fittedBody = fitParagraphBody(
+        cleanSlideMultiline(slide.body),
+        textCellW,
+        Math.max(80, textRowY + textRowH - cellPad - bStartY),
+        Math.round((isTall ? 32 : 28) * effectiveBodyScale),
+        20,
+        '500'
+      );
+      if (fittedBody.lines.length > 0) {
+        const bAlign = resolveBodyAlign(isSwissCentered ? 'center' : 'left');
+        const bX = resolveBodyAnchorX(bAlign, frameX + cellPad, textCellW, Math.round(width / 2));
+        ctx.font = `500 ${fittedBody.size}px ${bodyFont}`;
+        ctx.fillStyle = bodyHex;
+        ctx.textAlign = bAlign;
+        drawMultilineText(
+          ctx,
+          fittedBody.lines,
+          bX,
+          bStartY,
+          fittedBody.lineHeight,
+          textRowY + textRowH - cellPad,
+          { markerColor: accentHex, fontSize: fittedBody.size, fontFamily: bodyFont }
+        );
+      }
+      ctx.restore();
+
+      // Photo Cell with Swiss corner registration tag
+      const px = frameX + cellPad;
+      const py = photoRowY + cellPad;
+      const pw = frameW - cellPad * 2;
+      const ph = photoRowH - cellPad * 2;
+      if (slidePhotoImg) {
+        drawCoverImageInBox(ctx, slidePhotoImg, px, py, pw, ph, 4, photoFocusY);
+      } else {
+        drawSoftFabricTexture(ctx, px, py, pw, ph, darkenHex(basePalette.bgBottom, 0.76), accentHex);
+      }
+      ctx.strokeStyle = gridLineColor;
+      ctx.strokeRect(px, py, pw, ph);
+    }
+
+    // Footer text inside Swiss grid
+    const footMidY = frameY + frameH - footerH / 2;
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    ctx.font = `600 ${isWide ? 15 : 17}px "JetBrains Mono", monospace`;
+    ctx.fillStyle = withAlpha(titleHex, 0.72);
+    ctx.textAlign = 'left';
+    ctx.fillText(watermarkText, frameX + cellPad, footMidY);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = accentHex;
+    ctx.fillText(
+      totalSlides > 1
+        ? `SLIDE ${String(slideIndex + 1).padStart(2, '0')} / ${String(totalSlides).padStart(2, '0')}`
+        : activeBrand.brandName.toUpperCase().slice(0, 26),
+      frameX + frameW - cellPad,
+      footMidY
+    );
+    ctx.restore();
+    return;
+  }
+
+  // =========================================================================
+  // TREND TEMPLATE F: CINEMATIC LETTERBOX (cinema-letterbox)
+  // Widescreen 2.35:1 cinema frame centered on matte dark/editorial canvas
+  // with top director's title and film-subtitle narrative below.
+  // =========================================================================
+  if (isCinemaLetterboxLayout) {
+    const isWide = aspectRatio === '16:9';
+    const isTall = aspectRatio === '9:16';
+    const surfaceHex = slideOverrideBgHex ?? '#0C121E';
+    const isLightSurface = getRelativeLuminance(surfaceHex) > 0.52;
+    const accentHex =
+      slide.overlayTone === 'custom' && slide.overlayCustomColor
+        ? sanitizeHexColor(slide.overlayCustomColor, basePalette.accent)
+        : basePalette.accent;
+    const titleHex = hasTextToneOverride
+      ? surfaceTextColors.titleColor
+      : isLightSurface
+        ? '#0F172A'
+        : '#FAF6F0';
+    const bodyHex = hasTextToneOverride
+      ? surfaceTextColors.bodyColor
+      : isLightSurface
+        ? '#334155'
+        : 'rgba(241, 245, 249, 0.88)';
+
+    // 1. Matte cinema backdrop
+    ctx.fillStyle = surfaceHex;
+    ctx.fillRect(0, 0, width, height);
+
+    const cPadX = Math.round(width * 0.068);
+    const cMaxW = width - cPadX * 2;
+    const topY = Math.round(height * (isTall ? 0.068 : isWide ? 0.05 : 0.048));
+
+    // Top director's slate strip
+    ctx.save();
+    ctx.textBaseline = 'top';
+    ctx.font = `600 ${isWide ? 14 : 16}px "JetBrains Mono", monospace`;
+    ctx.fillStyle = withAlpha(titleHex, 0.58);
+    ctx.textAlign = 'left';
+    ctx.fillText(
+      `SCENE ${String(slideIndex + 1).padStart(2, '0')} · 2.35:1 ANAMORPHIC`,
+      cPadX,
+      topY
+    );
+    ctx.textAlign = 'right';
+    ctx.fillStyle = accentHex;
+    ctx.fillText(watermarkText.toUpperCase(), width - cPadX, topY);
+    ctx.restore();
+
+    // 2. Centered Widescreen 2.35:1 Letterbox Frame
+    const frameW = width - cPadX * 2;
+    const idealH = Math.round(frameW / 2.15);
+    const frameH = Math.max(
+      Math.round(height * (isWide ? 0.44 : 0.28)),
+      Math.min(Math.round(height * (isTall ? 0.34 : 0.42)), idealH)
+    );
+    const frameY = Math.round(height * (isWide ? 0.28 : isTall ? 0.34 : 0.32));
+
+    // Upper Title Zone above letterbox
+    const titleZoneBottom = frameY - Math.round(height * 0.032);
+    const kickerText = (slide.kicker?.trim() || '').toUpperCase().slice(0, 44);
+    const isCinemaCentered = slide.textAlign ? slide.textAlign === 'center' : true;
+    const anchorX = isCinemaCentered ? Math.round(width / 2) : cPadX;
+
+    let fHeadSize = Math.round((isWide ? 42 : isTall ? 56 : 52) * scaleMul.headline);
+    const minFHead = Math.round(30 * scaleMul.minHeadlineMul);
+    ctx.font = `${headingWeight} ${fHeadSize}px ${headingFont}`;
+    let fHeadLines = wrapTextLines(ctx, slide.headline || activeBrand.brandName, cMaxW, 2);
+    while (fHeadSize > minFHead && fHeadLines.length > 2) {
+      fHeadSize -= 3;
+      ctx.font = `${headingWeight} ${fHeadSize}px ${headingFont}`;
+      fHeadLines = wrapTextLines(ctx, slide.headline || activeBrand.brandName, cMaxW, 2);
+    }
+    const fHeadLH = Math.round(fHeadSize * 1.14);
+    const titleBlockH = fHeadLines.length * fHeadLH + (kickerText ? 30 : 0);
+    const titleStartY = Math.max(topY + 34, titleZoneBottom - titleBlockH);
+
+    ctx.save();
+    ctx.textBaseline = 'top';
+    ctx.textAlign = isCinemaCentered ? 'center' : 'left';
+    let curY = titleStartY;
+    if (kickerText) {
+      ctx.font = `700 ${isWide ? 15 : 17}px "JetBrains Mono", monospace`;
+      ctx.fillStyle = accentHex;
+      ctx.fillText(kickerText, anchorX, curY);
+      curY += 30;
+    }
+    ctx.font = `${headingWeight} ${fHeadSize}px ${headingFont}`;
+    ctx.fillStyle = titleHex;
+    fHeadLines.forEach((ln, i) => {
+      ctx.fillText(ln, anchorX, curY + i * fHeadLH);
+    });
+    ctx.restore();
+
+    // Draw Widescreen Letterbox Image + cinema borders + subtle timecode
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+    ctx.shadowBlur = 28;
+    ctx.shadowOffsetY = 12;
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(cPadX, frameY, frameW, frameH);
+    ctx.restore();
+
+    if (slidePhotoImg) {
+      drawCoverImageInBox(ctx, slidePhotoImg, cPadX, frameY, frameW, frameH, 0, photoFocusY);
+    } else {
+      drawSoftFabricTexture(
+        ctx,
+        cPadX,
+        frameY,
+        frameW,
+        frameH,
+        darkenHex(basePalette.bgBottom, 0.68),
+        accentHex
+      );
+    }
+
+    // Subtle cinema inner edge gradient + hairline borders
+    ctx.save();
+    const cinVig = ctx.createLinearGradient(cPadX, frameY, cPadX, frameY + frameH);
+    cinVig.addColorStop(0, 'rgba(0, 0, 0, 0.24)');
+    cinVig.addColorStop(0.2, 'rgba(0, 0, 0, 0)');
+    cinVig.addColorStop(0.8, 'rgba(0, 0, 0, 0)');
+    cinVig.addColorStop(1, 'rgba(0, 0, 0, 0.34)');
+    ctx.fillStyle = cinVig;
+    ctx.fillRect(cPadX, frameY, frameW, frameH);
+
+    ctx.strokeStyle = withAlpha(accentHex, 0.65);
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(cPadX, frameY, frameW, frameH);
+
+    // Subtle cinema timecode bottom-right inside frame
+    ctx.font = `600 14px "JetBrains Mono", monospace`;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(
+      `00:0${slideIndex + 1}:12:08`,
+      cPadX + frameW - 14,
+      frameY + frameH - 10
+    );
+    ctx.restore();
+
+    // 3. Lower Film-Subtitle Narrative Zone
+    const subZoneY = frameY + frameH + Math.round(height * 0.036);
+    const footY = height - Math.round(height * (isTall ? 0.056 : 0.04));
+    const bodyText = cleanSlideMultiline(slide.body);
+    const subMaxW = Math.round(cMaxW * 0.92);
+    const fittedBody = fitParagraphBody(
+      bodyText,
+      subMaxW,
+      Math.max(76, footY - 40 - subZoneY),
+      Math.round((isWide ? 22 : isTall ? 32 : 29) * effectiveBodyScale),
+      20,
+      '500'
+    );
+
+    if (fittedBody.lines.length > 0) {
+      const cBodyAlign = resolveBodyAlign(isCinemaCentered ? 'center' : 'left');
+      const cBodyX = resolveBodyAnchorX(
+        cBodyAlign,
+        Math.round((width - subMaxW) / 2),
+        subMaxW,
+        Math.round(width / 2)
+      );
+      ctx.save();
+      ctx.font = `500 ${fittedBody.size}px ${bodyFont}`;
+      ctx.fillStyle = bodyHex;
+      ctx.textAlign = cBodyAlign;
+      ctx.textBaseline = 'top';
+      drawMultilineText(
+        ctx,
+        fittedBody.lines,
+        cBodyX,
+        subZoneY,
+        fittedBody.lineHeight,
+        footY - 34,
+        { markerColor: accentHex, fontSize: fittedBody.size, fontFamily: bodyFont }
+      );
+      ctx.restore();
+    }
+
+    // Minimalist cinema footer progress indicator
+    ctx.save();
+    ctx.textBaseline = 'bottom';
+    ctx.font = `600 ${isWide ? 14 : 16}px "JetBrains Mono", monospace`;
+    ctx.fillStyle = withAlpha(titleHex, 0.56);
+    ctx.textAlign = 'left';
+    ctx.fillText(activeBrand.brandName.toUpperCase().slice(0, 32), cPadX, footY);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = accentHex;
+    ctx.fillText(
+      totalSlides > 1
+        ? `REEL ${String(slideIndex + 1).padStart(2, '0')} / ${String(totalSlides).padStart(2, '0')}`
+        : 'DIRECTED BY ' + activeBrand.brandName.toUpperCase().slice(0, 18),
+      width - cPadX,
+      footY
+    );
     ctx.restore();
     return;
   }
