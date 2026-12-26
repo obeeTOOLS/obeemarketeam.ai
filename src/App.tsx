@@ -145,6 +145,7 @@ import {
 import {
   applyObeeAcademyVisualUpgrade,
   buildObeeAcademyBrandBrain,
+  buildObeeAcademyAlgoSprintQueue,
   buildObeeAcademyGrid9Queue,
   buildObeeAcademyNonFollowerReelsQueue,
   isDeprecatedObeeRebrandQueueItem,
@@ -2475,6 +2476,62 @@ export default function App() {
       runImmediateCloudWrite(async (uid) => {
         try {
           await insertCloudQueueItemsIfMissing(uid, missingReels);
+          tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+          setCloudStatus('synced');
+        } catch {
+          tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+        }
+      });
+    }
+  }, [brands, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
+
+  // One-time non-destructive insertion of the 4 Algorithm-Driven @obeeacademy Sprint items
+  // engineered directly from live IG Insights (Share-heavy Thread Carousel, Collab Reels, Contrarian Carousel, Interactive Story).
+  useEffect(() => {
+    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced');
+    if (!isReady) return;
+    const obeeBrand = brands.find((b) => {
+      const n = b.brandName.trim().toLowerCase();
+      return (
+        b.id === OBEE_ACADEMY_BRAND_ID ||
+        n.includes('obeeacademy') ||
+        n.includes('obee academy')
+      );
+    });
+    if (!obeeBrand) return;
+
+    const storageKey = `marketeam_obee_algo_sprint_v1:${effectiveWorkspaceId || 'local'}`;
+    try {
+      if (window.localStorage.getItem(storageKey) === '1') return;
+    } catch {
+      // ignore storage errors
+    }
+
+    const existingIds = new Set(queueItemsRef.current.map((q) => q.id));
+    const missingSprintItems = buildObeeAcademyAlgoSprintQueue(obeeBrand.brandName).filter(
+      (it) => !existingIds.has(it.id)
+    );
+
+    try {
+      window.localStorage.setItem(storageKey, '1');
+    } catch {
+      // ignore storage errors
+    }
+
+    if (missingSprintItems.length === 0) return;
+
+    const nextQueue = [...missingSprintItems, ...queueItemsRef.current];
+    queueItemsRef.current = nextQueue;
+    setQueueItems(nextQueue);
+
+    if (cloudUser && isOwnWorkspace) {
+      const tokens = missingSprintItems.map((it) => ({
+        id: it.id,
+        token: registerPendingQueueUpdate(it),
+      }));
+      runImmediateCloudWrite(async (uid) => {
+        try {
+          await insertCloudQueueItemsIfMissing(uid, missingSprintItems);
           tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
           setCloudStatus('synced');
         } catch {

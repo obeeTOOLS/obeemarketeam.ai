@@ -19,6 +19,13 @@ export const OBEE_ACADEMY_NONFOLLOWER_REELS_IDS = [
   'queue_obee_reels_nf_03_chat_wa',
 ] as const;
 
+export const OBEE_ACADEMY_ALGO_SPRINT_IDS = [
+  'queue_obee_algo_01_thread_kemasan_3x',
+  'queue_obee_algo_02_reels_collab_foto_hp',
+  'queue_obee_algo_03_carousel_contrarian_iklan',
+  'queue_obee_algo_04_story_interaktif_3frame',
+] as const;
+
 export const OBEE_ACADEMY_STARTER_QUEUE_IDS = OBEE_ACADEMY_GRID9_QUEUE_IDS;
 
 export const OBEE_ACADEMY_DEPRECATED_REBRAND_QUEUE_IDS = [
@@ -43,24 +50,25 @@ export const OBEE_ACADEMY_VISUAL_SYSTEM_VERSION_TAG =
   'ATURAN PORSI WARNA (OPSI A · B2C VS B2B · KONTRAS TINGGI)';
 
 export const OBEE_ACADEMY_OFFICIAL_BIO = [
-  'Handle: @obeeacademy | Name: obeeAcademy | Kelas UMKM | Kategori: Pendidikan',
-  '🎓 Akademi Praktik Visual, Branding & Jualan UMKM',
+  'Handle: @obeeacademy | Name: obee Academy | Kelas UMKM | Kategori: Pendidikan',
+  '🎓 Akademi Praktik Visual, Branding & Jualan UMKM (by @obeecreatives)',
   '⚡ Belajar Interaktif via HP, Pulang Bawa Karya Nyata',
-  '📸 Praktisi 120+ Brand',
-  '👇 Kelas & In-House',
-  'Link: obeeacademy.vercel.app',
+  '📸 Praktisi 120+ Brand · WA 081335125277',
+  '👇 Kelas, Modul & In-House',
+  'Link: obeelinkhub.vercel.app/obeeacademy',
 ].join('\n');
 
 export const OBEE_ACADEMY_TONE_STYLE =
   'Praktisi hangat, lugas & terstruktur seperti mentor kelas — berbasis bukti nyata & hitungan konkret, tanpa gaya motivator klise.';
 
 export const OBEE_ACADEMY_MANDATORY_DO_USE: string[] = [
-  'Tampil langsung sebagai obeeAcademy sejak hari pertama (DILARANG membuat narasi rebrand/evolusi dari FeedKreatif)',
+  'WAJIB patuhi penulisan resmi ekosistem: "obee Academy" (awalan obee huruf kecil + spasi + Academy) dan Master Brand "obeecreatives" (huruf kecil semua & menyatu)',
+  'Tampil langsung sebagai obee Academy sejak hari pertama (DILARANG membuat narasi rebrand/evolusi dari FeedKreatif)',
   'Gunakan bahasa mentor yang menghargai pemilik usaha (hindari istilah merendahkan seperti "admin gaptek" atau "HP kentang")',
   'Kontras tajam Before vs After berbasis contoh nyata UMKM (foto, bio, kemasan, chat WA, hitungan HPP)',
   'Bahasa sederhana yang langsung bisa dipraktikkan hari ini memakai HP biasa atau 1 lembar kerja',
-  'Pertanyaan reflektif yang membantu pemilik usaha langsung menemukan titik bocornya',
-  'CTA interaktif ringan pakai keyword komentar ("KELAS", "AUDIT", "WORKSHOP", "MODUL") atau link obeeacademy.vercel.app',
+  'Pertanyaan reflektif atau pilihan cepat (A/B/C atau 1 kata) untuk memicu komentar & share (DM Send) di algoritma IG',
+  'CTA interaktif ringan pakai keyword komentar ("AUDIT", "FOTO", "SKRIP", "KELAS") atau link obeelinkhub.vercel.app/obeeacademy (WA 081335125277)',
 ];
 
 export const OBEE_ACADEMY_AVOID_WORDS: string[] = [
@@ -1970,6 +1978,372 @@ export function buildObeeAcademyNonFollowerReelsQueue(
       ].join('\n'),
       tiktokCaption:
         'Chat pembeli berhenti setelah dikasih harga? Ubah 1 kalimat balasannya pakai rumus Manfaat + Harga + Pertanyaan Ringan ini. Simpan buat tim admin & komen "KELAS" buat jadwal kelas @obeeacademy! #obeeAcademy #ClosingWA #TipsJualan #UMKMNaikKelas #KelasUMKM',
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+  ];
+}
+
+export function buildObeeAcademyAlgoSprintQueue(
+  brandNameOverride = 'obee Academy'
+): ContentQueueItem[] {
+  const nowIso = new Date().toISOString();
+  const safeBrandName = brandNameOverride.trim() || 'obee Academy';
+
+  return [
+    // ALGO #1 — Carousel Story-Thread Style (Duplikasi Format Pemenang #1: 117 Views + Share!)
+    {
+      id: OBEE_ACADEMY_ALGO_SPRINT_IDS[0],
+      brandName: safeBrandName,
+      title:
+        'ALGO #1 [CAROUSEL CERITA NYATA · MESIN SHARE] · "Mas, Kemasanku Sudah Ganti 3 Kali, Tapi Penjualan Tetap Segini Aja..."',
+      agentSource: 'copywriter',
+      channel: 'Instagram',
+      contentType:
+        'Instagram Carousel (6 Slide · 4:5 · Format Story-Thread High-Share · Berbasis Data Algoritma)',
+      mediaType: 'carousel',
+      imageAspectRatio: '4:5',
+      leadCtaKeyword: 'AUDIT',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(1),
+      scheduledTime: '18:30',
+      metadataSummary:
+        'Sprint Algoritma #1 · Gandakan Format Pemenang 117 Tayangan + Share (Cerita Nyata UMKM + Kontras Bersih) · Pecah 0 Komentar via Pilihan A/B/C · obeelinkhub.vercel.app/obeeacademy',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'minimal-frame',
+        fontStyle: 'modern-sans',
+        savedAt: nowIso,
+        carousel: {
+          aspectRatio: '4:5',
+          slides: [
+            {
+              id: 'oa_algo1_s1',
+              role: 'cover',
+              kicker: 'CATATAN KELAS · @OBEEACADEMY',
+              headline: '"Mas, Kemasanku Sudah Ganti 3 Kali, Tapi Penjualan Tetap Segini Aja..."',
+              body: 'Cerita nyata pemilik UMKM di sesi bedah karya obee Academy. Ternyata bukan kemasannya yang kurang bagus — tapi 1 hal ini yang selalu kelewat. (1/6)',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'magazine-cover',
+            },
+            {
+              id: 'oa_algo1_s2',
+              role: 'content',
+              kicker: 'FAKTA LAPANGAN · 2/6',
+              headline: 'Desainnya Makin Estetik, Tapi Pembeli Tetap Nggak Paham Ini Produk Apa',
+              body: 'Font terlalu tipis, nama produk kalah besar sama motif hiasan, dan nggak ada 1 alasan cepat kenapa harus pilih produk ini dibanding sebelah.',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'swiss-grid',
+            },
+            {
+              id: 'oa_algo1_s3',
+              role: 'content',
+              kicker: 'TITIK BOCOR · 3/6',
+              headline: 'Tiga Kesalahan Paling Sering Saat UMKM Ganti Kemasan',
+              body: '- Ganti desain ikut selera sendiri, bukan mata pembeli\n- Foto produk di IG masih gelap & tidak menyambung dengan kemasan baru\n- Bio & chat WA belum siap menyambut pembeli yang penasaran',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'callout-spotlight',
+            },
+            {
+              id: 'oa_algo1_s4',
+              role: 'content',
+              kicker: 'PRINSIP OBEE ACADEMY · 4/6',
+              headline: 'Visual Itu Pembuka Pintu — Sistem Jualan yang Menutup Transaksi',
+              body: 'Di obee Academy (bagian dari ekosistem obeecreatives), kami nggak cuma rapikan desain, tapi menyambungkan kemasan, foto HP, bio IG, sampai skrip balasan WA.',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'cinema-letterbox',
+            },
+            {
+              id: 'oa_algo1_s5',
+              role: 'content',
+              kicker: 'TES CEPAT HARI INI · 5/6',
+              headline: 'Tunjukkan Kemasan & Foto Produkmu ke 1 Teman Selama 3 Detik',
+              body: 'Tanya dia 2 hal: "Ini jualan apa?" dan "Kira-kira harganya berapa?". Kalau dia ragu menjawab, berarti titik bocormu ada di sana.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'polaroid-frame',
+            },
+            {
+              id: 'oa_algo1_s6',
+              role: 'cta',
+              kicker: 'DISKUSI CEPAT · 6/6',
+              headline: 'Usahamu Sekarang Paling Mentok di A, B, atau C?',
+              body: 'Tulis di komentar: A (Foto/Kemasan), B (Chat WA susah closing), atau C (Bingung bikin konten). Info kelas praktik & modul lengkap ada di obeelinkhub.vercel.app/obeeacademy.',
+              slideBgTone: 'brand-accent',
+              photoLayout: 'glass-card',
+            },
+          ],
+        },
+      },
+      body: [
+        'Kemarin ada peserta kelas yang cerita: sudah keluar biaya cetak kemasan sampai 3 kali ganti desain, tapi omzetnya hampir nggak bergeser.',
+        '',
+        'Begitu dibedah bareng di kelas praktik obee Academy, ketemu penyebabnya: setiap ganti desain cuma ganti "baju luar", tapi pesannya di 3 detik pertama belum jelas, foto di IG masih seadanya, dan alur balas chat WA masih bikin pembeli kabur.',
+        '',
+        'Geser sampai slide 6 buat cek tes 3 detik yang bisa kamu praktikkan sore ini juga.',
+        '',
+        '👇 Bantu jawab di komentar ya — di usahamu sekarang, mana yang paling sering bikin mentok?',
+        'Tulis A (Foto & Kemasan), B (Chat WA susah closing), atau C (Bingung bikin konten rutin).',
+        '',
+        'Kirim postingan ini ke teman sesama pemilik UMKM yang lagi mau cetak ulang kemasan! Info kelas & pendampingan obee Academy: obeelinkhub.vercel.app/obeeacademy (WA 081335125277).',
+      ].join('\n'),
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+
+    // ALGO #2 — Reels 9:16 + IG Collab @lalumahendra (Pecah Gelembung 93% Follower & Pemirsa -28,4%)
+    {
+      id: OBEE_ACADEMY_ALGO_SPRINT_IDS[1],
+      brandName: safeBrandName,
+      title:
+        'ALGO #2 [REELS 9:16 · COLLAB @LALUMAHENDRA] · Modal HP & Jendela Rumah: 3 Perubahan 2 Menit yang Bikin Foto Produk Terlihat Layak Harga 2x Lipat',
+      agentSource: 'copywriter',
+      channel: 'Instagram Reels',
+      contentType:
+        'Reels 9:16 Discovery Non-Pengikut · WAJIB Invite Collab @lalumahendra (32–36 dtk · Siap Visual Studio)',
+      mediaType: 'video',
+      imageAspectRatio: '9:16',
+      videoDurationSec: 34,
+      publishTargets: ['instagram_reels', 'tiktok'],
+      leadCtaKeyword: 'FOTO',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(3),
+      scheduledTime: '19:00',
+      metadataSummary:
+        'Sprint Algoritma #2 · PEMECAH GELEMBUNG NON-PENGIKUT · Wajib IG Collab @lalumahendra (4.215 follower) untuk dongkrak Pemirsa dari 139 → 1.000+ · Cover 9:16 Siap Visual Studio · CTA "FOTO"',
+      visualDraft: {
+        mode: 'studio',
+        theme: 'brand-guideline',
+        layoutStyle: 'minimal-frame',
+        fontStyle: 'modern-sans',
+        single: {
+          aspectRatio: '9:16',
+          photoStyle: 'magazine-cover',
+          badgeText: 'PRAKTIK HP · OBEE ACADEMY × @LALUMAHENDRA',
+          headline: 'Foto Produk Pakai HP Terlihat 2x Lebih Mahal',
+          subcopy: '3 ubahan 2 menit dekat jendela — tanpa studio mahal',
+          ctaText: 'Komen "FOTO" buat checklist 1 halaman',
+          reelsSafeZone: true,
+          bgOverlayTone: 'dark-cinematic',
+          bgOverlayOpacity: 52,
+          bgTextTone: 'light',
+        },
+        savedAt: nowIso,
+      },
+      body: [
+        '⚠️ CATATAN ALGORITMA WAJIB: Saat upload Reels ini di @obeeacademy, klik "Tandai Orang" → "Undang Kolaborator" → pilih @lalumahendra (4.215 pengikut) agar jangkauan non-pengikut langsung meledak!',
+        '',
+        '[HOOK — 0:00–0:03]',
+        'Visual / Shot: Split-screen cepat Before (foto produk gelap di bawah lampu kuning) vs After (foto terang tajam di samping jendela).',
+        'Teks Layar: Produk sama, HP sama — kenapa yang kanan kelihatan 2x lebih mahal?',
+        'Narasi: Jangan buru-buru ganti HP dulu. Foto produk yang kiri dan kanan ini diambil pakai HP yang sama persis — bedanya cuma 3 perubahan selama 2 menit.',
+        '',
+        '[PERUBAHAN 1 — 0:04–0:11]',
+        'Visual / Shot: Tangan mematikan saklar lampu kuning ruangan, lalu menggeser meja kecil ke samping jendela.',
+        'Teks Layar: 1. Matikan lampu kuning, geser 90° ke samping jendela.',
+        'Narasi: Pertama, matikan lampu kuning di atas kepala biar warna produk nggak kusam, lalu taruh produk di samping jendela supaya cahaya masuk dari samping dan membentuk dimensi.',
+        '',
+        '[PERUBAHAN 2 — 0:12–0:19]',
+        'Visual / Shot: Taruh 1 kertas HVS putih / karton putih berdiri di sisi berlawanan jendela sebagai reflektor murah.',
+        'Teks Layar: 2. Taruh kertas putih di sisi seberang = bayangan langsung lembut.',
+        'Narasi: Kedua, taruh satu lembar kertas putih di sisi seberang jendela. Ini jadi reflektor gratis yang bikin bayangan gelap langsung halus kayak di studio @obeephotography.',
+        '',
+        '[PERUBAHAN 3 — 0:20–0:27]',
+        'Visual / Shot: Tangan mengelap lensa HP + tap layar turunkan sedikit exposure (ikon matahari) sebelum jepret di sudut 45 derajat.',
+        'Teks Layar: 3. Lap lensa + kunci fokus & turunkan exposure sedikit.',
+        'Narasi: Ketiga, lap lensa HP, ambil dari sudut 45 derajat, lalu geser sedikit ikon cahaya ke bawah supaya warna kemasan tetap tajam dan nggak silau.',
+        '',
+        '[CTA KOMENTAR 1 KATA — 0:28–0:34]',
+        'Visual / Shot: Tampilkan hasil akhir foto produk bersih + teks besar di zona tengah aman Reels.',
+        'Teks Layar: Komen "FOTO" biar kami kirim checklist setup HP 1 halaman 👇',
+        'Narasi: Simpan video ini buat latihan sore nanti. Mau checklist lengkap setup foto produk HP dari @obeeacademy? Tulis "FOTO" di komentar sekarang!',
+        '',
+        '--- CAPTION IG REELS ---',
+        'Sering merasa foto produkmu kalah menarik dibanding kompetitor padahal rasa & kualitasnya lebih bagus?',
+        '',
+        'Di kelas praktik obee Academy (ekosistem @obeecreatives bersama @lalumahendra), 80% peserta langsung bisa menaikkan kualitas foto produknya dalam 10 menit hanya dengan memperbaiki arah cahaya jendela dan 1 kertas putih — tanpa beli alat mahal.',
+        '',
+        '👇 Tulis "FOTO" di komentar kalau kamu mau checklist 1 halaman setup foto HP, dan bagikan Reels ini ke tim admin atau teman UMKM-mu!',
+        'Info jadwal kelas praktik & in-house workshop: obeelinkhub.vercel.app/obeeacademy.',
+      ].join('\n'),
+      tiktokCaption:
+        'Produk sama, HP sama, hasil beda jauh! Ini 3 perubahan 2 menit dekat jendela yang kami ajarkan di kelas praktik obee Academy (ekosistem @obeecreatives). Simpan buat latihan sore nanti & tulis "FOTO" di komentar! #obeeAcademy #obeecreatives #FotoProdukHP #TipsUMKM #UMKMNaikKelas',
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+
+    // ALGO #3 — Carousel Contrarian Hook (Duplikasi Format Pemenang #2: "Follower-mu cuma 500? Bagus!" = 70 Views)
+    {
+      id: OBEE_ACADEMY_ALGO_SPRINT_IDS[2],
+      brandName: safeBrandName,
+      title:
+        'ALGO #3 [CAROUSEL 4:5 · CONTRARIAN HOOK] · Jualan Sepi? Jangan Buru-Buru Pasang Iklan — Cek 4 Lubang Bocor Ini Dulu',
+      agentSource: 'copywriter',
+      channel: 'Instagram',
+      contentType:
+        'Instagram Carousel (6 Slide · 4:5 · Contrarian Hook High-Save · Berbasis Data Algoritma)',
+      mediaType: 'carousel',
+      imageAspectRatio: '4:5',
+      leadCtaKeyword: 'KELAS',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(5),
+      scheduledTime: '18:30',
+      metadataSummary:
+        'Sprint Algoritma #3 · Gandakan Format Pemenang #2 Contrarian Hook (70 Tayangan) · Edukasi Funnel UMKM sebelum Meta Ads · CTA Pilihan Nomor 1–4 · obeelinkhub.vercel.app/obeeacademy',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'minimal-frame',
+        fontStyle: 'modern-sans',
+        savedAt: nowIso,
+        carousel: {
+          aspectRatio: '4:5',
+          slides: [
+            {
+              id: 'oa_algo3_s1',
+              role: 'cover',
+              kicker: 'REALITAS JUALAN · @OBEEACADEMY',
+              headline: 'Jualan Sepi? Jangan Buru-Buru Pasang Iklan!',
+              body: 'Iklan cuma mempercepat orang datang ke tokomu. Kalau 4 lubang bocor ini belum ditambal, bujet iklan cuma numpang lewat.',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'magazine-cover',
+            },
+            {
+              id: 'oa_algo3_s2',
+              role: 'content',
+              kicker: 'LUBANG 01 · PROFIL & LINK BIO',
+              headline: 'Orang Klik Profilmu, Tapi Bingung Harus Pesan ke Mana',
+              body: 'Pastikan 3 baris bio langsung menjawab: jual apa, keunggulan utama, lokasi kirim, dan 1 link hub rapi yang langsung mengarah ke katalog/WA.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'swiss-grid',
+            },
+            {
+              id: 'oa_algo3_s3',
+              role: 'content',
+              kicker: 'LUBANG 02 · FOTO & TAMPILAN PRODUK',
+              headline: '3 Postingan Teratas Belum Bikin Orang Percaya',
+              body: '- Pencahayaan kusam bikin produk terlihat kurang meyakinkan\n- Tidak ada foto detail isi / ukuran / bukti pemakaian nyata\n- Testimoni pembeli tenggelam dan tidak dirapikan di Highlight',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'callout-spotlight',
+            },
+            {
+              id: 'oa_algo3_s4',
+              role: 'content',
+              kicker: 'LUBANG 03 · BALASAN CHAT WA',
+              headline: 'Pembeli Tanya Harga, Dibalas Singkat Lalu Obrolan Mati',
+              body: 'Ubah pola lama dengan rumus: 1 Manfaat Utama + Harga Jelas + 1 Pertanyaan Ringan agar calon pembeli nyaman lanjut transaksi.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'cinema-letterbox',
+            },
+            {
+              id: 'oa_algo3_s5',
+              role: 'content',
+              kicker: 'LUBANG 04 · HITUNGAN MARGIN & HPP',
+              headline: 'Omzet Kelihatan Ramai, Tapi Untung Bersihnya Tergerus Biaya Iklan',
+              body: 'Sebelum tekan tombol "Promosikan", pastikan kamu tahu persis berapa margin per pcs dan berapa target penjualan minimal harian (BEP).',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'polaroid-frame',
+            },
+            {
+              id: 'oa_algo3_s6',
+              role: 'cta',
+              kicker: 'CEK KONDISI USAHAMU · OBEE ACADEMY',
+              headline: 'Dari Nomor 1, 2, 3, atau 4 — Mana yang Masih Bocor di Usahamu?',
+              body: 'Tulis angkanya di komentar! Mau benahi keempatnya bareng praktisi di kelas praktik UMKM atau undang workshop instansi? Cek obeelinkhub.vercel.app/obeeacademy.',
+              slideBgTone: 'brand-accent',
+              photoLayout: 'glass-card',
+            },
+          ],
+        },
+      },
+      body: [
+        'Banyak pemilik usaha mengira tombol "Promosikan Postingan" adalah jalan pintas saat jualan lagi sepi. Padahal kalau fondasi toko onlinenya masih bocor, iklan justru bikin biaya makin bengkak.',
+        '',
+        'Di kelas praktik obee Academy (bagian dari ekosistem @obeecreatives), kami selalu sarankan menambal 4 lubang bocor di slide 2–5 dulu sebelum keluar uang untuk iklan.',
+        '',
+        '👇 Coba jujur di komentar: dari nomor 1, 2, 3, atau 4, mana yang paling terasa di usahamu minggu ini?',
+        'Simpan postingan ini sebelum pasang iklan berikutnya, dan cek jadwal kelas praktik / modul UMKM di obeelinkhub.vercel.app/obeeacademy (WA 081335125277).',
+      ].join('\n'),
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+
+    // ALGO #4 — IG Story Interaktif 3 Frame 9:16 (Mengganti Story "Baca di Feed" yang Cuma 7–8 Views)
+    {
+      id: OBEE_ACADEMY_ALGO_SPRINT_IDS[3],
+      brandName: safeBrandName,
+      title:
+        'ALGO #4 [IG STORY INTERAKTIF · 3 FRAME 9:16] · Stop Story "Baca di Feed" — Format Poll + Bedah Gratis Pemancing DM & Klik LinkHub',
+      agentSource: 'copywriter',
+      channel: 'Instagram Story',
+      contentType:
+        'Instagram Story Interaktif (3 Frame · 9:16 · Siap Visual Studio + Zona Aman Stiker IG)',
+      mediaType: 'carousel',
+      imageAspectRatio: '9:16',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(2),
+      scheduledTime: '11:30',
+      metadataSummary:
+        'Sprint Algoritma #4 · Gantikan Story promosi kaku (7–8 views) dengan 3 Frame Interaktif Poll + Question Box + Link obeelinkhub.vercel.app/obeeacademy agar reach Story & DM naik tajam',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'minimal-frame',
+        fontStyle: 'modern-sans',
+        savedAt: nowIso,
+        carousel: {
+          aspectRatio: '9:16',
+          slides: [
+            {
+              id: 'oa_algo4_s1',
+              role: 'cover',
+              kicker: 'POLL CEPAT UMKM · OBEE ACADEMY',
+              headline: 'Minggu Ini Paling Bikin Pusing yang Mana?',
+              body: 'Tap 1 pilihan di bawah — topik terbanyak bakal kami buatkan video praktik singkatnya minggu ini bareng @lalumahendra!',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'magazine-cover',
+              storyStickerHint:
+                '📊 Poll 3 Opsi: (1) Foto Produk HP · (2) Kemasan & Bio · (3) Skrip Closing WA',
+            },
+            {
+              id: 'oa_algo4_s2',
+              role: 'content',
+              kicker: 'SESI BEDAH GRATIS · 3 AKUN',
+              headline: 'Mau Profil IG atau Kemasan Produkmu Kami Bedah Singkat?',
+              body: 'Tulis nama akun IG usahamu di kotak bawah. Tim praktisi obee Academy akan pilih 3 usaha untuk dikasih masukan perbaikan langsung!',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'swiss-grid',
+              storyStickerHint: '💬 Question Box: "Tulis @akun_usahamu & jenis produknya di sini 👇"',
+            },
+            {
+              id: 'oa_algo4_s3',
+              role: 'cta',
+              kicker: 'KELAS PRAKTIK & IN-HOUSE · OBEECREATIVES',
+              headline: 'Belajar Praktik Langsung Bawa Karya, Bukan Sekadar Teori',
+              body: 'Cek jadwal kelas publik UMKM, modul belajar, atau undang workshop in-house instansi/komunitas lewat 1 klik di bawah.',
+              slideBgTone: 'brand-accent',
+              photoLayout: 'glass-card',
+              storyStickerHint:
+                '🔗 Link: obeelinkhub.vercel.app/obeeacademy ("Kelas & Workshop obee Academy")',
+            },
+          ],
+        },
+      },
+      body: [
+        '🎯 KENAPA FORMAT INI DIPAKAI: Berdasarkan data Dasbor IG @obeeacademy, Story "Baca di feed" cuma menghasilkan 7–8 tayangan karena tidak ada interaksi tap. Format 3 Frame ini memancing tap Poll (Frame 1) → balasan Question Box (Frame 2) → klik LinkHub (Frame 3).',
+        '',
+        '=== FRAME 1 (Upload jam 11.30 WIB) ===',
+        'Teks: Minggu ini paling bikin pusing yang mana? Tap 1 pilihan di bawah — topik terbanyak kami buatkan video praktiknya bareng @lalumahendra.',
+        'Stiker IG: Poll (Foto Produk HP / Kemasan & Bio / Skrip Closing WA).',
+        '',
+        '=== FRAME 2 (Upload jeda 5 menit setelah Frame 1) ===',
+        'Teks: Mau profil IG atau kemasan produkmu kami bedah singkat? Tulis @akun_usahamu di bawah, kami pilih 3 usaha minggu ini.',
+        'Stiker IG: Question Box.',
+        '',
+        '=== FRAME 3 (Upload sore jam 16.30 WIB) ===',
+        'Teks: Belajar praktik langsung bawa karya di obee Academy (bagian dari ekosistem obeecreatives). Cek kelas publik & undangan workshop in-house di link bawah.',
+        'Stiker IG: Link → obeelinkhub.vercel.app/obeeacademy (Teks tombol: "Kelas & Workshop obee Academy").',
+      ].join('\n'),
       revisionCount: 0,
       updatedAt: nowIso,
     },
