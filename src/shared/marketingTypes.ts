@@ -284,8 +284,8 @@ export const BRAND_VISUAL_PRESETS: BrandVisualPreset[] = [
   },
   {
     id: 'obee-studio-red',
-    name: 'Obee Studio Red (Editorial Agency)',
-    description: 'Obee Creatives, Obee Photography & Obee Video · Obsidian, Warm White & Crimson Red',
+    name: 'obee Studio Red (Editorial Agency)',
+    description: 'obeecreatives, obee Photography & obee Video · Obsidian, Warm White & Crimson Red',
     identity: {
       primaryColor: '#0D1117',
       secondaryColor: '#161B22',
@@ -297,8 +297,8 @@ export const BRAND_VISUAL_PRESETS: BrandVisualPreset[] = [
   },
   {
     id: 'obee-academy-light',
-    name: 'Obee Academy & Founder Light',
-    description: 'Obee Academy & @lalumahendra · Warm Cream, Navy & Orange (Sans-Serif Bersih)',
+    name: 'obee Academy & Founder Light',
+    description: 'obee Academy & @lalumahendra · Warm Cream, Navy & Orange (Sans-Serif Bersih)',
     identity: {
       primaryColor: '#FAF6F0',
       secondaryColor: '#EFE6DA',
@@ -2349,22 +2349,23 @@ export const BRAND_BRAIN_PRESETS: BrandBrain[] = [
     brandName: 'Lalu Mahendra',
     brandMode: 'personal',
     personalProfile: {
-      roleTitle: 'Practitioner – Educator – Founder · Obee Creatives (Sejak 2006)',
+      roleTitle: 'Practitioner – Educator – Founder · obeecreatives (Sejak 2006)',
       pronoun: 'aku',
       storyPillars: [
         'Bedah Kasus & Transformasi Nyata (25%) — Rebranding, kemasan siap cetak, foto katalog & studi kasus UMKM/brand lokal',
         'Realitas Agensi & Opini (20%) — Perspektif founder & operasional, pricing kreatif, dinamika klien–agensi, strategi di atas estetika',
         'Applied Technical Craft (30%) — Foto produk, lighting, video, art direction & sound design yang langsung berdampak komersial',
-        'Live Mentoring, Studio & Collaboration Showcase (25%) — Workshop GEKRAFS/MJC/Obee Academy, BTS studio & ekosistem @obeecreatives',
+        'Live Mentoring, Studio & Collaboration Showcase (25%) — Workshop GEKRAFS/MJC/obee Academy, BTS studio & ekosistem @obeecreatives',
       ],
-      affiliatedBusiness: '@obeecreatives (www.obeecreatives.com) · @obeephotography · @obeeacademy · @obeevideo',
+      affiliatedBusiness:
+        'obeecreatives (@obeecreatives · obeelinkhub.vercel.app) · obee Photography · obee Academy · obee Video',
       signatureSignOff: 'Kalau di proyek atau bisnismu sendiri gimana kondisinya? Tulis di kolom komentar, kita bedah bareng.',
     },
     industryNiche:
       'Personal Brand Practitioner – Educator – Founder · Creative Business Ecosystem, Produksi Visual Komersial, Branding/Kemasan & Edukasi UMKM',
     productDetails:
-      'Lalu Mahendra Ali Akbar (@lalumahendra, S.E. Akuntansi, basis Malang Raya & Kota Batu) — praktisi produksi visual komersial lintas disiplin sejak 2006 (foto produk, video iklan, audio/sound design, desain grafis, branding, kemasan siap cetak, SMM termasuk pernah menangani Anang Hermansyah & Ashanty, strategi konten & operasional tim), Manajer Operasional aktif PT Batu Karang (PT BKR), Wakil Ketua GEKRAFS Batu (2024–2027), Mentor MJC Jawa Timur, Ketua Strobistfighter Malang Raya, dan Founder Master Brand Obee Creatives (Branded House, bukan holding company) dengan 3 unit inti: Obee Photography (@obeephotography), Obee Academy (@obeeacademy), dan Obee Video (@obeevideo).',
-    usp: 'Kombinasi langka sejak 2006: praktisi produksi visual komersial lintas disiplin + Sarjana Akuntansi (S.E.) & Manajer Operasional aktif PT Batu Karang (PT BKR) + pendidik/mentor aktif (GEKRAFS Batu, MJC Jatim, Obee Academy). Selalu menghubungkan keputusan kreatif langsung dengan standar produksi, operasional, dan dampak bisnis.',
+      'Lalu Mahendra Ali Akbar (@lalumahendra · obeelinkhub.vercel.app/lalumahendra, S.E. Akuntansi, basis Malang Raya & Kota Batu) — praktisi produksi visual komersial lintas disiplin sejak 2006 (foto produk, video iklan, audio/sound design, desain grafis, branding, kemasan siap cetak, SMM termasuk pernah menangani Anang Hermansyah & Ashanty, strategi konten & operasional tim), Manajer Operasional aktif PT Batu Karang (PT BKR), Wakil Ketua GEKRAFS Batu (2024–2027), Mentor MJC Jawa Timur, Ketua Strobistfighter Malang Raya, dan Founder Master Brand obeecreatives (Branded House, bukan holding company) dengan 3 unit inti: obee Photography (@obeephotography), obee Academy (@obeeacademy), dan obee Video / obee Videography (@obeevideo). Aturan penulisan resmi: Master Brand selalu ditulis "obeecreatives" (huruf kecil semua & menyatu), dan setiap unit/turunan selalu diawali "obee" (huruf kecil semua) diikuti spasi + nama unit.',
+    usp: 'Kombinasi langka sejak 2006: praktisi produksi visual komersial lintas disiplin + Sarjana Akuntansi (S.E.) & Manajer Operasional aktif PT Batu Karang (PT BKR) + pendidik/mentor aktif (GEKRAFS Batu, MJC Jatim, obee Academy). Selalu menghubungkan keputusan kreatif langsung dengan standar produksi, operasional, dan dampak bisnis.',
     targetAudience: {
       demographics:
         '3 Segmen Utama (Malang Raya, Kota Batu, Jawa Timur & Nasional): (1) Kreator & Talenta Kreatif (fotografer, videografer, desainer grafis, kreator konten, mahasiswa, freelancer); (2) Pemilik Bisnis & UMKM (brand lokal, F&B, skincare, fashion, KTH); (3) Institusi & Pengambil Keputusan (kampus, dinas, EO, perusahaan & brand manager).',
@@ -2382,12 +2383,14 @@ export const BRAND_BRAIN_PRESETS: BrandBrain[] = [
         'Orang pertama (aku / saya natural) yang hangat, membumi, strategis, analitis, dan berpengalaman tanpa menggurui; terbuka membedah proses berpikir di balik layar dan selalu mengaitkan teknik ke dampak bisnis',
       doUse: [
         'Jaga positioning PRACTITIONER – EDUCATOR – FOUNDER (tautkan teknik ke kebutuhan klien & bisnis)',
-        'Sebut Obee Creatives sebagai Master Brand / Branded House — bukan holding company',
-        'Gunakan pengalaman nyata sejak 2006, PT Batu Karang, GEKRAFS/MJC & ekosistem Obee Creatives',
+        'Sebut obeecreatives sebagai Master Brand / Branded House — bukan holding company',
+        'Wajib tulis Master Brand sebagai "obeecreatives" (huruf kecil semua & menyatu) dan unit sebagai "obee Photography", "obee Video" / "obee Videography", "obee Academy" ("obee" selalu huruf kecil semua)',
+        'Gunakan pengalaman nyata sejak 2006, PT Batu Karang, GEKRAFS/MJC & ekosistem obeecreatives',
         'Terapkan One Idea = Multiple Content Assets & Instagram Collab lintas ekosistem',
       ],
       avoidWords: [
         'Holding company',
+        'Obee Creatives / OBEE CREATIVES / Obee Photography / Obee Academy / Obee Video (wajib huruf kecil: obeecreatives & obee [Unit])',
         'Promo spesial',
         'Diskon besar-besaran',
         'Solusi terbaik no. 1',
