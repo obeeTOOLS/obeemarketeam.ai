@@ -43,6 +43,7 @@ import {
   buildQueueItemFromMetaAd,
   buildQueueItemFromSeo,
   buildQueueItemFromSocial,
+  buildQueueItemFromVoiceOfCustomer,
   exportCampaignKitToMarkdown,
   exportJsonFile,
 } from '../lib/exporters';
@@ -213,6 +214,7 @@ export function CampaignStudioView({
   const [revisingAgent, setRevisingAgent] = useState<AgentKey | null>(null);
   const [revisionError, setRevisionError] = useState<Partial<Record<AgentKey, string>>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [queuedVocKeys, setQueuedVocKeys] = useState<Record<string, boolean>>({});
   const [retryNotice, setRetryNotice] = useState<ApiRetryStatus | null>(null);
 
   // Inline manual edit states for Brief & Research
@@ -2339,21 +2341,75 @@ export function CampaignStudioView({
                           Voice of Customer (Bahasa &amp; Pertanyaan Asli Audiens)
                         </h3>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                          {activeKit.marketResearch.voiceOfCustomer.map((voc, idx) => (
-                            <div
-                              key={idx}
-                              className="p-4 bg-[#FAF6F0]/70 border border-[#E6DFD5] rounded-xl space-y-1.5"
-                            >
-                              <p className="text-sm font-medium text-[#162A47] italic leading-snug">
-                                &ldquo;{voc.quoteOrQuestion}&rdquo;
-                              </p>
-                              <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#64748B]">
-                                <span className="font-semibold text-[#1A7A62]">{voc.sourceContext}</span>
-                                <span aria-hidden="true">·</span>
-                                <span>Emosi: {voc.underlyingEmotion}</span>
+                          {activeKit.marketResearch.voiceOfCustomer.map((voc, idx) => {
+                            const vocKey = `${activeKit.id}-voc-${idx}`;
+                            const isVocQueued = Boolean(queuedVocKeys[vocKey]);
+                            return (
+                              <div
+                                key={idx}
+                                className="p-4 bg-[#FAF6F0]/70 border border-[#E6DFD5] rounded-xl flex flex-col justify-between gap-3"
+                              >
+                                <div className="space-y-1.5">
+                                  <p className="text-sm font-medium text-[#162A47] italic leading-snug">
+                                    &ldquo;{voc.quoteOrQuestion}&rdquo;
+                                  </p>
+                                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#64748B]">
+                                    <span className="font-semibold text-[#1A7A62]">{voc.sourceContext}</span>
+                                    <span aria-hidden="true">·</span>
+                                    <span>Emosi: {voc.underlyingEmotion}</span>
+                                  </div>
+                                </div>
+                                <div className="pt-2.5 border-t border-[#E6DFD5]/80 flex flex-wrap items-center justify-between gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => copyText(vocKey, `“${voc.quoteOrQuestion}”`)}
+                                    className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium text-[#162A47] bg-white border border-[#DDD4C7] rounded-md hover:bg-[#F7F3EC] whitespace-nowrap transition-colors"
+                                  >
+                                    {copiedId === vocKey ? (
+                                      <Check className="w-3.5 h-3.5 text-[#1A7A62]" />
+                                    ) : (
+                                      <Copy className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>{copiedId === vocKey ? 'Disalin' : 'Salin'}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isVocQueued}
+                                    onClick={() => {
+                                      onAddQueueItems([
+                                        buildQueueItemFromVoiceOfCustomer(voc, {
+                                          campaignId: activeKit.id,
+                                          brandName: activeKit.brandName,
+                                          revisionCount: activeKit.revisionCounts.researcher ?? 0,
+                                        }),
+                                      ]);
+                                      setQueuedVocKeys((prev) => ({ ...prev, [vocKey]: true }));
+                                      onNotify(
+                                        'Kutipan Voice of Customer masuk ke Content Queue dengan Cover siap edit di Visual Studio.'
+                                      );
+                                    }}
+                                    className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold rounded-md whitespace-nowrap transition-colors ${
+                                      isVocQueued
+                                        ? 'bg-[#E6F4F0] text-[#1A7A62] border border-[#1A7A62]/30'
+                                        : 'text-white bg-[#1A7A62] hover:bg-[#14634F]'
+                                    }`}
+                                  >
+                                    {isVocQueued ? (
+                                      <>
+                                        <Check className="w-3.5 h-3.5" />
+                                        <span>Di Queue</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <PlusCircle className="w-3.5 h-3.5" />
+                                        <span>Jadikan Hook → Queue</span>
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
                               </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
                     )}

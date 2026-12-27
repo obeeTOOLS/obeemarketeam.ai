@@ -12,6 +12,7 @@ import type {
   RepurposedAssetItem,
   SeoContentOutput,
   SocialPostItem,
+  VoiceOfCustomerItem,
 } from '../shared/marketingTypes';
 
 function triggerDownload(filename: string, content: string, mimeType: string): void {
@@ -299,6 +300,73 @@ export function buildQueueItemFromSocial(
     scheduledFor: defaultScheduleSlot(24),
     revisionCount: meta.revisionCount ?? 0,
     updatedAt: new Date().toISOString(),
+  };
+}
+
+export function buildQueueItemFromVoiceOfCustomer(
+  voc: VoiceOfCustomerItem,
+  meta: { campaignId?: string; brandName: string; revisionCount?: number }
+): ContentQueueItem {
+  const cleanQuote = (voc.quoteOrQuestion || '')
+    .replace(/^[“"'\s]+|[”"'\s]+$/g, '')
+    .trim();
+  const sourceContext = (voc.sourceContext || 'Voice of Customer').trim();
+  const emotion = (voc.underlyingEmotion || '').trim();
+  const nowIso = new Date().toISOString();
+  const shortTitle = cleanQuote.length > 62 ? `${cleanQuote.slice(0, 62).trim()}…` : cleanQuote;
+
+  const badgeLabel = sourceContext
+    .replace(/[^\p{L}\p{N}\s/&+-]/gu, '')
+    .trim()
+    .slice(0, 28)
+    .toUpperCase();
+
+  return {
+    id: `q_voc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    campaignId: meta.campaignId,
+    brandName: meta.brandName,
+    title: `VoC Hook — ${shortTitle || sourceContext}`,
+    agentSource: 'researcher',
+    channel: 'Instagram',
+    contentType: 'Cover Hook / Carousel (VoC)',
+    mediaType: 'image',
+    imageAspectRatio: '4:5',
+    body: [
+      `HOOK (VOICE OF CUSTOMER):\n“${cleanQuote}”`,
+      `SUMBER & KONTEKS AUDIENS:\n${sourceContext}${emotion ? ` · Emosi: ${emotion}` : ''}`,
+      [
+        'KERANGKA KONTEN & JAWABAN:',
+        '- Slide 1 (Cover Hook): Tampilkan kutipan asli audiens di atas sebagai pertanyaan / bubble DM yang langsung terasa relate.',
+        emotion
+          ? `- Slide 2–4 (Bedah Masalah & Solusi): Validasi rasa "${emotion}", lalu berikan 2–3 langkah praktis penyelesaiannya.`
+          : '- Slide 2–4 (Bedah Masalah & Solusi): Validasi masalah audiens, lalu berikan 2–3 langkah praktis penyelesaiannya.',
+        '- Penutup (CTA): Ajak audiens berkomentar atau ketik kata kunci DM untuk akses solusi/panduan lengkap.',
+      ].join('\n'),
+      'VISUAL DIRECTION:\nGunakan kutipan VoC sebagai Headline Cover Poster / Slide 1 di Visual Studio dengan gaya bubble komentar atau quote card agar audiens langsung berhenti scroll.',
+    ].join('\n\n'),
+    metadataSummary: `Voice of Customer · ${sourceContext}${emotion ? ` · Emosi: ${emotion}` : ''}`,
+    visualDraft: {
+      mode: 'studio',
+      theme: 'brand-guideline',
+      layoutStyle: 'editorial-card',
+      fontStyle: 'modern-sans',
+      single: {
+        aspectRatio: '4:5',
+        badgeText: badgeLabel || 'VOICE OF CUSTOMER',
+        headline: `“${cleanQuote}”`,
+        subcopy: emotion ? `Emosi audiens: ${emotion}` : `Sumber: ${sourceContext}`,
+        ctaText: 'Geser untuk solusinya →',
+        reelsSafeZone: false,
+        bgOverlayTone: 'dark-cinematic',
+        bgOverlayOpacity: 55,
+        bgTextTone: 'auto',
+      },
+      savedAt: nowIso,
+    },
+    status: 'Draft',
+    scheduledFor: defaultScheduleSlot(24),
+    revisionCount: meta.revisionCount ?? 0,
+    updatedAt: nowIso,
   };
 }
 
