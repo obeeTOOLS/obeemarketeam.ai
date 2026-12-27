@@ -46,6 +46,7 @@ import {
   Trash2,
   Undo2,
   Webhook,
+  Wrench,
   X,
   Youtube,
 } from 'lucide-react';
@@ -82,6 +83,11 @@ import {
   saveObeeMotionStudioUrl,
   saveObeeMotionUrl,
 } from '../lib/obeeMotionBridge';
+import {
+  buildBusinessMachineMicroToolDeepLink,
+  buildMicroToolContentFromQueueItem,
+  resolveBrandForQueueItem,
+} from '../lib/businessMachineBridge';
 import { generateAndUploadAutoPoster } from '../lib/posterRenderer';
 import {
   clearLocalVisualDraft,
@@ -667,6 +673,13 @@ export function ContentQueueView({
     onNotify(
       `${payload.length} konten diekspor ke ${filename} (siap diimpor ke KineticFlow, obeeMotion & CutFlow).`
     );
+  }
+
+  function getMicroToolUrlForItem(item: ContentQueueItem): string {
+    return buildBusinessMachineMicroToolDeepLink(
+      resolveBrandForQueueItem(item, brands, activeBrand),
+      buildMicroToolContentFromQueueItem(item)
+    ).url;
   }
 
   function handleObeeMotionDeepLinkClick(item: ContentQueueItem) {
@@ -3240,6 +3253,16 @@ export function ContentQueueView({
                       <Scissors className="w-3.5 h-3.5 text-[#FED7AA] shrink-0" />
                       <span>CutFlow</span>
                     </a>
+                    <a
+                      href={getMicroToolUrlForItem(selectedItem)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Jadikan konten ini Micro-Tool interaktif di obee Business Machine (Tab Tool & Canvas)"
+                      className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-lg whitespace-nowrap"
+                    >
+                      <Wrench className="w-3.5 h-3.5 text-[#C7D2FE] shrink-0" />
+                      <span>Micro-Tool</span>
+                    </a>
                     <button
                       type="button"
                       onClick={openObeeMotionSettings}
@@ -3435,6 +3458,17 @@ export function ContentQueueView({
                     <Settings2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
+                <a
+                  href={getMicroToolUrlForItem(selectedItem)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Jadikan konten ini Micro-Tool interaktif di obee Business Machine (Tab Tool & Canvas)"
+                  className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#4338CA] bg-[#EEF2FF] hover:bg-[#E0E7FF] border border-[#C7D2FE] rounded-lg whitespace-nowrap transition-colors"
+                >
+                  <Wrench className="w-3.5 h-3.5 text-[#4F46E5]" />
+                  <span>Jadikan Micro-Tool</span>
+                  <ExternalLink className="w-3 h-3 text-[#6366F1]" />
+                </a>
                 {canEdit && (
                   <button
                     type="button"
@@ -5026,6 +5060,16 @@ export function ContentQueueView({
                             >
                               <Smartphone className="w-4 h-4" />
                             </button>
+                            <a
+                              href={getMicroToolUrlForItem(item)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="Jadikan Micro-Tool di obee Business Machine (Tab Tool & Canvas)"
+                              aria-label={`Jadikan ${item.title} Micro-Tool`}
+                              className="p-1.5 text-[#4F46E5] hover:bg-[#EEF2FF] rounded-md transition-colors"
+                            >
+                              <Wrench className="w-4 h-4" />
+                            </a>
                             <button
                               type="button"
                               onClick={() => setActionMenuItemId(item.id)}
@@ -5399,6 +5443,7 @@ export function ContentQueueView({
             isCopied={copiedId === menuItem.id}
             webhookTargetLabel={webhookLabel}
             hasSeoStudioHandler={Boolean(onSendToSeoStudio)}
+            microToolUrl={getMicroToolUrlForItem(menuItem)}
             onClose={() => setActionMenuItemId(null)}
             onEdit={() => openItemEditor(menuItem.id, false)}
             onOpenVisualStudio={() => openItemEditor(menuItem.id, true)}

@@ -9,6 +9,15 @@ import {
 export const BUSINESS_MACHINE_URL_STORAGE_KEY = 'marketeam_business_machine_url_v1';
 export const DEFAULT_BUSINESS_MACHINE_URL = 'https://businessmachine.vercel.app/';
 
+export function getDefaultBusinessMachineUrl(): string {
+  const envUrl =
+    typeof import.meta !== 'undefined'
+      ? (import.meta as { env?: Record<string, string | undefined> }).env
+          ?.VITE_OBEE_BUSINESS_MACHINE_URL
+      : undefined;
+  return (envUrl && normalizeBusinessMachineUrl(envUrl)) || DEFAULT_BUSINESS_MACHINE_URL;
+}
+
 export interface BusinessMachineProductOffer {
   title: string;
   format?: string;
@@ -61,14 +70,15 @@ export function normalizeBusinessMachineUrl(rawUrl: string): string | null {
 }
 
 export function loadSavedBusinessMachineUrl(): string {
+  const fallback = getDefaultBusinessMachineUrl();
   try {
-    if (typeof window === 'undefined') return DEFAULT_BUSINESS_MACHINE_URL;
+    if (typeof window === 'undefined') return fallback;
     const raw = window.localStorage.getItem(BUSINESS_MACHINE_URL_STORAGE_KEY);
     const trimmed = raw ? raw.trim() : '';
-    if (!trimmed) return DEFAULT_BUSINESS_MACHINE_URL;
-    return normalizeBusinessMachineUrl(trimmed) || DEFAULT_BUSINESS_MACHINE_URL;
+    if (!trimmed) return fallback;
+    return normalizeBusinessMachineUrl(trimmed) || fallback;
   } catch {
-    return DEFAULT_BUSINESS_MACHINE_URL;
+    return fallback;
   }
 }
 
@@ -141,9 +151,239 @@ export function buildBusinessMachineDeepLink(
     };
   } catch {
     return {
-      url: DEFAULT_BUSINESS_MACHINE_URL,
+      url: getDefaultBusinessMachineUrl(),
       isValidUrl: false,
       brandName,
+    };
+  }
+}
+
+export interface MicroToolDeepLinkContent {
+  channel?: string;
+  title?: string;
+  hook?: string;
+  body?: string;
+  cta?: string;
+}
+
+const MICRO_TOOL_MAX_URL_LENGTH = 1980;
+const MICRO_TOOL_MAX_BODY_CHARS = 1000;
+
+function extractHookFromQueueItem(item: ContentQueueItem): string {
+  const singleHeadline = item.visualDraft?.single?.headline?.trim();
+  if (singleHeadline && singleHeadline.length >= 6) {
+    return singleHeadline;
+  }
+  const firstSlideHeadline = item.visualDraft?.carousel?.slides?.[0]?.headline?.trim();
+  if (firstSlideHeadline && firstSlideHeadline.length >= 6) {
+    return firstSlideHeadline;
+  }
+  const body = (item.body || '').trim();
+  if (body) {
+    const hookLabelMatch = body.match(/(?:^|\n)\s*(?:\*{0,2})?(?:hook(?:\s+3\s*detik)?|pembuka)(?:\*{0,2})?\s*[:\-–]\s*(.+)/i);
+    if (hookLabelMatch?.[1]?.trim()) {
+      return hookLabelMatch[1].replace(/\*{1,2}/g, '').replace(/^[“"']|[”"']$/g, '').trim();
+    }
+    const firstMeaningfulLine = body
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^\[[^\]]+\]\s*/, '').replace(/^#+\s*/, '').replace(/\*{1,2}/g, '').trim())
+      .find((line) => line.length >= 12 && !/^(?:visual|shot|musik|audio|durasi|catatan|---)/i.test(line));
+    if (firstMeaningfulLine) {
+      return firstMeaningfulLine;
+    }
+  }
+  return (item.title || '').trim();
+}
+
+function extractCtaFromQueueItem(item: ContentQueueItem): string {
+  const body = (item.body || '').trim();
+  if (body) {
+    const ctaLineMatch = body.match(
+      /(?:^|\n)\s*(?:\*{0,2})?(?:cta|call\s+to\s+action|ajakan)(?:\*{0,2})?\s*[:\-–]\s*(.+)/i
+    );
+    if (ctaLineMatch?.[1]?.trim()) {
+      return ctaLineMatch[1].replace(/\*{1,2}/g, '').trim();
+    }
+    const commentCtaMatch = body.match(
+      /(?:komen(?:tar)?|ketik|tulis|dm)\s+[“"']?[A-Z0-9_-]{2,24}[”"']?[^\n.!?]{0,120}/i
+    );
+    if (commentCtaMatch?.[0]?.trim()) {
+      return commentCtaMatch[0].replace(/\*{1,2}/g, '').trim();
+    }
+  }
+  const kw = item.leadCtaKeyword?.trim();
+  if (kw) {
+    return `Komen "${kw}" untuk mendapatkan aksesnya via DM`;
+  }
+  const singleCta = item.visualDraft?.single?.ctaText?.trim();
+  if (singleCta) return singleCta;
+  const lastSlide = item.visualDraft?.carousel?.slides?.[item.visualDraft.carousel.slides.length - 1];
+  if (lastSlide?.body?.trim()) return lastSlide.body.trim();
+  return '';
+}
+
+function formatContentChannelLabel(item: ContentQueueItem): string {
+  const ch = (item.channel || '').trim();
+  const ct = (item.contentType || '').trim();
+  const combined = `${ch} ${ct}`.toLowerCase();
+  if (combined.includes('meta ads') || combined.includes('fb ads') || combined.includes('ig ads')) {
+    return 'Meta Ads';
+  }
+  if (combined.includes('google ads') || combined.includes('search ads')) {
+    return 'Google Ads';
+  }
+  if (combined.includes('reels')) return 'Instagram Reels';
+  if (combined.includes('story')) return 'IG Story';
+  if (combined.includes('carousel')) return 'Instagram Carousel';
+  if (combined.includes('tiktok')) return 'TikTok';
+  if (combined.includes('threads')) return 'Threads';
+  if (combined.includes('youtube')) return 'YouTube';
+  if (combined.includes('email')) return 'Email';
+  if (combined.includes('blog') || combined.includes('seo') || combined.includes('artikel')) {
+    return 'Blog SEO';
+  }
+  return ch || ct || 'Instagram Feed';
+}
+
+export function buildMicroToolContentFromQueueItem(item: ContentQueueItem): MicroToolDeepLinkContent {
+  const rawBody = (item.body || '').trim();
+  const slidePoints = (item.visualDraft?.carousel?.slides || [])
+    .map((s, idx) => `${idx + 1}. ${s.headline || ''}${s.body ? ` — ${s.body}` : ''}`.trim())
+    .filter(Boolean)
+    .join(' | ');
+  const combinedBody = rawBody.length >= 60 ? rawBody : [rawBody, slidePoints].filter(Boolean).join('\n');
+
+  return {
+    channel: formatContentChannelLabel(item),
+    title: item.title,
+    hook: extractHookFromQueueItem(item),
+    body: combinedBody,
+    cta: extractCtaFromQueueItem(item),
+  };
+}
+
+export function resolveBrandForQueueItem(
+  item: ContentQueueItem,
+  brands: BrandBrain[],
+  fallbackBrand?: BrandBrain
+): BrandBrain | undefined {
+  const target = (item.brandName || '').trim().toLowerCase();
+  if (target) {
+    const exact = brands.find((b) => b.brandName.trim().toLowerCase() === target);
+    if (exact) return exact;
+  }
+  return fallbackBrand ?? brands[0];
+}
+
+/**
+ * Builds a 1-click non-destructive deep-link directly to obee Business Machine
+ * Modul 01 -> Tab "Tool & Canvas" (`source=marketeam&tab=tool`), pre-filling Brand Brain
+ * and content context while keeping total encoded URL length safely below 2,000 characters.
+ */
+export function buildBusinessMachineMicroToolDeepLink(
+  brand: BrandBrain | undefined,
+  content: MicroToolDeepLinkContent,
+  rawBaseUrl?: string
+): BusinessMachineDeepLinkResult {
+  const resolvedBase =
+    (rawBaseUrl && normalizeBusinessMachineUrl(rawBaseUrl)) || loadSavedBusinessMachineUrl();
+  const brandName = (brand?.brandName || '').trim();
+
+  try {
+    const targetUrl = new URL(resolvedBase);
+    const params = new URLSearchParams();
+
+    const setIfNonEmpty = (key: string, value: string | undefined, maxChars: number) => {
+      const clean = truncateText(value, maxChars);
+      if (clean) {
+        params.set(key, clean);
+      }
+    };
+
+    params.set('source', 'marketeam');
+    params.set('tab', 'tool');
+
+    if (brand) {
+      const audienceSummary = [
+        brand.targetAudience?.demographics?.trim(),
+        brand.targetAudience?.psychographics?.trim(),
+      ]
+        .filter(Boolean)
+        .join(' | ');
+      const painPointsSummary = (brand.targetAudience?.corePainPoints || [])
+        .map((p) => p.trim())
+        .filter(Boolean)
+        .slice(0, 5)
+        .join('; ');
+
+      setIfNonEmpty('brand', brandName, 120);
+      setIfNonEmpty('niche', brand.industryNiche, 180);
+      setIfNonEmpty('audience', audienceSummary, 300);
+      setIfNonEmpty('painPoints', painPointsSummary, 400);
+      setIfNonEmpty('usp', brand.usp, 250);
+      setIfNonEmpty('tone', brand.toneOfVoice?.style, 140);
+      setIfNonEmpty('language', brand.defaultLanguage || 'id', 10);
+    }
+
+    setIfNonEmpty('contentChannel', content.channel, 80);
+    setIfNonEmpty('contentTitle', content.title, 180);
+    setIfNonEmpty('contentHook', content.hook, 300);
+    setIfNonEmpty('contentCta', content.cta, 240);
+
+    const rawBodyClean = truncateText(content.body, MICRO_TOOL_MAX_BODY_CHARS);
+    if (rawBodyClean) {
+      params.set('contentBody', rawBodyClean);
+    }
+
+    const buildFinalUrl = () => {
+      targetUrl.search = params.toString();
+      return targetUrl.toString();
+    };
+
+    // Enforce strict < 2,000 char browser-safe total URL length by trimming contentBody first,
+    // then optional long brand fields only if still over budget.
+    let finalUrl = buildFinalUrl();
+    if (finalUrl.length > MICRO_TOOL_MAX_URL_LENGTH && rawBodyClean) {
+      let bodyLimit = Math.min(rawBodyClean.length, 760);
+      while (finalUrl.length > MICRO_TOOL_MAX_URL_LENGTH && bodyLimit >= 120) {
+        params.set('contentBody', truncateText(rawBodyClean, bodyLimit));
+        finalUrl = buildFinalUrl();
+        bodyLimit -= 90;
+      }
+      if (finalUrl.length > MICRO_TOOL_MAX_URL_LENGTH) {
+        params.delete('contentBody');
+        finalUrl = buildFinalUrl();
+      }
+    }
+
+    if (finalUrl.length > MICRO_TOOL_MAX_URL_LENGTH) {
+      const shrinkOrder: Array<[string, number]> = [
+        ['painPoints', 180],
+        ['audience', 160],
+        ['usp', 140],
+        ['contentHook', 160],
+        ['contentCta', 140],
+      ];
+      for (const [key, limit] of shrinkOrder) {
+        if (finalUrl.length <= MICRO_TOOL_MAX_URL_LENGTH) break;
+        const val = params.get(key);
+        if (val && val.length > limit) {
+          params.set(key, truncateText(val, limit));
+          finalUrl = buildFinalUrl();
+        }
+      }
+    }
+
+    return {
+      url: finalUrl,
+      isValidUrl: true,
+      brandName: brandName || 'Brand',
+    };
+  } catch {
+    return {
+      url: getDefaultBusinessMachineUrl(),
+      isValidUrl: false,
+      brandName: brandName || 'Brand',
     };
   }
 }

@@ -4,6 +4,7 @@ import {
   BarChart3,
   CheckCircle2,
   Download,
+  ExternalLink,
   Eye,
   FileSpreadsheet,
   FileText,
@@ -18,6 +19,7 @@ import {
   ShieldCheck,
   Sparkles,
   Upload,
+  Wrench,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
@@ -27,6 +29,7 @@ import {
   requestOrganicContentAnalysis,
   requestOrganicRehooksFromAnalysis,
 } from '../lib/apiClient';
+import { buildBusinessMachineMicroToolDeepLink } from '../lib/businessMachineBridge';
 import { downloadSampleAdsCsv, parseAdsReportCsv } from '../lib/csvMetricsParser';
 import {
   buildQueueItemFromGoogleAd,
@@ -1850,6 +1853,25 @@ export function AnalystView({
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
+                        <a
+                          href={
+                            buildBusinessMachineMicroToolDeepLink(activeBrand, {
+                              channel: rehookResult.targetPlatform || organicMetrics.platform,
+                              title: variation.variationName,
+                              hook: variation.opening3SecScript,
+                              body: variation.fullRevisedScript,
+                              cta: variation.ctaLine,
+                            }).url
+                          }
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Jadikan script Re-Hook ini Micro-Tool interaktif di obee Business Machine (Tab Tool & Canvas)"
+                          className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#4338CA] bg-[#EEF2FF] hover:bg-[#E0E7FF] border border-[#C7D2FE] rounded-md whitespace-nowrap transition-colors"
+                        >
+                          <Wrench className="w-3.5 h-3.5 text-[#4F46E5]" />
+                          <span>Jadikan Micro-Tool</span>
+                          <ExternalLink className="w-3 h-3 text-[#6366F1]" />
+                        </a>
                         <button
                           type="button"
                           onClick={() => setTeleprompterRehookIdx(idx)}
@@ -1954,22 +1976,45 @@ export function AnalystView({
                         </span>{' '}
                         · CTA: {ad.ctaButton}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onAddQueueItems([
-                            buildQueueItemFromMetaAd(ad, {
-                              brandName: activeBrand.brandName,
-                              revisionCount: 0,
-                            }),
-                          ]);
-                          onNotify(`Challenger Meta Ad "${ad.variationName}" masuk ke Queue.`);
-                        }}
-                        className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md whitespace-nowrap"
-                      >
-                        <PlusCircle className="w-3.5 h-3.5" />
-                        <span>Ke Queue</span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <a
+                          href={
+                            buildBusinessMachineMicroToolDeepLink(activeBrand, {
+                              channel: 'Meta Ads',
+                              title: ad.headline || ad.variationName,
+                              hook: ad.creativeBrief?.visualHookFirst3Sec || ad.headline,
+                              body: [ad.primaryText, ad.creativeBrief?.scriptOutline]
+                                .filter(Boolean)
+                                .join('\n\n'),
+                              cta: ad.ctaButton,
+                            }).url
+                          }
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Jadikan Challenger Meta Ad ini Micro-Tool interaktif di obee Business Machine (Tab Tool & Canvas)"
+                          className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#4338CA] bg-[#EEF2FF] hover:bg-[#E0E7FF] border border-[#C7D2FE] rounded-md whitespace-nowrap transition-colors"
+                        >
+                          <Wrench className="w-3.5 h-3.5 text-[#4F46E5]" />
+                          <span>Jadikan Micro-Tool</span>
+                          <ExternalLink className="w-3 h-3 text-[#6366F1]" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onAddQueueItems([
+                              buildQueueItemFromMetaAd(ad, {
+                                brandName: activeBrand.brandName,
+                                revisionCount: 0,
+                              }),
+                            ]);
+                            onNotify(`Challenger Meta Ad "${ad.variationName}" masuk ke Queue.`);
+                          }}
+                          className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md whitespace-nowrap"
+                        >
+                          <PlusCircle className="w-3.5 h-3.5" />
+                          <span>Ke Queue</span>
+                        </button>
+                      </div>
                     </div>
                     <div className="text-sm font-bold text-[#162A47]">{ad.headline}</div>
                     <p className="text-sm text-[#334155] whitespace-pre-line leading-relaxed">
@@ -1995,22 +2040,42 @@ export function AnalystView({
                       <span className="font-bold text-[#162A47]">
                         Google Ads — {ad.variationName}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onAddQueueItems([
-                            buildQueueItemFromGoogleAd(ad, {
-                              brandName: activeBrand.brandName,
-                              revisionCount: 0,
-                            }),
-                          ]);
-                          onNotify(`Challenger Google Ad "${ad.variationName}" masuk ke Queue.`);
-                        }}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#1A7A62] hover:underline whitespace-nowrap"
-                      >
-                        <PlusCircle className="w-3.5 h-3.5" />
-                        <span>Ke Queue</span>
-                      </button>
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <a
+                          href={
+                            buildBusinessMachineMicroToolDeepLink(activeBrand, {
+                              channel: 'Google Ads',
+                              title: ad.headlines?.[0] || ad.variationName,
+                              hook: ad.headlines?.join(' | '),
+                              body: ad.descriptions?.join(' '),
+                              cta: ad.sitelinks?.[0] || '',
+                            }).url
+                          }
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Jadikan Challenger Google Ad ini Micro-Tool interaktif di obee Business Machine (Tab Tool & Canvas)"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#4338CA] hover:underline whitespace-nowrap"
+                        >
+                          <Wrench className="w-3.5 h-3.5 text-[#4F46E5]" />
+                          <span>Jadikan Micro-Tool</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onAddQueueItems([
+                              buildQueueItemFromGoogleAd(ad, {
+                                brandName: activeBrand.brandName,
+                                revisionCount: 0,
+                              }),
+                            ]);
+                            onNotify(`Challenger Google Ad "${ad.variationName}" masuk ke Queue.`);
+                          }}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#1A7A62] hover:underline whitespace-nowrap"
+                        >
+                          <PlusCircle className="w-3.5 h-3.5" />
+                          <span>Ke Queue</span>
+                        </button>
+                      </div>
                     </div>
                     <div className="text-sm font-bold text-[#162A47]">
                       {ad.headlines.join(' | ')}

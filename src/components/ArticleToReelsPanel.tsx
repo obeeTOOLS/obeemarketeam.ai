@@ -1,6 +1,7 @@
 import {
   Check,
   Copy,
+  ExternalLink,
   Film,
   Layers,
   Loader2,
@@ -9,10 +10,12 @@ import {
   RefreshCw,
   Scissors,
   Sparkles,
+  Wrench,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { requestArticleToReels } from '../lib/apiClient';
+import { buildBusinessMachineMicroToolDeepLink } from '../lib/businessMachineBridge';
 import { buildQueueItemFromArticleReelsEpisode } from '../lib/exporters';
 import type {
   ArticleToReelsDuration,
@@ -572,6 +575,27 @@ export function ArticleToReelsPanel({
                       {activeEpisodeExistingQueue ? 'Simpan Pembaruan' : 'Simpan ke Queue'}
                     </span>
                   </button>
+                  <a
+                    href={
+                      buildBusinessMachineMicroToolDeepLink(activeBrand, {
+                        channel: 'Instagram Reels',
+                        title: activeEpisode.title,
+                        hook: activeEpisode.hookOptions?.[0] || activeEpisode.title,
+                        body: activeEpisode.fullScriptMarkdown || activeEpisode.caption,
+                        cta:
+                          activeEpisode.fullScriptMarkdown.match(/\[CTA\]\s*([^\n]+)/i)?.[1]?.trim() ||
+                          '',
+                      }).url
+                    }
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Jadikan script Reels ini Micro-Tool interaktif di obee Business Machine (Tab Tool & Canvas)"
+                    className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#4338CA] bg-[#EEF2FF] hover:bg-[#E0E7FF] border border-[#C7D2FE] rounded-lg whitespace-nowrap transition-colors"
+                  >
+                    <Wrench className="w-3.5 h-3.5 text-[#4F46E5]" />
+                    <span>Jadikan Micro-Tool</span>
+                    <ExternalLink className="w-3 h-3 text-[#6366F1]" />
+                  </a>
                 </div>
               </div>
 

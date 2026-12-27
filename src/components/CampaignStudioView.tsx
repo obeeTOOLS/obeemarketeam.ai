@@ -22,6 +22,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   TrendingUp,
+  Wrench,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -45,6 +46,7 @@ import {
   exportCampaignKitToMarkdown,
   exportJsonFile,
 } from '../lib/exporters';
+import { buildBusinessMachineMicroToolDeepLink } from '../lib/businessMachineBridge';
 import {
   CAMPAIGN_CHANNEL_PRESETS,
   DEFAULT_CAMPAIGN_CHANNEL_MIX,
@@ -2607,7 +2609,7 @@ export function CampaignStudioView({
                                 <span aria-hidden="true">·</span>
                                 <span>{post.format}</span>
                               </div>
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
                                 <button
                                   type="button"
                                   onClick={() => copyText(`soc-${idx}`, fullCopy)}
@@ -2620,6 +2622,25 @@ export function CampaignStudioView({
                                   )}
                                   <span>{copiedId === `soc-${idx}` ? 'Disalin' : 'Salin'}</span>
                                 </button>
+                                <a
+                                  href={
+                                    buildBusinessMachineMicroToolDeepLink(activeBrand, {
+                                      channel: `${post.platform} ${post.format}`.trim(),
+                                      title: post.hook,
+                                      hook: post.hook,
+                                      body: post.body,
+                                      cta: post.cta,
+                                    }).url
+                                  }
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title="Jadikan konten ini Micro-Tool interaktif di obee Business Machine (Tab Tool & Canvas)"
+                                  className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#4338CA] bg-[#EEF2FF] hover:bg-[#E0E7FF] border border-[#C7D2FE] rounded-md whitespace-nowrap transition-colors"
+                                >
+                                  <Wrench className="w-3.5 h-3.5 text-[#4F46E5]" />
+                                  <span>Jadikan Micro-Tool</span>
+                                  <ExternalLink className="w-3 h-3 text-[#6366F1]" />
+                                </a>
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -2830,23 +2851,46 @@ export function CampaignStudioView({
                               <span aria-hidden="true">·</span>
                               <span>CTA: {ad.ctaButton}</span>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onAddQueueItems([
-                                  buildQueueItemFromMetaAd(ad, {
-                                    campaignId: activeKit.id,
-                                    brandName: activeKit.brandName,
-                                    revisionCount: activeKit.revisionCounts.ads ?? 0,
-                                  }),
-                                ]);
-                                onNotify(`Meta Ad "${ad.variationName}" ditambahkan ke Content Queue.`);
-                              }}
-                              className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md whitespace-nowrap"
-                            >
-                              <PlusCircle className="w-3.5 h-3.5" />
-                              <span>Ke Queue</span>
-                            </button>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <a
+                                href={
+                                  buildBusinessMachineMicroToolDeepLink(activeBrand, {
+                                    channel: 'Meta Ads',
+                                    title: ad.headline || ad.variationName,
+                                    hook: ad.creativeBrief?.visualHookFirst3Sec || ad.headline,
+                                    body: [ad.primaryText, ad.creativeBrief?.scriptOutline]
+                                      .filter(Boolean)
+                                      .join('\n\n'),
+                                    cta: ad.ctaButton,
+                                  }).url
+                                }
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Jadikan variasi iklan ini Micro-Tool interaktif di obee Business Machine (Tab Tool & Canvas)"
+                                className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#4338CA] bg-[#EEF2FF] hover:bg-[#E0E7FF] border border-[#C7D2FE] rounded-md whitespace-nowrap transition-colors"
+                              >
+                                <Wrench className="w-3.5 h-3.5 text-[#4F46E5]" />
+                                <span>Jadikan Micro-Tool</span>
+                                <ExternalLink className="w-3 h-3 text-[#6366F1]" />
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onAddQueueItems([
+                                    buildQueueItemFromMetaAd(ad, {
+                                      campaignId: activeKit.id,
+                                      brandName: activeKit.brandName,
+                                      revisionCount: activeKit.revisionCounts.ads ?? 0,
+                                    }),
+                                  ]);
+                                  onNotify(`Meta Ad "${ad.variationName}" ditambahkan ke Content Queue.`);
+                                }}
+                                className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-md whitespace-nowrap"
+                              >
+                                <PlusCircle className="w-3.5 h-3.5" />
+                                <span>Ke Queue</span>
+                              </button>
+                            </div>
                           </div>
 
                           <div>
@@ -2907,23 +2951,43 @@ export function CampaignStudioView({
                               <span className="mx-1.5 text-[#94A3B8]">·</span>
                               <span className="font-mono text-[#1A7A62]">{ad.framework}</span>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onAddQueueItems([
-                                  buildQueueItemFromGoogleAd(ad, {
-                                    campaignId: activeKit.id,
-                                    brandName: activeKit.brandName,
-                                    revisionCount: activeKit.revisionCounts.ads ?? 0,
-                                  }),
-                                ]);
-                                onNotify(`Google Ad "${ad.variationName}" ditambahkan ke Content Queue.`);
-                              }}
-                              className="inline-flex items-center gap-1 text-xs font-semibold text-[#1A7A62] hover:underline whitespace-nowrap"
-                            >
-                              <PlusCircle className="w-3.5 h-3.5" />
-                              <span>Ke Queue</span>
-                            </button>
+                            <div className="flex items-center gap-2.5 shrink-0">
+                              <a
+                                href={
+                                  buildBusinessMachineMicroToolDeepLink(activeBrand, {
+                                    channel: 'Google Ads',
+                                    title: ad.headlines?.[0] || ad.variationName,
+                                    hook: ad.headlines?.join(' | '),
+                                    body: ad.descriptions?.join(' '),
+                                    cta: ad.sitelinks?.[0] || '',
+                                  }).url
+                                }
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Jadikan variasi iklan ini Micro-Tool interaktif di obee Business Machine (Tab Tool & Canvas)"
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-[#4338CA] hover:underline whitespace-nowrap"
+                              >
+                                <Wrench className="w-3.5 h-3.5 text-[#4F46E5]" />
+                                <span>Jadikan Micro-Tool</span>
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onAddQueueItems([
+                                    buildQueueItemFromGoogleAd(ad, {
+                                      campaignId: activeKit.id,
+                                      brandName: activeKit.brandName,
+                                      revisionCount: activeKit.revisionCounts.ads ?? 0,
+                                    }),
+                                  ]);
+                                  onNotify(`Google Ad "${ad.variationName}" ditambahkan ke Content Queue.`);
+                                }}
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-[#1A7A62] hover:underline whitespace-nowrap"
+                              >
+                                <PlusCircle className="w-3.5 h-3.5" />
+                                <span>Ke Queue</span>
+                              </button>
+                            </div>
                           </div>
 
                           <div className="text-sm font-bold text-[#162A47] leading-snug">

@@ -1,6 +1,17 @@
-import { CalendarDays, Check, Download, ImagePlus, Loader2, Play, PlusCircle } from 'lucide-react';
+import {
+  CalendarDays,
+  Check,
+  Download,
+  ExternalLink,
+  ImagePlus,
+  Loader2,
+  Play,
+  PlusCircle,
+  Wrench,
+} from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { requestContentCalendar } from '../lib/apiClient';
+import { buildBusinessMachineMicroToolDeepLink } from '../lib/businessMachineBridge';
 import { exportQueueToCsv } from '../lib/exporters';
 import { generateAndUploadAutoPoster } from '../lib/posterRenderer';
 import {
@@ -631,27 +642,48 @@ export function ContentCalendarPanel({
                     <span className="font-mono text-[11px] text-[#64748B]">
                       Minggu {slot.weekNumber}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => handlePushSingleSlot(slot, idx)}
-                      className={`inline-flex items-center gap-1 h-7 px-2.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                        isQueued
-                          ? 'bg-[#E6F4F0] text-[#1A7A62]'
-                          : 'bg-[#FAF6F0] text-[#162A47] border border-[#DDD4C7] hover:bg-[#162A47] hover:text-white'
-                      }`}
-                    >
-                      {isQueued ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" />
-                          <span>Di Queue</span>
-                        </>
-                      ) : (
-                        <>
-                          <PlusCircle className="w-3.5 h-3.5" />
-                          <span>Ke Queue</span>
-                        </>
-                      )}
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <a
+                        href={
+                          buildBusinessMachineMicroToolDeepLink(activeBrand, {
+                            channel: `${slot.channel} ${slot.format}`.trim(),
+                            title: slot.title,
+                            hook: slot.hook,
+                            body: slot.captionBody,
+                            cta: slot.cta,
+                          }).url
+                        }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Jadikan slot konten ini Micro-Tool interaktif di obee Business Machine (Tab Tool & Canvas)"
+                        className="inline-flex items-center gap-1 h-7 px-2 text-xs font-semibold text-[#4338CA] bg-[#EEF2FF] hover:bg-[#E0E7FF] border border-[#C7D2FE] rounded-md transition-colors whitespace-nowrap"
+                      >
+                        <Wrench className="w-3 h-3 text-[#4F46E5]" />
+                        <span>Micro-Tool</span>
+                        <ExternalLink className="w-2.5 h-2.5 text-[#6366F1]" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => handlePushSingleSlot(slot, idx)}
+                        className={`inline-flex items-center gap-1 h-7 px-2.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                          isQueued
+                            ? 'bg-[#E6F4F0] text-[#1A7A62]'
+                            : 'bg-[#FAF6F0] text-[#162A47] border border-[#DDD4C7] hover:bg-[#162A47] hover:text-white'
+                        }`}
+                      >
+                        {isQueued ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Di Queue</span>
+                          </>
+                        ) : (
+                          <>
+                            <PlusCircle className="w-3.5 h-3.5" />
+                            <span>Ke Queue</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </article>
               );

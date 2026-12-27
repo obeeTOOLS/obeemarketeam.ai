@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Clapperboard,
   Copy,
+  ExternalLink,
   Image as ImageIcon,
   Loader2,
   MonitorPlay,
@@ -13,6 +14,7 @@ import {
   ShieldCheck,
   Smartphone,
   Trash2,
+  Wrench,
   X,
 } from 'lucide-react';
 import { useEffect } from 'react';
@@ -26,6 +28,7 @@ interface QueueActionMenuProps {
   isCopied: boolean;
   webhookTargetLabel: string;
   hasSeoStudioHandler: boolean;
+  microToolUrl?: string;
   onClose: () => void;
   onEdit: () => void;
   onOpenVisualStudio: () => void;
@@ -49,6 +52,7 @@ export function QueueActionMenu({
   isCopied,
   webhookTargetLabel,
   hasSeoStudioHandler,
+  microToolUrl,
   onClose,
   onEdit,
   onOpenVisualStudio,
@@ -188,6 +192,27 @@ export function QueueActionMenu({
               </div>
             </div>
           </button>
+
+          {microToolUrl && (
+            <a
+              href={microToolUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={onClose}
+              className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-left text-xs font-semibold text-[#4338CA] hover:bg-[#EEF2FF] active:bg-[#E0E7FF] transition-colors"
+            >
+              <Wrench className="w-4 h-4 text-[#4F46E5] shrink-0" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span>Jadikan Micro-Tool</span>
+                  <ExternalLink className="w-3 h-3 text-[#6366F1] shrink-0" />
+                </div>
+                <div className="text-[11px] font-normal text-[#64748B]">
+                  Buka Tab Tool &amp; Canvas di obee Business Machine
+                </div>
+              </div>
+            </a>
+          )}
 
           {canEdit && (
             <>
