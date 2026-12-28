@@ -4,6 +4,7 @@ import {
   BookOpen,
   Bot,
   CheckCircle2,
+  Clapperboard,
   FileDown,
   Layers,
   Loader2,
@@ -18,6 +19,13 @@ interface GuideViewProps {
   onNavigate: (tab: WorkspaceTab) => void;
   isSuperAdmin?: boolean;
   billingConfig?: SaasBillingConfig;
+  onInsertMarketeamSaasSeries?: () => Promise<{
+    added: number;
+    skipped: number;
+    brandName: string;
+    blocked?: boolean;
+  }>;
+  existingSaasSeriesCount?: number;
 }
 
 const WORKFLOW_STEPS: Array<{
@@ -372,12 +380,16 @@ export function GuideView({
   onNavigate,
   isSuperAdmin = false,
   billingConfig,
+  onInsertMarketeamSaasSeries,
+  existingSaasSeriesCount = 0,
 }: GuideViewProps) {
   const [activeGuideTab, setActiveGuideTab] = useState<'marketeam' | 'ecosystem' | 'hermes'>(
     'marketeam'
   );
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportingPitchFormat, setExportingPitchFormat] = useState<'pptx' | 'pdf' | null>(null);
+  const [insertingSaasSeries, setInsertingSaasSeries] = useState(false);
+  const [saasSeriesFeedback, setSaasSeriesFeedback] = useState<string | null>(null);
   const [lastDownloadedPdf, setLastDownloadedPdf] = useState<string | null>(null);
   const showHermesTab = isSuperAdmin && activeGuideTab === 'hermes';
   const showEcosystemTab = activeGuideTab === 'ecosystem';
@@ -419,6 +431,26 @@ export function GuideView({
       console.error('Gagal mengekspor SaaS Commercial Pitch Deck:', err);
     } finally {
       setExportingPitchFormat(null);
+    }
+  }
+
+  async function handleInsertSaasSeries() {
+    if (!onInsertMarketeamSaasSeries || insertingSaasSeries) return;
+    setInsertingSaasSeries(true);
+    setSaasSeriesFeedback(null);
+    try {
+      const result = await onInsertMarketeamSaasSeries();
+      if (!result.blocked) {
+        setSaasSeriesFeedback(
+          result.added > 0
+            ? `${result.added} episode berhasil masuk ke Content Queue ${result.brandName}${result.skipped > 0 ? ` (${result.skipped} episode sebelumnya tetap aman)` : ''}.`
+            : `Seluruh 10 episode sudah tersedia di Content Queue ${result.brandName}.`
+        );
+      }
+    } catch (err) {
+      console.error('Gagal memasukkan Seri Konten MARKETEAM SaaS ke Queue:', err);
+    } finally {
+      setInsertingSaasSeries(false);
     }
   }
 
@@ -547,66 +579,136 @@ export function GuideView({
             <EcosystemGuideSection onNavigate={onNavigate} />
           ) : (
             <>
-              {/* Commercial SaaS Pitch Deck Executive Strip */}
-              <div className="bg-[#FAF6F0] border border-[#DDD4C7] rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#1A7A62]">
-                    <Presentation className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>Dokumen Penawaran Resmi</span>
-                    <span aria-hidden="true" className="text-[#CBD5E1]">
-                      ·
-                    </span>
-                    <span className="text-[#64748B]">15 Slide 16:9</span>
-                    <span aria-hidden="true" className="text-[#CBD5E1]">
-                      ·
-                    </span>
-                    <span className="text-[#64748B]">Harga Live Billing</span>
+              {/* Commercial SaaS Pitch Deck & 10-Episode Launch Series Executive Strip */}
+              <div className="bg-[#FAF6F0] border border-[#DDD4C7] rounded-xl p-5 space-y-4">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#1A7A62]">
+                      <Presentation className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Dokumen Penawaran Resmi</span>
+                      <span aria-hidden="true" className="text-[#CBD5E1]">
+                        ·
+                      </span>
+                      <span className="text-[#64748B]">15 Slide 16:9</span>
+                      <span aria-hidden="true" className="text-[#CBD5E1]">
+                        ·
+                      </span>
+                      <span className="text-[#64748B]">Harga Live Billing</span>
+                    </div>
+                    <h2 className="text-base font-bold text-[#162A47]">
+                      MARKETEAM SaaS Commercial Pitch Deck (.PPTX &amp; .PDF)
+                    </h2>
+                    <p className="text-xs text-[#475569] leading-relaxed max-w-3xl">
+                      Presentasi profesional siap kirim mencakup masalah pasar, 9 modul inti, keunggulan lokal Indonesia, ekosistem Make.com · QStash 24/7 · Google Drive · obee Business Machine · KineticFlow · obeeMotion · CutFlow, perbandingan biaya, skema paket live, hingga jalur kerja sama B2C, Agensi &amp; B2B.
+                    </p>
                   </div>
-                  <h2 className="text-base font-bold text-[#162A47]">
-                    MARKETEAM SaaS Commercial Pitch Deck (.PPTX &amp; .PDF)
-                  </h2>
-                  <p className="text-xs text-[#475569] leading-relaxed max-w-3xl">
-                    Presentasi profesional siap kirim mencakup masalah pasar, 9 modul inti, keunggulan lokal Indonesia, ekosistem Make.com · QStash 24/7 · Google Drive · obee Business Machine · KineticFlow · obeeMotion · CutFlow, perbandingan biaya, skema paket live, hingga jalur kerja sama B2C, Agensi &amp; B2B.
-                  </p>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={exportingPitchFormat !== null}
+                      onClick={() => void handleDownloadSaasPitchDeck('pptx')}
+                      aria-label="Unduh MARKETEAM SaaS Commercial Pitch Deck format PowerPoint PPTX"
+                      className="inline-flex items-center justify-center gap-2 h-10 px-4 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                    >
+                      {exportingPitchFormat === 'pptx' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Presentation className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      <span>
+                        {exportingPitchFormat === 'pptx'
+                          ? 'Menyusun .PPTX...'
+                          : 'Unduh Pitch Deck (.PPTX)'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={exportingPitchFormat !== null}
+                      onClick={() => void handleDownloadSaasPitchDeck('pdf')}
+                      aria-label="Unduh MARKETEAM SaaS Commercial Pitch Deck format PDF 16:9"
+                      className="inline-flex items-center justify-center gap-2 h-10 px-4 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#162A47]/25 rounded-lg transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                    >
+                      {exportingPitchFormat === 'pdf' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <FileDown className="w-3.5 h-3.5 text-[#1A7A62]" aria-hidden="true" />
+                      )}
+                      <span>
+                        {exportingPitchFormat === 'pdf'
+                          ? 'Menyusun .PDF...'
+                          : 'Unduh Pitch Deck (.PDF)'}
+                      </span>
+                    </button>
+                  </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    disabled={exportingPitchFormat !== null}
-                    onClick={() => void handleDownloadSaasPitchDeck('pptx')}
-                    aria-label="Unduh MARKETEAM SaaS Commercial Pitch Deck format PowerPoint PPTX"
-                    className="inline-flex items-center justify-center gap-2 h-10 px-4 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
-                  >
-                    {exportingPitchFormat === 'pptx' ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Presentation className="w-3.5 h-3.5" aria-hidden="true" />
-                    )}
-                    <span>
-                      {exportingPitchFormat === 'pptx'
-                        ? 'Menyusun .PPTX...'
-                        : 'Unduh Pitch Deck (.PPTX)'}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={exportingPitchFormat !== null}
-                    onClick={() => void handleDownloadSaasPitchDeck('pdf')}
-                    aria-label="Unduh MARKETEAM SaaS Commercial Pitch Deck format PDF 16:9"
-                    className="inline-flex items-center justify-center gap-2 h-10 px-4 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#162A47]/25 rounded-lg transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
-                  >
-                    {exportingPitchFormat === 'pdf' ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <FileDown className="w-3.5 h-3.5 text-[#1A7A62]" aria-hidden="true" />
-                    )}
-                    <span>
-                      {exportingPitchFormat === 'pdf'
-                        ? 'Menyusun .PDF...'
-                        : 'Unduh Pitch Deck (.PDF)'}
-                    </span>
-                  </button>
-                </div>
+
+                {onInsertMarketeamSaasSeries && (
+                  <div className="pt-4 border-t border-[#E6DFD5] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#162A47]">
+                        <Clapperboard className="w-3.5 h-3.5 text-[#E87D1E] shrink-0" aria-hidden="true" />
+                        <span>Seri Konten Edukasi &amp; Konversi SaaS</span>
+                        <span aria-hidden="true" className="text-[#CBD5E1]">
+                          ·
+                        </span>
+                        <span className="text-[#64748B]">5 Reels 9:16 + 5 Carousel 4:5 (7 Slide)</span>
+                        <span aria-hidden="true" className="text-[#CBD5E1]">
+                          ·
+                        </span>
+                        <span className="text-[#1A7A62] font-semibold">
+                          {existingSaasSeriesCount >= 10
+                            ? '10/10 sudah di Queue'
+                            : existingSaasSeriesCount > 0
+                              ? `${existingSaasSeriesCount}/10 sudah di Queue`
+                              : 'Siap masuk Content Queue @lalumahendra'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#475569] leading-relaxed max-w-3xl">
+                        10 episode bergantian Reels &amp; Carousel berbasis problem-first hook untuk <strong>@lalumahendra</strong> berkolaborasi dengan <strong>@obeecreatives</strong> &amp; <strong>@obeeacademy</strong> — lengkap dengan naskah Teleprompter, visual cover &amp; 7 slide Carousel, collaborator IG, keyword ManyChat, dan harga paket live. Aman: tidak menimpa antrean konten yang sudah ada.
+                      </p>
+                      {saasSeriesFeedback && (
+                        <p className="text-xs font-medium text-[#14634F] pt-0.5">
+                          {saasSeriesFeedback}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={insertingSaasSeries}
+                        onClick={() => void handleInsertSaasSeries()}
+                        aria-label="Masukkan 10 seri konten Reels dan Carousel MARKETEAM SaaS ke Content Queue Lalu Mahendra"
+                        className="inline-flex items-center justify-center gap-2 h-10 px-4 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                      >
+                        {insertingSaasSeries ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Clapperboard className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        <span>
+                          {insertingSaasSeries
+                            ? 'Memasukkan ke Queue...'
+                            : existingSaasSeriesCount >= 10
+                              ? 'Sinkronkan 10 Seri di Queue'
+                              : existingSaasSeriesCount > 0
+                                ? `Lengkapi ${10 - existingSaasSeriesCount} Episode ke Queue`
+                                : 'Masukkan 10 Seri ke Queue (@lalumahendra)'}
+                        </span>
+                      </button>
+                      {(existingSaasSeriesCount > 0 || saasSeriesFeedback) && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('queue')}
+                          aria-label="Buka Content Queue untuk melihat seri konten MARKETEAM SaaS"
+                          className="inline-flex items-center justify-center gap-1.5 h-10 px-3.5 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#F2EAE0] border border-[#162A47]/25 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                        >
+                          <span>Buka Content Queue</span>
+                          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* 6 Step Cards matching the Ecosystem Teal & Orange Top-Bar Card Motif */}

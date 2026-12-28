@@ -2924,6 +2924,54 @@ export default function App() {
     return /\(salinan\)$/i.test(trimmed) || /^draft konten baru\b/i.test(trimmed);
   }
 
+  async function handleInsertMarketeamSaasSeries(): Promise<{
+    added: number;
+    skipped: number;
+    brandName: string;
+    blocked?: boolean;
+  }> {
+    if (!guardCanEdit(false)) {
+      return { added: 0, skipped: 0, brandName: 'Lalu Mahendra', blocked: true };
+    }
+
+    const { buildMarketeamSaasSeriesQueue } = await import('./lib/marketeamSaasSeriesPack');
+    const laluBrand = brands.find((b) => isLaluMahendraBrand(b));
+    const targetBrandName = laluBrand?.brandName || 'Lalu Mahendra';
+    const seriesItems = buildMarketeamSaasSeriesQueue({
+      brandName: targetBrandName,
+      billingConfig,
+    });
+
+    const existingIds = new Set(queueItemsRef.current.map((item) => item.id));
+    const missingItems = seriesItems.filter((item) => !existingIds.has(item.id));
+
+    if (missingItems.length > 0) {
+      handleAddQueueItems(missingItems);
+    }
+    if (laluBrand) {
+      handleSelectBrand(laluBrand.id, false);
+    }
+
+    const skipped = seriesItems.length - missingItems.length;
+    if (missingItems.length > 0) {
+      notify(
+        skipped > 0
+          ? `${missingItems.length} episode seri MARKETEAM SaaS ditambahkan ke Content Queue ${targetBrandName} (${skipped} sudah ada — aman tanpa menimpa).`
+          : `10 episode seri MARKETEAM SaaS (5 Reels + 5 Carousel) masuk ke Content Queue ${targetBrandName}!`
+      );
+    } else {
+      notify(
+        `Seluruh 10 episode seri MARKETEAM SaaS sudah ada di Content Queue ${targetBrandName}.`
+      );
+    }
+
+    return {
+      added: missingItems.length,
+      skipped,
+      brandName: targetBrandName,
+    };
+  }
+
   function handleAddQueueItems(items: ContentQueueItem[]) {
     if (!guardCanEdit(false) || items.length === 0) return;
 
@@ -4753,6 +4801,10 @@ export default function App() {
             onNavigate={setActiveTab}
             isSuperAdmin={isSuperAdmin && isOwnWorkspace}
             billingConfig={billingConfig}
+            onInsertMarketeamSaasSeries={handleInsertMarketeamSaasSeries}
+            existingSaasSeriesCount={
+              visibleQueueItems.filter((item) => item.id.startsWith('queue_lalu_saas_ep')).length
+            }
           />
         )}
 
