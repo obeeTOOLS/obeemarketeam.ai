@@ -2862,6 +2862,115 @@ export default function App() {
     }
   }, [brands, cloudQueueHydrated, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
 
+  // One-time non-destructive insertion of the 10-episode MARKETEAM SaaS Reels & Carousel series
+  // into Lalu Mahendra's Content Queue (synced to Cloud Firestore via insertCloudQueueItemsIfMissing).
+  const laluSaasSeriesSyncInFlightRef = useRef<string | null>(null);
+  useEffect(() => {
+    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced' && cloudQueueHydrated);
+    if (!isReady) return;
+
+    const existingBrand = brands.find((b) => isLaluMahendraBrand(b));
+    if (!existingBrand) return;
+
+    const storageKey = `marketeam_lalu_saas_series_v1:${effectiveWorkspaceId || 'local'}`;
+    if (laluSaasSeriesSyncInFlightRef.current === storageKey) return;
+    try {
+      if (window.localStorage.getItem(storageKey) === '1') return;
+    } catch {
+      // ignore storage errors
+    }
+
+    let cancelled = false;
+    let writeStarted = false;
+    laluSaasSeriesSyncInFlightRef.current = storageKey;
+
+    void import('./lib/marketeamSaasSeriesPack')
+      .then(({ buildMarketeamSaasSeriesQueue }) => {
+        if (cancelled) return;
+        const seriesItems = buildMarketeamSaasSeriesQueue({
+          brandName: existingBrand.brandName,
+          billingConfig,
+        });
+        const existingIds = new Set(queueItemsRef.current.map((q) => q.id));
+        const missingItems = seriesItems.filter((it) => !existingIds.has(it.id));
+
+        if (missingItems.length === 0) {
+          try {
+            window.localStorage.setItem(storageKey, '1');
+          } catch {
+            // ignore storage errors
+          }
+          if (laluSaasSeriesSyncInFlightRef.current === storageKey) {
+            laluSaasSeriesSyncInFlightRef.current = null;
+          }
+          return;
+        }
+
+        const nextQueue = [...missingItems, ...queueItemsRef.current];
+        queueItemsRef.current = nextQueue;
+        setQueueItems(nextQueue);
+
+        if (cloudUser && isOwnWorkspace) {
+          writeStarted = true;
+          const missingTokens = missingItems.map((it) => ({
+            id: it.id,
+            token: registerPendingQueueUpdate(it),
+          }));
+
+          runImmediateCloudWrite(async (uid) => {
+            try {
+              await insertCloudQueueItemsIfMissing(uid, missingItems);
+              missingItems.forEach((it) => lastSyncedQueueItemRef.current.set(it.id, it));
+              missingTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+              try {
+                window.localStorage.setItem(storageKey, '1');
+              } catch {
+                // ignore storage errors
+              }
+              markCloudSyncedIfIdle();
+            } catch (err) {
+              missingTokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+              console.error('MARKETEAM SaaS series queue sync error:', err);
+            } finally {
+              if (laluSaasSeriesSyncInFlightRef.current === storageKey) {
+                laluSaasSeriesSyncInFlightRef.current = null;
+              }
+            }
+          });
+        } else {
+          try {
+            window.localStorage.setItem(storageKey, '1');
+          } catch {
+            // ignore storage errors
+          }
+          if (laluSaasSeriesSyncInFlightRef.current === storageKey) {
+            laluSaasSeriesSyncInFlightRef.current = null;
+          }
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load MARKETEAM SaaS series pack:', err);
+        if (laluSaasSeriesSyncInFlightRef.current === storageKey) {
+          laluSaasSeriesSyncInFlightRef.current = null;
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      if (!writeStarted && laluSaasSeriesSyncInFlightRef.current === storageKey) {
+        laluSaasSeriesSyncInFlightRef.current = null;
+      }
+    };
+  }, [
+    billingConfig,
+    brands,
+    cloudQueueHydrated,
+    cloudStatus,
+    cloudUser,
+    effectiveWorkspaceId,
+    isOwnWorkspace,
+  ]);
+
   function handleDeleteBrand(id: string) {
     if (!guardCanEdit(true)) return;
     let nextActiveId = activeBrandId;
