@@ -732,9 +732,10 @@ export function QueueCalendarGrid({
                         onAddForDate(cell.ymd);
                       }}
                       title={`Tambah konten ${activeBrand.brandName} di tanggal ${cell.ymd}`}
+                      aria-label={`Tambah konten ${activeBrand.brandName} di tanggal ${cell.ymd}`}
                       className="opacity-0 group-hover:opacity-100 focus:opacity-100 w-6 h-6 rounded-md bg-[#FAF6F0] hover:bg-[#162A47] text-[#64748B] hover:text-white flex items-center justify-center transition-all cursor-pointer"
                     >
-                      <Plus className="w-3.5 h-3.5" />
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                   )}
                 </div>

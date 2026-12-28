@@ -669,9 +669,10 @@ export function VoiceoverStudioPanel({
                             type="button"
                             onClick={() => handleDownloadTake(take)}
                             title="Unduh take ini"
+                            aria-label="Unduh take voiceover ini"
                             className="p-1.5 text-slate-300 hover:text-[#5EEAD4] rounded-md bg-white/5 hover:bg-white/10 shrink-0"
                           >
-                            <Download className="w-3.5 h-3.5" />
+                            <Download className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
                         </div>
                       );

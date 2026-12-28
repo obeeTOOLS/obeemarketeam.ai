@@ -466,12 +466,10 @@ export interface SaasInfraLinksConfig {
 }
 
 export const DEFAULT_SAAS_INFRA_LINKS: SaasInfraLinksConfig = {
-  firestoreDataUrl:
-    'https://console.firebase.google.com/project/gen-lang-client-0736726611/firestore/databases/ai-studio-marketeamai-1be40967-116a-4e62-8fe4-775ff1cdaeb3/data',
-  firestoreRulesUrl:
-    'https://console.firebase.google.com/project/gen-lang-client-0736726611/firestore/databases/ai-studio-marketeamai-1be40967-116a-4e62-8fe4-775ff1cdaeb3/rules',
-  vercelUrl: 'https://vercel.com/obeetools/obeemarketeam.ai',
-  githubUrl: 'https://github.com/obeeTOOLS/obeemarketeam.ai',
+  firestoreDataUrl: '',
+  firestoreRulesUrl: '',
+  vercelUrl: '',
+  githubUrl: '',
   customNote: '',
 };
 

@@ -80,6 +80,7 @@ import {
   resolveOverlayOpacityPercent,
   suggestRatioForChannel,
 } from '../lib/posterRenderer';
+import { ensurePosterFontsLoaded } from '../lib/posterFonts';
 import { upsertCloudMediaVaultAsset } from '../lib/cloudSync';
 import { processPhotoFileForVault, saveMediaVaultAssets } from '../lib/mediaVault';
 import {
@@ -970,20 +971,23 @@ export function QueueVisualStudio({
     setIsPanningPreview(false);
   }
 
-  // Ensure selected Google Font is loaded before Canvas renders
+  // Ensure decorative poster Google Fonts & selected font are loaded before Canvas renders
   useEffect(() => {
     let active = true;
     const spec = getVisualFontOption(fontStyle).canvasLoadSpec;
-    if (typeof document !== 'undefined' && document.fonts?.load) {
-      document.fonts
-        .load(spec)
-        .then(() => {
-          if (active) setFontLoadedTick((t) => t + 1);
-        })
-        .catch(() => {
-          // ignore font loader errors
-        });
-    }
+    void ensurePosterFontsLoaded().then(() => {
+      if (!active) return;
+      if (typeof document !== 'undefined' && document.fonts?.load) {
+        document.fonts
+          .load(spec)
+          .then(() => {
+            if (active) setFontLoadedTick((t) => t + 1);
+          })
+          .catch(() => {
+            // ignore font loader errors
+          });
+      }
+    });
     return () => {
       active = false;
     };
@@ -5883,9 +5887,10 @@ export function QueueVisualStudio({
                             handleMoveCarouselSlide(idx, idx - 1);
                           }}
                           title={`Geser Slide ${String(idx + 1).padStart(2, '0')} ke kiri (menjadi Slide ${String(idx).padStart(2, '0')})`}
+                          aria-label={`Geser Slide ${String(idx + 1).padStart(2, '0')} ke kiri`}
                           className="flex-1 inline-flex items-center justify-center h-6 text-[10px] font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#E6DFD5] rounded-md disabled:opacity-30 transition-colors"
                         >
-                          <ChevronLeft className="w-3 h-3" />
+                          <ChevronLeft className="w-3 h-3" aria-hidden="true" />
                         </button>
                         <button
                           type="button"
@@ -5895,9 +5900,10 @@ export function QueueVisualStudio({
                             handleMoveCarouselSlide(idx, idx + 1);
                           }}
                           title={`Geser Slide ${String(idx + 1).padStart(2, '0')} ke kanan (menjadi Slide ${String(idx + 2).padStart(2, '0')})`}
+                          aria-label={`Geser Slide ${String(idx + 1).padStart(2, '0')} ke kanan`}
                           className="flex-1 inline-flex items-center justify-center h-6 text-[10px] font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#E6DFD5] rounded-md disabled:opacity-30 transition-colors"
                         >
-                          <ChevronRight className="w-3 h-3" />
+                          <ChevronRight className="w-3 h-3" aria-hidden="true" />
                         </button>
                       </div>
                     </div>

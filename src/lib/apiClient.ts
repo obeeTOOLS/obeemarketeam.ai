@@ -472,7 +472,12 @@ async function postJson<T>(url: string, body: unknown): Promise<{ data: T; model
 }
 
 export async function fetchBlueprint(): Promise<BlueprintPayload> {
-  const response = await fetch('/api/blueprint');
+  const bearer = await getFirebaseBearerToken();
+  const headers: Record<string, string> = {};
+  if (bearer) {
+    headers.Authorization = `Bearer ${bearer}`;
+  }
+  const response = await fetch('/api/blueprint', { headers });
   if (!response.ok) {
     throw new Error(`Gagal memuat blueprint (${response.status})`);
   }

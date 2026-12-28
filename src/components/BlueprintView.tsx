@@ -1,7 +1,9 @@
-import { Check, Copy, Download, Loader2 } from 'lucide-react';
+import { onAuthStateChanged } from 'firebase/auth';
+import { Check, Copy, Download, Loader2, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { fetchBlueprint } from '../lib/apiClient';
 import { exportJsonFile } from '../lib/exporters';
+import { auth } from '../lib/firebase';
 import type { BlueprintPayload } from '../shared/marketingTypes';
 
 export function BlueprintView() {
@@ -14,17 +16,28 @@ export function BlueprintView() {
 
   useEffect(() => {
     let mounted = true;
-    fetchBlueprint()
-      .then((data) => {
-        if (mounted) setBlueprint(data);
-      })
-      .catch((err) => {
-        if (mounted) {
-          setError(err instanceof Error ? err.message : 'Gagal memuat blueprint sistem.');
-        }
-      });
+    const load = () => {
+      fetchBlueprint()
+        .then((data) => {
+          if (mounted) {
+            setBlueprint(data);
+            setError(null);
+          }
+        })
+        .catch((err) => {
+          if (mounted) {
+            setError(err instanceof Error ? err.message : 'Gagal memuat blueprint sistem.');
+          }
+        });
+    };
+
+    const unsubscribe = onAuthStateChanged(auth, () => {
+      load();
+    });
+
     return () => {
       mounted = false;
+      unsubscribe();
     };
   }, []);
 
@@ -43,17 +56,18 @@ export function BlueprintView() {
               Agent System Prompts & JSON Schemas
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 mt-1">
-              Dokumentasi langsung dari server yang aktif digunakan oleh Orchestrator, 5 sub-agen spesialis, dan kontrak Structured Outputs Gemini API.
+              Dokumentasi arsitektur agen yang aktif digunakan oleh Orchestrator, 5 sub-agen spesialis, dan kontrak output terstruktur.
             </p>
           </div>
 
           {blueprint && (
             <button
               type="button"
+              aria-label="Unduh Blueprint JSON"
               onClick={() => exportJsonFile(blueprint, 'marketeam-ai-blueprint.json')}
               className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#DF5B42] hover:bg-[#C94B33] rounded-lg whitespace-nowrap shrink-0"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Unduh Blueprint JSON</span>
             </button>
           )}
@@ -63,6 +77,7 @@ export function BlueprintView() {
           <div className="flex flex-wrap items-center gap-1 p-1 bg-white border border-[#E6DFD5] rounded-lg w-fit">
             <button
               type="button"
+              aria-label="Tampilkan System Prompts"
               onClick={() => setActiveSection('prompts')}
               className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                 activeSection === 'prompts'
@@ -74,6 +89,7 @@ export function BlueprintView() {
             </button>
             <button
               type="button"
+              aria-label="Tampilkan Brand Brain JSON Schema"
               onClick={() => setActiveSection('brandSchema')}
               className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                 activeSection === 'brandSchema'
@@ -85,6 +101,7 @@ export function BlueprintView() {
             </button>
             <button
               type="button"
+              aria-label="Tampilkan Multi-Agent Output Schemas"
               onClick={() => setActiveSection('campaignSchema')}
               className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                 activeSection === 'campaignSchema'
@@ -106,8 +123,17 @@ export function BlueprintView() {
 
           {!blueprint && !error && (
             <div className="py-12 flex items-center justify-center gap-2 text-sm text-[#475569]">
-              <Loader2 className="w-4 h-4 animate-spin text-[#E87D1E]" />
+              <Loader2 className="w-4 h-4 animate-spin text-[#E87D1E]" aria-hidden="true" />
               <span>Memuat blueprint dari server...</span>
+            </div>
+          )}
+
+          {blueprint?.isRedacted && (
+            <div className="mb-4 p-3.5 bg-[#FAF6F0] border border-[#1A7A62]/30 rounded-xl flex items-start gap-2.5 text-xs text-[#162A47]">
+              <ShieldCheck className="w-4 h-4 text-[#1A7A62] shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                Mode ringkasan publik aktif. Teks prompt inti dan detail model internal hanya tampil penuh saat Anda masuk menggunakan akun Super Admin.
+              </span>
             </div>
           )}
 
@@ -139,18 +165,21 @@ export function BlueprintView() {
                       <p className="text-xs text-[#475569] mt-0.5">{agent.roleSummary}</p>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(agent.key, agent.systemPrompt)}
-                      className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] hover:bg-[#F2EAE0] rounded-md whitespace-nowrap shrink-0"
-                    >
-                      {copiedKey === agent.key ? (
-                        <Check className="w-3.5 h-3.5 text-[#1A7A62]" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                      <span>{copiedKey === agent.key ? 'Disalin' : 'Salin Prompt'}</span>
-                    </button>
+                    {!blueprint.isRedacted && (
+                      <button
+                        type="button"
+                        aria-label={`Salin prompt ${agent.title}`}
+                        onClick={() => handleCopy(agent.key, agent.systemPrompt)}
+                        className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium text-[#162A47] bg-[#FAF6F0] border border-[#DDD4C7] hover:bg-[#F2EAE0] rounded-md whitespace-nowrap shrink-0"
+                      >
+                        {copiedKey === agent.key ? (
+                          <Check className="w-3.5 h-3.5 text-[#1A7A62]" aria-hidden="true" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        <span>{copiedKey === agent.key ? 'Disalin' : 'Salin Prompt'}</span>
+                      </button>
+                    )}
                   </div>
 
                   <pre className="p-4 bg-[#FAF6F0]/70 border border-[#E6DFD5] rounded-lg text-xs font-mono text-[#162A47] whitespace-pre-wrap leading-relaxed overflow-x-auto">

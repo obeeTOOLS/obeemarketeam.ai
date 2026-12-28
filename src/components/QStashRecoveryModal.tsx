@@ -426,9 +426,10 @@ export function QStashRecoveryModal({
                     type="button"
                     onClick={() => void runScan()}
                     title="Pindai ulang server Cloud"
+                    aria-label="Pindai ulang server Cloud"
                     className="h-7 w-7 inline-flex items-center justify-center text-[#475569] hover:text-[#162A47] bg-white border border-[#DDD4C7] rounded-lg"
                   >
-                    <RefreshCw className="w-3.5 h-3.5" />
+                    <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 </div>
               </div>

@@ -1374,9 +1374,10 @@ export function MediaVaultModal({
                                       type="button"
                                       onClick={() => handleRemoveSavedFolder(folder)}
                                       title="Hapus dari daftar folder"
+                                      aria-label="Hapus dari daftar folder"
                                       className="p-1.5 text-[#64748B] hover:text-[#DF5B42] bg-white border border-[#DDD4C7] rounded-md"
                                     >
-                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                                     </button>
                                   )}
                                 </div>

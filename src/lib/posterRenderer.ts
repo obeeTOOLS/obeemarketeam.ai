@@ -1,4 +1,5 @@
 import { uploadQueueVisualMedia } from './apiClient';
+import { ensurePosterFontsLoaded } from './posterFonts';
 import {
   getBrandVisualIdentity,
   getVisualFontOption,
@@ -2182,7 +2183,15 @@ export async function generateAndUploadAutoPoster(
     item.imageAspectRatio ||
     suggestRatioForChannel(item.channel, item.contentType);
   const copy = extractCreativeCopy(item, brand);
-  const logoImg = await loadLogoImageCached(brandVisual.logoDataUrl);
+  const [, logoImg] = await Promise.all([
+    ensurePosterFontsLoaded().then(async () => {
+      const spec = getVisualFontOption(brandVisual.fontStyle).canvasLoadSpec;
+      if (typeof document !== 'undefined' && document.fonts?.load) {
+        await document.fonts.load(spec).catch(() => {});
+      }
+    }),
+    loadLogoImageCached(brandVisual.logoDataUrl),
+  ]);
 
   const canvas = document.createElement('canvas');
   renderPosterOnCanvas(canvas, {

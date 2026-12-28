@@ -51,7 +51,7 @@ import {
   Youtube,
 } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   fetchWebhookScheduleMode,
   requestCancelCloudWebhookSchedule,
@@ -88,7 +88,6 @@ import {
   buildMicroToolContentFromQueueItem,
   resolveBrandForQueueItem,
 } from '../lib/businessMachineBridge';
-import { generateAndUploadAutoPoster } from '../lib/posterRenderer';
 import {
   clearLocalVisualDraft,
   loadAllLocalVisualDrafts,
@@ -134,7 +133,6 @@ import {
 } from './BulkTransferBrandModal';
 import { AgencyHubModal } from './AgencyHubModal';
 import { BusinessMachineImportModal } from './BusinessMachineImportModal';
-import { ContentCalendarPanel } from './ContentCalendarPanel';
 import { DailyCommandCenterPanel } from './DailyCommandCenterPanel';
 import { InstagramTagCollabPanel } from './InstagramTagCollabPanel';
 import { MobileHandoffModal } from './MobileHandoffModal';
@@ -145,15 +143,39 @@ import { QStashRecoveryModal } from './QStashRecoveryModal';
 import { QuickDailyStoryModal } from './QuickDailyStoryModal';
 import { QueueActionMenu } from './QueueActionMenu';
 import { extractScheduledYmd, QueueCalendarGrid } from './QueueCalendarGrid';
-import { QueueVisualStudio } from './QueueVisualStudio';
 import { RepurposeModal } from './RepurposeModal';
 import { SocialFeedPreviewModal } from './SocialFeedPreviewModal';
-import { TeleprompterModal, type TeleprompterStudioTab } from './TeleprompterModal';
-import { ThreadsStudioPanel } from './ThreadsStudioPanel';
-import { VideoReelsStudioPanel } from './VideoReelsStudioPanel';
-import { WebhookPublishPanel } from './WebhookPublishPanel';
+import type { TeleprompterStudioTab } from './TeleprompterModal';
 import { YoutubeToContentModal } from './YoutubeToContentModal';
 import type { ResearchRadarStore } from '../shared/marketingTypes';
+
+const ContentCalendarPanel = lazy(() =>
+  import('./ContentCalendarPanel').then((m) => ({ default: m.ContentCalendarPanel }))
+);
+const QueueVisualStudio = lazy(() =>
+  import('./QueueVisualStudio').then((m) => ({ default: m.QueueVisualStudio }))
+);
+const TeleprompterModal = lazy(() =>
+  import('./TeleprompterModal').then((m) => ({ default: m.TeleprompterModal }))
+);
+const ThreadsStudioPanel = lazy(() =>
+  import('./ThreadsStudioPanel').then((m) => ({ default: m.ThreadsStudioPanel }))
+);
+const VideoReelsStudioPanel = lazy(() =>
+  import('./VideoReelsStudioPanel').then((m) => ({ default: m.VideoReelsStudioPanel }))
+);
+const WebhookPublishPanel = lazy(() =>
+  import('./WebhookPublishPanel').then((m) => ({ default: m.WebhookPublishPanel }))
+);
+
+function QueueSubPanelFallback({ label }: { label: string }) {
+  return (
+    <div className="my-4 p-5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl flex items-center justify-center gap-2 text-xs font-medium text-[#475569]">
+      <Loader2 className="w-4 h-4 animate-spin text-[#E87D1E]" aria-hidden="true" />
+      <span>Memuat {label}...</span>
+    </div>
+  );
+}
 
 interface ContentQueueViewProps {
   brands: BrandBrain[];
@@ -1763,6 +1785,7 @@ export function ContentQueueView({
               brands.find((b) => b.brandName.toLowerCase() === item.brandName.toLowerCase()) ??
               activeBrand;
             try {
+              const { generateAndUploadAutoPoster } = await import('../lib/posterRenderer');
               const { imageUrl, aspectRatio } = await generateAndUploadAutoPoster(
                 item,
                 targetBrand
@@ -2397,65 +2420,71 @@ export function ContentQueueView({
         </div>
 
         {subTab === 'threads' && (
-          <ThreadsStudioPanel
-            brands={brands}
-            activeBrand={activeBrand}
-            onSelectBrand={onSelectBrand}
-            allQueueItems={items}
-            onAddQueueItems={onAddItems}
-            onUpdateQueueItem={onUpdateItem}
-            onDeleteQueueItem={onDeleteItem}
-            onNotify={onNotify}
-            isViewer={isViewer}
-            incomingSourceItem={threadsSourceItem}
-            onConsumeIncomingSource={() => setThreadsSourceItem(null)}
-          />
+          <Suspense fallback={<QueueSubPanelFallback label="Threads Studio" />}>
+            <ThreadsStudioPanel
+              brands={brands}
+              activeBrand={activeBrand}
+              onSelectBrand={onSelectBrand}
+              allQueueItems={items}
+              onAddQueueItems={onAddItems}
+              onUpdateQueueItem={onUpdateItem}
+              onDeleteQueueItem={onDeleteItem}
+              onNotify={onNotify}
+              isViewer={isViewer}
+              incomingSourceItem={threadsSourceItem}
+              onConsumeIncomingSource={() => setThreadsSourceItem(null)}
+            />
+          </Suspense>
         )}
 
         {subTab === 'calendar' && (
-          <ContentCalendarPanel
-            activeBrand={activeBrand}
-            campaigns={campaigns}
-            savedCalendar={calendarsByBrand[activeBrand.id] ?? null}
-            onSaveCalendar={onSaveCalendar}
-            onAddQueueItems={onAddItems}
-            onSwitchToQueue={() => setSubTab('queue')}
-            onNotify={onNotify}
-          />
+          <Suspense fallback={<QueueSubPanelFallback label="Kalender Konten" />}>
+            <ContentCalendarPanel
+              activeBrand={activeBrand}
+              campaigns={campaigns}
+              savedCalendar={calendarsByBrand[activeBrand.id] ?? null}
+              onSaveCalendar={onSaveCalendar}
+              onAddQueueItems={onAddItems}
+              onSwitchToQueue={() => setSubTab('queue')}
+              onNotify={onNotify}
+            />
+          </Suspense>
         )}
 
         {subTab === 'webhook' && (
-          <WebhookPublishPanel
-            brands={brands}
-            activeBrand={activeBrand}
-            onSelectBrand={onSelectBrand}
-            profiles={webhookProfiles}
-            authTokensByScope={authTokensByScope}
-            onChangeSharedConfig={(nextShared: WebhookConfig) =>
-              onChangeWebhookProfiles((prev) => ({ ...prev, shared: nextShared }))
-            }
-            onChangeBrandOverride={(brandId: string, nextOverride: BrandWebhookOverride) =>
-              onChangeWebhookProfiles((prev) => ({
-                ...prev,
-                byBrand: { ...prev.byBrand, [brandId]: nextOverride },
-              }))
-            }
-            onChangeAuthToken={onChangeAuthToken}
-            activeBrandReadyItems={activeBrandReadyItems}
-            allReadyItems={allReadyForWebhookItems}
-            logs={webhookLogs}
-            isSending={isSendingWebhookBatch}
-            onSendTestPing={handleSendTestPing}
-            onSendReelsStructureTest={handleSendReelsStructureTest}
-            onSendActiveBrandReady={handleSendActiveBrandReady}
-            onSendAllClientsAutoRoute={handleSendAllClientsAutoRoute}
-            isCloudConnected={Boolean(cloudWorkspaceId)}
-            syncStatus={webhookSyncStatus}
-            syncError={webhookSyncError}
-            lastSyncedAt={webhookLastSyncedAt}
-            onSaveToCloudNow={onSaveWebhookProfilesNow}
-            onReloadFromCloud={onReloadWebhookProfilesFromCloud}
-          />
+          <Suspense fallback={<QueueSubPanelFallback label="Panel Auto-Publish & Webhook" />}>
+            <WebhookPublishPanel
+              brands={brands}
+              activeBrand={activeBrand}
+              onSelectBrand={onSelectBrand}
+              profiles={webhookProfiles}
+              authTokensByScope={authTokensByScope}
+              onChangeSharedConfig={(nextShared: WebhookConfig) =>
+                onChangeWebhookProfiles((prev) => ({ ...prev, shared: nextShared }))
+              }
+              onChangeBrandOverride={(brandId: string, nextOverride: BrandWebhookOverride) =>
+                onChangeWebhookProfiles((prev) => ({
+                  ...prev,
+                  byBrand: { ...prev.byBrand, [brandId]: nextOverride },
+                }))
+              }
+              onChangeAuthToken={onChangeAuthToken}
+              activeBrandReadyItems={activeBrandReadyItems}
+              allReadyItems={allReadyForWebhookItems}
+              logs={webhookLogs}
+              isSending={isSendingWebhookBatch}
+              onSendTestPing={handleSendTestPing}
+              onSendReelsStructureTest={handleSendReelsStructureTest}
+              onSendActiveBrandReady={handleSendActiveBrandReady}
+              onSendAllClientsAutoRoute={handleSendAllClientsAutoRoute}
+              isCloudConnected={Boolean(cloudWorkspaceId)}
+              syncStatus={webhookSyncStatus}
+              syncError={webhookSyncError}
+              lastSyncedAt={webhookLastSyncedAt}
+              onSaveToCloudNow={onSaveWebhookProfilesNow}
+              onReloadFromCloud={onReloadWebhookProfilesFromCloud}
+            />
+          </Suspense>
         )}
 
         {subTab === 'queue' && (
@@ -3827,6 +3856,7 @@ export function ContentQueueView({
             })()}
 
             {/* Visual Studio & Public imageUrl Attachment (Also acts as Cover Reels 9:16) */}
+            <Suspense fallback={<QueueSubPanelFallback label="Visual Studio" />}>
             <QueueVisualStudio
               activeBrand={selectedItemBrand}
               allowedBrandNames={allowedBrandNames}
@@ -3888,6 +3918,7 @@ export function ContentQueueView({
               onOpenMobileHandoff={(opts) => openMobileHandoffForItem(selectedItem, opts)}
               onNotify={onNotify}
             />
+            </Suspense>
 
             {(() => {
               const hasSlideDraftMarkers =
@@ -4050,6 +4081,7 @@ export function ContentQueueView({
             />
 
             {/* Video Reels & TikTok Direct Upload Studio + Lead CTA Helper */}
+            <Suspense fallback={<QueueSubPanelFallback label="Video Reels Studio" />}>
             <VideoReelsStudioPanel
               activeBrand={selectedItemBrand}
               item={selectedItem}
@@ -4124,6 +4156,7 @@ export function ContentQueueView({
               }}
               onNotify={onNotify}
             />
+            </Suspense>
           </div>
         )}
 
@@ -5146,37 +5179,39 @@ export function ContentQueueView({
         }));
 
         return (
-          <TeleprompterModal
-            title={teleprompterItem.title}
-            subtitle={`${teleprompterItem.brandName} · ${teleprompterItem.channel}`}
-            scriptText={teleprompterItem.body}
-            brand={
-              brands.find(
-                (b) => b.brandName.toLowerCase() === teleprompterItem.brandName.toLowerCase()
-              ) ?? activeBrand
-            }
-            initialTab={teleprompterInitialTab}
-            activeScriptId={teleprompterItem.id}
-            playlistItems={teleprompterPlaylist}
-            onSelectPlaylistItem={(nextId) => {
-              const found = items.find((it) => it.id === nextId);
-              if (found) {
-                setTeleprompterItem(found);
+          <Suspense fallback={<QueueSubPanelFallback label="Teleprompter Studio" />}>
+            <TeleprompterModal
+              title={teleprompterItem.title}
+              subtitle={`${teleprompterItem.brandName} · ${teleprompterItem.channel}`}
+              scriptText={teleprompterItem.body}
+              brand={
+                brands.find(
+                  (b) => b.brandName.toLowerCase() === teleprompterItem.brandName.toLowerCase()
+                ) ?? activeBrand
               }
-            }}
-            onSaveScript={(updatedScript) => {
-              const updated: ContentQueueItem = {
-                ...teleprompterItem,
-                body: updatedScript,
-                revisionCount: teleprompterItem.revisionCount + 1,
-                updatedAt: new Date().toISOString(),
-              };
-              onUpdateItem(updated);
-              setTeleprompterItem(updated);
-              onNotify('Perubahan naskah dari Teleprompter otomatis tersimpan ke Content Queue.');
-            }}
-            onClose={() => setTeleprompterItem(null)}
-          />
+              initialTab={teleprompterInitialTab}
+              activeScriptId={teleprompterItem.id}
+              playlistItems={teleprompterPlaylist}
+              onSelectPlaylistItem={(nextId) => {
+                const found = items.find((it) => it.id === nextId);
+                if (found) {
+                  setTeleprompterItem(found);
+                }
+              }}
+              onSaveScript={(updatedScript) => {
+                const updated: ContentQueueItem = {
+                  ...teleprompterItem,
+                  body: updatedScript,
+                  revisionCount: teleprompterItem.revisionCount + 1,
+                  updatedAt: new Date().toISOString(),
+                };
+                onUpdateItem(updated);
+                setTeleprompterItem(updated);
+                onNotify('Perubahan naskah dari Teleprompter otomatis tersimpan ke Content Queue.');
+              }}
+              onClose={() => setTeleprompterItem(null)}
+            />
+          </Suspense>
         );
       })()}
 

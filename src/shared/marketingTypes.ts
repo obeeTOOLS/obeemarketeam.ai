@@ -1811,6 +1811,8 @@ export interface ContentQueueItem {
 }
 
 export interface BlueprintPayload {
+  accessTier?: 'super_admin' | 'public_summary';
+  isRedacted?: boolean;
   models: Record<AgentKey, string>;
   prompts: Array<{
     key: AgentKey;

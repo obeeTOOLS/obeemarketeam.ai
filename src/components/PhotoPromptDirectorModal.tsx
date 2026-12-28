@@ -771,9 +771,10 @@ export function PhotoPromptDirectorModal({
                             type="button"
                             onClick={() => handleDeleteDriveFolder(folder)}
                             title="Hapus folder ini dari daftar"
+                            aria-label="Hapus folder ini dari daftar"
                             className="p-1 text-[#64748B] hover:text-[#DF5B42] bg-white border border-[#DDD4C7] rounded-md"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
                         )}
                       </div>

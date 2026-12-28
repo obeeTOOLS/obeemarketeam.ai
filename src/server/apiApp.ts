@@ -19,7 +19,9 @@ import {
 import { AGENT_RESPONSE_SCHEMAS } from './agentSchemas.ts';
 import {
   createSlidingWindowRateLimiter,
+  extractBearerToken,
   requireFirebaseAuth,
+  verifyFirebaseIdToken,
   type AuthenticatedApiRequest,
 } from './firebaseAuthGuard.ts';
 import { requireActiveSubscriptionAndCredits } from './subscriptionGuard.ts';
@@ -762,7 +764,13 @@ function requireSupervisorApiSecret(req: Request, res: Response, next: () => voi
 
 export function createApiApp(): Express {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', true);
+  app.use((_req: Request, res: Response, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
   app.use(express.json({ limit: '14mb' }));
 
   const aiRateLimiter = createSlidingWindowRateLimiter({
@@ -1195,18 +1203,97 @@ export function createApiApp(): Express {
     }
   });
 
-  app.get('/api/blueprint', (_req: Request, res: Response) => {
+  app.get('/api/blueprint', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+
+    let isAdmin = false;
+    const token = extractBearerToken(req);
+    if (token) {
+      try {
+        const verified = await verifyFirebaseIdToken(token);
+        isAdmin = isSuperAdminEmail(verified.email);
+      } catch {
+        isAdmin = false;
+      }
+    }
+
+    if (isAdmin) {
+      res.json({
+        accessTier: 'super_admin',
+        isRedacted: false,
+        models: AGENT_MODELS,
+        prompts: VALID_AGENTS.map((key) => ({
+          key,
+          title: AGENT_METADATA[key].title,
+          model: AGENT_MODELS[key],
+          roleSummary: AGENT_METADATA[key].roleSummary,
+          systemPrompt: RAW_SYSTEM_PROMPTS[key],
+        })),
+        brandBrainSchemaExample: BRAND_BRAIN_PRESETS[0],
+        campaignOutputSchemaOutline: AGENT_RESPONSE_SCHEMAS,
+      });
+      return;
+    }
+
+    const publicModels = Object.fromEntries(
+      VALID_AGENTS.map((key) => [key, 'Managed AI Agent'])
+    ) as Record<AgentKey, string>;
+
+    const neutralBrandExample: BrandBrain = {
+      id: 'sample-brand-brain',
+      brandName: 'Contoh Brand Bisnis Anda',
+      brandMode: 'business',
+      industryNiche: 'Bisnis & Layanan Modern',
+      productDetails: 'Produk atau layanan utama dengan manfaat yang jelas, terukur, dan relevan.',
+      usp: 'Kualitas konsisten, proses mudah, dan pendampingan ramah untuk pelanggan.',
+      targetAudience: {
+        demographics: 'Pemilik usaha & profesional usia 24-45 tahun di Indonesia',
+        psychographics: 'Mencari solusi praktis, terpercaya, dan hemat waktu',
+        corePainPoints: [
+          'Sulit menjaga konsistensi konten setiap minggu',
+          'Pesan promosi kurang tajam dan jarang menghasilkan leads',
+        ],
+      },
+      toneOfVoice: {
+        style: 'Jelas, hangat, terstruktur, dan solutif',
+        doUse: ['Langkah praktis', 'Studi kasus nyata', 'Ajakan diskusi ramah'],
+        avoidWords: ['Klaim berlebihan', 'Jargon rumit tanpa penjelasan'],
+      },
+      competitors: ['Kompetitor A', 'Kompetitor B'],
+      defaultLanguage: 'id',
+      updatedAt: new Date().toISOString(),
+    };
+
+    const publicSchemaSummary = Object.fromEntries(
+      Object.entries(AGENT_RESPONSE_SCHEMAS).map(([agentName, schema]) => {
+        const props =
+          schema && typeof schema === 'object' && 'properties' in schema && schema.properties && typeof schema.properties === 'object'
+            ? Object.keys(schema.properties as Record<string, unknown>)
+            : [];
+        return [
+          agentName,
+          {
+            type: 'structured_json_contract',
+            topLevelFields: props,
+          },
+        ];
+      })
+    );
+
     res.json({
-      models: AGENT_MODELS,
+      accessTier: 'public_summary',
+      isRedacted: true,
+      models: publicModels,
       prompts: VALID_AGENTS.map((key) => ({
         key,
         title: AGENT_METADATA[key].title,
-        model: AGENT_MODELS[key],
+        model: 'Managed AI Agent',
         roleSummary: AGENT_METADATA[key].roleSummary,
-        systemPrompt: RAW_SYSTEM_PROMPTS[key],
+        systemPrompt:
+          'Prompt sistem lengkap dilindungi di sisi server untuk menjaga kualitas & kekayaan intelektual MARKETEAM. Masuk sebagai Super Admin untuk melihat teks prompt penuh.',
       })),
-      brandBrainSchemaExample: BRAND_BRAIN_PRESETS[0],
-      campaignOutputSchemaOutline: AGENT_RESPONSE_SCHEMAS,
+      brandBrainSchemaExample: neutralBrandExample,
+      campaignOutputSchemaOutline: publicSchemaSummary,
     });
   });
 

@@ -1249,11 +1249,12 @@ export function TeleprompterModal({
                           )
                         }
                         title={isDone ? 'Sudah ditandai selesai take' : 'Tandai topik ini selesai take'}
+                        aria-label={isDone ? 'Batalkan tanda selesai take' : 'Tandai topik ini selesai take'}
                         className={`p-0.5 rounded transition-colors ${
                           isDone ? 'text-[#5EEAD4]' : 'text-slate-400 hover:text-white'
                         }`}
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     )}
                   </div>
