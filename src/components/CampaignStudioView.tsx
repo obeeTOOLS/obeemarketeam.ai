@@ -2353,9 +2353,9 @@ export function CampaignStudioView({
                                   <p className="text-sm font-medium text-[#162A47] italic leading-snug">
                                     &ldquo;{voc.quoteOrQuestion}&rdquo;
                                   </p>
-                                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#64748B]">
+                                  <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-0.5 sm:gap-1.5 text-xs text-[#64748B]">
                                     <span className="font-semibold text-[#1A7A62]">{voc.sourceContext}</span>
-                                    <span aria-hidden="true">·</span>
+                                    <span aria-hidden="true" className="hidden sm:inline">·</span>
                                     <span>Emosi: {voc.underlyingEmotion}</span>
                                   </div>
                                 </div>
@@ -2421,7 +2421,43 @@ export function CampaignStudioView({
                         <h3 className="text-sm font-bold text-[#162A47] mb-3">
                           Matriks Penanganan Keraguan (Objection-Handling Matrix)
                         </h3>
-                        <div className="overflow-x-auto border border-[#E6DFD5] rounded-xl">
+                        {/* Mobile stacked cards */}
+                        <div className="md:hidden space-y-3">
+                          {activeKit.marketResearch.objectionMatrix.map((row, idx) => (
+                            <div
+                              key={idx}
+                              className="p-4 bg-[#FAF6F0]/70 border border-[#E6DFD5] rounded-xl space-y-2.5 text-xs"
+                            >
+                              <div>
+                                <div className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+                                  Keraguan Audiens
+                                </div>
+                                <div className="text-sm font-bold text-[#162A47] mt-0.5 leading-snug">
+                                  {row.objection}
+                                </div>
+                              </div>
+                              <div className="pt-2 border-t border-[#E6DFD5]/80 space-y-2">
+                                <div>
+                                  <span className="font-semibold text-[#475569]">Akar Kekhawatiran: </span>
+                                  <span className="text-[#475569] leading-relaxed">{row.rootFear}</span>
+                                </div>
+                                <div>
+                                  <span className="font-semibold text-[#162A47]">Rebuttal Terbaik: </span>
+                                  <span className="text-[#162A47] font-medium leading-relaxed">
+                                    {row.winningRebuttal}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="font-semibold text-[#1A7A62]">Sudut Bukti: </span>
+                                  <span className="text-[#1A7A62] leading-relaxed">{row.proofAngle}</span>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Desktop table */}
+                        <div className="hidden md:block overflow-x-auto border border-[#E6DFD5] rounded-xl">
                           <table className="w-full text-left border-collapse text-xs">
                             <thead>
                               <tr className="bg-[#F7F3EC] border-b border-[#E6DFD5] text-[#475569]">
@@ -2450,7 +2486,39 @@ export function CampaignStudioView({
                     <h3 className="text-sm font-bold text-[#162A47] mb-3">
                       Analisis Celah Kompetitor
                     </h3>
-                    <div className="overflow-x-auto border border-[#E6DFD5] rounded-xl">
+
+                    {/* Mobile stacked cards */}
+                    <div className="md:hidden space-y-3">
+                      {activeKit.marketResearch.competitorGaps.map((gap, idx) => (
+                        <div
+                          key={idx}
+                          className="p-4 bg-[#FAF6F0]/70 border border-[#E6DFD5] rounded-xl space-y-2.5 text-xs"
+                        >
+                          <div className="text-sm font-bold text-[#162A47] leading-snug">
+                            {gap.competitor}
+                          </div>
+                          <div className="pt-2 border-t border-[#E6DFD5]/80 space-y-2">
+                            <div>
+                              <div className="text-[11px] font-semibold text-[#64748B]">
+                                Positioning Saat Ini
+                              </div>
+                              <p className="text-[#334155] mt-0.5 leading-relaxed">{gap.positioning}</p>
+                            </div>
+                            <div>
+                              <div className="text-[11px] font-semibold text-[#1A7A62]">
+                                Celah Peluang untuk {activeBrand.brandName}
+                              </div>
+                              <p className="text-[#162A47] font-medium mt-0.5 leading-relaxed">
+                                {gap.opportunityGap}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Desktop table */}
+                    <div className="hidden md:block overflow-x-auto border border-[#E6DFD5] rounded-xl">
                       <table className="w-full text-left border-collapse text-xs">
                         <thead>
                           <tr className="bg-[#F7F3EC] border-b border-[#E6DFD5] text-[#475569]">
@@ -2461,8 +2529,8 @@ export function CampaignStudioView({
                         </thead>
                         <tbody className="divide-y divide-[#E6DFD5]">
                           {activeKit.marketResearch.competitorGaps.map((gap, idx) => (
-                            <tr key={idx} className="hover:bg-[#FAF6F0]/70">
-                              <td className="py-3 px-4 font-bold text-[#162A47] whitespace-nowrap">
+                            <tr key={idx} className="hover:bg-[#FAF6F0]/70 align-top">
+                              <td className="py-3 px-4 font-bold text-[#162A47] min-w-[160px] max-w-[240px]">
                                 {gap.competitor}
                               </td>
                               <td className="py-3 px-4 text-[#334155]">{gap.positioning}</td>
@@ -2475,22 +2543,20 @@ export function CampaignStudioView({
                   </div>
 
                   <div className="pt-6 border-t border-[#E6DFD5] grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <div>
+                    <div className="min-w-0">
                       <h3 className="text-sm font-bold text-[#162A47] mb-3">
                         Ide Sudut Pandang Kampanye
                       </h3>
                       <div className="space-y-3">
                         {activeKit.marketResearch.campaignAngles.map((angle, idx) => (
-                          <div key={idx} className="pb-3 border-b border-[#E6DFD5] last:border-b-0">
-                            <div className="flex items-baseline justify-between gap-2">
-                              <span className="text-sm font-bold text-[#162A47]">
-                                {idx + 1}. {angle.angleTitle}
-                              </span>
-                              <span className="text-xs font-medium text-[#1A7A62] shrink-0">
-                                {angle.emotionalTrigger}
-                              </span>
+                          <div key={idx} className="pb-3 border-b border-[#E6DFD5] last:border-b-0 space-y-1.5">
+                            <div className="text-sm font-bold text-[#162A47] leading-snug">
+                              {idx + 1}. {angle.angleTitle}
                             </div>
-                            <p className="text-xs text-[#475569] mt-1 leading-relaxed">
+                            <div className="text-xs font-medium text-[#1A7A62] leading-snug">
+                              Pemicu Emosi: {angle.emotionalTrigger}
+                            </div>
+                            <p className="text-xs text-[#475569] leading-relaxed">
                               {angle.rationale}
                             </p>
                           </div>
