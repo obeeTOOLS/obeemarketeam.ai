@@ -4752,6 +4752,7 @@ export default function App() {
           <GuideView
             onNavigate={setActiveTab}
             isSuperAdmin={isSuperAdmin && isOwnWorkspace}
+            billingConfig={billingConfig}
           />
         )}
 

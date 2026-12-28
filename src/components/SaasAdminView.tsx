@@ -5,10 +5,12 @@ import {
   CreditCard,
   Database,
   ExternalLink,
+  FileDown,
   GitBranch,
   Globe,
   Loader2,
   Plus,
+  Presentation,
   RefreshCw,
   RotateCcw,
   Save,
@@ -101,6 +103,7 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
   // Editable billing config draft
   const [configDraft, setConfigDraft] = useState<SaasBillingConfig>(billingConfig);
   const [savingConfig, setSavingConfig] = useState(false);
+  const [exportingPitchFormat, setExportingPitchFormat] = useState<'pptx' | 'pdf' | null>(null);
 
   // Super Admin-only Infrastructure shortcut links (Firestore Data/Rules, Vercel, GitHub)
   const [infraLinks, setInfraLinks] = useState<SaasInfraLinksConfig>(DEFAULT_SAAS_INFRA_LINKS);
@@ -111,6 +114,29 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
   useEffect(() => {
     setConfigDraft(billingConfig);
   }, [billingConfig]);
+
+  async function handleExportSaasPitchDeck(format: 'pptx' | 'pdf') {
+    if (exportingPitchFormat) return;
+    setExportingPitchFormat(format);
+    try {
+      const mod = await import('../lib/marketeamSaasPitchDeckExporter');
+      const appUrl =
+        typeof window !== 'undefined' && window.location.origin.startsWith('http')
+          ? window.location.origin
+          : 'https://obeemarketeamai.vercel.app';
+      const filename =
+        format === 'pptx'
+          ? await mod.exportMarketeamSaasPitchDeckPptx({ billingConfig: configDraft, appUrl })
+          : await mod.exportMarketeamSaasPitchDeckPdf({ billingConfig: configDraft, appUrl });
+      onNotify(`Pitch Deck SaaS (${format.toUpperCase()}) berhasil diunduh: ${filename}`);
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'Gagal menyusun MARKETEAM SaaS Commercial Pitch Deck.'
+      );
+    } finally {
+      setExportingPitchFormat(null);
+    }
+  }
 
   const loadAdminData = useCallback(async () => {
     setIsLoading(true);
@@ -524,15 +550,51 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
               Kelola langganan Starter · Pro · Agensi, aktifkan email pembeli prabayar, reset atau top-up kredit AI, serta atur link bayar Mayar, Lynk.id &amp; WhatsApp.
             </p>
           </div>
-          <button
-            type="button"
-            disabled={isLoading}
-            onClick={() => void loadAdminData()}
-            className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#233D63] hover:bg-[#2C4B78] border border-[#355582] rounded-lg whitespace-nowrap shrink-0 disabled:opacity-60 self-start sm:self-center"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-            <span>Muat Ulang Data</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-center shrink-0">
+            <button
+              type="button"
+              disabled={exportingPitchFormat !== null}
+              onClick={() => void handleExportSaasPitchDeck('pptx')}
+              title="Unduh MARKETEAM SaaS Commercial Pitch Deck (15 Slide 16:9, harga live billing) format .PPTX"
+              aria-label="Unduh Pitch Deck SaaS format PPTX"
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg whitespace-nowrap disabled:opacity-60 cursor-pointer"
+            >
+              {exportingPitchFormat === 'pptx' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Presentation className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>{exportingPitchFormat === 'pptx' ? 'Menyusun...' : 'Pitch Deck .PPTX'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={exportingPitchFormat !== null}
+              onClick={() => void handleExportSaasPitchDeck('pdf')}
+              title="Unduh MARKETEAM SaaS Commercial Pitch Deck (15 Slide 16:9, harga live billing) format .PDF"
+              aria-label="Unduh Pitch Deck SaaS format PDF"
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap disabled:opacity-60 cursor-pointer"
+            >
+              {exportingPitchFormat === 'pdf' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>{exportingPitchFormat === 'pdf' ? 'Menyusun...' : 'Pitch Deck .PDF'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={() => void loadAdminData()}
+              aria-label="Muat ulang data panel Super Admin"
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#233D63] hover:bg-[#2C4B78] border border-[#355582] rounded-lg whitespace-nowrap disabled:opacity-60 cursor-pointer"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>Muat Ulang Data</span>
+            </button>
+          </div>
         </div>
 
         {/* 4-Column Flat Tabular KPI Strip */}
