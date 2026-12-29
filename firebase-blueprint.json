@@ -325,6 +325,10 @@
           "maxLength": 64,
           "description": "ISO timestamp of last review action."
         },
+        "postPerformance": {
+          "type": "object",
+          "description": "Optional post-publish FLSR KPI log (views, 3s hold rate, save rate, comment rate, CTR, winning/average/underperform status)."
+        },
         "revisionCount": {
           "type": "number"
         },

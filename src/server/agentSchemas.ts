@@ -204,6 +204,33 @@ export const contentStrategySchema: Schema = {
           platform: { type: Type.STRING, description: 'Instagram, TikTok, or LinkedIn' },
           format: { type: Type.STRING },
           hook: { type: Type.STRING },
+          abHooks: {
+            type: Type.ARRAY,
+            description:
+              'Optional 2-3 distinct A/B Testing hook variations for this exact topic (especially for Instagram Reels & TikTok) so the team can test which 0-3s opening holds scroll best.',
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                label: {
+                  type: Type.STRING,
+                  description: 'Short label like "Varian A · Masalah", "Varian B · Kontra-Intuitif", "Varian C · Cerita/Bukti"',
+                },
+                angle: {
+                  type: Type.STRING,
+                  description: 'Hook angle category (Masalah, Kontra-Intuitif, Cerita, Bukti, Penasaran)',
+                },
+                hook: {
+                  type: Type.STRING,
+                  description: 'Alternative scroll-stopping opening hook sentence (first 2-3 seconds).',
+                },
+                visualOpening3Sec: {
+                  type: Type.STRING,
+                  description: 'Short 0-3s visual/shot cue matching this hook variant.',
+                },
+              },
+              required: ['label', 'angle', 'hook'],
+            },
+          },
           body: { type: Type.STRING },
           cta: { type: Type.STRING },
           visualDirection: { type: Type.STRING },

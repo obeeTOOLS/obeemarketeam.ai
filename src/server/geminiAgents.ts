@@ -1367,6 +1367,8 @@ export async function runContentCopywriter(params: {
   language: OutputLanguage;
   channelMix?: CampaignChannelMix;
   activeAlgorithmRules?: string[];
+  includeAbHooks?: boolean;
+  performanceMemory?: PerformanceMemorySnippet[];
 }): Promise<ContentStrategyOutput> {
   const evidencePack = await buildContentEvidencePack({
     brand: params.brand,
@@ -1424,6 +1426,11 @@ export async function runContentCopywriter(params: {
 
   const systemInstruction = buildSystemInstruction('copywriter', params.brand, params.language);
   const algorithmRulesBlock = formatActiveAlgorithmRulesContext(params.activeAlgorithmRules);
+  const perfMemoryBlock = formatPerformanceMemoryContext(params.performanceMemory);
+  const enableAbHooks = params.includeAbHooks !== false;
+  const abHookInstruction = enableAbHooks
+    ? '- A/B TESTING HOOK VARIATIONS (MANDATORY FOR REELS & TIKTOK, RECOMMENDED FOR CAROUSEL): For EVERY Instagram Reels and TikTok post in socialPosts (and optionally Carousels), populate `abHooks` with 3 distinct scroll-stopping opening hook variations for the EXACT SAME topic: Varian A (Masalah Nyata / Pain), Varian B (Kontra-Intuitif / Pattern Interrupt), and Varian C (Cerita / Bukti Nyata), each with a crisp `visualOpening3Sec` cue so the creator can immediately A/B test which opening achieves higher 3-Second Hold Rate.'
+    : '';
   const userPrompt = [
     `CAMPAIGN GOAL: ${params.goal}`,
     params.orchestratorBrief
@@ -1432,12 +1439,17 @@ export async function runContentCopywriter(params: {
     params.marketResearch
       ? `MARKET RESEARCH INSIGHTS:\n${JSON.stringify(params.marketResearch, null, 2)}`
       : '',
+    perfMemoryBlock,
     algorithmRulesBlock,
     formatEvidencePackForPrompt(evidencePack),
     '',
     'EXECUTION ALIGNMENT RULES:',
     '- Align each piece with the Orchestrator Brief funnelMap, messagingPillars, and campaignGuardrails (strictly follow doEmphasize and avoidAngles).',
     '- Reuse authentic phrases from voiceOfCustomer, open videos/carousels with the strongest categorizedHooks & visualOpening3Sec cues, and ensure every single post in socialPosts tackles a DIFFERENT sub-angle/pillar so there is zero repetition.',
+    perfMemoryBlock
+      ? '- FLSR FEEDBACK LOOP: Explicitly build upon proven Winning Content patterns/hooks from the Performance Memory above and AVOID repeating underperforming opening patterns.'
+      : '',
+    abHookInstruction,
     '',
     `STRICT DELIVERABLE QUOTAS (DO NOT DEVIATE — TOTAL ${totalSocial} ITEMS IN socialPosts):`,
     ...socialQuotaLines,
@@ -7492,11 +7504,13 @@ export async function runAudienceVoiceResearch(params: {
   focusTopic?: string;
   language: OutputLanguage;
   activeAlgorithmRules?: string[];
+  performanceMemory?: PerformanceMemorySnippet[];
 }): Promise<AudienceVoiceOutput> {
   const lang = languageLabel(params.language);
   const nowYear = new Date().getFullYear();
   const temporalContext = buildTemporalContext(params.language, 'Indonesia');
   const algorithmRulesBlock = formatActiveAlgorithmRulesContext(params.activeAlgorithmRules);
+  const perfMemoryBlock = formatPerformanceMemoryContext(params.performanceMemory);
   const effectiveTopic = params.focusTopic?.trim() || params.brand.industryNiche;
 
   const searchPrompt = [
@@ -7518,12 +7532,14 @@ export async function runAudienceVoiceResearch(params: {
     '- rawAudiencePhrase MUST sound like a real human commenting on Instagram/TikTok or typing into Google (natural, relatable, zero corporate stiffness).',
     '- Distribute recommendedFormat thoughtfully across "Carousel", "Reels / TikTok", "IG Story Q&A", and "Artikel SEO".',
     '- Strictly follow Brand Brain tone, mode, and avoidWords. Apply any Active Algorithm Rules naturally.',
+    '- Whenever Winning Content / Underperform Performance Memory is provided, prioritize content ideas and hooks that double down on proven winning angles/formats and avoid weak patterns.',
     `Write all output in natural ${lang}.`,
   ].join('\n');
 
   const userPrompt = [
     temporalContext,
     formatBrandBrainContext(params.brand),
+    perfMemoryBlock,
     algorithmRulesBlock,
     `RESEARCH FOCUS TOPIC: ${effectiveTopic}`,
     grounded.text

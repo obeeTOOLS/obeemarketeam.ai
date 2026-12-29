@@ -717,8 +717,52 @@ function buildQueueItemPayload(
   if (typeof item.reviewedAt === 'string' && item.reviewedAt.trim().length > 0) {
     payload.reviewedAt = clampString(item.reviewedAt.trim(), 64);
   }
+  const safePostPerf = sanitizePostPerformanceForCloud(item.postPerformance);
+  if (safePostPerf) {
+    payload.postPerformance = safePostPerf;
+  }
 
   return payload;
+}
+
+function sanitizePostPerformanceForCloud(
+  raw: ContentQueueItem['postPerformance']
+): Record<string, unknown> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const status =
+    raw.status === 'winning' || raw.status === 'average' || raw.status === 'underperform'
+      ? raw.status
+      : 'average';
+  const loggedAt =
+    typeof raw.loggedAt === 'string' && raw.loggedAt.trim().length > 0
+      ? clampString(raw.loggedAt.trim(), 64)
+      : new Date().toISOString();
+  const out: Record<string, unknown> = {
+    status,
+    loggedAt,
+  };
+  if (typeof raw.views === 'number' && Number.isFinite(raw.views) && raw.views >= 0) {
+    out.views = Math.min(100_000_000, Math.round(raw.views));
+  }
+  if (typeof raw.holdRate3sPct === 'number' && Number.isFinite(raw.holdRate3sPct) && raw.holdRate3sPct >= 0) {
+    out.holdRate3sPct = Math.min(100, Number(raw.holdRate3sPct.toFixed(2)));
+  }
+  if (typeof raw.saveRatePct === 'number' && Number.isFinite(raw.saveRatePct) && raw.saveRatePct >= 0) {
+    out.saveRatePct = Math.min(100, Number(raw.saveRatePct.toFixed(2)));
+  }
+  if (typeof raw.commentRatePct === 'number' && Number.isFinite(raw.commentRatePct) && raw.commentRatePct >= 0) {
+    out.commentRatePct = Math.min(100, Number(raw.commentRatePct.toFixed(2)));
+  }
+  if (typeof raw.ctrPct === 'number' && Number.isFinite(raw.ctrPct) && raw.ctrPct >= 0) {
+    out.ctrPct = Math.min(100, Number(raw.ctrPct.toFixed(2)));
+  }
+  if (typeof raw.autoEvaluatedReason === 'string' && raw.autoEvaluatedReason.trim().length > 0) {
+    out.autoEvaluatedReason = clampString(raw.autoEvaluatedReason.trim(), 300);
+  }
+  if (typeof raw.notes === 'string' && raw.notes.trim().length > 0) {
+    out.notes = clampString(raw.notes.trim(), 500);
+  }
+  return out;
 }
 
 function buildCampaignPayload(
@@ -1784,6 +1828,7 @@ const ALLOWED_QUEUE_DOC_KEYS = new Set<string>([
   'reviewNotes',
   'reviewedBy',
   'reviewedAt',
+  'postPerformance',
   'revisionCount',
   'createdAt',
   'updatedAt',
@@ -2106,6 +2151,7 @@ const ACTION_1_KEYS: Array<keyof ContentQueueItem> = [
   'reviewNotes',
   'reviewedBy',
   'reviewedAt',
+  'postPerformance',
 ];
 
 const ACTION_2_KEYS: Array<keyof ContentQueueItem> = [
@@ -2263,6 +2309,11 @@ function assignQueuePatchField(
         ? clampString(item.reviewedAt.trim(), 64)
         : deleteField();
       break;
+    case 'postPerformance': {
+      const safePerf = sanitizePostPerformanceForCloud(item.postPerformance);
+      patch.postPerformance = safePerf ?? deleteField();
+      break;
+    }
     case 'mediaType':
       patch.mediaType =
         item.mediaType === 'image' || item.mediaType === 'video' || item.mediaType === 'carousel'
@@ -2914,6 +2965,36 @@ export function subscribeCloudWorkspace(
             reviewNotes: typeof d.reviewNotes === 'string' ? d.reviewNotes : undefined,
             reviewedBy: typeof d.reviewedBy === 'string' ? d.reviewedBy : undefined,
             reviewedAt: typeof d.reviewedAt === 'string' ? d.reviewedAt : undefined,
+            postPerformance:
+              d.postPerformance && typeof d.postPerformance === 'object'
+                ? (() => {
+                    const pp = d.postPerformance as Record<string, unknown>;
+                    const status =
+                      pp.status === 'winning' ||
+                      pp.status === 'average' ||
+                      pp.status === 'underperform'
+                        ? pp.status
+                        : 'average';
+                    return {
+                      views: typeof pp.views === 'number' ? pp.views : undefined,
+                      holdRate3sPct:
+                        typeof pp.holdRate3sPct === 'number' ? pp.holdRate3sPct : undefined,
+                      saveRatePct:
+                        typeof pp.saveRatePct === 'number' ? pp.saveRatePct : undefined,
+                      commentRatePct:
+                        typeof pp.commentRatePct === 'number' ? pp.commentRatePct : undefined,
+                      ctrPct: typeof pp.ctrPct === 'number' ? pp.ctrPct : undefined,
+                      status,
+                      autoEvaluatedReason:
+                        typeof pp.autoEvaluatedReason === 'string'
+                          ? pp.autoEvaluatedReason
+                          : undefined,
+                      notes: typeof pp.notes === 'string' ? pp.notes : undefined,
+                      loggedAt:
+                        typeof pp.loggedAt === 'string' ? pp.loggedAt : timestampToIso(d.updatedAt),
+                    };
+                  })()
+                : undefined,
             revisionCount: Number(d.revisionCount) || 0,
             updatedAt: timestampToIso(d.updatedAt),
           });

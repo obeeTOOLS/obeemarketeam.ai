@@ -4379,6 +4379,27 @@ export function ContentQueueView({
                                 </span>
                               </>
                             )}
+                            {item.postPerformance && (
+                              <>
+                                {' · '}
+                                <span
+                                  title={item.postPerformance.autoEvaluatedReason || 'Log KPI FLSR'}
+                                  className={
+                                    item.postPerformance.status === 'winning'
+                                      ? 'text-[#1A7A62] font-bold'
+                                      : item.postPerformance.status === 'underperform'
+                                        ? 'text-[#B91C1C] font-bold'
+                                        : 'text-[#B45309] font-semibold'
+                                  }
+                                >
+                                  {item.postPerformance.status === 'winning'
+                                    ? 'Winning Content'
+                                    : item.postPerformance.status === 'underperform'
+                                      ? 'Underperform'
+                                      : 'KPI Average'}
+                                </span>
+                              </>
+                            )}
                             {item.status === 'Published' ? (
                               <>
                                 {' · '}

@@ -4775,6 +4775,7 @@ export default function App() {
           <CampaignStudioView
             activeBrand={activeBrand}
             campaigns={visibleCampaigns}
+            queueItems={visibleQueueItems}
             performanceReports={visiblePerformanceReports}
             activeCampaignId={activeCampaignId}
             onSelectCampaign={setActiveCampaignId}
@@ -4915,6 +4916,8 @@ export default function App() {
           <ResearchRadarView
             activeBrand={activeBrand}
             store={researchRadarStore}
+            queueItems={visibleQueueItems}
+            performanceReports={visiblePerformanceReports}
             canEdit={effectiveWorkspaceRole !== 'viewer'}
             onUpdatePlaybook={handleUpdateAlgorithmPlaybook}
             onSaveAlgorithmReport={handleSaveAlgorithmReport}
@@ -4951,6 +4954,7 @@ export default function App() {
             onConsumeInitialLabMode={() => setPendingAnalystLabMode(null)}
             onSavePerformanceReport={handleSavePerformanceReport}
             onDeletePerformanceReport={handleDeletePerformanceReport}
+            onUpdateQueueItem={handleUpdateQueueItem}
             onAddQueueItems={handleAddQueueItems}
             onOpenPosterInVisualStudio={handleOpenPosterInVisualStudio}
             onNotify={notify}

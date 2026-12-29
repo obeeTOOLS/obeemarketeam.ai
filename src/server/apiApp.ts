@@ -1455,6 +1455,8 @@ export function createApiApp(): Express {
         language,
         channelMix,
         activeAlgorithmRules,
+        includeAbHooks,
+        performanceMemory,
       } = req.body ?? {};
       if (!isValidBrand(brand)) {
         res.status(400).json({ error: 'Brand Brain configuration is required.' });
@@ -1479,6 +1481,8 @@ export function createApiApp(): Express {
         language: normalizeLanguage(language),
         channelMix: channelMix ? sanitizeCampaignChannelMix(channelMix) : undefined,
         activeAlgorithmRules: sanitizeAlgorithmRules(activeAlgorithmRules),
+        includeAbHooks: includeAbHooks === false ? false : true,
+        performanceMemory: sanitizePerformanceMemory(performanceMemory),
       });
       res.json({ data, model: AGENT_MODELS.copywriter });
     } catch (err) {
@@ -2230,7 +2234,7 @@ export function createApiApp(): Express {
 
   app.post('/api/agents/research/audience-voice', async (req: Request, res: Response) => {
     try {
-      const { brand, focusTopic, language, activeAlgorithmRules } = req.body ?? {};
+      const { brand, focusTopic, language, activeAlgorithmRules, performanceMemory } = req.body ?? {};
       if (!isValidBrand(brand)) {
         res.status(400).json({ error: 'Profil Brand Brain aktif diperlukan untuk Riset Suara Audiens.' });
         return;
@@ -2243,6 +2247,7 @@ export function createApiApp(): Express {
             : undefined,
         language: normalizeLanguage(language),
         activeAlgorithmRules: sanitizeAlgorithmRules(activeAlgorithmRules),
+        performanceMemory: sanitizePerformanceMemory(performanceMemory),
       });
       res.json({ data, model: 'gemini-4-hydrogen' });
     } catch (err) {

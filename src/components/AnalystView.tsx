@@ -3,6 +3,7 @@ import {
   ArrowRight,
   BarChart3,
   CheckCircle2,
+  ClipboardList,
   Download,
   ExternalLink,
   Eye,
@@ -62,6 +63,7 @@ import { BrandConsistencyAuditPanel } from './BrandConsistencyAuditPanel';
 import { ClientReportPrintModal } from './ClientReportPrintModal';
 import { OrganicInsightEvaluatorPanel } from './OrganicInsightEvaluatorPanel';
 import { PosterVisualAuditPanel } from './PosterVisualAuditPanel';
+import { PostPerformanceLogPanel } from './PostPerformanceLogPanel';
 import { ProgressDashboardPanel } from './ProgressDashboardPanel';
 import { RefineBar } from './RefineBar';
 import { TeleprompterModal } from './TeleprompterModal';
@@ -79,6 +81,7 @@ interface AnalystViewProps {
   onSavePerformanceReport?: (report: PerformanceReportRecord) => void;
   onDeletePerformanceReport?: (reportId: string) => void;
   onAddQueueItems: (items: ContentQueueItem[]) => void;
+  onUpdateQueueItem?: (item: ContentQueueItem) => void;
   onOpenPosterInVisualStudio?: (item: ContentQueueItem) => void;
   onNotify: (message: string) => void;
 }
@@ -105,11 +108,21 @@ export function AnalystView({
   onSavePerformanceReport,
   onDeletePerformanceReport,
   onAddQueueItems,
+  onUpdateQueueItem,
   onOpenPosterInVisualStudio,
   onNotify,
 }: AnalystViewProps) {
-  const [sectionTab, setSectionTab] = useState<'dashboard' | 'lab'>(
+  const [sectionTab, setSectionTab] = useState<'dashboard' | 'flsr-log' | 'lab'>(
     initialLabMode ? 'lab' : 'dashboard'
+  );
+  const loggedPostCount = useMemo(
+    () =>
+      queueItems.filter(
+        (q) =>
+          q.brandName.trim().toLowerCase() === activeBrand.brandName.trim().toLowerCase() &&
+          Boolean(q.postPerformance?.loggedAt)
+      ).length,
+    [queueItems, activeBrand.brandName]
   );
   const [dashboardBrandFilter, setDashboardBrandFilter] = useState<string>('ALL');
   const [reportTimeframe, setReportTimeframe] = useState<ReportTimeframe>('30d');
@@ -762,7 +775,7 @@ export function AnalystView({
 
         {/* Primary Section Switcher */}
         <div className="px-6 py-3 bg-[#FAF6F0] border-b border-[#E6DFD5] flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex p-1 bg-white border border-[#DDD4C7] rounded-lg">
+          <div className="inline-flex flex-wrap p-1 bg-white border border-[#DDD4C7] rounded-lg gap-0.5">
             <button
               type="button"
               onClick={() => setSectionTab('dashboard')}
@@ -774,6 +787,23 @@ export function AnalystView({
             >
               <LayoutDashboard className="w-3.5 h-3.5" />
               <span>Dashboard Progres &amp; Klien</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSectionTab('flsr-log')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                sectionTab === 'flsr-log'
+                  ? 'bg-[#D97724] text-white'
+                  : 'text-[#475569] hover:text-[#162A47]'
+              }`}
+            >
+              <ClipboardList className="w-3.5 h-3.5" />
+              <span>Log KPI &amp; Winning Content</span>
+              {loggedPostCount > 0 && (
+                <span className="font-mono text-[11px] opacity-90 tabular-nums">
+                  ({loggedPostCount})
+                </span>
+              )}
             </button>
             <button
               type="button"
@@ -797,9 +827,23 @@ export function AnalystView({
           <span className="text-xs text-[#64748B]">
             {sectionTab === 'dashboard'
               ? 'Ringkasan capaian semua brand, ritme mingguan, & cetak laporan PDF A4'
-              : `Audit AI untuk Brand aktif: ${activeBrand.brandName} (otomatis tersimpan ke Cloud)`}
+              : sectionTab === 'flsr-log'
+                ? `Log KPI pasca-tayang ${activeBrand.brandName} · otomatis masuk Memori Feedback Loop ke Agen 02 & 03`
+                : `Audit AI untuk Brand aktif: ${activeBrand.brandName} (otomatis tersimpan ke Cloud)`}
           </span>
         </div>
+
+        {sectionTab === 'flsr-log' && (
+          <div className="p-6 bg-[#FAF6F0]/40">
+            <PostPerformanceLogPanel
+              activeBrand={activeBrand}
+              queueItems={queueItems}
+              canEdit={canEdit}
+              onUpdateQueueItem={onUpdateQueueItem}
+              onNotify={onNotify}
+            />
+          </div>
+        )}
 
         {/* Mode Switcher: Paid Ads Funnel vs Organic Creator vs Poster Silent Selling Audit */}
         {sectionTab === 'lab' && (

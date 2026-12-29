@@ -49,6 +49,7 @@ import {
 } from '../lib/exporters';
 import { buildBusinessMachineMicroToolDeepLink } from '../lib/businessMachineBridge';
 import {
+  buildWinningContentMemorySnippets,
   CAMPAIGN_CHANNEL_PRESETS,
   DEFAULT_CAMPAIGN_CHANNEL_MIX,
   getCampaignChannelMixTotalPosts,
@@ -64,6 +65,7 @@ import {
   type ContentEvidenceAngle,
   type ContentQueueItem,
   type ContentStrategyOutput,
+  type CopywriterAbHookOption,
   type MarketResearchOutput,
   type OrchestratorBrief,
   type OutputLanguage,
@@ -71,6 +73,7 @@ import {
   type PerformanceMemorySnippet,
   type PerformanceReportRecord,
   type SeoContentOutput,
+  type SocialPostItem,
   type StepStatus,
 } from '../shared/marketingTypes';
 import { ContentEvidencePackCard } from './ContentGroundingPanels';
@@ -79,6 +82,7 @@ import { RefineBar } from './RefineBar';
 interface CampaignStudioViewProps {
   activeBrand: BrandBrain;
   campaigns: CampaignKit[];
+  queueItems?: ContentQueueItem[];
   performanceReports?: PerformanceReportRecord[];
   activeCampaignId: string | null;
   onSelectCampaign: (id: string | null) => void;
@@ -118,6 +122,7 @@ function parseReferenceUrls(raw: string): string[] {
 export function CampaignStudioView({
   activeBrand,
   campaigns,
+  queueItems = [],
   performanceReports = [],
   activeCampaignId,
   onSelectCampaign,
@@ -149,6 +154,7 @@ export function CampaignStudioView({
   const [includeDataComparison, setIncludeDataComparison] = useState(false);
   const [evidenceAngle, setEvidenceAngle] = useState<ContentEvidenceAngle>('balanced');
   const [usePerformanceMemory, setUsePerformanceMemory] = useState(true);
+  const [includeAbHooks, setIncludeAbHooks] = useState(true);
   const [channelMix, setChannelMix] = useState<CampaignChannelMix>(() =>
     activeKit?.channelMix
       ? sanitizeCampaignChannelMix(activeKit.channelMix, DEFAULT_CAMPAIGN_CHANNEL_MIX)
@@ -247,9 +253,30 @@ export function CampaignStudioView({
       .slice(0, 3);
   }, [performanceReports, activeBrand.id, activeBrand.brandName]);
 
+  const flsrWinningSnippets = useMemo(
+    () => buildWinningContentMemorySnippets(queueItems, activeBrand.brandName),
+    [queueItems, activeBrand.brandName]
+  );
+
+  const flsrLogCounts = useMemo(() => {
+    const normalizedBrand = activeBrand.brandName.trim().toLowerCase();
+    let winning = 0;
+    let underperform = 0;
+    for (const item of queueItems) {
+      if (!item.postPerformance) continue;
+      if (normalizedBrand && item.brandName.trim().toLowerCase() !== normalizedBrand) continue;
+      if (item.postPerformance.status === 'winning') winning += 1;
+      else if (item.postPerformance.status === 'underperform') underperform += 1;
+    }
+    return { winning, underperform, total: winning + underperform };
+  }, [queueItems, activeBrand.brandName]);
+
+  const hasAnyPerformanceMemory =
+    brandPerformanceReports.length > 0 || flsrWinningSnippets.length > 0;
+
   function getActivePerformanceMemory(): PerformanceMemorySnippet[] | undefined {
-    if (!usePerformanceMemory || brandPerformanceReports.length === 0) return undefined;
-    return brandPerformanceReports.map((rep) => ({
+    if (!usePerformanceMemory || !hasAnyPerformanceMemory) return undefined;
+    const reportSnippets: PerformanceMemorySnippet[] = brandPerformanceReports.map((rep) => ({
       title: rep.title,
       mode: rep.mode,
       channel: rep.channel,
@@ -261,6 +288,55 @@ export function CampaignStudioView({
         .map((b) => `${b.metric} (${b.severity}): ${b.diagnosis}`),
       topActions: rep.analysis.priorityActionPlan.slice(0, 2),
     }));
+    const merged = [...flsrWinningSnippets, ...reportSnippets].slice(0, 4);
+    return merged.length > 0 ? merged : undefined;
+  }
+
+  function handleApplyAbHookToPost(postIdx: number, variant: CopywriterAbHookOption) {
+    if (!activeKit?.contentStrategy) return;
+    const nextPosts = activeKit.contentStrategy.socialPosts.map((item, idx) => {
+      if (idx !== postIdx) return item;
+      const nextVisual =
+        variant.visualOpening3Sec &&
+        !item.visualDirection.includes(variant.visualOpening3Sec)
+          ? `[Opening 3 Detik · ${variant.label}] ${variant.visualOpening3Sec}\n${item.visualDirection}`
+          : item.visualDirection;
+      return {
+        ...item,
+        hook: variant.hook,
+        visualDirection: nextVisual,
+      };
+    });
+    onUpsertCampaign({
+      ...activeKit,
+      contentStrategy: {
+        ...activeKit.contentStrategy,
+        socialPosts: nextPosts,
+      },
+    });
+    onNotify(`Hook utama diganti ke ${variant.label}.`);
+  }
+
+  function handleSendAbHookVariantToQueue(
+    post: SocialPostItem,
+    variant: CopywriterAbHookOption
+  ) {
+    if (!activeKit) return;
+    const variantPost: SocialPostItem = {
+      ...post,
+      hook: variant.hook,
+      visualDirection: variant.visualOpening3Sec
+        ? `[Opening 3 Detik · ${variant.label}] ${variant.visualOpening3Sec}\n${post.visualDirection}`
+        : post.visualDirection,
+    };
+    const item = buildQueueItemFromSocial(variantPost, {
+      campaignId: activeKit.id,
+      brandName: activeKit.brandName,
+      revisionCount: activeKit.revisionCounts.copywriter ?? 0,
+    });
+    item.title = `[A/B ${variant.label}] ${item.title}`.slice(0, 120);
+    onAddQueueItems([item]);
+    onNotify(`${variant.label} (${post.platform}) dikirim ke Content Queue untuk A/B testing.`);
   }
 
   useEffect(() => {
@@ -547,6 +623,8 @@ export function CampaignStudioView({
         evidenceAngle,
         marketRegion: cleanRegion,
         channelMix: cleanChannelMix,
+        includeAbHooks,
+        performanceMemory: perfMemory,
       });
       workingKit = { ...workingKit, contentStrategy: copyRes.data };
       onUpsertCampaign(workingKit);
@@ -700,6 +778,8 @@ export function CampaignStudioView({
             evidenceAngle,
             marketRegion: retryRegion,
             channelMix: retryMix,
+            includeAbHooks,
+            performanceMemory: getActivePerformanceMemory(),
           });
           updated = { ...updated, channelMix: retryMix, contentStrategy: res.data };
         } else if (step === 'ads') {
@@ -1551,17 +1631,38 @@ export function CampaignStudioView({
             <label className="inline-flex items-center gap-2 cursor-pointer select-none">
               <input
                 type="checkbox"
-                checked={usePerformanceMemory && brandPerformanceReports.length > 0}
-                disabled={isPipelineRunning || brandPerformanceReports.length === 0}
+                checked={usePerformanceMemory && hasAnyPerformanceMemory}
+                disabled={isPipelineRunning || !hasAnyPerformanceMemory}
                 onChange={(e) => setUsePerformanceMemory(e.target.checked)}
                 className="w-4 h-4 rounded border-[#CBD5E1] accent-[#1A7A62] disabled:opacity-40"
               />
-              <span className={brandPerformanceReports.length === 0 ? 'text-[#94A3B8]' : ''}>
-                Gunakan Memori Audit Performa Terakhir
-                {brandPerformanceReports.length > 0
-                  ? ` (${brandPerformanceReports.length} laporan ${activeBrand.brandName})`
-                  : ' (belum ada laporan di Campaign Analyst)'}
+              <span className={!hasAnyPerformanceMemory ? 'text-[#94A3B8]' : ''}>
+                Gunakan Memori Audit &amp; Winning Content (FLSR)
+                {hasAnyPerformanceMemory
+                  ? ` (${[
+                      brandPerformanceReports.length > 0
+                        ? `${brandPerformanceReports.length} laporan audit`
+                        : '',
+                      flsrLogCounts.winning > 0 ? `${flsrLogCounts.winning} Winning` : '',
+                      flsrLogCounts.underperform > 0
+                        ? `${flsrLogCounts.underperform} Underperform`
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')})`
+                  : ' (belum ada log KPI / laporan di Campaign Analyst)'}
               </span>
+            </label>
+
+            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={includeAbHooks}
+                disabled={isPipelineRunning}
+                onChange={(e) => setIncludeAbHooks(e.target.checked)}
+                className="w-4 h-4 rounded border-[#CBD5E1] accent-[#1A7A62]"
+              />
+              <span>Sertakan 3 Variasi A/B Testing Hook untuk Reels &amp; TikTok (Agen 03)</span>
             </label>
 
             <label className="inline-flex items-center gap-2 cursor-pointer select-none">
@@ -2786,6 +2887,89 @@ export function CampaignStudioView({
                             <div className="text-sm font-bold text-[#162A47]">
                               {post.hook}
                             </div>
+
+                            {Array.isArray(post.abHooks) && post.abHooks.length > 0 && (
+                              <div className="p-3.5 bg-white border border-[#E6DFD5] rounded-xl space-y-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#162A47]">
+                                    <Sparkles className="w-3.5 h-3.5 text-[#E87D1E]" />
+                                    <span>
+                                      Variasi A/B Testing Hook ({post.abHooks.length} Varian)
+                                    </span>
+                                  </div>
+                                  <span className="text-[11px] text-[#64748B]">
+                                    Uji 3 detik pertama agar mudah menemukan Winning Hook
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                                  {post.abHooks.map((variant, vIdx) => {
+                                    const isCurrentMain =
+                                      variant.hook.trim().toLowerCase() ===
+                                      post.hook.trim().toLowerCase();
+                                    return (
+                                      <div
+                                        key={`${idx}-ab-${vIdx}`}
+                                        className={`p-3 rounded-lg border flex flex-col justify-between gap-2 ${
+                                          isCurrentMain
+                                            ? 'bg-[#EEF7F4] border-[#1A7A62]/50'
+                                            : 'bg-[#FAF6F0]/70 border-[#E6DFD5]'
+                                        }`}
+                                      >
+                                        <div className="space-y-1.5">
+                                          <div className="flex items-center justify-between gap-1.5">
+                                            <span className="text-[11px] font-bold text-[#162A47]">
+                                              {variant.label}
+                                            </span>
+                                            <span className="text-[10px] font-medium text-[#64748B] truncate max-w-[120px]">
+                                              {variant.angle}
+                                            </span>
+                                          </div>
+                                          <p className="text-xs font-semibold text-[#162A47] leading-snug">
+                                            “{variant.hook}”
+                                          </p>
+                                          {variant.visualOpening3Sec && (
+                                            <p className="text-[11px] text-[#475569] leading-relaxed">
+                                              <span className="font-semibold text-[#162A47]">
+                                                Visual 3s:{' '}
+                                              </span>
+                                              {variant.visualOpening3Sec}
+                                            </p>
+                                          )}
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-[#E6DFD5]/80">
+                                          <button
+                                            type="button"
+                                            disabled={isCurrentMain}
+                                            onClick={() => handleApplyAbHookToPost(idx, variant)}
+                                            className={`inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold rounded-md transition-colors ${
+                                              isCurrentMain
+                                                ? 'bg-[#1A7A62] text-white cursor-default'
+                                                : 'bg-white text-[#162A47] border border-[#DDD4C7] hover:bg-[#F7F3EC]'
+                                            }`}
+                                          >
+                                            {isCurrentMain && <Check className="w-3 h-3" />}
+                                            <span>
+                                              {isCurrentMain ? 'Dipakai' : 'Pakai Hook Ini'}
+                                            </span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleSendAbHookVariantToQueue(post, variant)
+                                            }
+                                            className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold text-[#14634F] bg-[#EEF7F4] hover:bg-[#DDF0EA] border border-[#B6DDD2] rounded-md transition-colors"
+                                          >
+                                            <PlusCircle className="w-3 h-3" />
+                                            <span>Ke Queue</span>
+                                          </button>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
+
                             <p className="text-sm text-[#334155] whitespace-pre-line leading-relaxed">
                               {post.body}
                             </p>

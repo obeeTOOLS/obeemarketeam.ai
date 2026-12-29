@@ -27,6 +27,7 @@ import {
 } from '../lib/apiClient';
 import {
   ALGORITHM_RADAR_PLATFORMS,
+  buildWinningContentMemorySnippets,
   extractActiveAlgorithmRuleStrings,
   getWibTodayYmd,
   WIB_TIME_ZONE,
@@ -42,6 +43,8 @@ import {
   type CompetitorGapOutput,
   type ContentQueueItem,
   type OutputLanguage,
+  type PerformanceMemorySnippet,
+  type PerformanceReportRecord,
   type ResearchRadarStore,
 } from '../shared/marketingTypes';
 
@@ -50,6 +53,8 @@ type RadarSubTab = 'algorithm' | 'competitor' | 'audience';
 interface ResearchRadarViewProps {
   activeBrand: BrandBrain;
   store: ResearchRadarStore;
+  queueItems?: ContentQueueItem[];
+  performanceReports?: PerformanceReportRecord[];
   canEdit: boolean;
   onUpdatePlaybook: (nextPlaybook: ActiveAlgorithmPlaybook) => void;
   onSaveAlgorithmReport: (platform: AlgorithmRadarPlatform, report: AlgorithmRadarOutput) => void;
@@ -256,6 +261,8 @@ function buildQueueItemFromAudienceVoice(
 export function ResearchRadarView({
   activeBrand,
   store,
+  queueItems = [],
+  performanceReports = [],
   canEdit,
   onUpdatePlaybook,
   onSaveAlgorithmReport,
@@ -294,6 +301,47 @@ export function ResearchRadarView({
     () => extractActiveAlgorithmRuleStrings(store.playbook),
     [store.playbook]
   );
+
+  const flsrMemorySummary = useMemo(() => {
+    const normalizedBrand = activeBrand.brandName.trim().toLowerCase();
+    const winningSnippets = buildWinningContentMemorySnippets(
+      queueItems,
+      activeBrand.brandName
+    );
+    let winningCount = 0;
+    let underperformCount = 0;
+    for (const item of queueItems) {
+      if (!item.postPerformance) continue;
+      if (normalizedBrand && item.brandName.trim().toLowerCase() !== normalizedBrand) continue;
+      if (item.postPerformance.status === 'winning') winningCount += 1;
+      else if (item.postPerformance.status === 'underperform') underperformCount += 1;
+    }
+    const brandReports = performanceReports
+      .filter(
+        (rep) =>
+          rep.brandId === activeBrand.id ||
+          rep.brandName.trim().toLowerCase() === normalizedBrand
+      )
+      .slice(0, 2);
+    const reportSnippets: PerformanceMemorySnippet[] = brandReports.map((rep) => ({
+      title: rep.title,
+      mode: rep.mode,
+      channel: rep.channel,
+      periodLabel: rep.periodLabel,
+      metricsSummary: rep.metricsSummary,
+      overallHealth: rep.analysis.overallHealth,
+      topBottlenecks: rep.analysis.bottlenecks
+        .slice(0, 2)
+        .map((b) => `${b.metric} (${b.severity}): ${b.diagnosis}`),
+      topActions: rep.analysis.priorityActionPlan.slice(0, 2),
+    }));
+    return {
+      snippets: [...winningSnippets, ...reportSnippets].slice(0, 4),
+      winningCount,
+      underperformCount,
+      reportCount: brandReports.length,
+    };
+  }, [queueItems, performanceReports, activeBrand.id, activeBrand.brandName]);
 
   const filteredVoiceItems = useMemo(() => {
     if (!currentAudienceReport) return [];
@@ -365,6 +413,8 @@ export function ResearchRadarView({
         brand: activeBrand,
         focusTopic: audienceFocusTopic.trim() || undefined,
         language,
+        performanceMemory:
+          flsrMemorySummary.snippets.length > 0 ? flsrMemorySummary.snippets : undefined,
       });
       onSaveAudienceReport(activeBrand.id, res.data);
       setAudienceFormatFilter('Semua');
@@ -1344,6 +1394,29 @@ export function ResearchRadarView({
                 2 Kredit / Scan
               </span>
             </div>
+
+            {flsrMemorySummary.snippets.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl bg-[#EEF7F4] border border-[#B6DDD2] text-xs text-[#14634F]">
+                <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  <strong>Feedback Loop FLSR Aktif:</strong> AI otomatis mempelajari{' '}
+                  {[
+                    flsrMemorySummary.winningCount > 0
+                      ? `${flsrMemorySummary.winningCount} Winning Content`
+                      : '',
+                    flsrMemorySummary.underperformCount > 0
+                      ? `${flsrMemorySummary.underperformCount} Underperform`
+                      : '',
+                    flsrMemorySummary.reportCount > 0
+                      ? `${flsrMemorySummary.reportCount} laporan audit`
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}{' '}
+                  brand ini saat meriset hook &amp; sudut konten baru.
+                </span>
+              </div>
+            )}
 
             <div className="flex flex-col sm:flex-row gap-2.5">
               <input

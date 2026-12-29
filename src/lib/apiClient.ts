@@ -520,6 +520,8 @@ export function requestContentCopy(params: {
   marketRegion?: string;
   language: OutputLanguage;
   channelMix?: CampaignChannelMix;
+  includeAbHooks?: boolean;
+  performanceMemory?: PerformanceMemorySnippet[];
 }) {
   return postJson<ContentStrategyOutput>('/api/agents/copywriter', params);
 }
@@ -1169,6 +1171,7 @@ export function requestAudienceVoiceResearch(params: {
   brand: BrandBrain;
   focusTopic?: string;
   language: OutputLanguage;
+  performanceMemory?: PerformanceMemorySnippet[];
 }) {
   return postJson<AudienceVoiceOutput>('/api/agents/research/audience-voice', params);
 }

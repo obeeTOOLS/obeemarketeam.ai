@@ -505,6 +505,7 @@ service cloud.firestore {
           'reviewNotes',
           'reviewedBy',
           'reviewedAt',
+          'postPerformance',
           'revisionCount',
           'createdAt',
           'updatedAt'
@@ -556,11 +557,37 @@ service cloud.firestore {
         && (!('instagramCollaborators' in data) || (data.instagramCollaborators is list && data.instagramCollaborators.size() <= 3 && (data.instagramCollaborators.size() == 0 || data.instagramCollaborators[0] is string)));
     }
 
+    function isValidPostPerformanceMap(pp) {
+      return pp is map
+        && pp.keys().hasAll(['status', 'loggedAt'])
+        && pp.keys().hasOnly([
+          'views',
+          'holdRate3sPct',
+          'saveRatePct',
+          'commentRatePct',
+          'ctrPct',
+          'status',
+          'autoEvaluatedReason',
+          'notes',
+          'loggedAt'
+        ])
+        && pp.status in ['winning', 'average', 'underperform']
+        && pp.loggedAt is string && pp.loggedAt.size() <= 64
+        && (!('views' in pp) || (pp.views is number && pp.views >= 0 && pp.views <= 100000000))
+        && (!('holdRate3sPct' in pp) || (pp.holdRate3sPct is number && pp.holdRate3sPct >= 0 && pp.holdRate3sPct <= 100))
+        && (!('saveRatePct' in pp) || (pp.saveRatePct is number && pp.saveRatePct >= 0 && pp.saveRatePct <= 100))
+        && (!('commentRatePct' in pp) || (pp.commentRatePct is number && pp.commentRatePct >= 0 && pp.commentRatePct <= 100))
+        && (!('ctrPct' in pp) || (pp.ctrPct is number && pp.ctrPct >= 0 && pp.ctrPct <= 100))
+        && (!('autoEvaluatedReason' in pp) || (pp.autoEvaluatedReason is string && pp.autoEvaluatedReason.size() <= 300))
+        && (!('notes' in pp) || (pp.notes is string && pp.notes.size() <= 500));
+    }
+
     function isValidQueueReviewFields(data) {
       return (!('approvalState' in data) || data.approvalState in ['none', 'pending_review', 'approved', 'changes_requested'])
         && (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 2000))
         && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 120))
-        && (!('reviewedAt' in data) || (data.reviewedAt is string && data.reviewedAt.size() <= 64));
+        && (!('reviewedAt' in data) || (data.reviewedAt is string && data.reviewedAt.size() <= 64))
+        && (!('postPerformance' in data) || isValidPostPerformanceMap(data.postPerformance));
     }
 
     function isValidQueueOptionalBuckets(data, keySet) {
@@ -596,7 +623,8 @@ service cloud.firestore {
             'approvalState',
             'reviewNotes',
             'reviewedBy',
-            'reviewedAt'
+            'reviewedAt',
+            'postPerformance'
           ]) || isValidQueueReviewFields(data));
     }
 

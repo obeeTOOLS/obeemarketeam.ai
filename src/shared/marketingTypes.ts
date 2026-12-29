@@ -709,10 +709,18 @@ export interface MarketResearchOutput {
   referenceUrls?: string[];
 }
 
+export interface CopywriterAbHookOption {
+  label: string;
+  angle: string;
+  hook: string;
+  visualOpening3Sec?: string;
+}
+
 export interface SocialPostItem {
   platform: 'Instagram' | 'TikTok' | 'LinkedIn' | string;
   format: string;
   hook: string;
+  abHooks?: CopywriterAbHookOption[];
   body: string;
   cta: string;
   visualDirection: string;
@@ -1769,6 +1777,212 @@ export interface QueueVisualDraft {
   savedAt: string;
 }
 
+export type PostPerformanceStatus = 'winning' | 'average' | 'underperform';
+
+export interface ContentPostPerformanceLog {
+  views?: number;
+  holdRate3sPct?: number; // 3-Second Hold Rate (%) — Target >= 55%
+  saveRatePct?: number; // Save Rate (%) — Target >= 3%
+  commentRatePct?: number; // Comment Rate (%) — Target >= 1%
+  ctrPct?: number; // CTR (%) — Target >= 2%
+  status: PostPerformanceStatus;
+  autoEvaluatedReason?: string;
+  notes?: string;
+  loggedAt: string;
+}
+
+export function evaluatePostPerformanceLog(input: {
+  views?: number;
+  holdRate3sPct?: number;
+  saveRatePct?: number;
+  commentRatePct?: number;
+  ctrPct?: number;
+}): {
+  status: PostPerformanceStatus;
+  reason: string;
+  metTargets: string[];
+  missedTargets: string[];
+} {
+  const metTargets: string[] = [];
+  const missedTargets: string[] = [];
+  let filledCount = 0;
+  let strongWins = 0;
+  let severeMisses = 0;
+
+  if (typeof input.holdRate3sPct === 'number' && Number.isFinite(input.holdRate3sPct) && input.holdRate3sPct > 0) {
+    filledCount += 1;
+    if (input.holdRate3sPct >= 55) {
+      metTargets.push(`3s Hold ${input.holdRate3sPct}% (≥55%)`);
+      if (input.holdRate3sPct >= 62) strongWins += 1;
+    } else {
+      missedTargets.push(`3s Hold ${input.holdRate3sPct}% (<55%)`);
+      if (input.holdRate3sPct < 35) severeMisses += 1;
+    }
+  }
+
+  if (typeof input.saveRatePct === 'number' && Number.isFinite(input.saveRatePct) && input.saveRatePct > 0) {
+    filledCount += 1;
+    if (input.saveRatePct >= 3) {
+      metTargets.push(`Save Rate ${input.saveRatePct}% (≥3%)`);
+      if (input.saveRatePct >= 4.5) strongWins += 1;
+    } else {
+      missedTargets.push(`Save Rate ${input.saveRatePct}% (<3%)`);
+      if (input.saveRatePct < 1) severeMisses += 1;
+    }
+  }
+
+  if (typeof input.commentRatePct === 'number' && Number.isFinite(input.commentRatePct) && input.commentRatePct > 0) {
+    filledCount += 1;
+    if (input.commentRatePct >= 1) {
+      metTargets.push(`Comment Rate ${input.commentRatePct}% (≥1%)`);
+      if (input.commentRatePct >= 1.8) strongWins += 1;
+    } else {
+      missedTargets.push(`Comment Rate ${input.commentRatePct}% (<1%)`);
+      if (input.commentRatePct < 0.3) severeMisses += 1;
+    }
+  }
+
+  if (typeof input.ctrPct === 'number' && Number.isFinite(input.ctrPct) && input.ctrPct > 0) {
+    filledCount += 1;
+    if (input.ctrPct >= 2) {
+      metTargets.push(`CTR ${input.ctrPct}% (≥2%)`);
+      if (input.ctrPct >= 3) strongWins += 1;
+    } else {
+      missedTargets.push(`CTR ${input.ctrPct}% (<2%)`);
+      if (input.ctrPct < 0.8) severeMisses += 1;
+    }
+  }
+
+  if (filledCount === 0) {
+    return {
+      status: 'average',
+      reason: 'Belum ada angka KPI persentase yang diisi.',
+      metTargets,
+      missedTargets,
+    };
+  }
+
+  if (metTargets.length >= 2 || (filledCount === 1 && strongWins >= 1) || (metTargets.length >= 1 && severeMisses === 0 && strongWins >= 1)) {
+    return {
+      status: 'winning',
+      reason: `Melampaui target KPI: ${metTargets.join(', ')}.`,
+      metTargets,
+      missedTargets,
+    };
+  }
+
+  if (
+    metTargets.length === 0 &&
+    (severeMisses >= 1 || (filledCount >= 2 && missedTargets.length === filledCount))
+  ) {
+    return {
+      status: 'underperform',
+      reason: `Di bawah target KPI utama: ${missedTargets.join(', ')}.`,
+      metTargets,
+      missedTargets,
+    };
+  }
+
+  return {
+    status: 'average',
+    reason:
+      metTargets.length > 0
+        ? `Performa stabil (${metTargets.join(', ')}), masih ada ruang naik di ${missedTargets.join(', ') || 'metrik lain'}.`
+        : `Performa moderat (${missedTargets.join(', ')}).`,
+    metTargets,
+    missedTargets,
+  };
+}
+
+export function buildWinningContentMemorySnippets(
+  queueItems: ContentQueueItem[],
+  brandName: string
+): PerformanceMemorySnippet[] {
+  const brandKey = brandName.trim().toLowerCase();
+  const logged = queueItems
+    .filter(
+      (q) =>
+        q.brandName.trim().toLowerCase() === brandKey &&
+        Boolean(q.postPerformance?.loggedAt)
+    )
+    .sort((a, b) =>
+      (b.postPerformance?.loggedAt || '').localeCompare(a.postPerformance?.loggedAt || '')
+    );
+
+  if (logged.length === 0) return [];
+
+  const winners = logged.filter((q) => q.postPerformance?.status === 'winning').slice(0, 3);
+  const underperformers = logged
+    .filter((q) => q.postPerformance?.status === 'underperform')
+    .slice(0, 2);
+
+  const formatMetricLine = (item: ContentQueueItem): string => {
+    const p = item.postPerformance!;
+    const parts: string[] = [];
+    if (typeof p.views === 'number' && p.views > 0) parts.push(`Views ${p.views.toLocaleString('id-ID')}`);
+    if (typeof p.holdRate3sPct === 'number' && p.holdRate3sPct > 0) parts.push(`3s Hold ${p.holdRate3sPct}%`);
+    if (typeof p.saveRatePct === 'number' && p.saveRatePct > 0) parts.push(`Save ${p.saveRatePct}%`);
+    if (typeof p.commentRatePct === 'number' && p.commentRatePct > 0) parts.push(`Comment ${p.commentRatePct}%`);
+    if (typeof p.ctrPct === 'number' && p.ctrPct > 0) parts.push(`CTR ${p.ctrPct}%`);
+    return parts.join(' · ') || 'KPI tercatat';
+  };
+
+  const extractLeadHook = (item: ContentQueueItem): string => {
+    const firstLine = (item.body || '')
+      .split('\n')
+      .map((l) => l.trim())
+      .find((l) => l.length > 8 && !l.startsWith('['));
+    return (firstLine || item.title).slice(0, 140);
+  };
+
+  const snippets: PerformanceMemorySnippet[] = [];
+
+  if (winners.length > 0) {
+    snippets.push({
+      title: `FLSR Winning Content Log (${winners.length} konten terbukti menang)`,
+      mode: 'organic',
+      channel: winners.map((w) => w.channel).filter((v, i, a) => a.indexOf(v) === i).join(', '),
+      periodLabel: `Log Pasca-Tayang · ${winners[0].postPerformance?.loggedAt.slice(0, 10) || ''}`,
+      metricsSummary: winners
+        .map((w) => `[WIN] "${w.title.slice(0, 72)}" (${w.channel}) → ${formatMetricLine(w)}`)
+        .join(' | '),
+      overallHealth: 'Strong',
+      topBottlenecks: winners.map(
+        (w) =>
+          `POLA MENANG (${w.channel} · ${w.contentType}): Hook "${extractLeadHook(w)}"${w.postPerformance?.notes ? ` — Catatan: ${w.postPerformance.notes}` : ''}`
+      ),
+      topActions: [
+        'Replikasi sudut masalah, struktur hook 3 detik, dan format dari daftar WINNING CONTENT di atas untuk kampanye berikutnya.',
+      ],
+    });
+  }
+
+  if (underperformers.length > 0) {
+    snippets.push({
+      title: `FLSR Underperform Log (${underperformers.length} konten perlu dihindari/dirombak)`,
+      mode: 'organic',
+      channel: underperformers
+        .map((u) => u.channel)
+        .filter((v, i, a) => a.indexOf(v) === i)
+        .join(', '),
+      periodLabel: `Log Pasca-Tayang · ${underperformers[0].postPerformance?.loggedAt.slice(0, 10) || ''}`,
+      metricsSummary: underperformers
+        .map((u) => `[LOW] "${u.title.slice(0, 72)}" (${u.channel}) → ${formatMetricLine(u)}`)
+        .join(' | '),
+      overallHealth: 'Needs Optimization',
+      topBottlenecks: underperformers.map(
+        (u) =>
+          `HINDARI POLA LEMAH (${u.channel}): Hook "${extractLeadHook(u)}" (${u.postPerformance?.autoEvaluatedReason || formatMetricLine(u)})${u.postPerformance?.notes ? ` — Catatan: ${u.postPerformance.notes}` : ''}`
+      ),
+      topActions: [
+        'Jangan ulangi angle pembuka atau kemasan hook dari konten UNDERPERFORM di atas tanpa merombak hook 3 detik pertama.',
+      ],
+    });
+  }
+
+  return snippets;
+}
+
 export interface ContentQueueItem {
   id: string;
   campaignId?: string;
@@ -1792,6 +2006,7 @@ export interface ContentQueueItem {
   reviewNotes?: string;
   reviewedBy?: string;
   reviewedAt?: string;
+  postPerformance?: ContentPostPerformanceLog;
   revisionCount: number;
   updatedAt: string;
   publishedAt?: string;
