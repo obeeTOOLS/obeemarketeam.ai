@@ -6228,6 +6228,7 @@ export function renderCarouselSlideOnCanvas(
     const isTall = aspectRatio === '9:16';
     const mPadX = Math.round(width * 0.064);
     const mMaxW = width - mPadX * 2;
+    const mcPos: CarouselTextPosition = slide.textPosition ?? 'top';
     const accentHex =
       slide.overlayTone === 'custom' && slide.overlayCustomColor
         ? sanitizeHexColor(slide.overlayCustomColor, basePalette.accent)
@@ -6248,22 +6249,75 @@ export function renderCarouselSlideOnCanvas(
       );
     }
 
-    // 2. Top masthead gradient + bottom teaser vignette (leaves center subject crystal clear)
-    const topScrimH = Math.round(height * (isWide ? 0.42 : 0.36));
-    const topGrad = ctx.createLinearGradient(0, 0, 0, topScrimH);
-    topGrad.addColorStop(0, 'rgba(8, 13, 24, 0.84)');
-    topGrad.addColorStop(0.55, 'rgba(8, 13, 24, 0.46)');
-    topGrad.addColorStop(1, 'rgba(8, 13, 24, 0)');
-    ctx.fillStyle = topGrad;
-    ctx.fillRect(0, 0, width, topScrimH);
+    // 2. Adaptive editorial scrims aligned with mcPos ('top' | 'center' | 'bottom')
+    const rawOp = typeof slide.overlayOpacity === 'number' ? overlayOpacityPct : 72;
+    const scrimScale = rawOp <= 0 ? 0 : Math.max(0.25, Math.min(1.25, rawOp / 72));
+    const clampA = (a: number) =>
+      Math.max(0, Math.min(0.95, Number((a * scrimScale).toFixed(3))));
 
-    const botScrimH = Math.round(height * (isWide ? 0.48 : 0.46));
-    const botGrad = ctx.createLinearGradient(0, height - botScrimH, 0, height);
-    botGrad.addColorStop(0, 'rgba(8, 13, 24, 0)');
-    botGrad.addColorStop(0.45, 'rgba(8, 13, 24, 0.62)');
-    botGrad.addColorStop(1, 'rgba(8, 13, 24, 0.92)');
-    ctx.fillStyle = botGrad;
-    ctx.fillRect(0, height - botScrimH, width, botScrimH);
+    if (scrimScale > 0) {
+      if (mcPos === 'top') {
+        const topScrimH = Math.round(height * (isWide ? 0.44 : 0.38));
+        const topGrad = ctx.createLinearGradient(0, 0, 0, topScrimH);
+        topGrad.addColorStop(0, `rgba(8, 13, 24, ${clampA(0.84)})`);
+        topGrad.addColorStop(0.55, `rgba(8, 13, 24, ${clampA(0.46)})`);
+        topGrad.addColorStop(1, 'rgba(8, 13, 24, 0)');
+        ctx.fillStyle = topGrad;
+        ctx.fillRect(0, 0, width, topScrimH);
+
+        const botScrimH = Math.round(height * (isWide ? 0.48 : 0.46));
+        const botGrad = ctx.createLinearGradient(0, height - botScrimH, 0, height);
+        botGrad.addColorStop(0, 'rgba(8, 13, 24, 0)');
+        botGrad.addColorStop(0.45, `rgba(8, 13, 24, ${clampA(0.62)})`);
+        botGrad.addColorStop(1, `rgba(8, 13, 24, ${clampA(0.92)})`);
+        ctx.fillStyle = botGrad;
+        ctx.fillRect(0, height - botScrimH, width, botScrimH);
+      } else if (mcPos === 'center') {
+        // Subtle top & bottom framing scrims for issue bar & footer
+        const topStripH = Math.round(height * 0.18);
+        const topGrad = ctx.createLinearGradient(0, 0, 0, topStripH);
+        topGrad.addColorStop(0, `rgba(8, 13, 24, ${clampA(0.58)})`);
+        topGrad.addColorStop(1, 'rgba(8, 13, 24, 0)');
+        ctx.fillStyle = topGrad;
+        ctx.fillRect(0, 0, width, topStripH);
+
+        const botStripH = Math.round(height * 0.2);
+        const botGrad = ctx.createLinearGradient(0, height - botStripH, 0, height);
+        botGrad.addColorStop(0, 'rgba(8, 13, 24, 0)');
+        botGrad.addColorStop(1, `rgba(8, 13, 24, ${clampA(0.68)})`);
+        ctx.fillStyle = botGrad;
+        ctx.fillRect(0, height - botStripH, width, botStripH);
+
+        // Soft center editorial vignette band behind centered text stack
+        const bandTopY = Math.round(height * 0.14);
+        const bandBotY = Math.round(height * 0.86);
+        const midGrad = ctx.createLinearGradient(0, bandTopY, 0, bandBotY);
+        midGrad.addColorStop(0, 'rgba(8, 13, 24, 0)');
+        midGrad.addColorStop(0.24, `rgba(8, 13, 24, ${clampA(0.54)})`);
+        midGrad.addColorStop(0.5, `rgba(8, 13, 24, ${clampA(0.78)})`);
+        midGrad.addColorStop(0.76, `rgba(8, 13, 24, ${clampA(0.54)})`);
+        midGrad.addColorStop(1, 'rgba(8, 13, 24, 0)');
+        ctx.fillStyle = midGrad;
+        ctx.fillRect(0, bandTopY, width, bandBotY - bandTopY);
+      } else {
+        // 'bottom' — keep top subject bright & clear, strong bottom editorial fade
+        const topStripH = Math.round(height * 0.18);
+        const topGrad = ctx.createLinearGradient(0, 0, 0, topStripH);
+        topGrad.addColorStop(0, `rgba(8, 13, 24, ${clampA(0.56)})`);
+        topGrad.addColorStop(1, 'rgba(8, 13, 24, 0)');
+        ctx.fillStyle = topGrad;
+        ctx.fillRect(0, 0, width, topStripH);
+
+        const botScrimH = Math.round(height * (isWide ? 0.68 : 0.62));
+        const botGrad = ctx.createLinearGradient(0, height - botScrimH, 0, height);
+        botGrad.addColorStop(0, 'rgba(8, 13, 24, 0)');
+        botGrad.addColorStop(0.32, `rgba(8, 13, 24, ${clampA(0.46)})`);
+        botGrad.addColorStop(0.68, `rgba(8, 13, 24, ${clampA(0.82)})`);
+        botGrad.addColorStop(1, `rgba(8, 13, 24, ${clampA(0.94)})`);
+        ctx.fillStyle = botGrad;
+        ctx.fillRect(0, height - botScrimH, width, botScrimH);
+      }
+    }
 
     // 3. Top editorial issue metadata strip
     const topMetaY = Math.round(height * (isTall ? 0.062 : isWide ? 0.05 : 0.042));
@@ -6291,7 +6345,7 @@ export function renderCarouselSlideOnCanvas(
     ctx.fillRect(mPadX, ruleY, mMaxW, 1.5);
     ctx.restore();
 
-    // 4. Oversized Masthead Headline right below top rule
+    // 4. Measure Headline + Teaser (subheadline & body)
     const mastheadText = (slide.headline || activeBrand.brandName).trim();
     const isMastheadCentered = slide.textAlign ? slide.textAlign === 'center' : true;
     let mHeadSize = Math.round((isWide ? 56 : isTall ? 78 : 74) * scaleMul.headline);
@@ -6304,29 +6358,17 @@ export function renderCarouselSlideOnCanvas(
       mHeadLines = wrapTextLines(ctx, mastheadText, mMaxW, isWide ? 2 : 3);
     }
     const mHeadLH = Math.round(mHeadSize * 1.08);
-    const mHeadStartY = ruleY + Math.round(height * 0.018);
-
-    ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.48)';
-    ctx.shadowBlur = 16;
-    ctx.textBaseline = 'top';
-    ctx.textAlign = isMastheadCentered ? 'center' : 'left';
-    ctx.font = `800 ${mHeadSize}px ${headingFont}`;
+    const mHeadBlockH = mHeadLines.length * mHeadLH;
     const mHeadX = isMastheadCentered ? Math.round(width / 2) : mPadX;
     const mHeadColor = hasTextToneOverride ? surfaceTextColors.titleColor : '#FFFFFF';
-    mHeadLines.forEach((ln, idx) => {
-      ctx.fillStyle = idx === 0 && mHeadLines.length > 1 ? mHeadColor : idx === mHeadLines.length - 1 && mHeadLines.length > 1 ? '#FAF6F0' : mHeadColor;
-      ctx.fillText(ln, mHeadX, mHeadStartY + idx * mHeadLH);
-    });
-    ctx.restore();
 
-    // 5. Bottom magazine cover teaser block (subheadline + body lines with accent vertical rail)
     const bodyText = cleanSlideMultiline(slide.body);
     const footY = height - Math.round(height * (isTall ? 0.055 : 0.036));
-    const teaserMaxW = Math.round(mMaxW * (isWide ? 0.68 : 0.88));
+    const useCenteredTeaser = mcPos !== 'top' && isMastheadCentered;
+    const teaserMaxW = Math.round(mMaxW * (isWide ? 0.72 : 0.88));
     const railW = 5;
     const railGap = 18;
-    const teaserTextW = teaserMaxW - railW - railGap;
+    const teaserTextW = useCenteredTeaser ? teaserMaxW : teaserMaxW - railW - railGap;
 
     const fittedSub = fitSubheadline(
       slideSubheadline,
@@ -6348,9 +6390,69 @@ export function renderCarouselSlideOnCanvas(
       (fittedSub.lines.length > 0 ? fittedSub.blockHeight + 10 : 0) +
       fittedBody.blockHeight;
 
-    if (teaserInnerH > 0) {
-      const teaserTopY = footY - Math.round(height * 0.048) - teaserInnerH;
-      // Accent vertical rail
+    const drawHeadlineAt = (startY: number) => {
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.48)';
+      ctx.shadowBlur = 16;
+      ctx.textBaseline = 'top';
+      ctx.textAlign = isMastheadCentered ? 'center' : 'left';
+      ctx.font = `800 ${mHeadSize}px ${headingFont}`;
+      mHeadLines.forEach((ln, idx) => {
+        ctx.fillStyle =
+          idx === 0 && mHeadLines.length > 1
+            ? mHeadColor
+            : idx === mHeadLines.length - 1 && mHeadLines.length > 1
+              ? '#FAF6F0'
+              : mHeadColor;
+        ctx.fillText(ln, mHeadX, startY + idx * mHeadLH);
+      });
+      ctx.restore();
+    };
+
+    const drawTeaserAt = (teaserTopY: number) => {
+      if (teaserInnerH <= 0) return;
+
+      if (useCenteredTeaser) {
+        // Centered editorial accent rule + centered subheadline/body
+        const barW = Math.min(72, Math.round(width * 0.08));
+        ctx.fillStyle = accentHex;
+        drawRoundedRect(ctx, Math.round((width - barW) / 2), teaserTopY, barW, 4, 2);
+        ctx.fill();
+
+        let curY = teaserTopY + 18;
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+        ctx.shadowBlur = 10;
+        ctx.textBaseline = 'top';
+        ctx.textAlign = 'center';
+        const centerX = Math.round(width / 2);
+
+        if (fittedSub.lines.length > 0) {
+          ctx.font = `700 ${fittedSub.size}px ${bodyFont}`;
+          ctx.fillStyle = accentHex;
+          fittedSub.lines.forEach((ln, idx) => {
+            ctx.fillText(ln, centerX, curY + idx * fittedSub.lineHeight);
+          });
+          curY += fittedSub.blockHeight + 10;
+        }
+        if (fittedBody.lines.length > 0) {
+          ctx.font = `500 ${fittedBody.size}px ${bodyFont}`;
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+          drawMultilineText(
+            ctx,
+            fittedBody.lines,
+            centerX,
+            curY,
+            fittedBody.lineHeight,
+            footY - 24,
+            { markerColor: accentHex, fontSize: fittedBody.size, fontFamily: bodyFont }
+          );
+        }
+        ctx.restore();
+        return;
+      }
+
+      // Left-aligned magazine teaser with signature accent vertical rail
       ctx.fillStyle = accentHex;
       drawRoundedRect(ctx, mPadX, teaserTopY + 4, railW, Math.max(28, teaserInnerH - 6), 3);
       ctx.fill();
@@ -6383,6 +6485,34 @@ export function renderCarouselSlideOnCanvas(
         );
       }
       ctx.restore();
+    };
+
+    // 5. Render Headline & Teaser according to mcPos ('top' | 'center' | 'bottom')
+    if (mcPos === 'top') {
+      const mHeadStartY = ruleY + Math.round(height * 0.018);
+      drawHeadlineAt(mHeadStartY);
+      if (teaserInnerH > 0) {
+        const teaserTopY = footY - Math.round(height * 0.048) - teaserInnerH;
+        drawTeaserAt(teaserTopY);
+      }
+    } else {
+      const centeredBarExtra = useCenteredTeaser && teaserInnerH > 0 ? 18 : 0;
+      const stackGap = teaserInnerH > 0 ? Math.round(height * 0.02) : 0;
+      const totalStackH = mHeadBlockH + stackGap + teaserInnerH + centeredBarExtra;
+      const minStackY = ruleY + Math.round(height * 0.028);
+      const maxStackBottomY = footY - Math.round(height * 0.046);
+      const stackStartY =
+        mcPos === 'center'
+          ? Math.max(
+              minStackY,
+              Math.round(minStackY + (maxStackBottomY - minStackY - totalStackH) / 2)
+            )
+          : Math.max(minStackY, maxStackBottomY - totalStackH);
+
+      drawHeadlineAt(stackStartY);
+      if (teaserInnerH > 0) {
+        drawTeaserAt(stackStartY + mHeadBlockH + stackGap);
+      }
     }
 
     // 6. Clean magazine barcode-style footer strip

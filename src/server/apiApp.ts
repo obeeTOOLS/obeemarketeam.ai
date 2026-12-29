@@ -34,6 +34,7 @@ import {
   runOrganicInsightEvaluator,
 } from './insightEvaluator.ts';
 import { isSuperAdminEmail } from '../shared/saasTypes.ts';
+import { generateMarketeamSaasPitchDeckPdfBuffer } from '../shared/marketeamSaasPitchDeckPdf.ts';
 import {
   GeminiApiError,
   runAdsFromAnalysis,
@@ -877,6 +878,50 @@ export function createApiApp(): Express {
       imageStorage: hasBlob ? 'vercel-blob' : 'ephemeral-tmp',
     });
   });
+
+  // Public direct-download endpoint for the official 15-slide MARKETEAM SaaS Commercial Pitch Deck (.PDF)
+  // Designed for ManyChat DM buttons, Instagram Bio, and WhatsApp sharing.
+  const handleDownloadPitchDeck = (req: Request, res: Response) => {
+    try {
+      const forwardedProto = String(req.headers['x-forwarded-proto'] || '')
+        .split(',')[0]
+        .trim();
+      const forwardedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+        .split(',')[0]
+        .trim();
+      const isLocalOrPreview =
+        !forwardedHost ||
+        forwardedHost.startsWith('localhost') ||
+        forwardedHost.startsWith('127.0.0.1') ||
+        forwardedHost.includes('.run.app');
+      const resolvedAppUrl =
+        process.env.MARKETEAM_PUBLIC_URL?.trim() ||
+        (!isLocalOrPreview
+          ? `${forwardedProto || 'https'}://${forwardedHost}`
+          : 'https://obeemarketeamai.vercel.app');
+
+      const { buffer, filename } = generateMarketeamSaasPitchDeckPdfBuffer({
+        appUrl: resolvedAppUrl,
+        whatsappOverride: process.env.MARKETEAM_PITCH_WHATSAPP?.trim() || undefined,
+      });
+
+      const isInline = String(req.query.view || '').trim() === '1';
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `${isInline ? 'inline' : 'attachment'}; filename="${filename}"`
+      );
+      res.setHeader('Content-Length', String(buffer.length));
+      res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=300');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.status(200).send(buffer);
+    } catch (err) {
+      console.error('Failed to generate Pitch Deck PDF:', err);
+      res.status(500).json({ error: 'Gagal menyiapkan file Pitch Deck PDF.' });
+    }
+  };
+  app.get('/api/download-pitch-deck', handleDownloadPitchDeck);
+  app.get('/api/pitch-deck', handleDownloadPitchDeck);
 
   app.post(
     '/api/media/upload',

@@ -3,10 +3,12 @@ import {
   ArrowRight,
   BookOpen,
   Bot,
+  Check,
   CheckCircle2,
   Clapperboard,
   FileDown,
   Layers,
+  Link2,
   Loader2,
   Presentation,
 } from 'lucide-react';
@@ -388,6 +390,7 @@ export function GuideView({
   );
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportingPitchFormat, setExportingPitchFormat] = useState<'pptx' | 'pdf' | null>(null);
+  const [copiedPitchLink, setCopiedPitchLink] = useState(false);
   const [insertingSaasSeries, setInsertingSaasSeries] = useState(false);
   const [saasSeriesFeedback, setSaasSeriesFeedback] = useState<string | null>(null);
   const [lastDownloadedPdf, setLastDownloadedPdf] = useState<string | null>(null);
@@ -431,6 +434,25 @@ export function GuideView({
       console.error('Gagal mengekspor SaaS Commercial Pitch Deck:', err);
     } finally {
       setExportingPitchFormat(null);
+    }
+  }
+
+  async function handleCopyPitchDeckDirectLink() {
+    const publicBase =
+      typeof window !== 'undefined' &&
+      window.location.origin.startsWith('http') &&
+      !window.location.hostname.includes('localhost') &&
+      !window.location.hostname.includes('127.0.0.1') &&
+      !window.location.hostname.includes('.run.app')
+        ? window.location.origin
+        : 'https://obeemarketeamai.vercel.app';
+    const directUrl = `${publicBase.replace(/\/+$/, '')}/api/download-pitch-deck`;
+    try {
+      await navigator.clipboard.writeText(directUrl);
+      setCopiedPitchLink(true);
+      window.setTimeout(() => setCopiedPitchLink(false), 3000);
+    } catch {
+      window.prompt('Salin link Direct Download Pitch Deck (.PDF):', directUrl);
     }
   }
 
@@ -637,6 +659,21 @@ export function GuideView({
                         {exportingPitchFormat === 'pdf'
                           ? 'Menyusun .PDF...'
                           : 'Unduh Pitch Deck (.PDF)'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyPitchDeckDirectLink()}
+                      aria-label="Salin link direct download Pitch Deck PDF untuk ManyChat dan Bio"
+                      className="inline-flex items-center justify-center gap-2 h-10 px-3.5 text-xs font-semibold text-[#1A7A62] bg-white hover:bg-[#EEF7F4] border border-[#1A7A62]/35 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      {copiedPitchLink ? (
+                        <Check className="w-3.5 h-3.5 text-[#1A7A62]" aria-hidden="true" />
+                      ) : (
+                        <Link2 className="w-3.5 h-3.5 text-[#1A7A62]" aria-hidden="true" />
+                      )}
+                      <span>
+                        {copiedPitchLink ? 'Link Disalin!' : 'Salin Link Auto-Download'}
                       </span>
                     </button>
                   </div>

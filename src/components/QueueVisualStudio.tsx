@@ -1382,8 +1382,14 @@ export function QueueVisualStudio({
       statValue: singleStatValue || undefined,
       photoFocusY: singlePhotoFocusY,
       photoCredit: singlePhotoCredit || undefined,
-      textPosition: singlePhotoStyle === 'viral-hook' ? singleTextPosition : undefined,
-      textAlign: singlePhotoStyle === 'viral-hook' ? singleTextAlign : undefined,
+      textPosition:
+        singlePhotoStyle === 'viral-hook' || singlePhotoStyle === 'magazine-cover'
+          ? singleTextPosition
+          : undefined,
+      textAlign:
+        singlePhotoStyle === 'viral-hook' || singlePhotoStyle === 'magazine-cover'
+          ? singleTextAlign
+          : undefined,
       logoImg: logoImgRef.current,
       reelsSafeZone: aspectRatio === '9:16' ? reelsSafeZone : false,
       bgOverlayTone,
@@ -4249,7 +4255,7 @@ export function QueueVisualStudio({
                     );
                   })}
                 </div>
-                {singlePhotoStyle === 'viral-hook' && (
+                {(singlePhotoStyle === 'viral-hook' || singlePhotoStyle === 'magazine-cover') && (
                   <div className="pt-2 border-t border-[#F0EAE0] space-y-2">
                     <div className="flex flex-wrap items-center gap-3 text-[11px]">
                       <div className="flex flex-wrap items-center gap-1">
@@ -4258,7 +4264,13 @@ export function QueueVisualStudio({
                           [
                             { id: 'top', label: 'Atas' },
                             { id: 'center', label: 'Tengah' },
-                            { id: 'bottom', label: 'Bawah (Potret)' },
+                            {
+                              id: 'bottom',
+                              label:
+                                singlePhotoStyle === 'viral-hook'
+                                  ? 'Bawah (Potret)'
+                                  : 'Bawah',
+                            },
                           ] as Array<{ id: CarouselTextPosition; label: string }>
                         ).map((pos) => (
                           <button
@@ -4276,39 +4288,41 @@ export function QueueVisualStudio({
                         ))}
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-1">
-                        <span className="font-semibold text-[#475569]">Urutan Warna:</span>
-                        {(
-                          [
-                            { id: 'auto', label: 'Auto' },
-                            { id: 'brand-accent', label: 'Kuning → Putih' },
-                            { id: 'light', label: 'Putih → Kuning' },
-                          ] as Array<{ id: VisualTextTone; label: string }>
-                        ).map((ord) => {
-                          const active =
-                            ord.id === 'auto'
-                              ? bgTextTone === 'auto' || bgTextTone === 'dark'
-                              : ord.id === 'brand-accent'
-                                ? bgTextTone === 'brand-accent' ||
-                                  bgTextTone === 'brand-primary' ||
-                                  bgTextTone === 'brand-secondary'
-                                : bgTextTone === 'light';
-                          return (
-                            <button
-                              key={ord.id}
-                              type="button"
-                              onClick={() => setBgTextTone(ord.id)}
-                              className={`h-7 px-2 font-semibold rounded-md border transition-colors whitespace-nowrap ${
-                                active
-                                  ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
-                                  : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
-                              }`}
-                            >
-                              {ord.label}
-                            </button>
-                          );
-                        })}
-                      </div>
+                      {singlePhotoStyle === 'viral-hook' && (
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className="font-semibold text-[#475569]">Urutan Warna:</span>
+                          {(
+                            [
+                              { id: 'auto', label: 'Auto' },
+                              { id: 'brand-accent', label: 'Kuning → Putih' },
+                              { id: 'light', label: 'Putih → Kuning' },
+                            ] as Array<{ id: VisualTextTone; label: string }>
+                          ).map((ord) => {
+                            const active =
+                              ord.id === 'auto'
+                                ? bgTextTone === 'auto' || bgTextTone === 'dark'
+                                : ord.id === 'brand-accent'
+                                  ? bgTextTone === 'brand-accent' ||
+                                    bgTextTone === 'brand-primary' ||
+                                    bgTextTone === 'brand-secondary'
+                                  : bgTextTone === 'light';
+                            return (
+                              <button
+                                key={ord.id}
+                                type="button"
+                                onClick={() => setBgTextTone(ord.id)}
+                                className={`h-7 px-2 font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                                  active
+                                    ? 'bg-[#1A7A62] text-white border-[#1A7A62]'
+                                    : 'bg-[#FAF6F0] text-[#162A47] border-[#DDD4C7] hover:bg-[#F2EAE0]'
+                                }`}
+                              >
+                                {ord.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
 
                       <div className="flex flex-wrap items-center gap-1">
                         <span className="font-semibold text-[#475569]">Rata:</span>
@@ -4333,11 +4347,17 @@ export function QueueVisualStudio({
                         ))}
                       </div>
                     </div>
-                    <p className="text-[11px] text-[#64748B]">
-                      Cover viral bersih tanpa bingkai untuk <strong>Feed, Carousel, &amp; TikTok/Reels</strong>. Isi <strong>Headline</strong> sebagai baris atas &amp; <strong>Sub-Copy</strong> singkat sebagai baris bawah kontras warna, atau bungkus kata dengan{' '}
-                      <code className="font-mono bg-[#FAF6F0] px-1 rounded">**kata kuning**</code> / pisahkan dengan{' '}
-                      <code className="font-mono bg-[#FAF6F0] px-1 rounded">|</code>.
-                    </p>
+                    {singlePhotoStyle === 'viral-hook' ? (
+                      <p className="text-[11px] text-[#64748B]">
+                        Cover viral bersih tanpa bingkai untuk <strong>Feed, Carousel, &amp; TikTok/Reels</strong>. Isi <strong>Headline</strong> sebagai baris atas &amp; <strong>Sub-Copy</strong> singkat sebagai baris bawah kontras warna, atau bungkus kata dengan{' '}
+                        <code className="font-mono bg-[#FAF6F0] px-1 rounded">**kata kuning**</code> / pisahkan dengan{' '}
+                        <code className="font-mono bg-[#FAF6F0] px-1 rounded">|</code>.
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-[#64748B]">
+                        <strong>Magazine Cover:</strong> pilih <strong>Atas</strong> (gaya sampul majalah klasik), <strong>Tengah</strong>, atau <strong>Bawah</strong> agar judul tidak menutupi objek utama pada foto.
+                      </p>
+                    )}
                   </div>
                 )}
                 {singlePhotoStyle === 'photo-only' && (
@@ -7386,7 +7406,8 @@ export function QueueVisualStudio({
                                   slideLayoutForPos === 'glass-card'
                                     ? 'bottom'
                                     : slideLayoutForPos === 'editorial-fade' ||
-                                        slideLayoutForPos === 'swiss-grid'
+                                        slideLayoutForPos === 'swiss-grid' ||
+                                        slideLayoutForPos === 'magazine-cover'
                                       ? 'top'
                                       : 'center';
                                 const active = (selectedSlide.textPosition ?? defaultPos) === pos.id;
