@@ -1,6 +1,8 @@
 import {
   getWibOffsetYmd,
+  serializeThreadsPostsToBody,
   type ContentQueueItem,
+  type ThreadsPostDraft,
 } from '../shared/marketingTypes';
 import {
   DEFAULT_SAAS_BILLING_CONFIG,
@@ -9,6 +11,9 @@ import {
   TRIAL_DURATION_DAYS,
   type SaasBillingConfig,
 } from '../shared/saasTypes';
+
+export const MARKETEAM_WARMUP_THREADS_ID =
+  'queue_lalu_saas_ep00_threads_pemanasan_marketeam' as const;
 
 export const MARKETEAM_SAAS_SERIES_IDS = [
   'queue_lalu_saas_ep01_reels_masalah_7_aplikasi',
@@ -22,6 +27,112 @@ export const MARKETEAM_SAAS_SERIES_IDS = [
   'queue_lalu_saas_ep09_reels_roi_hemat_tim_agensi',
   'queue_lalu_saas_ep10_carousel_paket_cta_b2c_b2b',
 ] as const;
+
+/**
+ * Builds the 6-post warm-up Threads story for MARKETEAM tailored to @lalumahendra's
+ * relaxed, sharp practitioner voice — serialized with `serializeThreadsPostsToBody`
+ * so it opens natively in Threads Studio as 6 individually editable posts.
+ */
+export function buildMarketeamWarmupThreadsItem(options?: {
+  brandName?: string;
+}): ContentQueueItem {
+  const brandName = (options?.brandName || 'Lalu Mahendra').trim() || 'Lalu Mahendra';
+  const nowIso = new Date().toISOString();
+  const topicTag = 'MARKETEAM';
+
+  const posts: ThreadsPostDraft[] = [
+    {
+      id: 'tp_marketeam_warmup_1',
+      role: 'Hook Cerita',
+      text: [
+        'Jujur aja.',
+        '',
+        'Banyak pemilik usaha dan tim kreatif yang kalah konsisten bukan karena produknya jelek.',
+        '',
+        'Tapi karena urusan marketingnya masih dikerjakan terpisah-pisah tanpa sistem.',
+        '',
+        'Riset di satu aplikasi, catatan di HP, desain pindah lagi, jadwal cuma di kepala. Wajar banget kalau minggu ke-2 langsung capek dan bolong.',
+        '',
+        'Dari situ aku sadar satu hal 👇',
+      ].join('\n'),
+    },
+    {
+      id: 'tp_marketeam_warmup_2',
+      role: 'DNA 1 · MARK',
+      text: [
+        'Selama pegang produksi visual sejak 2006 di @obeecreatives dan ngajar banyak UMKM, pola yang bikin marketing macet selalu berulang di 3 titik.',
+        '',
+        'Titik pertama: MARK (identitas & jejak brand).',
+        '',
+        'Minggu ini warna dan gaya bahasanya A, minggu depan jadi B. Bukan karena kurang jago, tapi karena identitas brand-nya nggak pernah disimpan di satu "otak" yang sama.',
+      ].join('\n'),
+    },
+    {
+      id: 'tp_marketeam_warmup_3',
+      role: 'DNA 2 · MARKET',
+      text: [
+        'Titik kedua: MARKET (pesan yang benar-benar nyentuh pasar).',
+        '',
+        'Sudah rajin posting tiap hari, tapi sepi interaksi dan nggak jadi prospek.',
+        '',
+        'Biasanya simpel: konten dibuat berdasarkan "hari ini lagi pengen bahas apa", bukan dari masalah nyata yang lagi bikin calon pembeli mikir tiap malam.',
+      ].join('\n'),
+    },
+    {
+      id: 'tp_marketeam_warmup_4',
+      role: 'DNA 3 · TEAM',
+      text: [
+        'Titik ketiga: TEAM (ritme eksekusi).',
+        '',
+        'Yang kerja sendiri gampang burnout. Yang sudah punya tim malah habis waktu bolak-balik revisi di grup WA.',
+        '',
+        'Padahal marketing itu maraton. Yang menang bukan yang kebetulan viral sekali, tapi yang sistem kerjanya paling rapi tiap minggu.',
+      ].join('\n'),
+    },
+    {
+      id: 'tp_marketeam_warmup_5',
+      role: 'Perkenalan MARKETEAM',
+      text: [
+        'Dari realita lapangan itu akhirnya lahir MARKETEAM — dengan 3 DNA yang saling nyambung:',
+        '',
+        '• Your Mark → kunci identitas, warna & suara brand',
+        '• Your Market → ubah riset pasar jadi strategi, naskah & visual siap pakai',
+        '• Your Team → jaga konsistensi lewat antrean konten, kolaborasi tim & jadwal tayang',
+        '',
+        'Satu ruang kerja. Biar solopreneur bisa kerja serapi tim marketing lengkap.',
+      ].join('\n'),
+    },
+    {
+      id: 'tp_marketeam_warmup_6',
+      role: 'CTA & Pitch Deck PDF',
+      text: [
+        'Kalau boleh jujur, di bisnismu sekarang yang paling bikin macet yang mana: MARK (identitas), MARKET (pesan), atau TEAM (konsistensi eksekusi)?',
+        '',
+        'Drop di balasan ya, biar kita bedah bareng 👇',
+        '',
+        'Kalau mau intip blueprint & fitur lengkap MARKETEAM versi ringkas PDF, bisa langsung unduh di sini:',
+        'https://obeemarketeamai.vercel.app/api/download-pitch-deck',
+      ].join('\n'),
+    },
+  ];
+
+  return {
+    id: MARKETEAM_WARMUP_THREADS_ID,
+    brandName,
+    title:
+      'EP 00 [THREADS · PEMANASAN MARKETEAM] · Kalah Konsisten Bukan Karena Produknya Jelek, Tapi Tanpa Sistem',
+    agentSource: 'copywriter',
+    channel: 'Threads',
+    contentType: `Threads Story (${posts.length} Post)`,
+    body: serializeThreadsPostsToBody(posts, topicTag),
+    metadataSummary: `${posts.length} Post · Topic: ${topicTag} · Pemanasan Seri SaaS (@lalumahendra) + Link Auto-Download Pitch Deck PDF`,
+    scheduledFor: getWibOffsetYmd(0),
+    scheduledTime: '20:00',
+    status: 'Approved',
+    revisionCount: 0,
+    updatedAt: nowIso,
+  };
+}
 
 export interface BuildMarketeamSaasSeriesOptions {
   brandName?: string;
@@ -56,6 +167,7 @@ export function buildMarketeamSaasSeriesQueue(
   const day = (index: number) => getWibOffsetYmd(startDay + index * 2);
 
   return [
+    buildMarketeamWarmupThreadsItem({ brandName }),
     // =========================================================================
     // EP 01 — REELS 9:16 (HOOK MASALAH UTAMA + DNA MARK · MARKET · TEAM)
     // =========================================================================

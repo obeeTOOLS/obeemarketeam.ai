@@ -2971,6 +2971,109 @@ export default function App() {
     isOwnWorkspace,
   ]);
 
+  // One-time non-destructive insertion of the MARKETEAM warm-up Threads story (6 posts)
+  // into Lalu Mahendra's Content Queue (channel: Threads) & Cloud Firestore.
+  const laluWarmupThreadsSyncInFlightRef = useRef<string | null>(null);
+  useEffect(() => {
+    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced' && cloudQueueHydrated);
+    if (!isReady) return;
+
+    const existingBrand = brands.find((b) => isLaluMahendraBrand(b));
+    if (!existingBrand) return;
+
+    const storageKey = `marketeam_lalu_warmup_threads_v1:${effectiveWorkspaceId || 'local'}`;
+    if (laluWarmupThreadsSyncInFlightRef.current === storageKey) return;
+    try {
+      if (window.localStorage.getItem(storageKey) === '1') return;
+    } catch {
+      // ignore storage errors
+    }
+
+    let cancelled = false;
+    let writeStarted = false;
+    laluWarmupThreadsSyncInFlightRef.current = storageKey;
+
+    void import('./lib/marketeamSaasSeriesPack')
+      .then(({ buildMarketeamWarmupThreadsItem }) => {
+        if (cancelled) return;
+        const warmupItem = buildMarketeamWarmupThreadsItem({
+          brandName: existingBrand.brandName,
+        });
+        const alreadyExists = queueItemsRef.current.some((q) => q.id === warmupItem.id);
+
+        if (alreadyExists) {
+          try {
+            window.localStorage.setItem(storageKey, '1');
+          } catch {
+            // ignore storage errors
+          }
+          if (laluWarmupThreadsSyncInFlightRef.current === storageKey) {
+            laluWarmupThreadsSyncInFlightRef.current = null;
+          }
+          return;
+        }
+
+        const nextQueue = [warmupItem, ...queueItemsRef.current];
+        queueItemsRef.current = nextQueue;
+        setQueueItems(nextQueue);
+
+        if (cloudUser && isOwnWorkspace) {
+          writeStarted = true;
+          const token = registerPendingQueueUpdate(warmupItem);
+
+          runImmediateCloudWrite(async (uid) => {
+            try {
+              await insertCloudQueueItemsIfMissing(uid, [warmupItem]);
+              lastSyncedQueueItemRef.current.set(warmupItem.id, warmupItem);
+              clearPendingQueueUpdate(warmupItem.id, token);
+              try {
+                window.localStorage.setItem(storageKey, '1');
+              } catch {
+                // ignore storage errors
+              }
+              markCloudSyncedIfIdle();
+            } catch (err) {
+              clearPendingQueueUpdate(warmupItem.id, token);
+              console.error('MARKETEAM warm-up Threads sync error:', err);
+            } finally {
+              if (laluWarmupThreadsSyncInFlightRef.current === storageKey) {
+                laluWarmupThreadsSyncInFlightRef.current = null;
+              }
+            }
+          });
+        } else {
+          try {
+            window.localStorage.setItem(storageKey, '1');
+          } catch {
+            // ignore storage errors
+          }
+          if (laluWarmupThreadsSyncInFlightRef.current === storageKey) {
+            laluWarmupThreadsSyncInFlightRef.current = null;
+          }
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load MARKETEAM warm-up Threads item:', err);
+        if (laluWarmupThreadsSyncInFlightRef.current === storageKey) {
+          laluWarmupThreadsSyncInFlightRef.current = null;
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      if (!writeStarted && laluWarmupThreadsSyncInFlightRef.current === storageKey) {
+        laluWarmupThreadsSyncInFlightRef.current = null;
+      }
+    };
+  }, [
+    brands,
+    cloudQueueHydrated,
+    cloudStatus,
+    cloudUser,
+    effectiveWorkspaceId,
+    isOwnWorkspace,
+  ]);
+
   function handleDeleteBrand(id: string) {
     if (!guardCanEdit(true)) return;
     let nextActiveId = activeBrandId;
