@@ -189,13 +189,29 @@ function resolveDefaultVisualMode(item: ContentQueueItem): 'studio' | 'carousel'
   return 'studio';
 }
 
+const LARGE_HASH_CACHE = new Map<string, string>();
+const MAX_LARGE_HASH_CACHE = 120;
+
 function fastHashString(input: string): string {
+  const isLarge = input.length > 256;
+  if (isLarge) {
+    const cached = LARGE_HASH_CACHE.get(input);
+    if (cached !== undefined) return cached;
+  }
   let h = 0x811c9dc5;
   for (let i = 0; i < input.length; i++) {
     h ^= input.charCodeAt(i);
     h = Math.imul(h, 0x01000193);
   }
-  return `${(h >>> 0).toString(16)}_${input.length}`;
+  const result = `${(h >>> 0).toString(16)}_${input.length}`;
+  if (isLarge) {
+    if (LARGE_HASH_CACHE.size >= MAX_LARGE_HASH_CACHE) {
+      const oldestKey = LARGE_HASH_CACHE.keys().next().value;
+      if (oldestKey !== undefined) LARGE_HASH_CACHE.delete(oldestKey);
+    }
+    LARGE_HASH_CACHE.set(input, result);
+  }
+  return result;
 }
 
 function computeCarouselSlideRenderHash(params: {
@@ -641,10 +657,15 @@ export function QueueVisualStudio({
   const lastPersistedSignatureRef = useRef<string>('');
   const hostedAssetCacheRef = useRef<Map<string, string>>(new Map());
   const cloudDraftSyncTimerRef = useRef<number | null>(null);
+  const carouselSlidePreviewCacheRef = useRef<Map<string, string>>(new Map());
+  const carouselPreviewUrlsRef = useRef<string[]>([]);
+  carouselPreviewUrlsRef.current = carouselPreviewUrls;
+  const hasRenderedSingleCanvasRef = useRef<boolean>(false);
+  const lastSingleCanvasKeyRef = useRef<string>('');
   const pendingLocalDraftRef = useRef<{
     itemId: string;
     draftCore: Omit<QueueVisualDraft, 'savedAt'>;
-    signature: string;
+    signature?: string;
     syncFn?: (draft: QueueVisualDraft) => void;
   } | null>(null);
   const pendingCloudDraftRef = useRef<{
@@ -663,26 +684,34 @@ export function QueueVisualStudio({
     if (pendingLocalDraftRef.current) {
       const localPending = pendingLocalDraftRef.current;
       pendingLocalDraftRef.current = null;
-      const nowIso = new Date().toISOString();
-      lastPersistedSignatureRef.current = localPending.signature;
-      lastSavedAtRef.current = nowIso;
-      ownSavedAtSetRef.current.add(nowIso);
-      if (ownSavedAtSetRef.current.size > 40) {
-        const oldest = ownSavedAtSetRef.current.values().next().value;
-        if (oldest) ownSavedAtSetRef.current.delete(oldest);
-      }
-      hasPendingLocalEditRef.current = false;
-      const draftPayload: QueueVisualDraft = {
-        ...localPending.draftCore,
-        savedAt: nowIso,
-      };
-      void saveLocalVisualDraft(localPending.itemId, draftPayload);
-      if (localPending.syncFn) {
-        pendingCloudDraftRef.current = {
-          itemId: localPending.itemId,
-          draft: draftPayload,
-          syncFn: localPending.syncFn,
+      const resolvedSignature = localPending.signature || JSON.stringify(localPending.draftCore);
+      if (
+        lastPersistedSignatureRef.current &&
+        resolvedSignature === lastPersistedSignatureRef.current
+      ) {
+        hasPendingLocalEditRef.current = false;
+      } else {
+        const nowIso = new Date().toISOString();
+        lastPersistedSignatureRef.current = resolvedSignature;
+        lastSavedAtRef.current = nowIso;
+        ownSavedAtSetRef.current.add(nowIso);
+        if (ownSavedAtSetRef.current.size > 40) {
+          const oldest = ownSavedAtSetRef.current.values().next().value;
+          if (oldest) ownSavedAtSetRef.current.delete(oldest);
+        }
+        hasPendingLocalEditRef.current = false;
+        const draftPayload: QueueVisualDraft = {
+          ...localPending.draftCore,
+          savedAt: nowIso,
         };
+        void saveLocalVisualDraft(localPending.itemId, draftPayload);
+        if (localPending.syncFn) {
+          pendingCloudDraftRef.current = {
+            itemId: localPending.itemId,
+            draft: draftPayload,
+            syncFn: localPending.syncFn,
+          };
+        }
       }
     }
 
@@ -1192,23 +1221,27 @@ export function QueueVisualStudio({
         slides: carouselSlides,
       },
     };
-    const signature = JSON.stringify(draftCore);
-    if (!lastPersistedSignatureRef.current) {
-      lastPersistedSignatureRef.current = signature;
-      return;
-    }
-    if (signature === lastPersistedSignatureRef.current) return;
-
     hasPendingLocalEditRef.current = true;
     const syncFnForItem = cloudWorkspaceId ? onSyncVisualDraftRef.current : undefined;
     pendingLocalDraftRef.current = {
       itemId: item.id,
       draftCore,
-      signature,
       syncFn: syncFnForItem,
     };
     const timer = window.setTimeout(() => {
       if (isHydratingRef.current || hydratedItemIdRef.current !== item.id) {
+        hasPendingLocalEditRef.current = false;
+        pendingLocalDraftRef.current = null;
+        return;
+      }
+      const signature = JSON.stringify(draftCore);
+      if (!lastPersistedSignatureRef.current) {
+        lastPersistedSignatureRef.current = signature;
+        hasPendingLocalEditRef.current = false;
+        pendingLocalDraftRef.current = null;
+        return;
+      }
+      if (signature === lastPersistedSignatureRef.current) {
         hasPendingLocalEditRef.current = false;
         pendingLocalDraftRef.current = null;
         return;
@@ -1229,8 +1262,9 @@ export function QueueVisualStudio({
       };
       void (async () => {
         let coverThumb: string | undefined;
-        if (mode === 'carousel' && carouselPreviewUrls[0]) {
-          coverThumb = await downscaleSourceToCoverThumb(carouselPreviewUrls[0]);
+        const latestCarouselThumb = carouselPreviewUrlsRef.current[0];
+        if (mode === 'carousel' && latestCarouselThumb) {
+          coverThumb = await downscaleSourceToCoverThumb(latestCarouselThumb);
         } else if (mode === 'studio' && canvasRef.current) {
           coverThumb = downscaleCanvasToCoverThumb(canvasRef.current);
         }
@@ -1256,7 +1290,7 @@ export function QueueVisualStudio({
           flushPendingVisualDraftSync();
         }, 950);
       }
-    }, 500);
+    }, 550);
 
     return () => {
       window.clearTimeout(timer);
@@ -1358,46 +1392,72 @@ export function QueueVisualStudio({
   }, [brandVisual.logoDataUrl]);
 
   // Render high-res ad creative card on canvas following Client Brand Guideline
+  // Immediate on first paint / item or ratio switch; lightly debounced during rapid typing.
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    renderPosterOnCanvas(canvas, {
-      activeBrand,
-      aspectRatio,
-      theme,
-      layoutStyle,
-      fontStyle,
-      photoStyle: singlePhotoStyle,
-      badgeText,
-      headline,
-      subcopy,
-      ctaText,
-      channelFallback: item.channel,
-      bgImg: bgImgRef.current,
-      secondaryBgImg: secondaryBgImgRef.current,
-      tornPosition: singleTornPosition,
-      beforeLabel: singleBeforeLabel || undefined,
-      afterLabel: singleAfterLabel || undefined,
-      splitDirection: singleSplitDirection,
-      statValue: singleStatValue || undefined,
-      photoFocusY: singlePhotoFocusY,
-      photoCredit: singlePhotoCredit || undefined,
-      textPosition:
-        singlePhotoStyle === 'viral-hook' || singlePhotoStyle === 'magazine-cover'
-          ? singleTextPosition
-          : undefined,
-      textAlign:
-        singlePhotoStyle === 'viral-hook' || singlePhotoStyle === 'magazine-cover'
-          ? singleTextAlign
-          : undefined,
-      logoImg: logoImgRef.current,
-      reelsSafeZone: aspectRatio === '9:16' ? reelsSafeZone : false,
-      bgOverlayTone,
-      bgOverlayCustomColor: bgOverlayCustomColor || undefined,
-      bgOverlayOpacity,
-      bgTextTone,
-    });
+    if (mode !== 'studio') return;
+    const drawNow = () => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      renderPosterOnCanvas(canvas, {
+        activeBrand,
+        aspectRatio,
+        theme,
+        layoutStyle,
+        fontStyle,
+        photoStyle: singlePhotoStyle,
+        badgeText,
+        headline,
+        subcopy,
+        ctaText,
+        channelFallback: item.channel,
+        bgImg: bgImgRef.current,
+        secondaryBgImg: secondaryBgImgRef.current,
+        tornPosition: singleTornPosition,
+        beforeLabel: singleBeforeLabel || undefined,
+        afterLabel: singleAfterLabel || undefined,
+        splitDirection: singleSplitDirection,
+        statValue: singleStatValue || undefined,
+        photoFocusY: singlePhotoFocusY,
+        photoCredit: singlePhotoCredit || undefined,
+        textPosition:
+          singlePhotoStyle === 'viral-hook' || singlePhotoStyle === 'magazine-cover'
+            ? singleTextPosition
+            : undefined,
+        textAlign:
+          singlePhotoStyle === 'viral-hook' || singlePhotoStyle === 'magazine-cover'
+            ? singleTextAlign
+            : undefined,
+        logoImg: logoImgRef.current,
+        reelsSafeZone: aspectRatio === '9:16' ? reelsSafeZone : false,
+        bgOverlayTone,
+        bgOverlayCustomColor: bgOverlayCustomColor || undefined,
+        bgOverlayOpacity,
+        bgTextTone,
+      });
+      hasRenderedSingleCanvasRef.current = true;
+    };
+
+    const layoutKey = `${item.id}|${aspectRatio}|${photoLoadedTick}|${secondaryPhotoLoadedTick}|${logoLoadedTick}|${fontLoadedTick}`;
+    const shouldDrawImmediately =
+      !hasRenderedSingleCanvasRef.current || lastSingleCanvasKeyRef.current !== layoutKey;
+    lastSingleCanvasKeyRef.current = layoutKey;
+
+    if (shouldDrawImmediately) {
+      drawNow();
+      return;
+    }
+
+    let rafId = 0;
+    const timer = window.setTimeout(() => {
+      rafId = window.requestAnimationFrame(drawNow);
+    }, 120);
+    return () => {
+      window.clearTimeout(timer);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }, [
+    mode,
+    item.id,
     aspectRatio,
     theme,
     layoutStyle,
@@ -1430,52 +1490,121 @@ export function QueueVisualStudio({
     bgTextTone,
   ]);
 
-  // Render live previews for all slides when in Carousel mode (including per-slide photos)
+  // Render live previews for slides in Carousel mode with per-slide caching + typing debounce.
+  // Only slides whose content/style actually changed are re-rendered (untouched slides hit cache in 0ms).
   useEffect(() => {
     if (mode !== 'carousel') return;
     let cancelled = false;
-    (async () => {
-      const [loadedPhotos, loadedSecondaryPhotos] = await Promise.all([
-        Promise.all(
-          carouselSlides.map((s) =>
-            s.preservedSavedImageUrl ? Promise.resolve(null) : loadImageElementCached(s.photoDataUrl)
-          )
-        ),
-        Promise.all(
-          carouselSlides.map((s) =>
-            s.preservedSavedImageUrl
-              ? Promise.resolve(null)
-              : loadImageElementCached(s.secondaryPhotoDataUrl)
-          )
-        ),
-      ]);
-      if (cancelled) return;
-      const offscreen = document.createElement('canvas');
-      const previews = carouselSlides.map((slide, idx) => {
-        if (slide.preservedSavedImageUrl) {
-          return slide.preservedSavedImageUrl;
+
+    const slideCacheKeys = carouselSlides.map((slide, idx) =>
+      slide.preservedSavedImageUrl
+        ? `preserved:${slide.preservedSavedImageUrl}`
+        : `${computeCarouselSlideRenderHash({
+            slide,
+            slideIndex: idx,
+            totalSlides: carouselSlides.length,
+            aspectRatio: carouselRatio,
+            theme,
+            layoutStyle,
+            fontStyle,
+            brandName: activeBrand.brandName,
+            brandVisual,
+          })}|l${logoLoadedTick}|f${fontLoadedTick}`
+    );
+
+    const cache = carouselSlidePreviewCacheRef.current;
+    const allCached = slideCacheKeys.every(
+      (key, idx) => Boolean(carouselSlides[idx].preservedSavedImageUrl) || cache.has(key)
+    );
+
+    const isInitialOrCountChanged =
+      carouselPreviewUrlsRef.current.length !== carouselSlides.length;
+
+    const runRenderPass = async () => {
+      const missingIndices: number[] = [];
+      for (let i = 0; i < carouselSlides.length; i++) {
+        if (!carouselSlides[i].preservedSavedImageUrl && !cache.has(slideCacheKeys[i])) {
+          missingIndices.push(i);
         }
-        renderCarouselSlideOnCanvas(offscreen, {
-          activeBrand,
-          aspectRatio: carouselRatio,
-          theme,
-          layoutStyle,
-          fontStyle,
-          slide,
-          slideIndex: idx,
-          totalSlides: carouselSlides.length,
-          logoImg: logoImgRef.current,
-          slidePhotoImg: loadedPhotos[idx],
-          secondaryPhotoImg: loadedSecondaryPhotos[idx],
-        });
-        return offscreen.toDataURL('image/jpeg', 0.76);
-      });
-      if (!cancelled) {
-        setCarouselPreviewUrls(previews);
       }
-    })();
+
+      if (missingIndices.length > 0) {
+        const [loadedPhotos, loadedSecondaryPhotos] = await Promise.all([
+          Promise.all(
+            missingIndices.map((idx) => loadImageElementCached(carouselSlides[idx].photoDataUrl))
+          ),
+          Promise.all(
+            missingIndices.map((idx) =>
+              loadImageElementCached(carouselSlides[idx].secondaryPhotoDataUrl)
+            )
+          ),
+        ]);
+        if (cancelled) return;
+
+        const offscreen = document.createElement('canvas');
+        for (let m = 0; m < missingIndices.length; m++) {
+          if (cancelled) return;
+          const idx = missingIndices[m];
+          const slide = carouselSlides[idx];
+          renderCarouselSlideOnCanvas(offscreen, {
+            activeBrand,
+            aspectRatio: carouselRatio,
+            theme,
+            layoutStyle,
+            fontStyle,
+            slide,
+            slideIndex: idx,
+            totalSlides: carouselSlides.length,
+            logoImg: logoImgRef.current,
+            slidePhotoImg: loadedPhotos[m],
+            secondaryPhotoImg: loadedSecondaryPhotos[m],
+          });
+          const dataUrl = offscreen.toDataURL('image/jpeg', 0.72);
+          if (cache.size >= 80) {
+            const oldestKey = cache.keys().next().value;
+            if (oldestKey !== undefined) cache.delete(oldestKey);
+          }
+          cache.set(slideCacheKeys[idx], dataUrl);
+
+          // Yield between slides when bulk-rendering (e.g. theme/font change) so typing/scrolling stays responsive
+          if (missingIndices.length > 1 && m < missingIndices.length - 1) {
+            await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+          }
+        }
+      }
+
+      if (cancelled) return;
+      const nextPreviews = carouselSlides.map((slide, idx) =>
+        slide.preservedSavedImageUrl
+          ? slide.preservedSavedImageUrl
+          : cache.get(slideCacheKeys[idx]) || ''
+      );
+      setCarouselPreviewUrls((prev) => {
+        if (
+          prev.length === nextPreviews.length &&
+          prev.every((url, idx) => url === nextPreviews[idx])
+        ) {
+          return prev;
+        }
+        return nextPreviews;
+      });
+    };
+
+    const delayMs = allCached || isInitialOrCountChanged ? 0 : 160;
+    if (delayMs === 0) {
+      void runRenderPass();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const timer = window.setTimeout(() => {
+      void runRenderPass();
+    }, delayMs);
+
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [
     mode,
