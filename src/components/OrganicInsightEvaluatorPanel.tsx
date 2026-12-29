@@ -89,7 +89,7 @@ const SCOPE_OPTIONS: Array<{
 
 const DEFAULT_PROVIDERS: InsightEvaluatorProviderStatus[] = [
   { id: 'gemini', label: 'Gemini AI', configured: true, engineHint: 'Gemini Helium Vision' },
-  { id: 'meta-ai', label: 'Meta AI', configured: false, engineHint: 'Llama 4 Scout (Groq/OpenRouter)' },
+  { id: 'meta-ai', label: 'Meta / Groq AI', configured: false, engineHint: 'Groq Vision Auto / OpenRouter' },
   { id: 'claude', label: 'Claude AI', configured: false, engineHint: 'Claude Sonnet (Anthropic/OpenRouter)' },
 ];
 

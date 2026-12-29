@@ -7,6 +7,10 @@ import {
   scheduleGeminiCall,
 } from './aiTrafficControl.ts';
 import {
+  callGroqVisionWithAutoFallback,
+  stripReasoningThinkTags,
+} from './groqVisionHelper.ts';
+import {
   DEFAULT_BRAND_VISUAL_IDENTITY,
   getBrandVisualIdentity,
   getWibDateParts,
@@ -2847,15 +2851,14 @@ interface MetaAiQcEndpointConfig {
 function resolveMetaAiQcEndpoint(): MetaAiQcEndpointConfig | null {
   const groqKey = (process.env.GROQ_API_KEY ?? '').trim();
   if (groqKey) {
-    const model =
-      (process.env.META_AI_QC_MODEL ?? '').trim() || 'meta-llama/llama-4-scout-17b-16e-instruct';
+    const model = (process.env.META_AI_QC_MODEL ?? '').trim() || 'qwen/qwen3.8-27b';
     return {
       providerName: 'Groq',
       url: 'https://api.groq.com/openai/v1/chat/completions',
       apiKey: groqKey,
       model,
       maxImagesPerRequest: 5,
-      label: 'Meta AI (Llama 4 Scout · Groq)',
+      label: 'Meta / Groq Vision',
     };
   }
 
@@ -2868,7 +2871,7 @@ function resolveMetaAiQcEndpoint(): MetaAiQcEndpointConfig | null {
       apiKey: openRouterKey,
       model,
       maxImagesPerRequest: 5,
-      label: 'Meta AI (Llama 4 Scout · OpenRouter)',
+      label: 'Meta AI (OpenRouter)',
     };
   }
 
@@ -2876,8 +2879,7 @@ function resolveMetaAiQcEndpoint(): MetaAiQcEndpointConfig | null {
 }
 
 function extractJsonObjectFromText(rawText: string): Record<string, unknown> {
-  const cleaned = rawText
-    .trim()
+  const cleaned = stripReasoningThinkTags(rawText)
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/i, '')
     .trim();
@@ -2903,7 +2905,7 @@ async function callMetaAiVisionBatch(params: {
     imageDataUrl: string;
   }>;
   totalSlides: number;
-}): Promise<Partial<CarouselQcReviewResult>> {
+}): Promise<{ parsed: Partial<CarouselQcReviewResult>; label: string }> {
   const jsonContractHint = [
     '',
     'STRICT JSON OUTPUT FORMAT (return ONLY valid JSON object, no markdown fences):',
@@ -2940,6 +2942,27 @@ async function callMetaAiVisionBatch(params: {
     });
   }
 
+  if (params.endpoint.providerName === 'Groq') {
+    const groqResult = await callGroqVisionWithAutoFallback({
+      apiKey: params.endpoint.apiKey,
+      messages: [
+        {
+          role: 'user',
+          content: userContent,
+        },
+      ],
+      temperature: 0.2,
+      maxCompletionTokens: 3200,
+      jsonObjectMode: true,
+      timeoutMs: 32_000,
+      preferredModel: (process.env.META_AI_QC_MODEL ?? '').trim() || undefined,
+    });
+    return {
+      parsed: extractJsonObjectFromText(groqResult.content) as Partial<CarouselQcReviewResult>,
+      label: groqResult.label,
+    };
+  }
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 32_000);
 
@@ -2947,15 +2970,14 @@ async function callMetaAiVisionBatch(params: {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${params.endpoint.apiKey}`,
+      'HTTP-Referer': (process.env.APP_URL || 'https://marketeam.app').trim(),
+      'X-Title': 'MARKETEAM Carousel QC',
     };
-    if (params.endpoint.providerName === 'OpenRouter') {
-      headers['HTTP-Referer'] = (process.env.APP_URL || 'https://marketeam.app').trim();
-      headers['X-Title'] = 'MARKETEAM Carousel QC';
-    }
 
     const requestBody: Record<string, unknown> = {
       model: params.endpoint.model,
       temperature: 0.2,
+      max_tokens: 2400,
       messages: [
         {
           role: 'user',
@@ -2963,12 +2985,6 @@ async function callMetaAiVisionBatch(params: {
         },
       ],
     };
-
-    if (params.endpoint.providerName === 'Groq') {
-      requestBody.max_completion_tokens = 2400;
-    } else {
-      requestBody.max_tokens = 2400;
-    }
 
     const resp = await fetch(params.endpoint.url, {
       method: 'POST',
@@ -2991,7 +3007,10 @@ async function callMetaAiVisionBatch(params: {
     if (!content || typeof content !== 'string') {
       throw new Error('Meta AI mengembalikan respons kosong.');
     }
-    return extractJsonObjectFromText(content) as Partial<CarouselQcReviewResult>;
+    return {
+      parsed: extractJsonObjectFromText(content) as Partial<CarouselQcReviewResult>,
+      label: params.endpoint.label,
+    };
   } finally {
     clearTimeout(timer);
   }
@@ -3130,19 +3149,22 @@ export async function runCarouselQcReview(params: {
         'Kunci API Meta AI (GROQ_API_KEY gratis dari console.groq.com/keys) belum dipasang di server, sehingga review otomatis dijalankan menggunakan Gemini.';
     } else {
       try {
+        let activeLabel = metaEndpoint.label;
         if (preparedSlides.length <= metaEndpoint.maxImagesPerRequest) {
-          raw = await callMetaAiVisionBatch({
+          const singleRes = await callMetaAiVisionBatch({
             endpoint: metaEndpoint,
             systemInstruction,
             promptText,
             batchSlides: preparedSlides,
             totalSlides: preparedSlides.length,
           });
+          raw = singleRes.parsed;
+          activeLabel = singleRes.label;
         } else {
           // Split into 2 parallel batches (Slides 1..5 and Slides 6..N) to respect Groq's 5-image vision cap
           const batch1Slides = preparedSlides.slice(0, metaEndpoint.maxImagesPerRequest);
           const batch2Slides = preparedSlides.slice(metaEndpoint.maxImagesPerRequest);
-          const [res1, res2] = await Promise.all([
+          const [batchRes1, batchRes2] = await Promise.all([
             callMetaAiVisionBatch({
               endpoint: metaEndpoint,
               systemInstruction,
@@ -3158,6 +3180,9 @@ export async function runCarouselQcReview(params: {
               totalSlides: preparedSlides.length,
             }),
           ]);
+          const res1 = batchRes1.parsed;
+          const res2 = batchRes2.parsed;
+          activeLabel = batchRes1.label || batchRes2.label || metaEndpoint.label;
 
           const avg = (a?: number, b?: number, fallback = 80) => {
             const validA = typeof a === 'number' && Number.isFinite(a);
@@ -3215,18 +3240,20 @@ export async function runCarouselQcReview(params: {
         }
 
         reviewerUsed = 'meta-ai';
-        reviewerLabel = metaEndpoint.label;
+        reviewerLabel = activeLabel;
       } catch (metaErr) {
         const rawMsg = metaErr instanceof Error ? metaErr.message : 'gangguan sementara';
         const statusMatch = rawMsg.match(/HTTP\s+(\d{3})/i);
         const statusCode = statusMatch ? statusMatch[1] : '';
         console.warn(`[CarouselQC] Meta AI fallback ke Gemini: ${rawMsg.slice(0, 180)}`);
         if (statusCode === '401' || statusCode === '403') {
-          fallbackNotice = `Kunci API Meta AI (${metaEndpoint.providerName} HTTP ${statusCode}) tidak valid atau belum aktif, sehingga review otomatis dialihkan ke Gemini.`;
+          fallbackNotice = `Kunci API Meta/Groq (${metaEndpoint.providerName} HTTP ${statusCode}) tidak valid atau belum memiliki akses model vision, sehingga review otomatis dialihkan ke Gemini.`;
         } else if (statusCode === '429') {
-          fallbackNotice = `Kuota gratis Meta AI (${metaEndpoint.providerName} HTTP 429) sedang penuh sementara, sehingga review otomatis dialihkan ke Gemini.`;
+          fallbackNotice = `Kuota gratis Meta/Groq (${metaEndpoint.providerName} HTTP 429) sedang penuh sementara, sehingga review otomatis dialihkan ke Gemini.`;
+        } else if (statusCode === '404') {
+          fallbackNotice = `Model vision aktif tidak ditemukan di akun ${metaEndpoint.providerName} (HTTP 404), sehingga review otomatis dialihkan ke Gemini agar tidak gagal.`;
         } else {
-          fallbackNotice = `Meta AI (${metaEndpoint.providerName}${statusCode ? ` HTTP ${statusCode}` : ''}) sedang tidak tersedia sementara, sehingga review otomatis dialihkan ke Gemini agar tidak gagal.`;
+          fallbackNotice = `Meta/Groq (${metaEndpoint.providerName}${statusCode ? ` HTTP ${statusCode}` : ''}) sedang tidak tersedia sementara, sehingga review otomatis dialihkan ke Gemini agar tidak gagal.`;
         }
         raw = null;
       }

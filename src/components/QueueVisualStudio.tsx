@@ -1743,7 +1743,7 @@ export function QueueVisualStudio({
       setCarouselQcAppliedSlides([]);
     }
     const totalToScan = Math.min(carouselSlides.length, 10);
-    const reviewerDisplayName = targetReviewer === 'meta-ai' ? 'Meta AI (Llama 4)' : 'Gemini';
+    const reviewerDisplayName = targetReviewer === 'meta-ai' ? 'Meta / Groq Vision' : 'Gemini';
     setCarouselQcPhase(`Menyiapkan pratinjau ${totalToScan} slide carousel...`);
 
     try {

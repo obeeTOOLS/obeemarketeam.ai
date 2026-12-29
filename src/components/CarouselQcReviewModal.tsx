@@ -375,8 +375,8 @@ export const CarouselQcReviewModal: React.FC<CarouselQcReviewModalProps> = ({
                   },
                   {
                     id: 'meta-ai' as const,
-                    title: 'Meta AI',
-                    tag: 'Llama 4 · Gratis',
+                    title: 'Meta / Groq',
+                    tag: 'Vision · Gratis',
                   },
                 ]
               ).map((opt) => {
@@ -517,9 +517,9 @@ export const CarouselQcReviewModal: React.FC<CarouselQcReviewModalProps> = ({
                     },
                     {
                       id: 'meta-ai' as const,
-                      name: 'Meta AI (Llama 4 Vision)',
-                      badge: 'Gratis · Via Groq',
-                      desc: 'Reviewer independen dari luar ekosistem Google (Llama 4 Scout Vision) — otomatis fallback ke Gemini bila kuota gratis sedang penuh.',
+                      name: 'Meta / Groq Vision',
+                      badge: 'Gratis · Auto Model',
+                      desc: 'Reviewer independen dari luar ekosistem Google via Groq Vision (otomatis memilih model multimodal aktif terbaru, dan fallback ke Gemini bila kuota sedang penuh).',
                     },
                   ]
                 ).map((choice) => {

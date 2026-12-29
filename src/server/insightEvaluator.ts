@@ -17,6 +17,10 @@ import type {
   OutputLanguage,
 } from '../shared/marketingTypes.ts';
 import { formatBrandBrainContext, languageLabel } from './agentPrompts.ts';
+import {
+  callGroqVisionWithAutoFallback,
+  stripReasoningThinkTags,
+} from './groqVisionHelper.ts';
 
 const INSIGHT_EVALUATOR_GEMINI_MODEL = 'gemini-helium';
 
@@ -57,12 +61,12 @@ export function getInsightEvaluatorProvidersStatus(): InsightEvaluatorProviderSt
     },
     {
       id: 'meta-ai',
-      label: 'Meta AI',
+      label: 'Meta / Groq AI',
       configured: hasGroq || hasOpenRouter,
       engineHint: hasGroq
-        ? 'Llama 4 Scout · Groq'
+        ? 'Groq Vision Auto (Gratis)'
         : hasOpenRouter
-          ? 'Llama 4 Scout · OpenRouter'
+          ? 'Meta Vision · OpenRouter'
           : 'Butuh GROQ_API_KEY atau OPENROUTER_API_KEY',
     },
     {
@@ -343,8 +347,7 @@ const VALID_TOOLS = new Set<InsightBreakthroughIdea['targetTool']>([
 ]);
 
 function extractJsonObjectFromText(rawText: string): Record<string, unknown> {
-  const cleaned = rawText
-    .trim()
+  const cleaned = stripReasoningThinkTags(rawText)
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/i, '')
     .trim();
@@ -499,14 +502,6 @@ async function runWithMetaAi(params: {
   }
 
   const useGroq = Boolean(groqKey);
-  const url = useGroq
-    ? 'https://api.groq.com/openai/v1/chat/completions'
-    : 'https://openrouter.ai/api/v1/chat/completions';
-  const apiKey = useGroq ? groqKey : openRouterKey;
-  const model = useGroq
-    ? (process.env.META_AI_QC_MODEL ?? '').trim() || 'meta-llama/llama-4-scout-17b-16e-instruct'
-    : (process.env.META_AI_QC_MODEL ?? '').trim() || 'meta-llama/llama-4-scout:free';
-  const label = useGroq ? 'Meta AI (Llama 4 Scout · Groq)' : 'Meta AI (Llama 4 Scout · OpenRouter)';
 
   const userContent: Array<
     { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }
@@ -521,14 +516,35 @@ async function runWithMetaAi(params: {
     userContent.push({ type: 'image_url', image_url: { url: img.dataUrl } });
   }
 
+  if (useGroq) {
+    const groqResult = await callGroqVisionWithAutoFallback({
+      apiKey: groqKey,
+      messages: [
+        { role: 'system', content: params.systemInstruction },
+        { role: 'user', content: userContent },
+      ],
+      temperature: 0.2,
+      maxCompletionTokens: 4096,
+      jsonObjectMode: true,
+      timeoutMs: 40_000,
+      preferredModel: (process.env.META_AI_QC_MODEL ?? '').trim() || undefined,
+    });
+    return {
+      parsed: extractJsonObjectFromText(groqResult.content),
+      label: groqResult.label,
+    };
+  }
+
+  const url = 'https://openrouter.ai/api/v1/chat/completions';
+  const model = (process.env.META_AI_QC_MODEL ?? '').trim() || 'meta-llama/llama-4-scout:free';
+  const label = 'Meta AI (OpenRouter)';
+
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    Authorization: `Bearer ${apiKey}`,
+    Authorization: `Bearer ${openRouterKey}`,
+    'HTTP-Referer': (process.env.APP_URL ?? 'https://obeemarketeamai.vercel.app').trim(),
+    'X-Title': 'MARKETEAM Insight Evaluator',
   };
-  if (!useGroq) {
-    headers['HTTP-Referer'] = (process.env.APP_URL ?? 'https://obeemarketeamai.vercel.app').trim();
-    headers['X-Title'] = 'MARKETEAM Insight Evaluator';
-  }
 
   const response = await fetch(url, {
     method: 'POST',
