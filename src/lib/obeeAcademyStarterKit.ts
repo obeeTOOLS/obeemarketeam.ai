@@ -26,6 +26,11 @@ export const OBEE_ACADEMY_ALGO_SPRINT_IDS = [
   'queue_obee_algo_04_story_interaktif_3frame',
 ] as const;
 
+export const OBEE_ACADEMY_BEDAH_NYATA_IDS = [
+  'queue_obee_bedah_01_carousel_kas_umkm',
+  'queue_obee_bedah_02_reels_kemasan_before_after',
+] as const;
+
 export const OBEE_ACADEMY_STARTER_QUEUE_IDS = OBEE_ACADEMY_GRID9_QUEUE_IDS;
 
 export const OBEE_ACADEMY_DEPRECATED_REBRAND_QUEUE_IDS = [
@@ -2344,6 +2349,184 @@ export function buildObeeAcademyAlgoSprintQueue(
         'Teks: Belajar praktik langsung bawa karya di obee Academy (bagian dari ekosistem obeecreatives). Cek kelas publik & undangan workshop in-house di link bawah.',
         'Stiker IG: Link → obeelinkhub.vercel.app/obeeacademy (Teks tombol: "Kelas & Workshop obee Academy").',
       ].join('\n'),
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+  ];
+}
+
+export function buildObeeAcademyBedahNyataQueue(brandName = 'obeeAcademy'): ContentQueueItem[] {
+  const nowIso = new Date().toISOString();
+  const safeBrandName = brandName.trim() || 'obeeAcademy';
+
+  return [
+    // BEDAH NYATA #1 — Carousel 6 Slide 4:5 (Keuangan UMKM + Lead Magnet ManyChat "FINANSIAL")
+    {
+      id: OBEE_ACADEMY_BEDAH_NYATA_IDS[0],
+      brandName: safeBrandName,
+      title:
+        'BEDAH NYATA #1 [CAROUSEL 6 SLIDE · LEAD MAGNET] · Omzet Rp18 Juta/Bulan Tapi Rekening Selalu Kosong — Bedah 3 Titik Bocor Usaha Jasa',
+      agentSource: 'copywriter',
+      channel: 'Instagram',
+      contentType: 'Instagram Carousel (6 Slide · 4:5 · Bedah Nyata + Lead Magnet FINANSIAL)',
+      mediaType: 'carousel',
+      imageAspectRatio: '4:5',
+      leadCtaKeyword: 'FINANSIAL',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(1),
+      scheduledTime: '10:30',
+      metadataSummary:
+        'Bedah Nyata UMKM #1 · Menutup celah pilar Keuangan/HPP sekaligus terhubung langsung ke ManyChat keyword "FINANSIAL" (Template Google Sheets Financial Dashboard Pro Jasa)',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'bold-split',
+        fontStyle: 'modern-sans',
+        savedAt: nowIso,
+        carousel: {
+          aspectRatio: '4:5',
+          slides: [
+            {
+              id: 'oa_bedah1_s1',
+              role: 'cover',
+              kicker: 'BEDAH NYATA UMKM · KEUANGAN',
+              headline: 'Omzet Rp18 Juta/Bulan, Tapi Rekening Selalu Kosong?',
+              body: 'Ini hasil bedah nyata 1 usaha jasa yang ramai orderan, tapi uangnya selalu habis entah ke mana.',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'magazine-cover',
+            },
+            {
+              id: 'oa_bedah1_s2',
+              role: 'content',
+              kicker: 'KONDISI AWAL · BEFORE',
+              headline: 'Ramai Orderan, Tapi Uang Usaha & Pribadi Jadi Satu',
+              body: 'Semua transfer klien masuk ke 1 rekening pribadi. Belanja operasional, keperluan rumah, dan modal tercampur tanpa catatan kas harian.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'swiss-grid',
+            },
+            {
+              id: 'oa_bedah1_s3',
+              role: 'content',
+              kicker: 'TEMUAN BEDAH #1 & #2',
+              headline: '2 Lubang Bocor yang Paling Sering Tak Terasa',
+              body: '1. Pengeluaran kecil harian (transport, packing, pulsa, jajan kerja) tidak dicatat — terkumpul Rp2,4 juta/bulan.\n2. Tagihan klien belum lunas (piutang) tercecer di chat WA sehingga arus kas tersendat.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'swiss-grid',
+            },
+            {
+              id: 'oa_bedah1_s4',
+              role: 'content',
+              kicker: 'TEMUAN BEDAH #3',
+              headline: 'Harga Jasa Dipatok "Ikut Pasar", Bukan dari HPP Nyata',
+              body: 'Saat biaya tenaga, waktu revisi, dan alat dihitung ulang, 2 paket terlarisnya ternyata cuma menyisakan margin 11%. Sibuk terus, tapi tidak ada laba.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'glass-card',
+            },
+            {
+              id: 'oa_bedah1_s5',
+              role: 'content',
+              kicker: 'HASIL AFTER · 30 HARI RAPI',
+              headline: '3 Perubahan Sederhana yang Langsung Terasa',
+              body: '• Pisahkan rekening kas usaha & rekening pribadi.\n• Catat pemasukan, biaya, dan piutang di 1 dashboard otomatis tiap sore (cukup 3 menit).\n• Rapikan paket bundling: sisa kas bersih langsung naik Rp3,8 juta di bulan pertama.',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'swiss-grid',
+            },
+            {
+              id: 'oa_bedah1_s6',
+              role: 'cta',
+              kicker: 'TEMPLATE GRATIS · OBEE ACADEMY',
+              headline: 'Mau Template Financial Dashboard yang Dipakai di Bedah Ini?',
+              body: 'Komen "FINANSIAL" di bawah — kami kirim langsung link salin Google Sheets-nya ke DM-mu gratis!',
+              slideBgTone: 'brand-accent',
+              photoLayout: 'glass-card',
+            },
+          ],
+        },
+      },
+      body: [
+        'Banyak pemilik usaha jasa dan UMKM merasa jualannya laris setiap minggu, tapi begitu akhir bulan bingung kenapa saldo rekening tetap tipis.',
+        '',
+        'Dari hasil bedah nyata di slide 2–5, masalahnya hampir selalu bukan karena kurang pembeli — melainkan 3 lubang bocor yang tidak pernah terlihat karena tidak ada catatan arus kas yang rapi.',
+        '',
+        'Supaya kamu nggak perlu bikin tabel dari nol, kami sudah siapkan Template Google Sheets "Financial Dashboard Pro Jasa" siap pakai (tinggal klik Buat Salinan ke Google Drive kamu).',
+        '',
+        '👇 Komen "FINANSIAL" di bawah, nanti link template-nya langsung kami kirim ke DM kamu!',
+        'Simpan postingan ini biar bisa dicek ulang sore nanti saat tutup kas.',
+        '',
+        '#obeeAcademy #KeuanganUMKM #ArusKasUMKM #TipsBisnisUMKM #BelajarBisnisPraktik',
+      ].join('\n'),
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+
+    // BEDAH NYATA #2 — Reels 9:16 Discovery + TikTok (Bedah Kemasan Before–After 45 Detik)
+    {
+      id: OBEE_ACADEMY_BEDAH_NYATA_IDS[1],
+      brandName: safeBrandName,
+      title:
+        'BEDAH NYATA #2 [REELS 9:16 · IG + TIKTOK] · Bedah Kemasan UMKM dalam 45 Detik: Produk Rp25rb Naik Kelas Jadi Rp45rb Tanpa Ganti Isi',
+      agentSource: 'copywriter',
+      channel: 'Instagram Reels',
+      contentType:
+        'Reels & TikTok 9:16 Bedah Nyata Before-After (40–45 dtk · Siap Auto-Webhook IG Reels + TikTok)',
+      mediaType: 'video',
+      imageAspectRatio: '9:16',
+      videoDurationSec: 42,
+      publishTargets: ['instagram_reels', 'tiktok'],
+      leadCtaKeyword: 'BEDAH',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(3),
+      scheduledTime: '19:00',
+      metadataSummary:
+        'Bedah Nyata UMKM #2 · Video 9:16 Before-After Kemasan untuk menjangkau Non-Followers di IG Reels & TikTok sekaligus memancing DM/komentar studi kasus',
+      visualDraft: {
+        mode: 'studio',
+        theme: 'brand-guideline',
+        layoutStyle: 'minimal-frame',
+        fontStyle: 'modern-sans',
+        savedAt: nowIso,
+        single: {
+          aspectRatio: '9:16',
+          photoStyle: 'magazine-cover',
+          badgeText: 'BEDAH NYATA UMKM · 45 DETIK',
+          headline: 'Produk Rp25rb Naik Jadi Rp45rb Tanpa Ganti Isi',
+          subcopy: '3 perbaikan kemasan kecil yang bikin produk terlihat layak harga mahal.',
+          ctaText: 'Komen "BEDAH" + produkmu',
+          reelsSafeZone: true,
+          bgOverlayTone: 'dark-cinematic',
+          bgOverlayOpacity: 52,
+          bgTextTone: 'light',
+        },
+      },
+      body: [
+        'Produk UMKM sering kalah mahal bukan karena rasanya kalah enak — tapi karena kemasannya bikin pembeli ragu di 3 detik pertama.',
+        '',
+        'Di video 45 detik ini, kami bedah nyata 3 perubahan kecil pada kemasan (hierarki judul, 1 janji rasa utama, dan ruang lega + cahaya foto) yang langsung menaikkan kesan nilai produk tanpa perlu ganti bahan.',
+        '',
+        '👇 Pengin kemasan atau foto produk usahamu ikut dibedah di episode berikutnya? Komen "BEDAH" + sebutkan produkmu di bawah!',
+        '',
+        '=== NASKAH REELS & TIKTOK (42 DETIK) ===',
+        '[3 PILIHAN A/B HOOK 0–3 DETIK]',
+        '• Varian A (Utama): "Produknya sama persis, isinya nggak berubah — tapi kok yang kanan bisa dijual Rp45 ribu dan yang kiri ditawar Rp20 ribu?"',
+        '• Varian B (Kontra-Intuitif): "Berhenti banting harga dulu. Cek 3 detail kecil di kemasan produkmu ini — biasanya di sinilah alasan pembeli menganggap produkmu murah."',
+        '• Varian C (Bedah Kasus): "Kemarin ada UMKM kuliner kirim kemasan ini ke obee Academy. Kami cuma ubah 3 hal dalam 15 menit, lihat bedanya."',
+        '',
+        '[00:03–00:13 · MASALAH BEFORE]',
+        'Visual: Close-up kemasan awal (stiker ramai, font kecil semua, warna tabrakan).',
+        'Narasi: "Lihat kemasan awal ini. Semua informasi dimasukkan di depan — nama brand, komposisi, nomor WA, sampai alamat — pakai ukuran huruf yang hampir sama. Dari jarak 1 meter, pembeli bingung ini jualan apa."',
+        '',
+        '[00:13–00:32 · 3 PERBAIKAN NYATA AFTER]',
+        'Visual: Split screen Before vs After + tanda panah oranye di tiap poin.',
+        'Narasi: "Kami ubah 3 hal saja. Pertama, besarkan NAMA PRODUK supaya terbaca jelas dalam 2 detik. Kedua, pilih 1 nilai jual utama di depan — sisanya pindahkan ke belakang. Ketiga, beri ruang kosong yang lega dan foto ulang dekat jendela tanpa lampu kuning."',
+        '',
+        '[00:32–00:42 · HASIL & CTA]',
+        'Visual: Tampilkan foto hasil akhir kemasan terlihat premium + teks layar "Komen BEDAH".',
+        'Narasi: "Hasilnya? Tanpa ganti resep dan tanpa cetak mahal, kesan produknya langsung naik kelas. Mau kemasan usahamu dibedah juga? Komen BEDAH + produkmu sekarang!"',
+        '',
+        '#obeeAcademy #BedahKemasanUMKM #BrandingUMKM #KemasanProduk #NaikKelasUMKM',
+      ].join('\n'),
+      tiktokCaption:
+        'Isi produknya sama persis, tapi kenapa yang satu berani jual Rp45rb dan yang satu sering ditawar Rp20rb? Ini 3 perbaikan kemasan sederhana hasil bedah nyata UMKM. Mau kemasan produkmu ikut dibedah? Komen "BEDAH" + produkmu ya! #obeeAcademy #UMKMNaikKelas #KemasanProduk #TipsJualan #BrandingUMKM',
       revisionCount: 0,
       updatedAt: nowIso,
     },

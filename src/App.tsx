@@ -146,6 +146,7 @@ import {
   applyObeeAcademyVisualUpgrade,
   buildObeeAcademyBrandBrain,
   buildObeeAcademyAlgoSprintQueue,
+  buildObeeAcademyBedahNyataQueue,
   buildObeeAcademyGrid9Queue,
   buildObeeAcademyNonFollowerReelsQueue,
   isDeprecatedObeeRebrandQueueItem,
@@ -556,6 +557,7 @@ export default function App() {
   const kaidahSyncInFlightRef = useRef<string | null>(null);
   const obeeNfSyncInFlightRef = useRef<string | null>(null);
   const obeeAlgoSyncInFlightRef = useRef<string | null>(null);
+  const obeeBedahSyncInFlightRef = useRef<string | null>(null);
   const pendingBrandUpsertsRef = useRef<
     Map<string, { brand: BrandBrain; token: number; expiresAt: number }>
   >(new Map());
@@ -2707,6 +2709,82 @@ export default function App() {
         } finally {
           if (obeeAlgoSyncInFlightRef.current === storageKey) {
             obeeAlgoSyncInFlightRef.current = null;
+          }
+        }
+      });
+    } else {
+      try {
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [brands, cloudQueueHydrated, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
+
+  // One-time non-destructive insertion of the 2 @obeeacademy "Bedah Nyata UMKM" drafts
+  // (Carousel Lead Magnet FINANSIAL + Reels 9:16 Before-After Kemasan IG & TikTok).
+  useEffect(() => {
+    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced' && cloudQueueHydrated);
+    if (!isReady) return;
+    const obeeBrand = brands.find((b) => {
+      const n = b.brandName.trim().toLowerCase();
+      return (
+        b.id === OBEE_ACADEMY_BRAND_ID ||
+        n.includes('obeeacademy') ||
+        n.includes('obee academy')
+      );
+    });
+    if (!obeeBrand) return;
+
+    const storageKey = `marketeam_obee_bedah_nyata_v1:${effectiveWorkspaceId || 'local'}`;
+    if (obeeBedahSyncInFlightRef.current === storageKey) return;
+    try {
+      if (window.localStorage.getItem(storageKey) === '1') return;
+    } catch {
+      // ignore storage errors
+    }
+
+    const existingIds = new Set(queueItemsRef.current.map((q) => q.id));
+    const missingBedahItems = buildObeeAcademyBedahNyataQueue(obeeBrand.brandName).filter(
+      (it) => !existingIds.has(it.id)
+    );
+
+    if (missingBedahItems.length === 0) {
+      try {
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        // ignore storage errors
+      }
+      return;
+    }
+
+    const nextQueue = [...missingBedahItems, ...queueItemsRef.current];
+    queueItemsRef.current = nextQueue;
+    setQueueItems(nextQueue);
+
+    if (cloudUser && isOwnWorkspace) {
+      obeeBedahSyncInFlightRef.current = storageKey;
+      const tokens = missingBedahItems.map((it) => ({
+        id: it.id,
+        token: registerPendingQueueUpdate(it),
+      }));
+      runImmediateCloudWrite(async (uid) => {
+        try {
+          await insertCloudQueueItemsIfMissing(uid, missingBedahItems);
+          missingBedahItems.forEach((it) => lastSyncedQueueItemRef.current.set(it.id, it));
+          tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+          try {
+            window.localStorage.setItem(storageKey, '1');
+          } catch {
+            // ignore storage errors
+          }
+          markCloudSyncedIfIdle();
+        } catch (err) {
+          tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+          console.error('obee Academy Bedah Nyata starter sync error:', err);
+        } finally {
+          if (obeeBedahSyncInFlightRef.current === storageKey) {
+            obeeBedahSyncInFlightRef.current = null;
           }
         }
       });
