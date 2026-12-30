@@ -555,6 +555,7 @@ export default function App() {
   const kaidahSyncInFlightRef = useRef<string | null>(null);
   const obeeAuditSyncInFlightRef = useRef<string | null>(null);
   const obeeAuditPart2SyncInFlightRef = useRef<string | null>(null);
+  const obeeAudit1GarvinoesSyncInFlightRef = useRef<string | null>(null);
   const pendingBrandUpsertsRef = useRef<
     Map<string, { brand: BrandBrain; token: number; expiresAt: number }>
   >(new Map());
@@ -2752,6 +2753,86 @@ export default function App() {
         } finally {
           if (obeeAuditPart2SyncInFlightRef.current === storageKey) {
             obeeAuditPart2SyncInFlightRef.current = null;
+          }
+        }
+      });
+    } else {
+      try {
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [brands, cloudQueueHydrated, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
+
+  // One-time safe upgrade of AUDIT #1 (only if still unscheduled & unpublished) to Opsi 1:
+  // Honest Garvinoes Watch Co. Katalog Polos vs Lighting Berdimensi with the 4 real studio photos pre-attached.
+  useEffect(() => {
+    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced' && cloudQueueHydrated);
+    if (!isReady) return;
+    const obeeBrand = brands.find((b) => {
+      const n = b.brandName.trim().toLowerCase();
+      return (
+        b.id === OBEE_ACADEMY_BRAND_ID ||
+        n.includes('obeeacademy') ||
+        n.includes('obee academy')
+      );
+    });
+    if (!obeeBrand) return;
+
+    const storageKey = `marketeam_obee_audit1_garvinoes_v1:${effectiveWorkspaceId || 'local'}`;
+    if (obeeAudit1GarvinoesSyncInFlightRef.current === storageKey) return;
+    try {
+      if (window.localStorage.getItem(storageKey) === '1') return;
+    } catch {
+      // ignore storage errors
+    }
+
+    const upgradedAudit1 = buildObeeAcademyAuditRecommendedQueue(obeeBrand.brandName)[0];
+    if (!upgradedAudit1) return;
+
+    const existing = queueItemsRef.current.find((q) => q.id === upgradedAudit1.id);
+    if (
+      !existing ||
+      existing.status === 'Scheduled' ||
+      existing.status === 'Published' ||
+      Boolean(existing.cloudScheduleMessageId) ||
+      Boolean(existing.autoPublishEnabled)
+    ) {
+      try {
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        // ignore storage errors
+      }
+      return;
+    }
+
+    const nextQueue = queueItemsRef.current.map((q) =>
+      q.id === upgradedAudit1.id ? upgradedAudit1 : q
+    );
+    queueItemsRef.current = nextQueue;
+    setQueueItems(nextQueue);
+
+    if (cloudUser && isOwnWorkspace) {
+      obeeAudit1GarvinoesSyncInFlightRef.current = storageKey;
+      const token = registerPendingQueueUpdate(upgradedAudit1);
+      runImmediateCloudWrite(async (uid) => {
+        try {
+          await upsertCloudQueueItems(uid, [upgradedAudit1]);
+          lastSyncedQueueItemRef.current.set(upgradedAudit1.id, upgradedAudit1);
+          clearPendingQueueUpdate(upgradedAudit1.id, token);
+          try {
+            window.localStorage.setItem(storageKey, '1');
+          } catch {
+            // ignore storage errors
+          }
+          markCloudSyncedIfIdle();
+        } catch (err) {
+          clearPendingQueueUpdate(upgradedAudit1.id, token);
+          console.error('obee Academy AUDIT #1 Garvinoes upgrade sync error:', err);
+        } finally {
+          if (obeeAudit1GarvinoesSyncInFlightRef.current === storageKey) {
+            obeeAudit1GarvinoesSyncInFlightRef.current = null;
           }
         }
       });
