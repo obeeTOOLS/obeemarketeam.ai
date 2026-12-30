@@ -11,6 +11,9 @@ export const LALU_MAHENDRA_VERSION_TAG =
 export const LALU_MAHENDRA_STORY_HIGHLIGHTS_ID =
   'queue_lalu_p1_00_story_highlights_4frame';
 
+export const LALU_MAHENDRA_MJC_AWARD_COLLAB_ID =
+  'queue_lalu_p4_10_carousel_mentor_terbaik_mjc_jatim_collab';
+
 export const LALU_MAHENDRA_STARTER_QUEUE_IDS = [
   LALU_MAHENDRA_STORY_HIGHLIGHTS_ID,
   'queue_lalu_p1_01_reels_foto_belum_laku',
@@ -22,6 +25,7 @@ export const LALU_MAHENDRA_STARTER_QUEUE_IDS = [
   'queue_lalu_p1_07_carousel_checklist_kemasan',
   'queue_lalu_p1_08_reels_operasional_studio_mentoring',
   'queue_lalu_p1_09_threads_validasi_kelas_produk_digital',
+  LALU_MAHENDRA_MJC_AWARD_COLLAB_ID,
 ] as const;
 
 export const LALU_MAHENDRA_TONE_STYLE =
@@ -1056,7 +1060,125 @@ export function buildLaluMahendraStarterQueue(
       revisionCount: 0,
       updatedAt: nowIso,
     },
+
+    buildLaluMahendraMjcAwardCollabItem(brandNameOverride),
   ];
+}
+
+export function buildLaluMahendraMjcAwardCollabItem(
+  brandNameOverride = 'Lalu Mahendra'
+): ContentQueueItem {
+  const nowIso = new Date().toISOString();
+  const safeBrandName = brandNameOverride.trim() || 'Lalu Mahendra';
+
+  return {
+    id: LALU_MAHENDRA_MJC_AWARD_COLLAB_ID,
+    brandName: safeBrandName,
+    title:
+      '#10 [CAROUSEL 6 SLIDE · IG COLLAB @OBEEACADEMY] · MENTOR TERBAIK JATIM: INI POLA MENGAJARNYA',
+    agentSource: 'copywriter',
+    channel: 'Instagram',
+    contentType:
+      'Instagram Carousel 6 Slide (4:5 · Pilar 4 Live Mentoring & Collaboration Showcase · IG Collab @lalumahendra × @obeeacademy)',
+    mediaType: 'carousel',
+    imageAspectRatio: '4:5',
+    leadCtaKeyword: 'MENTOR',
+    status: 'In Production',
+    scheduledFor: getIsoDateOffset(2),
+    scheduledTime: '19:30',
+    metadataSummary:
+      'Pilar 4 Live Mentoring & Collaboration Showcase (25%) · IG Collab @lalumahendra × @obeeacademy · Foto asli panggung Piagam Mentor Terbaik MJC Prov. Jawa Timur 2023 (Fest Ekonomi Milenial 2023 × Pemprov Jatim × Bank Jatim) + Framework 30-50-20 siap contek (Cocok Pinned Post & Highlight Mentoring)',
+    visualDraft: {
+      mode: 'carousel',
+      theme: 'brand-guideline',
+      layoutStyle: 'minimal-frame',
+      fontStyle: 'modern-sans',
+      savedAt: nowIso,
+      carousel: {
+        aspectRatio: '4:5',
+        slides: [
+          {
+            id: 'lm_mjc_s1',
+            role: 'cover',
+            kicker: 'MENTORING LAPANGAN · @LALUMAHENDRA × @OBEEACADEMY',
+            headline: 'MENTOR TERBAIK JATIM: INI POLA MENGAJARNYA',
+            body: 'Terpilih sebagai salah satu Mentor Terbaik MJC Provinsi Jawa Timur 2023 — bukan karena slide bagus, tapi karena 3 prinsip praktik ini.',
+            photoDataUrl: '/assets/aistudio/IMG_20231130_204949_777.jpg_164b555f.webp',
+            photoFocusY: 28,
+            photoCredit: 'Fest Ekonomi Milenial 2023 · Pemprov Jatim · MJC · Bank Jatim',
+            slideBgTone: 'brand-soft',
+            photoLayout: 'news-card',
+          },
+          {
+            id: 'lm_mjc_s2',
+            role: 'content',
+            kicker: 'FEST EKONOMI MILENIAL 2023 · PEMPROV JATIM × BANK JATIM',
+            headline: 'Piagam Itu Bonus. Ukuran Aslinya Ada di Karya Peserta.',
+            body: 'Saat mendampingi talenta muda dan UMKM di Millennial Job Center (MJC) Jawa Timur, satu prinsip selalu kupegang: pelatihan gagal kalau peserta pulang cuma bawa catatan tebal tanpa karya siap pakai.',
+            photoDataUrl: '/assets/aistudio/IMG_20231130_204949_777.jpg_164b555f.webp',
+            photoFocusY: 28,
+            photoCredit: 'Piagam Penghargaan · Lalu Mahendra Ali Akbar · MJC Prov. Jawa Timur 2023',
+            slideBgTone: 'brand-primary',
+            photoLayout: 'magazine-cover',
+          },
+          {
+            id: 'lm_mjc_s3',
+            role: 'content',
+            kicker: 'PRINSIP MENTORING #1 · PRAKTISI LAPANGAN',
+            headline: 'Berhenti Menunggu Alat Mahal untuk Mulai Berkarya',
+            body: 'Di lapangan, banyak pemilik usaha dan kreator berhenti sebelum mulai karena merasa harus punya kamera puluhan juta. Di kelas, kita selalu mulai dari HP di tangan dan produk asli mereka — fokus ke arah cahaya, komposisi, dan pesan jual.',
+            slideBgTone: 'brand-soft',
+            photoLayout: 'swiss-grid',
+          },
+          {
+            id: 'lm_mjc_s4',
+            role: 'content',
+            kicker: 'PRINSIP MENTORING #2 · ESTETIKA × OPERASIONAL',
+            headline: 'Visual Bagus Saja Tidak Cukup Kalau Tidak Bisa Dijual',
+            body: 'Berbekal kerja produksi sejak 2006 di ekosistem obeecreatives sekaligus peran manajemen operasional aktif & latar Akuntansi (S.E.), setiap karya di sesi mentoring wajib menjawab 3 hal: siapa pembelinya, apa nilainya, dan masuk akal secara biaya.',
+            slideBgTone: 'brand-soft',
+            photoLayout: 'swiss-grid',
+          },
+          {
+            id: 'lm_mjc_s5',
+            role: 'content',
+            kicker: 'OUTPUT PRAKTIK · FRAMEWORK 30-50-20',
+            headline: 'Pola Sesi Praktik yang Bisa Langsung Dicontek',
+            body: '• 30% Bedah Masalah Nyata (audit foto, kemasan, atau alur jualan peserta).\n• 50% Eksekusi Langsung (foto ulang, revisi bio/caption, atau hitung HPP di tempat).\n• 20% Review Terbuka (karya dibedah di layar agar langsung siap pakai besok pagi).',
+            slideBgTone: 'brand-primary',
+            photoLayout: 'swiss-grid',
+          },
+          {
+            id: 'lm_mjc_s6',
+            role: 'cta',
+            kicker: 'IG COLLAB · @LALUMAHENDRA × @OBEEACADEMY',
+            headline: 'Pola Ini yang Kini Kami Bawa Penuh ke obee Academy',
+            body: 'Simpan carousel ini untuk acuan sesi belajar tim atau program UMKM. Untuk undangan narasumber, mentoring, atau In-House Workshop bareng @obeeacademy, tulis "MENTOR" di komentar atau cek obeelinkhub.vercel.app/lalumahendra.',
+            slideBgTone: 'brand-accent',
+            photoLayout: 'glass-card',
+          },
+        ],
+      },
+    },
+    body: [
+      'Di panggung Fest Ekonomi Milenial 2023 (Pemprov Jawa Timur × MJC × Bank Jatim), aku menerima Piagam Penghargaan sebagai salah satu Mentor Terbaik Millennial Job Center (MJC) Provinsi Jawa Timur.',
+      '',
+      'Tapi buatku pribadi, piagam di panggung itu cuma bonus. Ukuran berhasil atau tidaknya sebuah sesi mentoring selalu sederhana: apakah peserta pulang membawa karya nyata yang bisa langsung dipakai jualan besok pagi, atau cuma membawa catatan yang berhenti di buku?',
+      '',
+      'Dari ratusan jam mendampingi UMKM dan talenta kreatif sejak MJC hingga membangun ekosistem obeecreatives dan unit edukasi obee Academy (@obeeacademy), ada 3 hal yang selalu kami jaga di kelas:',
+      '1. Mulai dari alat yang sudah ada di tangan peserta (HP & produk aslinya), bukan menunggu studio mahal.',
+      '2. Tautkan setiap keputusan visual ke kebutuhan pembeli, alur operasional, dan hitungan margin.',
+      '3. Jalankan porsi 30% bedah masalah nyata · 50% praktik langsung · 20% review terbuka di layar.',
+      '',
+      '🤝 SETTING POSTING: Aktifkan fitur Instagram Collab → Invite Collaborator "@obeeacademy" saat publish agar tampil serentak di profil @lalumahendra dan @obeeacademy (sangat cocok dijadikan Pinned Post & masuk Highlight "Mentoring").',
+      '',
+      '👇 Kalau kamu atau instansimu sedang menyusun kelas praktik, mentoring UMKM, atau butuh narasumber/In-House Workshop bareng @obeeacademy, tulis "MENTOR" di komentar atau cek profil lengkap & kontak resmi di obeelinkhub.vercel.app/lalumahendra (WA 081335125277).',
+      '',
+      '#LaluMahendra #obeeAcademy #obeecreatives #MentorMJC #MentoringUMKM',
+    ].join('\n'),
+    revisionCount: 0,
+    updatedAt: nowIso,
+  };
 }
 
 export function patchLaluMahendraOperationalWording(

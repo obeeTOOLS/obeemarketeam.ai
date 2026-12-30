@@ -3164,7 +3164,7 @@ export function buildObeeAcademyAuditMediaB2bQueue(
   const safeBrandName = brandName.trim() || 'obeeAcademy';
 
   return [
-    // AUDIT #7 — Bukti Media & Rekam Jejak B2B (GNFI 2021 MJC Pemprov Jatim & Warta Jatim 2023 Bakorwil III Malang)
+    // AUDIT #7 — Bukti Media & Rekam Jejak B2B (GNFI 2021, Mentor Terbaik MJC Prov. Jatim 2023 & Warta Jatim 2023)
     {
       id: OBEE_ACADEMY_AUDIT_MEDIA_B2B_IDS[0],
       brandName: safeBrandName,
@@ -3173,7 +3173,7 @@ export function buildObeeAcademyAuditMediaB2bQueue(
       agentSource: 'copywriter',
       channel: 'Instagram',
       contentType:
-        'Instagram Carousel (6 Slide · 4:5 · Bukti Media GNFI & Warta Jatim · Palet 60/25/15)',
+        'Instagram Carousel (6 Slide · 4:5 · Bukti Foto MJC Jatim 2023 + Liputan GNFI & Warta Jatim · Palet 60/25/15)',
       mediaType: 'carousel',
       imageAspectRatio: '4:5',
       leadCtaKeyword: 'MITRA',
@@ -3181,7 +3181,7 @@ export function buildObeeAcademyAuditMediaB2bQueue(
       scheduledFor: getIsoDateOffset(2),
       scheduledTime: '11:00',
       metadataSummary:
-        'Rekomendasi Audit #7 · Menutup BOLONG B2B dengan bukti liputan resmi GNFI (Sept 2021 · MJC Pemprov Jatim × EJSC Malang) & Warta Jatim (Des 2023 · Bakorwil III Malang & 50 Hidden Gem Desa Wisata) + Output Checklist 3 Indikator Pelatihan UMKM Berdampak',
+        'Rekomendasi Audit #7 · Menutup BOLONG B2B dengan foto asli panggung Piagam Mentor Terbaik MJC Prov. Jawa Timur 2023 (Fest Ekonomi Milenial 2023 × Pemprov Jatim × Bank Jatim) + liputan resmi GNFI (Sept 2021) & Warta Jatim (Des 2023) + Output Checklist 3 Indikator Pelatihan UMKM Berdampak',
       visualDraft: {
         mode: 'carousel',
         theme: 'brand-guideline',
@@ -3194,9 +3194,12 @@ export function buildObeeAcademyAuditMediaB2bQueue(
             {
               id: 'oa_aud7_s1',
               role: 'cover',
-              kicker: 'REKAM JEJAK PRAKTISI · LIPUTAN MEDIA',
+              kicker: 'REKAM JEJAK PRAKTISI · PEMPROV JATIM & MEDIA',
               headline: 'BUKAN TEORI BARU: TERUJI SEJAK 2021',
-              body: 'Dari mentoring visual MJC Pemprov Jatim (GNFI 2021) hingga Karya Talenta Festival Bakorwil III Malang (Warta Jatim 2023).',
+              body: 'Dari liputan GNFI (2021), Piagam Mentor Terbaik MJC Prov. Jawa Timur (2023), hingga Karya Talenta Festival Bakorwil III Malang.',
+              photoDataUrl: '/assets/aistudio/IMG_20231130_204949_777.jpg_164b555f.webp',
+              photoFocusY: 28,
+              photoCredit: 'Fest Ekonomi Milenial 2023 · Pemprov Jatim · MJC · Bank Jatim',
               slideBgTone: 'brand-soft',
               photoLayout: 'news-card',
             },
@@ -3222,9 +3225,12 @@ export function buildObeeAcademyAuditMediaB2bQueue(
             {
               id: 'oa_aud7_s4',
               role: 'content',
-              kicker: 'LIPUTAN WARTA JATIM · DESEMBER 2023',
-              headline: 'Bakorwil III Malang & 50 Hidden Gem Desa Wisata',
-              body: 'Terlibat dalam ekosistem Karya Talenta Festival 2023 bersama Bakorwil III Malang dan EJSC Malang — mewadahi puluhan talenta muda untuk mendampingi branding dan penguatan ekonomi kreatif 50 potensi desa wisata.',
+              kicker: 'MENTOR TERBAIK MJC JATIM & WARTA JATIM · 2023',
+              headline: 'Diakui Pemprov Jatim × Bank Jatim & Bakorwil III Malang',
+              body: 'Terpilih sebagai salah satu Mentor Terbaik MJC Provinsi Jawa Timur di Fest Ekonomi Milenial 2023 (Pemprov Jatim × Bank Jatim), sekaligus diliput Warta Jatim (Des 2023) pada Karya Talenta Festival Bakorwil III Malang & 50 Hidden Gem Desa Wisata.',
+              photoDataUrl: '/assets/aistudio/IMG_20231130_204949_777.jpg_164b555f.webp',
+              photoFocusY: 28,
+              photoCredit: 'Piagam Mentor Terbaik MJC Jatim 2023 · Fest Ekonomi Milenial × Bank Jatim',
               slideBgTone: 'brand-soft',
               photoLayout: 'news-card',
             },
@@ -3252,11 +3258,12 @@ export function buildObeeAcademyAuditMediaB2bQueue(
       body: [
         'Prinsip "Practice Over Theory" di obeeAcademy bukan konsep dadakan — melainkan hasil pengalaman lapangan mendampingi talenta kreatif dan UMKM sejak 2021 (120+ proyek studio Obeecreatives & 12+ modul praktik).',
         '',
-        'Rekam jejak ini pernah diliput secara langsung oleh:',
+        'Rekam jejak lapangan ini terekam secara nyata lewat:',
         '• Good News From Indonesia (GNFI, 2 Sept 2021): keterlibatan sebagai mentor visual program Millennial Job Centre (MJC) Pemprov Jawa Timur bersama EJSC Malang, melatih optimalisasi foto produk bermodal HP agar langsung berdampak pada penjualan UMKM.',
+        '• Fest Ekonomi Milenial 2023 (Pemprov Jawa Timur × MJC × Bank Jatim): terpilih sebagai salah satu Mentor Terbaik MJC Provinsi Jawa Timur atas pendampingan praktik langsung di lapangan (foto asli terpasang di Slide 1 & Slide 4).',
         '• Warta Jatim (Desember 2023): kolaborasi ekosistem Karya Talenta Festival 2023 bersama Bakorwil III Malang & EJSC Malang untuk mewadahi talenta muda dan mengangkat 50 Hidden Gem Desa Wisata.',
         '',
-        '📌 WAJIB VISUAL SEBELUM PUBLISH: Pasang tangkapan layar headline berita GNFI di Slide 2, foto asli sesi mentoring foto HP / kegiatan MJC di Slide 3 (atau Slide 1), dan tangkapan layar berita Warta Jatim / dokumentasi Karya Talenta Festival di Slide 4.',
+        '📌 CATATAN VISUAL: Foto panggung asli penyerahan Piagam Mentor Terbaik MJC Jatim 2023 sudah terpasang di Slide 1 & Slide 4. Opsional: kamu bisa menambahkan tangkapan layar judul berita GNFI di Slide 2 lewat Visual Studio.',
         '',
         '✅ Output Praktik di Slide 5: Simpan Checklist 3 Indikator Pelatihan UMKM Berdampak — bisa langsung dipakai panitia instansi untuk mengevaluasi rancangan TOR pelatihan UMKM tahun ini.',
         '',

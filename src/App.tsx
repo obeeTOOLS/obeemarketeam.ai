@@ -176,6 +176,7 @@ import {
 } from './lib/kaidahKerjaStarterKit';
 import {
   applyLaluMahendraUpgrade,
+  buildLaluMahendraMjcAwardCollabItem,
   buildLaluMahendraStarterQueue,
   isLaluMahendraBrand,
   needsLaluMahendraUpgrade,
@@ -558,6 +559,8 @@ export default function App() {
   const obeeAuditPart2SyncInFlightRef = useRef<string | null>(null);
   const obeeAudit1GarvinoesSyncInFlightRef = useRef<string | null>(null);
   const obeeAuditMediaB2bSyncInFlightRef = useRef<string | null>(null);
+  const obeeAudit7MjcPhotoSyncInFlightRef = useRef<string | null>(null);
+  const laluMjcAwardCollabSyncInFlightRef = useRef<string | null>(null);
   const pendingBrandUpsertsRef = useRef<
     Map<string, { brand: BrandBrain; token: number; expiresAt: number }>
   >(new Map());
@@ -2911,6 +2914,149 @@ export default function App() {
         } finally {
           if (obeeAuditMediaB2bSyncInFlightRef.current === storageKey) {
             obeeAuditMediaB2bSyncInFlightRef.current = null;
+          }
+        }
+      });
+    } else {
+      try {
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [brands, cloudQueueHydrated, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
+
+  // One-time non-destructive upgrade of AUDIT #7 to embed the real MJC Jawa Timur 2023 Best Mentor award photo
+  // (never modifies Scheduled, Published, or auto-publish items).
+  useEffect(() => {
+    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced' && cloudQueueHydrated);
+    if (!isReady) return;
+    const obeeBrand = brands.find((b) => {
+      const n = b.brandName.trim().toLowerCase();
+      return (
+        b.id === OBEE_ACADEMY_BRAND_ID ||
+        n.includes('obeeacademy') ||
+        n.includes('obee academy')
+      );
+    });
+    if (!obeeBrand) return;
+
+    const storageKey = `marketeam_obee_audit7_mjc_photo_v1:${effectiveWorkspaceId || 'local'}`;
+    if (obeeAudit7MjcPhotoSyncInFlightRef.current === storageKey) return;
+    try {
+      if (window.localStorage.getItem(storageKey) === '1') return;
+    } catch {
+      // ignore storage errors
+    }
+
+    const upgradedAudit7 = buildObeeAcademyAuditMediaB2bQueue(obeeBrand.brandName)[0];
+    if (!upgradedAudit7) return;
+
+    const existing = queueItemsRef.current.find((q) => q.id === upgradedAudit7.id);
+    if (!existing) return;
+    if (
+      existing.status === 'Scheduled' ||
+      existing.status === 'Published' ||
+      Boolean(existing.cloudScheduleMessageId) ||
+      Boolean(existing.autoPublishEnabled)
+    ) {
+      try {
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        // ignore storage errors
+      }
+      return;
+    }
+
+    const nextQueue = queueItemsRef.current.map((q) =>
+      q.id === upgradedAudit7.id ? upgradedAudit7 : q
+    );
+    queueItemsRef.current = nextQueue;
+    setQueueItems(nextQueue);
+
+    if (cloudUser && isOwnWorkspace) {
+      obeeAudit7MjcPhotoSyncInFlightRef.current = storageKey;
+      const token = registerPendingQueueUpdate(upgradedAudit7);
+      runImmediateCloudWrite(async (uid) => {
+        try {
+          await upsertCloudQueueItems(uid, [upgradedAudit7]);
+          lastSyncedQueueItemRef.current.set(upgradedAudit7.id, upgradedAudit7);
+          clearPendingQueueUpdate(upgradedAudit7.id, token);
+          try {
+            window.localStorage.setItem(storageKey, '1');
+          } catch {
+            // ignore storage errors
+          }
+          markCloudSyncedIfIdle();
+        } catch (err) {
+          clearPendingQueueUpdate(upgradedAudit7.id, token);
+          console.error('obee Academy AUDIT #7 MJC photo upgrade sync error:', err);
+        } finally {
+          if (obeeAudit7MjcPhotoSyncInFlightRef.current === storageKey) {
+            obeeAudit7MjcPhotoSyncInFlightRef.current = null;
+          }
+        }
+      });
+    } else {
+      try {
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [brands, cloudQueueHydrated, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
+
+  // One-time non-destructive insertion of #10 (MJC Jawa Timur 2023 Best Mentor · IG Collab @lalumahendra × @obeeacademy)
+  // into Lalu Mahendra's Content Queue.
+  useEffect(() => {
+    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced' && cloudQueueHydrated);
+    if (!isReady) return;
+
+    const existingBrand = brands.find((b) => isLaluMahendraBrand(b));
+    if (!existingBrand) return;
+
+    const storageKey = `marketeam_lalu_mjc_award_collab_v1:${effectiveWorkspaceId || 'local'}`;
+    if (laluMjcAwardCollabSyncInFlightRef.current === storageKey) return;
+    try {
+      if (window.localStorage.getItem(storageKey) === '1') return;
+    } catch {
+      // ignore storage errors
+    }
+
+    const collabItem = buildLaluMahendraMjcAwardCollabItem(existingBrand.brandName);
+    if (queueItemsRef.current.some((q) => q.id === collabItem.id)) {
+      try {
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        // ignore storage errors
+      }
+      return;
+    }
+
+    const nextQueue = [collabItem, ...queueItemsRef.current];
+    queueItemsRef.current = nextQueue;
+    setQueueItems(nextQueue);
+
+    if (cloudUser && isOwnWorkspace) {
+      laluMjcAwardCollabSyncInFlightRef.current = storageKey;
+      const token = registerPendingQueueUpdate(collabItem);
+      runImmediateCloudWrite(async (uid) => {
+        try {
+          await insertCloudQueueItemsIfMissing(uid, [collabItem]);
+          lastSyncedQueueItemRef.current.set(collabItem.id, collabItem);
+          clearPendingQueueUpdate(collabItem.id, token);
+          try {
+            window.localStorage.setItem(storageKey, '1');
+          } catch {
+            // ignore storage errors
+          }
+          markCloudSyncedIfIdle();
+        } catch (err) {
+          clearPendingQueueUpdate(collabItem.id, token);
+          console.error('Lalu Mahendra MJC award collab carousel sync error:', err);
+        } finally {
+          if (laluMjcAwardCollabSyncInFlightRef.current === storageKey) {
+            laluMjcAwardCollabSyncInFlightRef.current = null;
           }
         }
       });
