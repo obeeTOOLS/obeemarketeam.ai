@@ -144,6 +144,7 @@ import {
 } from './lib/marketeamStarterKit';
 import {
   applyObeeAcademyVisualUpgrade,
+  buildObeeAcademyAuditMediaB2bQueue,
   buildObeeAcademyAuditPart2Queue,
   buildObeeAcademyAuditRecommendedQueue,
   buildObeeAcademyBrandBrain,
@@ -556,6 +557,7 @@ export default function App() {
   const obeeAuditSyncInFlightRef = useRef<string | null>(null);
   const obeeAuditPart2SyncInFlightRef = useRef<string | null>(null);
   const obeeAudit1GarvinoesSyncInFlightRef = useRef<string | null>(null);
+  const obeeAuditMediaB2bSyncInFlightRef = useRef<string | null>(null);
   const pendingBrandUpsertsRef = useRef<
     Map<string, { brand: BrandBrain; token: number; expiresAt: number }>
   >(new Map());
@@ -2180,6 +2182,7 @@ export default function App() {
     const missingItems = [
       ...buildObeeAcademyAuditRecommendedQueue(starterBrand.brandName),
       ...buildObeeAcademyAuditPart2Queue(starterBrand.brandName),
+      ...buildObeeAcademyAuditMediaB2bQueue(starterBrand.brandName),
     ].filter((item) => !existingIds.has(item.id));
 
     if (!existingBrand) {
@@ -2833,6 +2836,81 @@ export default function App() {
         } finally {
           if (obeeAudit1GarvinoesSyncInFlightRef.current === storageKey) {
             obeeAudit1GarvinoesSyncInFlightRef.current = null;
+          }
+        }
+      });
+    } else {
+      try {
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [brands, cloudQueueHydrated, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
+
+  // One-time non-destructive insertion of AUDIT #7 (GNFI 2021 & Warta Jatim 2023 B2B media proof carousel).
+  useEffect(() => {
+    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced' && cloudQueueHydrated);
+    if (!isReady) return;
+    const obeeBrand = brands.find((b) => {
+      const n = b.brandName.trim().toLowerCase();
+      return (
+        b.id === OBEE_ACADEMY_BRAND_ID ||
+        n.includes('obeeacademy') ||
+        n.includes('obee academy')
+      );
+    });
+    if (!obeeBrand) return;
+
+    const storageKey = `marketeam_obee_audit_media_b2b_v1:${effectiveWorkspaceId || 'local'}`;
+    if (obeeAuditMediaB2bSyncInFlightRef.current === storageKey) return;
+    try {
+      if (window.localStorage.getItem(storageKey) === '1') return;
+    } catch {
+      // ignore storage errors
+    }
+
+    const existingIds = new Set(queueItemsRef.current.map((q) => q.id));
+    const missingMediaItems = buildObeeAcademyAuditMediaB2bQueue(obeeBrand.brandName).filter(
+      (it) => !existingIds.has(it.id)
+    );
+
+    if (missingMediaItems.length === 0) {
+      try {
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        // ignore storage errors
+      }
+      return;
+    }
+
+    const nextQueue = [...missingMediaItems, ...queueItemsRef.current];
+    queueItemsRef.current = nextQueue;
+    setQueueItems(nextQueue);
+
+    if (cloudUser && isOwnWorkspace) {
+      obeeAuditMediaB2bSyncInFlightRef.current = storageKey;
+      const tokens = missingMediaItems.map((it) => ({
+        id: it.id,
+        token: registerPendingQueueUpdate(it),
+      }));
+      runImmediateCloudWrite(async (uid) => {
+        try {
+          await insertCloudQueueItemsIfMissing(uid, missingMediaItems);
+          missingMediaItems.forEach((it) => lastSyncedQueueItemRef.current.set(it.id, it));
+          tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+          try {
+            window.localStorage.setItem(storageKey, '1');
+          } catch {
+            // ignore storage errors
+          }
+          markCloudSyncedIfIdle();
+        } catch (err) {
+          tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+          console.error('obee Academy AUDIT #7 media B2B sync error:', err);
+        } finally {
+          if (obeeAuditMediaB2bSyncInFlightRef.current === storageKey) {
+            obeeAuditMediaB2bSyncInFlightRef.current = null;
           }
         }
       });

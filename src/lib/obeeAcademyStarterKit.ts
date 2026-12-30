@@ -43,9 +43,14 @@ export const OBEE_ACADEMY_AUDIT_PART2_IDS = [
   'queue_obee_audit_06_reels_praktisi_pov',
 ] as const;
 
+export const OBEE_ACADEMY_AUDIT_MEDIA_B2B_IDS = [
+  'queue_obee_audit_07_bukti_media_b2b_gnfi_wartajatim',
+] as const;
+
 export const OBEE_ACADEMY_STARTER_QUEUE_IDS = [
   ...OBEE_ACADEMY_AUDIT_PACK_IDS,
   ...OBEE_ACADEMY_AUDIT_PART2_IDS,
+  ...OBEE_ACADEMY_AUDIT_MEDIA_B2B_IDS,
 ] as const;
 
 export const OBEE_ACADEMY_DEPRECATED_REBRAND_QUEUE_IDS = [
@@ -3152,6 +3157,120 @@ export function buildObeeAcademyAuditPart2Queue(
   ];
 }
 
+export function buildObeeAcademyAuditMediaB2bQueue(
+  brandName = 'obeeAcademy'
+): ContentQueueItem[] {
+  const nowIso = new Date().toISOString();
+  const safeBrandName = brandName.trim() || 'obeeAcademy';
+
+  return [
+    // AUDIT #7 — Bukti Media & Rekam Jejak B2B (GNFI 2021 MJC Pemprov Jatim & Warta Jatim 2023 Bakorwil III Malang)
+    {
+      id: OBEE_ACADEMY_AUDIT_MEDIA_B2B_IDS[0],
+      brandName: safeBrandName,
+      title:
+        'AUDIT #7 [BUKTI MEDIA & B2B · 6 SLIDE] · BUKAN TEORI BARU: TERUJI SEJAK 2021',
+      agentSource: 'copywriter',
+      channel: 'Instagram',
+      contentType:
+        'Instagram Carousel (6 Slide · 4:5 · Bukti Media GNFI & Warta Jatim · Palet 60/25/15)',
+      mediaType: 'carousel',
+      imageAspectRatio: '4:5',
+      leadCtaKeyword: 'MITRA',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(2),
+      scheduledTime: '11:00',
+      metadataSummary:
+        'Rekomendasi Audit #7 · Menutup BOLONG B2B dengan bukti liputan resmi GNFI (Sept 2021 · MJC Pemprov Jatim × EJSC Malang) & Warta Jatim (Des 2023 · Bakorwil III Malang & 50 Hidden Gem Desa Wisata) + Output Checklist 3 Indikator Pelatihan UMKM Berdampak',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'bold-split',
+        fontStyle: 'modern-sans',
+        savedAt: nowIso,
+        carousel: {
+          aspectRatio: '4:5',
+          slides: [
+            {
+              id: 'oa_aud7_s1',
+              role: 'cover',
+              kicker: 'REKAM JEJAK PRAKTISI · LIPUTAN MEDIA',
+              headline: 'BUKAN TEORI BARU: TERUJI SEJAK 2021',
+              body: 'Dari mentoring visual MJC Pemprov Jatim (GNFI 2021) hingga Karya Talenta Festival Bakorwil III Malang (Warta Jatim 2023).',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'news-card',
+            },
+            {
+              id: 'oa_aud7_s2',
+              role: 'content',
+              kicker: 'LIPUTAN GNFI · 2 SEPTEMBER 2021',
+              headline: 'Mentoring Visual MJC Pemprov Jatim × EJSC Malang',
+              body: 'Diliput Good News From Indonesia (GNFI): mendampingi talenta kreatif visual dan UMKM melalui program Millennial Job Centre (MJC) Pemprov Jawa Timur bersama EJSC Malang — fokus pada karya konkret bernilai jual, bukan sekadar teori.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'news-card',
+            },
+            {
+              id: 'oa_aud7_s3',
+              role: 'content',
+              kicker: 'PRINSIP PRAKTIK SEJAK 2021 · LIPUTAN GNFI',
+              headline: 'Tidak Punya Kamera Mahal Bukan Alasan Berhenti Berkarya',
+              body: '"Tak masalah ketika mereka tak punya kamera, kami mengajarkan bagaimana mengoptimalkan memotret dengan menggunakan ponsel... agar visual tak hanya sekadar bagus, tapi memiliki nilai jual dan manfaat."',
+              speakerName: 'Lalu Mahendra · Diliput GNFI (2 Sept 2021)',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'quote-speaker',
+            },
+            {
+              id: 'oa_aud7_s4',
+              role: 'content',
+              kicker: 'LIPUTAN WARTA JATIM · DESEMBER 2023',
+              headline: 'Bakorwil III Malang & 50 Hidden Gem Desa Wisata',
+              body: 'Terlibat dalam ekosistem Karya Talenta Festival 2023 bersama Bakorwil III Malang dan EJSC Malang — mewadahi puluhan talenta muda untuk mendampingi branding dan penguatan ekonomi kreatif 50 potensi desa wisata.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'news-card',
+            },
+            {
+              id: 'oa_aud7_s5',
+              role: 'content',
+              kicker: 'OUTPUT PRAKTIK · CHECKLIST PANITIA & INSTANSI',
+              headline: '3 Indikator Pelatihan UMKM yang Benar-Benar Berdampak',
+              body: '1. Mulai dari alat yang sudah dimiliki peserta (HP & produk nyata mereka).\n2. Berbasis praktik langsung (On-The-Job Learning), bukan sekadar duduk dengar slide.\n3. Hubungkan langsung karya visual & kemasan ke nilai jual, skrip WA, hingga hitung HPP.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'swiss-grid',
+            },
+            {
+              id: 'oa_aud7_s6',
+              role: 'cta',
+              kicker: 'IN-HOUSE WORKSHOP & PARTNERUP · B2B',
+              headline: 'Cari Mitra Praktisi Teruji untuk Program Pembinaan UMKM Anda?',
+              body: 'Terbuka untuk Dinas Koperasi/UMKM, CSR Bank/BUMN, Gekrafs, TDA, HIPMI, Kampus & Inkubator: In-House Workshop (Rp5–50 Jt+) & Seri PartnerUp 6 Sesi via obeeacademy.vercel.app. Komen "MITRA" atau cek obeelinkhub.vercel.app/obeeacademy.',
+              slideBgTone: 'brand-accent',
+              photoLayout: 'glass-card',
+            },
+          ],
+        },
+      },
+      body: [
+        'Prinsip "Practice Over Theory" di obeeAcademy bukan konsep dadakan — melainkan hasil pengalaman lapangan mendampingi talenta kreatif dan UMKM sejak 2021 (120+ proyek studio Obeecreatives & 12+ modul praktik).',
+        '',
+        'Rekam jejak ini pernah diliput secara langsung oleh:',
+        '• Good News From Indonesia (GNFI, 2 Sept 2021): keterlibatan sebagai mentor visual program Millennial Job Centre (MJC) Pemprov Jawa Timur bersama EJSC Malang, melatih optimalisasi foto produk bermodal HP agar langsung berdampak pada penjualan UMKM.',
+        '• Warta Jatim (Desember 2023): kolaborasi ekosistem Karya Talenta Festival 2023 bersama Bakorwil III Malang & EJSC Malang untuk mewadahi talenta muda dan mengangkat 50 Hidden Gem Desa Wisata.',
+        '',
+        '📌 WAJIB VISUAL SEBELUM PUBLISH: Pasang tangkapan layar headline berita GNFI di Slide 2, foto asli sesi mentoring foto HP / kegiatan MJC di Slide 3 (atau Slide 1), dan tangkapan layar berita Warta Jatim / dokumentasi Karya Talenta Festival di Slide 4.',
+        '',
+        '✅ Output Praktik di Slide 5: Simpan Checklist 3 Indikator Pelatihan UMKM Berdampak — bisa langsung dipakai panitia instansi untuk mengevaluasi rancangan TOR pelatihan UMKM tahun ini.',
+        '',
+        '🏢 Untuk Dinas Koperasi/UMKM, tim CSR Bank/BUMN, Gekrafs, TDA, HIPMI, Kampus & Inkubator yang membutuhkan program In-House Workshop (Rp5–50 Jt+) atau Seri PartnerUp 6 Sesi dengan sistem kelas interaktif obeeacademy.vercel.app:',
+        '👇 Komen "MITRA" atau akses profil & kontak kerja sama di obeelinkhub.vercel.app/obeeacademy (WA 081335125277).',
+        '',
+        '#obeeAcademy #PendampinganUMKM #WorkshopUMKM #EkonomiKreatif #PartnerUp',
+      ].join('\n'),
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+  ];
+}
+
 export function buildObeeAcademyRebrandLaunchQueue(): ContentQueueItem[] {
   return [];
 }
@@ -3160,5 +3279,6 @@ export function buildObeeAcademyStarterCarousels(): ContentQueueItem[] {
   return [
     ...buildObeeAcademyAuditRecommendedQueue(),
     ...buildObeeAcademyAuditPart2Queue(),
+    ...buildObeeAcademyAuditMediaB2bQueue(),
   ];
 }
