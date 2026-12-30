@@ -144,15 +144,12 @@ import {
 } from './lib/marketeamStarterKit';
 import {
   applyObeeAcademyVisualUpgrade,
+  buildObeeAcademyAuditRecommendedQueue,
   buildObeeAcademyBrandBrain,
-  buildObeeAcademyAlgoSprintQueue,
-  buildObeeAcademyBedahNyataQueue,
-  buildObeeAcademyGrid9Queue,
-  buildObeeAcademyNonFollowerReelsQueue,
   isDeprecatedObeeRebrandQueueItem,
   needsObeeAcademyVisualUpgrade,
+  OBEE_ACADEMY_AUDIT_PACK_IDS,
   OBEE_ACADEMY_BRAND_ID,
-  OBEE_ACADEMY_GRID9_QUEUE_IDS,
   sanitizeObeeAcademyQueueItem,
 } from './lib/obeeAcademyStarterKit';
 import {
@@ -555,9 +552,7 @@ export default function App() {
     isPureTeamAssistant || (!isSuperAdmin && hasTeamAffiliation && !explicitOwnWorkspace);
   isSuperAdminRef.current = isSuperAdmin;
   const kaidahSyncInFlightRef = useRef<string | null>(null);
-  const obeeNfSyncInFlightRef = useRef<string | null>(null);
-  const obeeAlgoSyncInFlightRef = useRef<string | null>(null);
-  const obeeBedahSyncInFlightRef = useRef<string | null>(null);
+  const obeeAuditSyncInFlightRef = useRef<string | null>(null);
   const pendingBrandUpsertsRef = useRef<
     Map<string, { brand: BrandBrain; token: number; expiresAt: number }>
   >(new Map());
@@ -2179,7 +2174,9 @@ export default function App() {
     }
 
     const existingIds = new Set(cleanedExistingQueue.map((q) => q.id));
-    const missingItems = buildObeeAcademyGrid9Queue().filter((item) => !existingIds.has(item.id));
+    const missingItems = buildObeeAcademyAuditRecommendedQueue(starterBrand.brandName).filter(
+      (item) => !existingIds.has(item.id)
+    );
 
     if (!existingBrand) {
       setBrands((prev) => [starterBrand, ...prev]);
@@ -2569,8 +2566,9 @@ export default function App() {
     }
   }, [brands, cloudQueueHydrated, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
 
-  // One-time non-destructive insertion of the 3 obee Academy Non-Follower Reels into Content Queue
-  // so the user can immediately send them to KinetikFlow, obeeMotion, and CutFlow.
+  // One-time safe cleanup & replacement for @obeeacademy based on Master Brand Brain Audit:
+  // Deletes ONLY unscheduled & unpublished obeeAcademy items (strictly preserving Scheduled, Published,
+  // and any item with active cloud/auto-publish schedules) and inserts the 3 Audit-Recommended items.
   useEffect(() => {
     const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced' && cloudQueueHydrated);
     if (!isReady) return;
@@ -2584,20 +2582,53 @@ export default function App() {
     });
     if (!obeeBrand) return;
 
-    const storageKey = `marketeam_obee_nf_reels_inserted_v2:${effectiveWorkspaceId || 'local'}`;
-    if (obeeNfSyncInFlightRef.current === storageKey) return;
+    const storageKey = `marketeam_obee_audit_replace_v1:${effectiveWorkspaceId || 'local'}`;
+    if (obeeAuditSyncInFlightRef.current === storageKey) return;
     try {
       if (window.localStorage.getItem(storageKey) === '1') return;
     } catch {
       // ignore storage errors
     }
 
-    const existingIds = new Set(queueItemsRef.current.map((q) => q.id));
-    const missingReels = buildObeeAcademyNonFollowerReelsQueue(obeeBrand.brandName).filter(
-      (it) => !existingIds.has(it.id)
+    const auditPackIdSet = new Set<string>(OBEE_ACADEMY_AUDIT_PACK_IDS);
+    const currentItems = queueItemsRef.current;
+
+    const isObeeQueueItem = (item: ContentQueueItem): boolean => {
+      const b = item.brandName.trim().toLowerCase();
+      return b.includes('obeeacademy') || b.includes('obee academy');
+    };
+
+    const isScheduledOrPublished = (item: ContentQueueItem): boolean =>
+      item.status === 'Scheduled' ||
+      item.status === 'Published' ||
+      Boolean(item.cloudScheduleMessageId) ||
+      Boolean(item.autoPublishEnabled);
+
+    const itemsToDelete = currentItems.filter(
+      (item) =>
+        isObeeQueueItem(item) &&
+        !isScheduledOrPublished(item) &&
+        !auditPackIdSet.has(item.id)
+    );
+    const deleteIdSet = new Set(itemsToDelete.map((it) => it.id));
+
+    for (const id of deleteIdSet) {
+      const pending = debouncedTimersRef.current.get(`queue:${id}`);
+      if (pending) {
+        window.clearTimeout(pending.timerId);
+        debouncedTimersRef.current.delete(`queue:${id}`);
+      }
+      pendingQueueUpdatesRef.current.delete(id);
+      lastSyncedQueueItemRef.current.delete(id);
+    }
+
+    const keptItems = currentItems.filter((item) => !deleteIdSet.has(item.id));
+    const keptIds = new Set(keptItems.map((it) => it.id));
+    const missingAuditItems = buildObeeAcademyAuditRecommendedQueue(obeeBrand.brandName).filter(
+      (it) => !keptIds.has(it.id)
     );
 
-    if (missingReels.length === 0) {
+    if (itemsToDelete.length === 0 && missingAuditItems.length === 0) {
       try {
         window.localStorage.setItem(storageKey, '1');
       } catch {
@@ -2606,20 +2637,28 @@ export default function App() {
       return;
     }
 
-    const nextQueue = [...missingReels, ...queueItemsRef.current];
+    const nextQueue = [...missingAuditItems, ...keptItems];
     queueItemsRef.current = nextQueue;
     setQueueItems(nextQueue);
 
     if (cloudUser && isOwnWorkspace) {
-      obeeNfSyncInFlightRef.current = storageKey;
-      const tokens = missingReels.map((it) => ({
+      obeeAuditSyncInFlightRef.current = storageKey;
+      const tokens = missingAuditItems.map((it) => ({
         id: it.id,
         token: registerPendingQueueUpdate(it),
       }));
       runImmediateCloudWrite(async (uid) => {
         try {
-          await insertCloudQueueItemsIfMissing(uid, missingReels);
-          missingReels.forEach((it) => lastSyncedQueueItemRef.current.set(it.id, it));
+          if (itemsToDelete.length > 0) {
+            await deleteCloudQueueItems(
+              uid,
+              itemsToDelete.map((it) => it.id)
+            );
+          }
+          if (missingAuditItems.length > 0) {
+            await insertCloudQueueItemsIfMissing(uid, missingAuditItems);
+            missingAuditItems.forEach((it) => lastSyncedQueueItemRef.current.set(it.id, it));
+          }
           tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
           try {
             window.localStorage.setItem(storageKey, '1');
@@ -2629,162 +2668,10 @@ export default function App() {
           markCloudSyncedIfIdle();
         } catch (err) {
           tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
-          console.error('obee Academy NF Reels starter sync error:', err);
+          console.error('obee Academy Audit queue replacement sync error:', err);
         } finally {
-          if (obeeNfSyncInFlightRef.current === storageKey) {
-            obeeNfSyncInFlightRef.current = null;
-          }
-        }
-      });
-    } else {
-      try {
-        window.localStorage.setItem(storageKey, '1');
-      } catch {
-        // ignore storage errors
-      }
-    }
-  }, [brands, cloudQueueHydrated, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
-
-  // One-time non-destructive insertion of the 4 Algorithm-Driven @obeeacademy Sprint items
-  // engineered directly from live IG Insights (Share-heavy Thread Carousel, Collab Reels, Contrarian Carousel, Interactive Story).
-  useEffect(() => {
-    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced' && cloudQueueHydrated);
-    if (!isReady) return;
-    const obeeBrand = brands.find((b) => {
-      const n = b.brandName.trim().toLowerCase();
-      return (
-        b.id === OBEE_ACADEMY_BRAND_ID ||
-        n.includes('obeeacademy') ||
-        n.includes('obee academy')
-      );
-    });
-    if (!obeeBrand) return;
-
-    const storageKey = `marketeam_obee_algo_sprint_v2:${effectiveWorkspaceId || 'local'}`;
-    if (obeeAlgoSyncInFlightRef.current === storageKey) return;
-    try {
-      if (window.localStorage.getItem(storageKey) === '1') return;
-    } catch {
-      // ignore storage errors
-    }
-
-    const existingIds = new Set(queueItemsRef.current.map((q) => q.id));
-    const missingSprintItems = buildObeeAcademyAlgoSprintQueue(obeeBrand.brandName).filter(
-      (it) => !existingIds.has(it.id)
-    );
-
-    if (missingSprintItems.length === 0) {
-      try {
-        window.localStorage.setItem(storageKey, '1');
-      } catch {
-        // ignore storage errors
-      }
-      return;
-    }
-
-    const nextQueue = [...missingSprintItems, ...queueItemsRef.current];
-    queueItemsRef.current = nextQueue;
-    setQueueItems(nextQueue);
-
-    if (cloudUser && isOwnWorkspace) {
-      obeeAlgoSyncInFlightRef.current = storageKey;
-      const tokens = missingSprintItems.map((it) => ({
-        id: it.id,
-        token: registerPendingQueueUpdate(it),
-      }));
-      runImmediateCloudWrite(async (uid) => {
-        try {
-          await insertCloudQueueItemsIfMissing(uid, missingSprintItems);
-          missingSprintItems.forEach((it) => lastSyncedQueueItemRef.current.set(it.id, it));
-          tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
-          try {
-            window.localStorage.setItem(storageKey, '1');
-          } catch {
-            // ignore storage errors
-          }
-          markCloudSyncedIfIdle();
-        } catch (err) {
-          tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
-          console.error('obee Academy Algo Sprint starter sync error:', err);
-        } finally {
-          if (obeeAlgoSyncInFlightRef.current === storageKey) {
-            obeeAlgoSyncInFlightRef.current = null;
-          }
-        }
-      });
-    } else {
-      try {
-        window.localStorage.setItem(storageKey, '1');
-      } catch {
-        // ignore storage errors
-      }
-    }
-  }, [brands, cloudQueueHydrated, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
-
-  // One-time non-destructive insertion of the 2 @obeeacademy "Bedah Nyata UMKM" drafts
-  // (Carousel Lead Magnet FINANSIAL + Reels 9:16 Before-After Kemasan IG & TikTok).
-  useEffect(() => {
-    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced' && cloudQueueHydrated);
-    if (!isReady) return;
-    const obeeBrand = brands.find((b) => {
-      const n = b.brandName.trim().toLowerCase();
-      return (
-        b.id === OBEE_ACADEMY_BRAND_ID ||
-        n.includes('obeeacademy') ||
-        n.includes('obee academy')
-      );
-    });
-    if (!obeeBrand) return;
-
-    const storageKey = `marketeam_obee_bedah_nyata_v1:${effectiveWorkspaceId || 'local'}`;
-    if (obeeBedahSyncInFlightRef.current === storageKey) return;
-    try {
-      if (window.localStorage.getItem(storageKey) === '1') return;
-    } catch {
-      // ignore storage errors
-    }
-
-    const existingIds = new Set(queueItemsRef.current.map((q) => q.id));
-    const missingBedahItems = buildObeeAcademyBedahNyataQueue(obeeBrand.brandName).filter(
-      (it) => !existingIds.has(it.id)
-    );
-
-    if (missingBedahItems.length === 0) {
-      try {
-        window.localStorage.setItem(storageKey, '1');
-      } catch {
-        // ignore storage errors
-      }
-      return;
-    }
-
-    const nextQueue = [...missingBedahItems, ...queueItemsRef.current];
-    queueItemsRef.current = nextQueue;
-    setQueueItems(nextQueue);
-
-    if (cloudUser && isOwnWorkspace) {
-      obeeBedahSyncInFlightRef.current = storageKey;
-      const tokens = missingBedahItems.map((it) => ({
-        id: it.id,
-        token: registerPendingQueueUpdate(it),
-      }));
-      runImmediateCloudWrite(async (uid) => {
-        try {
-          await insertCloudQueueItemsIfMissing(uid, missingBedahItems);
-          missingBedahItems.forEach((it) => lastSyncedQueueItemRef.current.set(it.id, it));
-          tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
-          try {
-            window.localStorage.setItem(storageKey, '1');
-          } catch {
-            // ignore storage errors
-          }
-          markCloudSyncedIfIdle();
-        } catch (err) {
-          tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
-          console.error('obee Academy Bedah Nyata starter sync error:', err);
-        } finally {
-          if (obeeBedahSyncInFlightRef.current === storageKey) {
-            obeeBedahSyncInFlightRef.current = null;
+          if (obeeAuditSyncInFlightRef.current === storageKey) {
+            obeeAuditSyncInFlightRef.current = null;
           }
         }
       });
@@ -4925,7 +4812,7 @@ export default function App() {
                         b.id === OBEE_ACADEMY_BRAND_ID ||
                         b.brandName.trim().toLowerCase().includes('obeeacademy')
                     ),
-                    missingCarouselCount: OBEE_ACADEMY_GRID9_QUEUE_IDS.filter(
+                    missingCarouselCount: OBEE_ACADEMY_AUDIT_PACK_IDS.filter(
                       (id) => !visibleQueueItems.some((q) => q.id === id)
                     ).length,
                     needsVisualUpgrade: needsObeeAcademyVisualUpgrade(

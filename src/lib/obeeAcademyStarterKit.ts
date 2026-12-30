@@ -31,7 +31,13 @@ export const OBEE_ACADEMY_BEDAH_NYATA_IDS = [
   'queue_obee_bedah_02_reels_kemasan_before_after',
 ] as const;
 
-export const OBEE_ACADEMY_STARTER_QUEUE_IDS = OBEE_ACADEMY_GRID9_QUEUE_IDS;
+export const OBEE_ACADEMY_AUDIT_PACK_IDS = [
+  'queue_obee_audit_01_before_after_foto_hp',
+  'queue_obee_audit_02_live_class_bawa_karya',
+  'queue_obee_audit_03_b2b_offer_partnerup',
+] as const;
+
+export const OBEE_ACADEMY_STARTER_QUEUE_IDS = OBEE_ACADEMY_AUDIT_PACK_IDS;
 
 export const OBEE_ACADEMY_DEPRECATED_REBRAND_QUEUE_IDS = [
   'queue_obee_rebrand_01',
@@ -2533,10 +2539,322 @@ export function buildObeeAcademyBedahNyataQueue(brandName = 'obeeAcademy'): Cont
   ];
 }
 
+export function buildObeeAcademyAuditRecommendedQueue(
+  brandName = 'obeeAcademy'
+): ContentQueueItem[] {
+  const nowIso = new Date().toISOString();
+  const safeBrandName = brandName.trim() || 'obeeAcademy';
+
+  return [
+    // AUDIT #1 — Pilar: Bedah Kasus Before-After (35%) · Studi Kasus Resmi & Checklist Foto HP
+    {
+      id: OBEE_ACADEMY_AUDIT_PACK_IDS[0],
+      brandName: safeBrandName,
+      title:
+        'AUDIT #1 [BEDAH KASUS BEFORE-AFTER · 6 SLIDE] · FOTO HP BISA KELIHATAN LAYAK MAHAL',
+      agentSource: 'copywriter',
+      channel: 'Instagram',
+      contentType:
+        'Instagram Carousel (6 Slide · 4:5 · Bedah Kasus Before-After · Palet 60/25/15)',
+      mediaType: 'carousel',
+      imageAspectRatio: '4:5',
+      leadCtaKeyword: 'FOTO',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(1),
+      scheduledTime: '10:30',
+      metadataSummary:
+        'Rekomendasi Audit #1 · Menutup bolong pilar Bedah Kasus Before-After (target 35%) + keluar dari dominasi F&B dengan studi kasus resmi Garvinoes Watch Co. & Cuka Apel Albariqi (+210% saves, +312% engagement)',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'bold-split',
+        fontStyle: 'modern-sans',
+        savedAt: nowIso,
+        carousel: {
+          aspectRatio: '4:5',
+          slides: [
+            {
+              id: 'oa_aud1_s1',
+              role: 'cover',
+              kicker: 'BEDAH KASUS BEFORE-AFTER · FOTO HP',
+              headline: 'FOTO HP BISA KELIHATAN LAYAK MAHAL',
+              body: 'Bedah nyata produk kriya & herbal (Garvinoes Watch Co. & Cuka Apel Albariqi) — cukup cahaya jendela.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'magazine-cover',
+            },
+            {
+              id: 'oa_aud1_s2',
+              role: 'content',
+              kicker: 'KONDISI BEFORE · TANPA ARAH CAHAYA',
+              headline: 'Lampu Kuning & Latar Ramai Bikin Produk Terlihat Murah',
+              body: 'Masalah di 120+ proyek studio Obeecreatives bukan pada harga kamera HP: produk difoto dari atas di bawah lampu ruangan sehingga bayangan kaku dan detail produk hilang.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'swiss-grid',
+            },
+            {
+              id: 'oa_aud1_s3',
+              role: 'content',
+              kicker: 'BEHIND THE LENS · PRAKTISI OBEECREATIVES',
+              headline: '1 Jendela Samping + 1 Kertas Putih Sebagai Pantulan',
+              body: 'Matikan lampu kuning ruangan, posisikan produk 45 derajat menghadap jendela, lalu letakkan kertas HVS putih di sisi berlawanan untuk melembutkan bayangan. Tanpa beli alat studio mahal.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'swiss-grid',
+            },
+            {
+              id: 'oa_aud1_s4',
+              role: 'content',
+              kicker: 'HASIL AFTER · BUKTI RESMI STUDIO',
+              headline: 'Detail Produk Tajam, Kesan Nilai Naik Drastis',
+              body: 'Pada studi kasus resmi seperti Garvinoes Watch Co. dan Cuka Apel Albariqi (bagian dari 120+ proyek studio sejak 2021), visual yang konsisten mendorong performa hingga +210% saves dan +312% engagement.',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'glass-card',
+            },
+            {
+              id: 'oa_aud1_s5',
+              role: 'content',
+              kicker: 'OUTPUT PRAKTIK · CHECKLIST 1 HALAMAN',
+              headline: '3 Langkah Setting Foto HP yang Bisa Dicontek Hari Ini',
+              body: '1. Matikan lampu atas, dekati jendela samping (pukul 08.00–10.00 atau 15.00–16.30).\n2. Pakai alas polos matte + maksimal 1 properti pendukung yang relevan.\n3. Kunci fokus di detail utama lalu turunkan exposure sedikit (-0,3) agar warna tetap pekat.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'swiss-grid',
+            },
+            {
+              id: 'oa_aud1_s6',
+              role: 'cta',
+              kicker: 'PRAKTIK LANGSUNG · OBEE ACADEMY',
+              headline: 'Simpan & Praktikkan Hari Ini — Mau Karya Difoto & Dibedah Langsung?',
+              body: 'Komen "FOTO" untuk info jadwal kelas praktik foto HP (Tangga 1). Brand mapan butuh produksi visual lengkap? Konsultasi pendampingan studio Obeecreatives mulai Rp3,5 Jt di obeelinkhub.vercel.app/obeeacademy.',
+              slideBgTone: 'brand-accent',
+              photoLayout: 'glass-card',
+            },
+          ],
+        },
+      },
+      body: [
+        'Banyak pemilik usaha kriya, fashion, skincare, maupun kuliner mengira foto produk yang layak harga mahal wajib pakai kamera puluhan juta.',
+        '',
+        'Dari pengalaman mendampingi 120+ brand sejak 2021 di studio Obeecreatives — termasuk studi kasus resmi seperti Garvinoes Watch Co. dan Cuka Apel Albariqi — perubahan terbesar justru datang dari arah cahaya jendela, latar bersih, dan komposisi yang tegas (terbukti mendorong hingga +210% saves dan +312% engagement).',
+        '',
+        '📌 WAJIB VISUAL SEBELUM PUBLISH: Pasang foto nyata Before-After foto HP produk (non-F&B / Garvinoes Watch Co. / Cuka Apel Albariqi) di Slide 1, 2, 4 dan foto Behind-the-Lens tangan praktisi atur kertas reflektor/cahaya di Slide 3.',
+        '',
+        '✅ Output Praktik di Slide 5: Langsung coba Checklist 3 Langkah Setting Foto HP sore ini.',
+        '👇 Simpan postingan ini & komen "FOTO" untuk cek jadwal kelas praktik foto HP obeeAcademy. Untuk brand mapan yang butuh pendampingan visual menyeluruh, tersedia layanan studio Obeecreatives mulai Rp3,5 Jt (obeelinkhub.vercel.app/obeeacademy).',
+        '',
+        '#obeeAcademy #FotoProdukHP #BedahKasusUMKM #VisualUMKM #Obeecreatives',
+      ].join('\n'),
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+
+    // AUDIT #2 — Pilar: Cuplikan Live obeeAcademy (25%) · Menutup BOLONG B2B (QR, Polling, Bedah Karya)
+    {
+      id: OBEE_ACADEMY_AUDIT_PACK_IDS[1],
+      brandName: safeBrandName,
+      title:
+        'AUDIT #2 [CUPLIKAN LIVE CLASS · BUKTI B2B] · KELAS UMKM: PULANG BAWA KARYA NYATA',
+      agentSource: 'copywriter',
+      channel: 'Instagram',
+      contentType:
+        'Instagram Carousel (6 Slide · 4:5 · Cuplikan Live Class Interaktif & Bukti B2B)',
+      mediaType: 'carousel',
+      imageAspectRatio: '4:5',
+      leadCtaKeyword: 'WORKSHOP',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(3),
+      scheduledTime: '11:00',
+      metadataSummary:
+        'Rekomendasi Audit #2 · Menutup BOLONG B2B & menambah porsi pilar Cuplikan Live obeeAcademy (target 25%) dengan bukti nyata scan QR obeeacademy.vercel.app, polling real-time, bedah karya, & lembar kerja peserta',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'bold-split',
+        fontStyle: 'modern-sans',
+        savedAt: nowIso,
+        carousel: {
+          aspectRatio: '4:5',
+          slides: [
+            {
+              id: 'oa_aud2_s1',
+              role: 'cover',
+              kicker: 'CUPLIKAN LIVE CLASS · OBEE ACADEMY',
+              headline: 'KELAS UMKM: PULANG BAWA KARYA NYATA',
+              body: 'Suasana kelas interaktif real-time via obeeacademy.vercel.app — bukan sekadar duduk dengar slide.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'magazine-cover',
+            },
+            {
+              id: 'oa_aud2_s2',
+              role: 'content',
+              kicker: 'BUKTI #1 · SCAN QR DI HP PESERTA',
+              headline: 'Slide & Lembar Kerja Langsung Terbuka di HP Peserta',
+              body: 'Begitu sesi dibuka, seluruh peserta scan QR ke obeeacademy.vercel.app. Materi praktik dan lembar kerja langsung tersimpan di HP — bukan sekadar foto proyektor dari kursi belakang.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'swiss-grid',
+            },
+            {
+              id: 'oa_aud2_s3',
+              role: 'content',
+              kicker: 'BUKTI #2 · POLLING & PAPAN KOLABORATIF',
+              headline: 'Kendala Nyata Peserta Dipetakan Live di Layar Utama',
+              body: 'Lewat polling real-time dan papan tulis kolaboratif, praktisi langsung memetakan masalah utama peserta di ruangan — dari foto produk, kemasan, skrip WA, hingga hitung HPP.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'swiss-grid',
+            },
+            {
+              id: 'oa_aud2_s4',
+              role: 'content',
+              kicker: 'BUKTI #3 · BEDAH KARYA LANGSUNG',
+              headline: 'Profil, Kemasan & Foto Usaha Peserta Diperbaiki Saat Itu Juga',
+              body: 'Dipandu langsung oleh praktisi studio Obeecreatives (120+ brand, 12+ modul), peserta dari berbagai sektor — F&B, kriya, fashion, skincare, hingga jasa — mendapatkan revisi konkret di layar utama.',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'glass-card',
+            },
+            {
+              id: 'oa_aud2_s5',
+              role: 'content',
+              kicker: 'OUTPUT PRAKTIK · LEMBAR KERJA PESERTA',
+              headline: 'Pulang Membawa Karya Siap Pakai, Bukan Catatan Teori',
+              body: 'Output terukur di akhir sesi:\n• 1 foto produk HP atau draf perbaikan kemasan.\n• 4 baris bio IG & 1 skrip follow-up WA siap salin.\n• 1 lembar kerja hitung HPP & arus kas 1 halaman.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'swiss-grid',
+            },
+            {
+              id: 'oa_aud2_s6',
+              role: 'cta',
+              kicker: 'IN-HOUSE WORKSHOP & PARTNERUP · B2B',
+              headline: 'Undang Kelas Praktik Interaktif Ini ke Instansi atau Komunitas Anda',
+              body: 'Tersedia In-House Workshop (Rp5–50 Jt+) & Seri PartnerUp 6 Sesi untuk Dinas Koperasi/UMKM, CSR Bank/BUMN, Gekrafs, TDA, HIPMI, Kampus & Inkubator. Komen "WORKSHOP" atau cek obeelinkhub.vercel.app/obeeacademy.',
+              slideBgTone: 'brand-accent',
+              photoLayout: 'glass-card',
+            },
+          ],
+        },
+      },
+      body: [
+        'Di obeeAcademy, peserta tidak datang untuk duduk pasif mendengar teori seminar berjam-jam lalu pulang hanya membawa catatan.',
+        '',
+        'Lewat platform kelas interaktif obeeacademy.vercel.app, setiap peserta langsung scan QR dari HP masing-masing, mengisi polling real-time, mengerjakan lembar kerja praktik, hingga karya usahanya dibedah langsung oleh praktisi studio Obeecreatives di layar utama.',
+        '',
+        '📌 WAJIB VISUAL SEBELUM PUBLISH: Gunakan foto asli suasana Live Class (Slide 1), foto close-up peserta scan QR obeeacademy.vercel.app (Slide 2), tangkapan layar polling/papan kolaboratif (Slide 3), momen bedah karya di proyektor (Slide 4), dan contoh lembar kerja/logo mitra resmi jika ada izin tayang (Slide 5).',
+        '',
+        '🏢 Untuk panitia Dinas Koperasi/UMKM, tim CSR Bank/BUMN, Gekrafs, TDA, HIPMI, Kampus, atau Inkubator yang sedang menyusun program pembinaan UMKM berbasis hasil nyata:',
+        'Tersedia format In-House Workshop (Rp5–50 Jt+) dan Seri PartnerUp 6 Sesi.',
+        '👇 Komen "WORKSHOP" atau hubungi kami lewat obeelinkhub.vercel.app/obeeacademy (WA 081335125277) untuk menerima profil program & silabus.',
+        '',
+        '#obeeAcademy #WorkshopUMKM #PelatihanUMKM #PendampinganUMKM #PartnerUp',
+      ].join('\n'),
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+
+    // AUDIT #3 — Pilar: Jadwal Kelas & B2B Offer (10%) · Kurikulum End-to-End & TOR Output Wajib
+    {
+      id: OBEE_ACADEMY_AUDIT_PACK_IDS[2],
+      brandName: safeBrandName,
+      title:
+        'AUDIT #3 [JADWAL KELAS & B2B OFFER · 6 SLIDE] · PELATIHAN UMKM SELESAI, OMZET TETAP SAMA?',
+      agentSource: 'copywriter',
+      channel: 'Instagram',
+      contentType:
+        'Instagram Carousel (6 Slide · 4:5 · Jadwal Kelas & Penawaran B2B PartnerUp)',
+      mediaType: 'carousel',
+      imageAspectRatio: '4:5',
+      leadCtaKeyword: 'PARTNERUP',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(5),
+      scheduledTime: '10:00',
+      metadataSummary:
+        'Rekomendasi Audit #3 · Menutup bolong pilar Jadwal Kelas & B2B Offer (target 10%) + memperkenalkan kurikulum end-to-end (Foto, Kemasan, Konten, Closing WA, Laporan Keuangan 1 Halaman) serta Checklist 5 Output Wajib TOR',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'bold-split',
+        fontStyle: 'modern-sans',
+        savedAt: nowIso,
+        carousel: {
+          aspectRatio: '4:5',
+          slides: [
+            {
+              id: 'oa_aud3_s1',
+              role: 'cover',
+              kicker: 'JADWAL KELAS & PROGRAM B2B · OBEE ACADEMY',
+              headline: 'PELATIHAN UMKM SELESAI, OMZET TETAP SAMA?',
+              body: 'Kenapa pelatihan berbasis teori jarang berdampak — dan 5 output wajib yang kami pakai di Seri PartnerUp.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'magazine-cover',
+            },
+            {
+              id: 'oa_aud3_s2',
+              role: 'content',
+              kicker: 'TEMUAN DI 120+ PENDAMPINGAN BRAND',
+              headline: 'Peserta Pulang Bawa Sertifikat, Tapi Bingung Mulai dari Mana',
+              body: 'Pelatihan yang terpotong-potong membuat UMKM kesulitan praktik: foto rapi tapi kemasan membingungkan, atau konten ramai tapi tidak punya skrip closing WA dan hitungan HPP yang sehat.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'swiss-grid',
+            },
+            {
+              id: 'oa_aud3_s3',
+              role: 'content',
+              kicker: 'KURIKULUM END-TO-END · 12+ MODUL PRAKTIK',
+              headline: '2 Jalur Praktik dari Visual hingga Laporan Keuangan',
+              body: '• Jalur Visual, Fotografi & Konten: Foto Produk HP + Kemasan + Konten Siap Posting.\n• Jalur Omzet, Penjualan & Keuangan (PartnerUp): Skrip Closing WA + Hitung HPP & Laporan Keuangan 1 Halaman.',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'swiss-grid',
+            },
+            {
+              id: 'oa_aud3_s4',
+              role: 'content',
+              kicker: 'PILIHAN FORMAT · B2B & PUBLIK B2C',
+              headline: 'Tersedia untuk Instansi, Komunitas, dan Pemilik Usaha',
+              body: '• In-House Workshop B2B (Rp5–50 Jt+): kelas intensif interaktif via obeeacademy.vercel.app.\n• Seri PartnerUp 6 Sesi: pendampingan bertahap end-to-end.\n• Kelas Publik B2C: untuk founder F&B, kriya, fashion, skincare & jasa.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'glass-card',
+            },
+            {
+              id: 'oa_aud3_s5',
+              role: 'content',
+              kicker: 'OUTPUT PRAKTIK · CHECKLIST 5 OUTPUT WAJIB TOR',
+              headline: 'Checklist 5 Karya Wajib Sebelum Kelas Dinyatakan Selesai',
+              body: '1. Minimal 1 foto produk HP siap katalog.\n2. Arahan revisi kemasan & 4 baris bio profil.\n3. 1 draf konten jualan siap tayang.\n4. 1 skrip balas chat & closing WA siap salin.\n5. 1 lembar hitung HPP & Laporan Keuangan 1 Halaman.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'swiss-grid',
+            },
+            {
+              id: 'oa_aud3_s6',
+              role: 'cta',
+              kicker: 'SILABUS & JADWAL TERDEKAT · OBEE ACADEMY',
+              headline: 'Minta Silabus Seri PartnerUp 6 Sesi atau Cek Jadwal Kelas Publik',
+              body: 'Panitia Dinas, CSR Bank/BUMN, Gekrafs, TDA, HIPMI & Kampus: komen "PARTNERUP" untuk silabus & penawaran In-House Workshop (Rp5–50 Jt+). Founder UMKM: daftar kelas publik di obeelinkhub.vercel.app/obeeacademy.',
+              slideBgTone: 'brand-accent',
+              photoLayout: 'glass-card',
+            },
+          ],
+        },
+      },
+      body: [
+        'Salah satu keluhan paling sering dari penyelenggara program pembinaan UMKM maupun pemilik usaha sendiri: pelatihan sudah berjalan berkali-kali, tapi setelah acara selesai praktik dan omzetnya tetap sama.',
+        '',
+        'Di obeeAcademy (didukung praktisi studio Obeecreatives sejak 2021 dengan 120+ brand & 12+ modul praktik), kami menyusun kurikulum end-to-end dalam 2 jalur utama: Visual/Fotografi/Konten + Jalur Omzet/Penjualan/Keuangan PartnerUp (Foto Produk + Kemasan + Konten + Closing WA + Laporan Keuangan 1 Halaman).',
+        '',
+        '✅ Output Praktik di Slide 5: Simpan Checklist 5 Output Wajib yang bisa langsung dipakai panitia instansi untuk menyusun TOR pelatihan UMKM, sekaligus jadi bahan cek mandiri bagi pemilik usaha jasa, fashion, skincare, kriya, maupun F&B.',
+        '',
+        '📌 WAJIB VISUAL SEBELUM PUBLISH: Gunakan foto nyata suasana ruang kelas praktik obeeAcademy di Slide 1 & Slide 4 (konsisten palet 60% Cream, 25% Navy, 15% Orange).',
+        '',
+        '👇 Untuk Dinas Koperasi/UMKM, CSR Bank/BUMN, Gekrafs, TDA, HIPMI, Kampus & Inkubator: komen "PARTNERUP" untuk menerima silabus Seri PartnerUp 6 Sesi & proposal In-House Workshop (Rp5–50 Jt+).',
+        'Untuk pemilik usaha yang ingin ikut kelas publik terdekat, cek jadwalnya di obeelinkhub.vercel.app/obeeacademy.',
+        '',
+        '#obeeAcademy #SeriPartnerUp #InHouseWorkshopUMKM #CSRUMKM #BelajarBisnisPraktik',
+      ].join('\n'),
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+  ];
+}
+
 export function buildObeeAcademyRebrandLaunchQueue(): ContentQueueItem[] {
   return [];
 }
 
 export function buildObeeAcademyStarterCarousels(): ContentQueueItem[] {
-  return buildObeeAcademyGrid9Queue();
+  return buildObeeAcademyAuditRecommendedQueue();
 }
