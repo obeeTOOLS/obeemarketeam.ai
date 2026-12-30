@@ -37,7 +37,16 @@ export const OBEE_ACADEMY_AUDIT_PACK_IDS = [
   'queue_obee_audit_03_b2b_offer_partnerup',
 ] as const;
 
-export const OBEE_ACADEMY_STARTER_QUEUE_IDS = OBEE_ACADEMY_AUDIT_PACK_IDS;
+export const OBEE_ACADEMY_AUDIT_PART2_IDS = [
+  'queue_obee_audit_04_before_after_kemasan',
+  'queue_obee_audit_05_framework_keuangan_1hal',
+  'queue_obee_audit_06_reels_praktisi_pov',
+] as const;
+
+export const OBEE_ACADEMY_STARTER_QUEUE_IDS = [
+  ...OBEE_ACADEMY_AUDIT_PACK_IDS,
+  ...OBEE_ACADEMY_AUDIT_PART2_IDS,
+] as const;
 
 export const OBEE_ACADEMY_DEPRECATED_REBRAND_QUEUE_IDS = [
   'queue_obee_rebrand_01',
@@ -2851,10 +2860,297 @@ export function buildObeeAcademyAuditRecommendedQueue(
   ];
 }
 
+export function buildObeeAcademyAuditPart2Queue(
+  brandName = 'obeeAcademy'
+): ContentQueueItem[] {
+  const nowIso = new Date().toISOString();
+  const safeBrandName = brandName.trim() || 'obeeAcademy';
+
+  return [
+    // AUDIT #4 — Pilar: Bedah Kasus Before-After (35%) · Kemasan Non-F&B (Skincare/Fashion/Kriya)
+    {
+      id: OBEE_ACADEMY_AUDIT_PART2_IDS[0],
+      brandName: safeBrandName,
+      title:
+        'AUDIT #4 [BEDAH KASUS BEFORE-AFTER · 6 SLIDE] · KEMASAN BAGUS, TAPI PEMBELI BINGUNG?',
+      agentSource: 'copywriter',
+      channel: 'Instagram',
+      contentType:
+        'Instagram Carousel (6 Slide · 4:5 · Bedah Kemasan Before-After · Palet 60/25/15)',
+      mediaType: 'carousel',
+      imageAspectRatio: '4:5',
+      leadCtaKeyword: 'KEMASAN',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(7),
+      scheduledTime: '10:30',
+      metadataSummary:
+        'Rekomendasi Audit #4 · Memperkuat pilar Bedah Kasus Before-After (target 35%) untuk segmen kriya, skincare, fashion & herbal + Checklist 4 Tes Kemasan 3 Detik',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'bold-split',
+        fontStyle: 'modern-sans',
+        savedAt: nowIso,
+        carousel: {
+          aspectRatio: '4:5',
+          slides: [
+            {
+              id: 'oa_aud4_s1',
+              role: 'cover',
+              kicker: 'BEDAH KASUS BEFORE-AFTER · KEMASAN',
+              headline: 'KEMASAN BAGUS, TAPI PEMBELI BINGUNG?',
+              body: 'Bedah nyata kesalahan hierarki label pada produk kriya, skincare, fashion & herbal.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'magazine-cover',
+            },
+            {
+              id: 'oa_aud4_s2',
+              role: 'content',
+              kicker: 'KONDISI BEFORE · TERLALU RAMAI',
+              headline: 'Semua Info Ditumpuk di Depan dengan Ukuran Huruf Sama',
+              body: 'Nama brand, manfaat, komposisi, nomor WA, sampai alamat dijejalkan di sisi depan. Dari jarak 1 meter, mata calon pembeli lelah dan langsung lewat ke produk sebelah.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'swiss-grid',
+            },
+            {
+              id: 'oa_aud4_s3',
+              role: 'content',
+              kicker: 'BEHIND THE LENS · PENATAAN PRAKTISI',
+              headline: 'Tarik 1 Pesan Utama ke Depan, Sisanya Pindah ke Belakang',
+              body: 'Di studio Obeecreatives (120+ proyek brand sejak 2021), revisi kemasan selalu dimulai dari hierarki baca: 1) Ini produk apa, 2) Untuk siapa/varian apa, 3) Ruang kosong minimal 30% agar tampak lega.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'swiss-grid',
+            },
+            {
+              id: 'oa_aud4_s4',
+              role: 'content',
+              kicker: 'HASIL AFTER · STUDI KASUS RESMI',
+              headline: 'Kesan Profesional Naik Tanpa Harus Ganti Isi Produk',
+              body: 'Pendekatan visual & kemasan terstruktur seperti pada studi kasus resmi Garvinoes Watch Co. dan Cuka Apel Albariqi membantu brand lokal tampil sejajar di etalase (+210% saves, +312% engagement).',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'glass-card',
+            },
+            {
+              id: 'oa_aud4_s5',
+              role: 'content',
+              kicker: 'OUTPUT PRAKTIK · TES KEMASAN 3 DETIK',
+              headline: 'Checklist 4 Tes Kemasan yang Bisa Dicek Sendiri Hari Ini',
+              body: '1. Taruh produk jarak 1 meter: jenis produk terbaca dalam 3 detik?\n2. Cukup 1 janji utama di sisi depan (komposisi & kontak pindah ke belakang).\n3. Warna teks kontras kuat terhadap warna botol/kotak/pouch.\n4. Nama varian/ukuran langsung jelas saat difoto dengan HP.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'swiss-grid',
+            },
+            {
+              id: 'oa_aud4_s6',
+              role: 'cta',
+              kicker: 'KELAS PRAKTIK & STUDIO · OBEE ACADEMY',
+              headline: 'Simpan Checklist Ini — Mau Kemasan Produkmu Dibedah Langsung?',
+              body: 'Komen "KEMASAN" untuk jadwal kelas praktik branding & kemasan (Tangga 1 B2C). Brand mapan butuh pengerjaan desain lengkap? Konsultasi studio Obeecreatives mulai Rp3,5 Jt (obeelinkhub.vercel.app/obeeacademy).',
+              slideBgTone: 'brand-accent',
+              photoLayout: 'glass-card',
+            },
+          ],
+        },
+      },
+      body: [
+        'Banyak pemilik usaha skincare, fashion, kriya, maupun herbal sudah keluar biaya cetak kemasan, tapi saat dipajang di rak atau difoto untuk katalog, calon pembeli masih ragu ini produk apa dan bedanya di mana.',
+        '',
+        'Di studio Obeecreatives (berpengalaman menangani 120+ proyek brand sejak 2021, termasuk studi kasus resmi Garvinoes Watch Co. dan Cuka Apel Albariqi dengan capaian +210% saves dan +312% engagement), masalahnya hampir selalu di hierarki baca — bukan karena kurang ornamen.',
+        '',
+        '📌 WAJIB VISUAL SEBELUM PUBLISH: Gunakan foto nyata kemasan Before-After (utamakan kategori kriya/jam tangan/skincare/herbal agar tidak dominan F&B) di Slide 1, 2, 4 dan foto Behind-the-Lens tangan praktisi menata kemasan di meja studio pada Slide 3.',
+        '',
+        '✅ Output Praktik di Slide 5: Langsung lakukan Checklist 4 Tes Kemasan 3 Detik ke produkmu hari ini.',
+        '👇 Komen "KEMASAN" untuk info kelas praktik visual & kemasan obeeAcademy, atau cek layanan pendampingan studio Obeecreatives mulai Rp3,5 Jt di obeelinkhub.vercel.app/obeeacademy.',
+        '',
+        '#obeeAcademy #KemasanUMKM #BedahKemasan #BrandingUMKM #Obeecreatives',
+      ].join('\n'),
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+
+    // AUDIT #5 — Pilar: Framework 1 Halaman (20%) · Jalur Keuangan PartnerUp + Lead Magnet FINANSIAL
+    {
+      id: OBEE_ACADEMY_AUDIT_PART2_IDS[1],
+      brandName: safeBrandName,
+      title:
+        'AUDIT #5 [FRAMEWORK 1 HALAMAN · KEUANGAN PARTNERUP] · RAMAI ORDERAN, TAPI KAS SELALU TIPIS?',
+      agentSource: 'copywriter',
+      channel: 'Instagram',
+      contentType:
+        'Instagram Carousel (6 Slide · 4:5 · Framework Laporan Keuangan 1 Halaman · Palet 60/25/15)',
+      mediaType: 'carousel',
+      imageAspectRatio: '4:5',
+      leadCtaKeyword: 'FINANSIAL',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(9),
+      scheduledTime: '10:30',
+      metadataSummary:
+        'Rekomendasi Audit #5 · Mengisi pilar Framework 1 Halaman (20%) untuk jalur Kurikulum Omzet/Keuangan PartnerUp (Laporan Keuangan 1 Halaman & HPP) + terhubung ke lead magnet Google Sheets "FINANSIAL"',
+      visualDraft: {
+        mode: 'carousel',
+        theme: 'brand-guideline',
+        layoutStyle: 'bold-split',
+        fontStyle: 'modern-sans',
+        savedAt: nowIso,
+        carousel: {
+          aspectRatio: '4:5',
+          slides: [
+            {
+              id: 'oa_aud5_s1',
+              role: 'cover',
+              kicker: 'FRAMEWORK 1 HALAMAN · KEUANGAN PARTNERUP',
+              headline: 'RAMAI ORDERAN, TAPI KAS SELALU TIPIS?',
+              body: 'Panduan Laporan Keuangan 1 Halaman untuk pemilik usaha jasa, fashion, kriya & F&B.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'magazine-cover',
+            },
+            {
+              id: 'oa_aud5_s2',
+              role: 'content',
+              kicker: 'AKAR MASALAH · OMZET BUKAN LABA',
+              headline: 'Uang Masuk Terlihat Ramai, Tapi Modal & Belanja Pribadi Tercampur',
+              body: 'Tanpa catatan sederhana, uang modal untuk produksi bulan depan sering ikut terpakai. Akhirnya usaha sibuk kirim pesanan, tapi selalu bingung saat harus restok atau bayar operasional.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'swiss-grid',
+            },
+            {
+              id: 'oa_aud5_s3',
+              role: 'content',
+              kicker: 'LANGKAH 1 · HITUNG HPP SEBELUM KASIH DISKON',
+              headline: 'Jangan Patok Harga Cuma "Ikut Sebelah"',
+              body: 'Masukkan seluruh komponen nyata ke HPP: bahan baku/kemasan, ongkos kirim masuk, biaya tenaga/revisi, serta biaya admin platform. Dari situ baru terlihat batas aman margin sebelum membuat promo.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'swiss-grid',
+            },
+            {
+              id: 'oa_aud5_s4',
+              role: 'content',
+              kicker: 'LANGKAH 2 · STRUKTUR LAPORAN KEUANGAN 1 HALAMAN',
+              headline: 'Cukup Pantau 4 Kotak Wajib Ini Setiap Akhir Pekan',
+              body: '1. Total Kas Masuk (omzet yang benar-benar sudah dibayar).\n2. Total HPP & Bahan Langsung.\n3. Biaya Operasional Tetap (listrik, internet, gaji, sewa).\n4. Daftar Piutang (tagihan klien yang belum lunas).',
+              slideBgTone: 'brand-primary',
+              photoLayout: 'glass-card',
+            },
+            {
+              id: 'oa_aud5_s5',
+              role: 'content',
+              kicker: 'OUTPUT PRAKTIK · LEMBAR KERJA SIAP PAKAI',
+              headline: 'Rumus Cepat Cek Kesehatan Kas Usahamu Sore Ini',
+              body: '• Pisahkan 1 rekening khusus kas usaha.\n• Laba Kotor = Kas Masuk − HPP Langsung.\n• Laba Bersih = Laba Kotor − Biaya Operasional.\n• Sisihkan dana cadangan restok sebelum menarik gaji pemilik usaha.',
+              slideBgTone: 'brand-soft',
+              photoLayout: 'swiss-grid',
+            },
+            {
+              id: 'oa_aud5_s6',
+              role: 'cta',
+              kicker: 'TEMPLATE & JALUR PARTNERUP · OBEE ACADEMY',
+              headline: 'Mau Template Lembar Kerja Keuangan yang Langsung Bisa Disalin?',
+              body: 'Komen "FINANSIAL" untuk mendapatkan link salin Google Sheets gratis (Tangga 1 B2C). Instansi/komunitas ingin modul keuangan praktis dalam Seri PartnerUp 6 Sesi? Cek obeelinkhub.vercel.app/obeeacademy.',
+              slideBgTone: 'brand-accent',
+              photoLayout: 'glass-card',
+            },
+          ],
+        },
+      },
+      body: [
+        'Salah satu bagian paling krusial di kurikulum Jalur Omzet, Penjualan & Keuangan (PartnerUp) obeeAcademy adalah membantu pemilik usaha berhenti menebak-nebak untung dari sisa saldo rekening pribadi.',
+        '',
+        'Nggak perlu langsung bikin pembukuan akuntansi yang rumit. Mulai dari Framework Laporan Keuangan 1 Halaman di slide 3–5: hitung HPP nyata, pisahkan rekening usaha, dan pantau 4 kotak kas wajib setiap pekan.',
+        '',
+        '📌 WAJIB VISUAL SEBELUM PUBLISH: Gunakan foto nyata meja kerja rapi dengan laptop/lembar kerja Laporan Keuangan 1 Halaman & kalkulator (bukan ilustrasi gelap, pastikan proporsi 60% Warm Cream, 25% Deep Navy, 15% Warm Orange).',
+        '',
+        '✅ Output Praktik di Slide 5: Langsung praktikkan rumus cek kas & pisah pos sore ini.',
+        '👇 Komen "FINANSIAL" di bawah untuk mendapatkan link salin Template Google Sheets "Financial Dashboard Pro Jasa" gratis langsung ke DM kamu!',
+        'Untuk Dinas/CSR/Komunitas yang ingin memasukkan modul hitung HPP & Laporan Keuangan 1 Halaman ke pelatihan UMKM (In-House Workshop Rp5–50 Jt+ / Seri PartnerUp 6 Sesi), kunjungi obeelinkhub.vercel.app/obeeacademy.',
+        '',
+        '#obeeAcademy #LaporanKeuanganUMKM #HitungHPP #SeriPartnerUp #KeuanganUMKM',
+      ].join('\n'),
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+
+    // AUDIT #6 — Pilar: Cerita Praktisi POV (10%) · Reels 9:16 Behind-the-Lens + Live Class (IG Reels + TikTok)
+    {
+      id: OBEE_ACADEMY_AUDIT_PART2_IDS[2],
+      brandName: safeBrandName,
+      title:
+        'AUDIT #6 [CERITA PRAKTISI POV · REELS 9:16 IG + TIKTOK] · KENAPA 120+ BRAND MULAI DARI PRAKTIK?',
+      agentSource: 'copywriter',
+      channel: 'Instagram Reels',
+      contentType:
+        'Reels & TikTok 9:16 Cerita Praktisi POV · Behind-the-Lens & Live Class (38–42 dtk · Auto-Webhook IG + TikTok)',
+      mediaType: 'video',
+      imageAspectRatio: '9:16',
+      videoDurationSec: 40,
+      publishTargets: ['instagram_reels', 'tiktok'],
+      leadCtaKeyword: 'KELAS',
+      status: 'In Production',
+      scheduledFor: getIsoDateOffset(11),
+      scheduledTime: '19:00',
+      metadataSummary:
+        'Rekomendasi Audit #6 · Mengisi pilar Cerita Praktisi POV (10%) + memecah dominasi Carousel di grid dengan Reels 9:16 Behind-the-Lens & Live Class (siap auto-webhook IG Reels + TikTok)',
+      visualDraft: {
+        mode: 'studio',
+        theme: 'brand-guideline',
+        layoutStyle: 'minimal-frame',
+        fontStyle: 'modern-sans',
+        savedAt: nowIso,
+        single: {
+          aspectRatio: '9:16',
+          photoStyle: 'magazine-cover',
+          badgeText: 'PRAKTISI POV · OBEECREATIVES × OBEE ACADEMY',
+          headline: 'KENAPA 120+ BRAND MULAI DARI PRAKTIK?',
+          subcopy: 'Catatan lapangan sejak 2021: bedanya seminar teori vs pulang bawa karya nyata.',
+          ctaText: 'Komen "KELAS" untuk jadwal terdekat',
+          reelsSafeZone: true,
+          bgOverlayTone: 'dark-cinematic',
+          bgOverlayOpacity: 50,
+          bgTextTone: 'light',
+        },
+      },
+      body: [
+        'Sejak 2021 mendampingi 120+ proyek brand di studio Obeecreatives, satu pola selalu berulang: pemilik usaha tidak kekurangan motivasi atau teori seminar — mereka butuh pendampingan praktik yang langsung menghasilkan karya nyata.',
+        '',
+        'Itulah alasan obeeAcademy dibangun dengan sistem kelas interaktif real-time (obeeacademy.vercel.app) dan 12+ modul end-to-end: dari Foto Produk HP, Kemasan, Konten, Skrip Closing WA, sampai Laporan Keuangan 1 Halaman.',
+        '',
+        '📌 WAJIB VISUAL VIDEO SEBELUM PUBLISH: Rekam B-roll nyata (1) tangan praktisi atur lampu & produk di studio (Behind-the-Lens), (2) Before-After foto HP nyata, dan (3) suasana peserta Live Class scan QR & bedah karya di layar utama.',
+        '',
+        '=== NASKAH REELS & TIKTOK (40 DETIK · 3 VARIAN A/B HOOK) ===',
+        '[PILIHAN A/B HOOK 0–3 DETIK]',
+        '• Varian A (Utama · 6 kata): "Kenapa 120+ brand mulai dari praktik?"',
+        '• Varian B (Masalah Nyata): "Sudah ikut banyak seminar, tapi bingung mulai?"',
+        '• Varian C (Behind-the-Lens): "Ini yang terjadi di balik meja studio kami."',
+        '',
+        '[00:03–00:14 · CERITA LAPANGAN PRAKTISI]',
+        'Visual: Behind-the-Lens tangan praktisi menata pencahayaan & produk kriya/herbal di meja studio.',
+        'Narasi: "Sejak 2021 menangani lebih dari 120 proyek brand di Obeecreatives, kami sering ketemu pemilik usaha yang catatannya penuh dari seminar, tapi foto produknya, bio IG-nya, dan hitungan HPP-nya belum berubah sama sekali."',
+        '',
+        '[00:14–00:28 · SOLUSI PRACTICE OVER THEORY]',
+        'Visual: Potongan suasana Live Class obeeAcademy — peserta scan QR obeeacademy.vercel.app di HP, layar polling, & bedah karya.',
+        'Narasi: "Karena itu di obeeAcademy, peserta tidak cuma duduk dengar slide. Mereka scan QR ke aplikasi kelas, praktik langsung di HP, dan karyanya dibedah di layar — mulai dari foto produk, kemasan, skrip WA, sampai laporan keuangan 1 halaman."',
+        '',
+        '[00:28–00:40 · OUTPUT PRAKTIK 15 MENIT & CTA]',
+        'Visual: Split singkat 3 checklist di layar + teks CTA "Komen KELAS".',
+        'Narasi: "Coba 1 praktik 15 menit hari ini: pilih 1 produk terlarismu, foto ulang dekat jendela samping, lalu rapikan 4 baris bio IG-mu. Mau praktik langsung bareng praktisi atau undang In-House Workshop ke instansimu? Komen KELAS sekarang!"',
+        '',
+        '👇 Pemilik usaha (F&B, kriya, fashion, skincare, jasa): komen "KELAS" untuk info kelas publik terdekat. Instansi/CSR/Komunitas/Kampus: tersedia In-House Workshop (Rp5–50 Jt+) & Seri PartnerUp 6 Sesi di obeelinkhub.vercel.app/obeeacademy.',
+        '',
+        '#obeeAcademy #Obeecreatives #PracticeOverTheory #WorkshopUMKM #UMKMNaikKelas',
+      ].join('\n'),
+      tiktokCaption:
+        'Sejak 2021 mendampingi 120+ brand di Obeecreatives, masalah UMKM bukan kurang teori seminar — tapi butuh praktik langsung yang jadi karya nyata. Coba 15 menit hari ini: foto ulang 1 produk terlaris dekat jendela samping & rapikan bio profilmu! Mau ikut kelas praktik atau undang workshop instansi? Komen "KELAS" ya! #obeeAcademy #UMKMNaikKelas #TipsUMKM #WorkshopUMKM #BrandingUMKM',
+      revisionCount: 0,
+      updatedAt: nowIso,
+    },
+  ];
+}
+
 export function buildObeeAcademyRebrandLaunchQueue(): ContentQueueItem[] {
   return [];
 }
 
 export function buildObeeAcademyStarterCarousels(): ContentQueueItem[] {
-  return buildObeeAcademyAuditRecommendedQueue();
+  return [
+    ...buildObeeAcademyAuditRecommendedQueue(),
+    ...buildObeeAcademyAuditPart2Queue(),
+  ];
 }

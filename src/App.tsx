@@ -144,12 +144,13 @@ import {
 } from './lib/marketeamStarterKit';
 import {
   applyObeeAcademyVisualUpgrade,
+  buildObeeAcademyAuditPart2Queue,
   buildObeeAcademyAuditRecommendedQueue,
   buildObeeAcademyBrandBrain,
   isDeprecatedObeeRebrandQueueItem,
   needsObeeAcademyVisualUpgrade,
-  OBEE_ACADEMY_AUDIT_PACK_IDS,
   OBEE_ACADEMY_BRAND_ID,
+  OBEE_ACADEMY_STARTER_QUEUE_IDS,
   sanitizeObeeAcademyQueueItem,
 } from './lib/obeeAcademyStarterKit';
 import {
@@ -553,6 +554,7 @@ export default function App() {
   isSuperAdminRef.current = isSuperAdmin;
   const kaidahSyncInFlightRef = useRef<string | null>(null);
   const obeeAuditSyncInFlightRef = useRef<string | null>(null);
+  const obeeAuditPart2SyncInFlightRef = useRef<string | null>(null);
   const pendingBrandUpsertsRef = useRef<
     Map<string, { brand: BrandBrain; token: number; expiresAt: number }>
   >(new Map());
@@ -2174,9 +2176,10 @@ export default function App() {
     }
 
     const existingIds = new Set(cleanedExistingQueue.map((q) => q.id));
-    const missingItems = buildObeeAcademyAuditRecommendedQueue(starterBrand.brandName).filter(
-      (item) => !existingIds.has(item.id)
-    );
+    const missingItems = [
+      ...buildObeeAcademyAuditRecommendedQueue(starterBrand.brandName),
+      ...buildObeeAcademyAuditPart2Queue(starterBrand.brandName),
+    ].filter((item) => !existingIds.has(item.id));
 
     if (!existingBrand) {
       setBrands((prev) => [starterBrand, ...prev]);
@@ -2590,7 +2593,7 @@ export default function App() {
       // ignore storage errors
     }
 
-    const auditPackIdSet = new Set<string>(OBEE_ACADEMY_AUDIT_PACK_IDS);
+    const auditPackIdSet = new Set<string>(OBEE_ACADEMY_STARTER_QUEUE_IDS);
     const currentItems = queueItemsRef.current;
 
     const isObeeQueueItem = (item: ContentQueueItem): boolean => {
@@ -2672,6 +2675,83 @@ export default function App() {
         } finally {
           if (obeeAuditSyncInFlightRef.current === storageKey) {
             obeeAuditSyncInFlightRef.current = null;
+          }
+        }
+      });
+    } else {
+      try {
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [brands, cloudQueueHydrated, cloudStatus, cloudUser, effectiveWorkspaceId, isOwnWorkspace]);
+
+  // One-time non-destructive insertion of the 3 follow-up Audit-Recommended @obeeacademy contents
+  // (AUDIT #4 Before-After Kemasan, AUDIT #5 Framework Laporan Keuangan 1 Halaman + FINANSIAL,
+  //  AUDIT #6 Reels 9:16 Praktisi POV Behind-the-Lens + Live Class).
+  useEffect(() => {
+    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced' && cloudQueueHydrated);
+    if (!isReady) return;
+    const obeeBrand = brands.find((b) => {
+      const n = b.brandName.trim().toLowerCase();
+      return (
+        b.id === OBEE_ACADEMY_BRAND_ID ||
+        n.includes('obeeacademy') ||
+        n.includes('obee academy')
+      );
+    });
+    if (!obeeBrand) return;
+
+    const storageKey = `marketeam_obee_audit_part2_v1:${effectiveWorkspaceId || 'local'}`;
+    if (obeeAuditPart2SyncInFlightRef.current === storageKey) return;
+    try {
+      if (window.localStorage.getItem(storageKey) === '1') return;
+    } catch {
+      // ignore storage errors
+    }
+
+    const existingIds = new Set(queueItemsRef.current.map((q) => q.id));
+    const missingPart2 = buildObeeAcademyAuditPart2Queue(obeeBrand.brandName).filter(
+      (it) => !existingIds.has(it.id)
+    );
+
+    if (missingPart2.length === 0) {
+      try {
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        // ignore storage errors
+      }
+      return;
+    }
+
+    const nextQueue = [...queueItemsRef.current, ...missingPart2];
+    queueItemsRef.current = nextQueue;
+    setQueueItems(nextQueue);
+
+    if (cloudUser && isOwnWorkspace) {
+      obeeAuditPart2SyncInFlightRef.current = storageKey;
+      const tokens = missingPart2.map((it) => ({
+        id: it.id,
+        token: registerPendingQueueUpdate(it),
+      }));
+      runImmediateCloudWrite(async (uid) => {
+        try {
+          await insertCloudQueueItemsIfMissing(uid, missingPart2);
+          missingPart2.forEach((it) => lastSyncedQueueItemRef.current.set(it.id, it));
+          tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+          try {
+            window.localStorage.setItem(storageKey, '1');
+          } catch {
+            // ignore storage errors
+          }
+          markCloudSyncedIfIdle();
+        } catch (err) {
+          tokens.forEach(({ id, token }) => clearPendingQueueUpdate(id, token));
+          console.error('obee Academy Audit Part 2 starter sync error:', err);
+        } finally {
+          if (obeeAuditPart2SyncInFlightRef.current === storageKey) {
+            obeeAuditPart2SyncInFlightRef.current = null;
           }
         }
       });
@@ -4812,7 +4892,7 @@ export default function App() {
                         b.id === OBEE_ACADEMY_BRAND_ID ||
                         b.brandName.trim().toLowerCase().includes('obeeacademy')
                     ),
-                    missingCarouselCount: OBEE_ACADEMY_AUDIT_PACK_IDS.filter(
+                    missingCarouselCount: OBEE_ACADEMY_STARTER_QUEUE_IDS.filter(
                       (id) => !visibleQueueItems.some((q) => q.id === id)
                     ).length,
                     needsVisualUpgrade: needsObeeAcademyVisualUpgrade(
