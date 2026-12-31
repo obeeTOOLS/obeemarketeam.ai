@@ -4,13 +4,22 @@ import { createRequire } from 'module';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
+  canAccessSaasFeature,
+  FEATURE_ENTITLEMENTS,
   getCreditCostForEndpoint,
+  getFeatureUpgradeMessage,
   getPlanDisplayName,
   isSuperAdminEmail,
+  type SaasFeatureId,
   type SubscriptionPlanId,
   type SubscriptionStatus,
 } from '../shared/saasTypes.ts';
 import { extractBearerToken, type AuthenticatedApiRequest } from './firebaseAuthGuard.ts';
+
+export type VerifiedSubscriptionRequest = AuthenticatedApiRequest & {
+  verifiedPlanId?: SubscriptionPlanId;
+  isVerifiedSuperAdmin?: boolean;
+};
 
 interface FirebaseRestConfig {
   projectId: string;
@@ -430,6 +439,9 @@ export async function requireActiveSubscriptionAndCredits(
 
   // Super Admin always has unrestricted access
   if (isSuperAdminEmail(user.email)) {
+    const vReq = req as VerifiedSubscriptionRequest;
+    vReq.isVerifiedSuperAdmin = true;
+    vReq.verifiedPlanId = 'agency';
     next();
     return;
   }
@@ -481,6 +493,9 @@ export async function requireActiveSubscriptionAndCredits(
     // Active editor inside a Super Admin-owned workspace inherits unlimited entitlement automatically
     const ownerIsSuperAdmin = await fetchWorkspaceIsSuperAdminViaRest(billingUid, idToken);
     if (ownerIsSuperAdmin) {
+      const vReq = req as VerifiedSubscriptionRequest;
+      vReq.isVerifiedSuperAdmin = true;
+      vReq.verifiedPlanId = 'agency';
       next();
       return;
     }
@@ -593,25 +608,30 @@ export async function requireActiveSubscriptionAndCredits(
     return;
   }
 
-  if (isWebhookRoute && sub.planId === 'trial') {
+  const requiredFeature: SaasFeatureId | null =
+    pathname === '/api/webhook/schedule'
+      ? 'auto_webhook_24_7'
+      : isWebhookRoute
+        ? 'manual_webhook'
+        : pathname === '/api/agents/text-to-audio' || pathname === '/api/agents/broll-director'
+          ? 'voiceover_broll'
+          : null;
+
+  if (requiredFeature && !canAccessSaasFeature(sub.planId, requiredFeature)) {
+    const meta = FEATURE_ENTITLEMENTS[requiredFeature];
     res.status(402).json({
-      error:
-        'Fitur Webhook Publish tersedia mulai paket Starter, Pro, dan Agensi. Upgrade paket untuk mengaktifkan pengiriman Webhook.',
+      error: getFeatureUpgradeMessage(requiredFeature),
       code: 'PLAN_UPGRADE_REQUIRED',
+      featureId: requiredFeature,
+      requiredPlan: meta.minPlan,
       retryable: false,
     });
     return;
   }
 
-  if (pathname === '/api/webhook/schedule' && sub.planId === 'starter') {
-    res.status(402).json({
-      error:
-        'Fitur Auto-Publish Terjadwal 24/7 tersedia mulai paket Pro dan Agensi. Upgrade paket untuk mengaktifkan penjadwalan otomatis.',
-      code: 'PLAN_UPGRADE_REQUIRED',
-      retryable: false,
-    });
-    return;
-  }
+  const vReq = req as VerifiedSubscriptionRequest;
+  vReq.verifiedPlanId = sub.planId;
+  vReq.isVerifiedSuperAdmin = false;
 
   if (creditCost > 0 && effectiveUsed + creditCost > sub.monthlyCreditLimit) {
     res.status(402).json({

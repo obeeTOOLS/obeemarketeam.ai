@@ -77,6 +77,229 @@ export type SubscriptionLockReason =
   | 'subscription_expired'
   | 'quota_exhausted';
 
+export type SaasFeatureId =
+  | 'manual_webhook'
+  | 'auto_webhook_24_7'
+  | 'tiktok_auto_publish'
+  | 'voiceover_broll'
+  | 'ecosystem_bridge'
+  | 'closed_loop_kpi'
+  | 'dedicated_client_webhook'
+  | 'bulk_operations'
+  | 'client_report_print';
+
+export interface SaasFeatureEntitlement {
+  id: SaasFeatureId;
+  minPlan: PaidPlanId;
+  label: string;
+  shortBadge: string;
+  description: string;
+}
+
+export const FEATURE_ENTITLEMENTS: Record<SaasFeatureId, SaasFeatureEntitlement> = {
+  manual_webhook: {
+    id: 'manual_webhook',
+    minPlan: 'starter',
+    label: 'Webhook Manual (Make / Zapier / n8n)',
+    shortBadge: 'STARTER',
+    description: 'Kirim paket konten & visual langsung ke skenario Webhook Make, Zapier, atau n8n.',
+  },
+  auto_webhook_24_7: {
+    id: 'auto_webhook_24_7',
+    minPlan: 'pro',
+    label: 'Auto-Publish Terjadwal 24/7 (QStash)',
+    shortBadge: 'PRO',
+    description: 'Jadwalkan posting otomatis di server Cloud 24/7 sesuai jam WIB tanpa laptop menyala.',
+  },
+  tiktok_auto_publish: {
+    id: 'tiktok_auto_publish',
+    minPlan: 'pro',
+    label: 'Auto-Publish Video TikTok',
+    shortBadge: 'PRO',
+    description: 'Kirim video Reels + TikTok serentak dengan caption terpisah melalui Webhook otomatis.',
+  },
+  voiceover_broll: {
+    id: 'voiceover_broll',
+    minPlan: 'pro',
+    label: 'Audio Voiceover AI & B-Roll Director',
+    shortBadge: 'PRO',
+    description: 'Generate sulih suara AI siap pakai dan arahan visual B-Roll untuk video pendek.',
+  },
+  ecosystem_bridge: {
+    id: 'ecosystem_bridge',
+    minPlan: 'pro',
+    label: 'Bridge 1-Klik Ekosistem obee',
+    shortBadge: 'PRO',
+    description: 'Kirim 1-klik ke obee Business Machine, KineticFlow, obeeMotion & CutFlow tanpa salin ulang.',
+  },
+  closed_loop_kpi: {
+    id: 'closed_loop_kpi',
+    minPlan: 'pro',
+    label: 'Closed-Loop KPI (Winning Memory)',
+    shortBadge: 'PRO',
+    description: 'Catat performa pasca tayang dan umpan balik otomatis ke Campaign Studio & Research Radar.',
+  },
+  dedicated_client_webhook: {
+    id: 'dedicated_client_webhook',
+    minPlan: 'agency',
+    label: 'Dedicated Webhook per Brand Klien',
+    shortBadge: 'AGENSI',
+    description: 'Arahkan jalur Webhook berbeda untuk setiap brand klien di dalam satu workspace agensi.',
+  },
+  bulk_operations: {
+    id: 'bulk_operations',
+    minPlan: 'agency',
+    label: 'Bulk Auto-Schedule & Transfer Brand',
+    shortBadge: 'AGENSI',
+    description: 'Jadwalkan massal banyak konten sekaligus atau pindahkan paket konten lintas brand klien.',
+  },
+  client_report_print: {
+    id: 'client_report_print',
+    minPlan: 'agency',
+    label: 'Laporan Performa Klien Siap Cetak',
+    shortBadge: 'AGENSI',
+    description: 'Buat ringkasan performa kampanye rapi siap cetak/PDF untuk presentasi kepada klien.',
+  },
+};
+
+const PLAN_RANK: Record<SubscriptionPlanId, number> = {
+  trial: 0,
+  starter: 1,
+  pro: 2,
+  agency: 3,
+};
+
+export function canAccessSaasFeature(
+  planId: SubscriptionPlanId,
+  feature: SaasFeatureId,
+  options?: { isSuperAdmin?: boolean; isLocked?: boolean }
+): boolean {
+  if (options?.isSuperAdmin) return true;
+  if (options?.isLocked) return false;
+  const minPlan = FEATURE_ENTITLEMENTS[feature].minPlan;
+  return (PLAN_RANK[planId] ?? 0) >= PLAN_RANK[minPlan];
+}
+
+export function getFeatureUpgradeMessage(feature: SaasFeatureId): string {
+  const meta = FEATURE_ENTITLEMENTS[feature];
+  const minLabel = getPlanDisplayName(meta.minPlan);
+  return `Fitur "${meta.label}" tersedia mulai paket ${minLabel}. ${meta.description}`;
+}
+
+export type SubscriptionPricingTier = 'standard' | 'binaan_alumni' | 'b2b_scholarship';
+
+export const PRICING_TIER_META: Record<
+  SubscriptionPricingTier,
+  { label: string; badgeClass: string; shortLabel: string }
+> = {
+  standard: {
+    label: 'Standar (Publik)',
+    shortLabel: 'Standar',
+    badgeClass: 'bg-[#F1F5F9] text-[#475569] border-[#CBD5E1]',
+  },
+  binaan_alumni: {
+    label: 'UMKM Binaan / Alumni',
+    shortLabel: 'Binaan / Alumni',
+    badgeClass: 'bg-[#FFF4E8] text-[#B45309] border-[#FCD34D]',
+  },
+  b2b_scholarship: {
+    label: 'Beasiswa / CSR B2B',
+    shortLabel: 'Beasiswa B2B',
+    badgeClass: 'bg-[#E6F4F0] text-[#115E59] border-[#99F6E4]',
+  },
+};
+
+export const COHORT_PRESETS = [
+  'Binaan obee',
+  'Alumni MJC Jatim',
+  'PartnerUp Batch 1',
+  'Workshop In-House',
+  'Beasiswa CSR / Dinas',
+] as const;
+
+export interface ParsedPricingMetadata {
+  pricingTier: SubscriptionPricingTier;
+  cohortName: string;
+  specialPriceIdr: number | null;
+  specialPriceUntil: string;
+  note: string;
+}
+
+const PRICING_META_PREFIX_RE = /^\[TIER:([a-z0-9_]+)(?:\|([^[\]]*))?\]\s*/i;
+
+export function parsePricingMetadata(rawAdminNote?: string | null): ParsedPricingMetadata {
+  const raw = (rawAdminNote ?? '').trim();
+  const match = PRICING_META_PREFIX_RE.exec(raw);
+  if (!match) {
+    return {
+      pricingTier: 'standard',
+      cohortName: '',
+      specialPriceIdr: null,
+      specialPriceUntil: '',
+      note: raw,
+    };
+  }
+
+  const tierRaw = match[1].toLowerCase();
+  const pricingTier: SubscriptionPricingTier =
+    tierRaw === 'binaan_alumni' || tierRaw === 'b2b_scholarship' ? tierRaw : 'standard';
+
+  let cohortName = '';
+  let specialPriceIdr: number | null = null;
+  let specialPriceUntil = '';
+
+  const pairs = (match[2] ?? '').split('|');
+  for (const pair of pairs) {
+    const idx = pair.indexOf(':');
+    if (idx <= 0) continue;
+    const key = pair.slice(0, idx).trim().toUpperCase();
+    const val = pair.slice(idx + 1).trim();
+    if (!val) continue;
+    if (key === 'COHORT') cohortName = val.slice(0, 60);
+    if (key === 'PRICE') {
+      const n = Number(val);
+      if (Number.isFinite(n) && n >= 0) specialPriceIdr = Math.round(n);
+    }
+    if (key === 'UNTIL') specialPriceUntil = val.slice(0, 20);
+  }
+
+  return {
+    pricingTier,
+    cohortName,
+    specialPriceIdr,
+    specialPriceUntil,
+    note: raw.slice(match[0].length).trim(),
+  };
+}
+
+export function formatPricingMetadataAdminNote(meta: ParsedPricingMetadata): string {
+  const cleanNote = (meta.note ?? '').trim().replace(PRICING_META_PREFIX_RE, '');
+  const cleanCohort = (meta.cohortName ?? '').replace(/[|[\]:]/g, ' ').trim().slice(0, 60);
+  const cleanUntil = (meta.specialPriceUntil ?? '').replace(/[|[\]:]/g, '').trim().slice(0, 12);
+  const hasSpecialMeta =
+    meta.pricingTier !== 'standard' ||
+    Boolean(cleanCohort) ||
+    (meta.specialPriceIdr !== null && Number.isFinite(meta.specialPriceIdr)) ||
+    Boolean(cleanUntil);
+
+  if (!hasSpecialMeta) {
+    return cleanNote.slice(0, 400);
+  }
+
+  const parts: string[] = [];
+  if (cleanCohort) parts.push(`COHORT:${cleanCohort}`);
+  if (meta.specialPriceIdr !== null && Number.isFinite(meta.specialPriceIdr) && meta.specialPriceIdr >= 0) {
+    parts.push(`PRICE:${Math.round(meta.specialPriceIdr)}`);
+  }
+  if (cleanUntil) parts.push(`UNTIL:${cleanUntil}`);
+
+  const prefix = parts.length > 0
+    ? `[TIER:${meta.pricingTier}|${parts.join('|')}]`
+    : `[TIER:${meta.pricingTier}]`;
+  const combined = cleanNote ? `${prefix} ${cleanNote}` : prefix;
+  return combined.slice(0, 400);
+}
+
 export interface SubscriptionAccessEvaluation {
   isSuperAdmin: boolean;
   canEdit: boolean;
@@ -99,6 +322,7 @@ export interface SubscriptionAccessEvaluation {
   isExpiringSoon: boolean;
   allowsManualWebhook: boolean;
   allowsAutoWebhook: boolean;
+  features: Record<SaasFeatureId, boolean>;
 }
 
 export function normalizeEmail(email?: string | null): string {
@@ -143,7 +367,7 @@ export const DEFAULT_SAAS_BILLING_CONFIG: SaasBillingConfig = {
         '120 Kredit AI / bulan (reset tiap siklus)',
         'Hingga 2 Brand Brain (Personal / Bisnis)',
         '1 Anggota Tim (Editor / Viewer)',
-        'Semua 7 Gaya Carousel & Remote Teleprompter',
+        '29 Layout Carousel & Story + Teleprompter HP',
         'Ekspor CSV, Markdown, JSON & Webhook Manual',
       ],
     },
@@ -163,11 +387,11 @@ export const DEFAULT_SAAS_BILLING_CONFIG: SaasBillingConfig = {
       lynkYearlyUrl: '',
       webhookLevel: 'scheduled',
       highlights: [
-        '400 Kredit AI / bulan untuk produksi intensif',
-        'Hingga 5 Brand Brain aktif',
+        '400 Kredit AI / bulan & 5 Brand Brain aktif',
         '3 Anggota Tim kolaborasi real-time',
-        'Auto-Publish Webhook Terjadwal (Make / Zapier / n8n)',
-        'Audio Voiceover AI & B-Roll Director penuh',
+        'Auto-Publish IG + TikTok 24/7 (QStash)',
+        'Bridge 1-Klik Ecosystem (Motion/CutFlow/BM)',
+        'Closed-Loop KPI, Voiceover AI & B-Roll',
       ],
     },
     agency: {
@@ -185,11 +409,11 @@ export const DEFAULT_SAAS_BILLING_CONFIG: SaasBillingConfig = {
       lynkYearlyUrl: '',
       webhookLevel: 'dedicated',
       highlights: [
-        '1.200 Kredit AI / bulan kapasitas multi-klien',
-        'Hingga 20 Brand Brain klien terpisah',
+        '1.200 Kredit AI / bulan & 20 Brand Brain klien',
         '10 Anggota Tim & Portal Review Klien',
-        'Dedicated Webhook per Klien + Auto-Publish',
-        'Prioritas aktivasi & top-up kredit tambahan',
+        'Dedicated Webhook per Klien + IG & TikTok',
+        'Bulk Auto-Schedule & Transfer Lintas Brand',
+        'Laporan Performa Klien Siap Cetak',
       ],
     },
   },
@@ -197,7 +421,7 @@ export const DEFAULT_SAAS_BILLING_CONFIG: SaasBillingConfig = {
   whatsappTemplate:
     'Halo Admin Marketeam, saya ingin aktivasi paket {{PLAN}} ({{CYCLE}}) untuk akun Google: {{EMAIL}}. Berikut bukti pembayarannya.',
   announcementNote:
-    'Semua paket mencakup akses penuh ke 7 gaya foto carousel editorial, Teleprompter + Remote HP, dan ekspor data kapan saja.',
+    'Semua paket mencakup 29 layout Carousel & Story HD, Teleprompter + Remote HP, dan ekspor data kapan saja.',
 };
 
 export interface AiCreditTierItem {
@@ -286,6 +510,23 @@ export function getCreditCostForEndpoint(pathname: string): number {
   return 0;
 }
 
+function buildFeatureMap(
+  planId: SubscriptionPlanId,
+  options?: { isSuperAdmin?: boolean; isLocked?: boolean }
+): Record<SaasFeatureId, boolean> {
+  return {
+    manual_webhook: canAccessSaasFeature(planId, 'manual_webhook', options),
+    auto_webhook_24_7: canAccessSaasFeature(planId, 'auto_webhook_24_7', options),
+    tiktok_auto_publish: canAccessSaasFeature(planId, 'tiktok_auto_publish', options),
+    voiceover_broll: canAccessSaasFeature(planId, 'voiceover_broll', options),
+    ecosystem_bridge: canAccessSaasFeature(planId, 'ecosystem_bridge', options),
+    closed_loop_kpi: canAccessSaasFeature(planId, 'closed_loop_kpi', options),
+    dedicated_client_webhook: canAccessSaasFeature(planId, 'dedicated_client_webhook', options),
+    bulk_operations: canAccessSaasFeature(planId, 'bulk_operations', options),
+    client_report_print: canAccessSaasFeature(planId, 'client_report_print', options),
+  };
+}
+
 export function evaluateSubscriptionAccess(
   subscription: UserSubscriptionRecord | null,
   isSuperAdmin: boolean,
@@ -314,6 +555,7 @@ export function evaluateSubscriptionAccess(
       isExpiringSoon: false,
       allowsManualWebhook: true,
       allowsAutoWebhook: true,
+      features: buildFeatureMap('agency', { isSuperAdmin: true }),
     };
   }
 
@@ -341,6 +583,7 @@ export function evaluateSubscriptionAccess(
       isExpiringSoon: false,
       allowsManualWebhook: false,
       allowsAutoWebhook: false,
+      features: buildFeatureMap('trial', { isLocked: true }),
     };
   }
 
@@ -404,9 +647,9 @@ export function evaluateSubscriptionAccess(
     expiresAtIso: subscription.expiresAt,
     isLowCredit,
     isExpiringSoon,
-    allowsManualWebhook: !isLocked && subscription.planId !== 'trial',
-    allowsAutoWebhook:
-      !isLocked && (subscription.planId === 'pro' || subscription.planId === 'agency'),
+    allowsManualWebhook: canAccessSaasFeature(subscription.planId, 'manual_webhook', { isLocked }),
+    allowsAutoWebhook: canAccessSaasFeature(subscription.planId, 'auto_webhook_24_7', { isLocked }),
+    features: buildFeatureMap(subscription.planId, { isLocked }),
   };
 }
 

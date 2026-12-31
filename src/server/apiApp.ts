@@ -24,7 +24,10 @@ import {
   verifyFirebaseIdToken,
   type AuthenticatedApiRequest,
 } from './firebaseAuthGuard.ts';
-import { requireActiveSubscriptionAndCredits } from './subscriptionGuard.ts';
+import {
+  requireActiveSubscriptionAndCredits,
+  type VerifiedSubscriptionRequest,
+} from './subscriptionGuard.ts';
 import {
   runSupervisorQc,
   sanitizeSupervisorRequest,
@@ -33,7 +36,7 @@ import {
   getInsightEvaluatorProvidersStatus,
   runOrganicInsightEvaluator,
 } from './insightEvaluator.ts';
-import { isSuperAdminEmail } from '../shared/saasTypes.ts';
+import { canAccessSaasFeature, isSuperAdminEmail } from '../shared/saasTypes.ts';
 import { generateMarketeamSaasPitchDeckPdfBuffer } from '../shared/marketeamSaasPitchDeckPdf.ts';
 import {
   GeminiApiError,
@@ -3944,16 +3947,25 @@ export function createApiApp(): Express {
                   (t): t is VideoPublishTarget => t === 'instagram_reels' || t === 'tiktok'
                 ) as VideoPublishTarget[])
               : undefined;
-            const publishTargets: VideoPublishTarget[] = isVideoItem
+            const vReq = req as VerifiedSubscriptionRequest;
+            const canTikTok = canAccessSaasFeature(
+              vReq.verifiedPlanId ?? 'trial',
+              'tiktok_auto_publish',
+              { isSuperAdmin: Boolean(vReq.isVerifiedSuperAdmin) }
+            );
+            const resolvedTargets: VideoPublishTarget[] = isVideoItem
               ? resolveVideoPublishTargets({
                   publishTargets: rawTargets,
                   channel: typeof item.channel === 'string' ? item.channel : '',
                 })
               : [];
+            const publishTargets: VideoPublishTarget[] = canTikTok
+              ? resolvedTargets
+              : resolvedTargets.filter((t) => t !== 'tiktok');
             const bodyText = typeof item.body === 'string' ? item.body.trim() : '';
             const customTikTokCaption =
               typeof item.tiktokCaption === 'string' ? item.tiktokCaption.trim().slice(0, 2200) : '';
-            const tiktokCaption = customTikTokCaption || bodyText.slice(0, 2200);
+            const tiktokCaption = canTikTok ? customTikTokCaption || bodyText.slice(0, 2200) : '';
 
             const isCarouselItem =
               !isVideoItem &&
@@ -3979,7 +3991,7 @@ export function createApiApp(): Express {
               leadCtaKeyword,
               publishTargets,
               publishToInstagramReels: isVideoItem && publishTargets.includes('instagram_reels'),
-              publishToTikTok: isVideoItem && publishTargets.includes('tiktok'),
+              publishToTikTok: canTikTok && isVideoItem && publishTargets.includes('tiktok'),
               tiktokCaption,
               imageUrl: sanitizedImageUrl,
               carouselImageUrls: sanitizedCarouselUrls,

@@ -27,6 +27,7 @@ import {
   LayoutGrid,
   ListChecks,
   Loader2,
+  Lock,
   MessageSquareText,
   MonitorPlay,
   MoreVertical,
@@ -98,6 +99,10 @@ import {
 } from '../lib/visualDraftCache';
 import type { AutoPublishSchedulerState } from '../hooks/useAutoPublishScheduler';
 import type { WorkspaceRole } from '../lib/teamSync';
+import {
+  getFeatureUpgradeMessage,
+  type SubscriptionAccessEvaluation,
+} from '../shared/saasTypes';
 import {
   buildScheduledWibInfo,
   extractScheduledTimeFromString,
@@ -227,6 +232,8 @@ interface ContentQueueViewProps {
   researchRadarStore?: ResearchRadarStore;
   onSyncAllBrandsResearchMemory?: () => number;
   isSuperAdmin?: boolean;
+  subscriptionAccess?: SubscriptionAccessEvaluation;
+  onRequestUpgrade?: (reason?: string) => void;
   onNotify: (message: string) => void;
 }
 
@@ -562,10 +569,26 @@ export function ContentQueueView({
   researchRadarStore,
   onSyncAllBrandsResearchMemory,
   isSuperAdmin = false,
+  subscriptionAccess,
+  onRequestUpgrade,
   onNotify,
 }: ContentQueueViewProps) {
   const isViewer = workspaceRole === 'viewer';
   const canEdit = !isViewer;
+  const canBulkOps = subscriptionAccess ? subscriptionAccess.features.bulk_operations : true;
+  const canEcosystemBridge = subscriptionAccess
+    ? subscriptionAccess.features.ecosystem_bridge
+    : true;
+  const handleLockedBulkOps = () => {
+    const msg = getFeatureUpgradeMessage('bulk_operations');
+    if (onRequestUpgrade) onRequestUpgrade(msg);
+    else onNotify(msg);
+  };
+  const handleLockedEcosystemBridge = () => {
+    const msg = getFeatureUpgradeMessage('ecosystem_bridge');
+    if (onRequestUpgrade) onRequestUpgrade(msg);
+    else onNotify(msg);
+  };
 
   const [subTab, setSubTab] = useState<'queue' | 'threads' | 'calendar' | 'webhook'>('queue');
   const [threadsSourceItem, setThreadsSourceItem] = useState<ContentQueueItem | null>(null);
@@ -705,7 +728,15 @@ export function ContentQueueView({
     ).url;
   }
 
-  function handleObeeMotionDeepLinkClick(item: ContentQueueItem) {
+  function handleObeeMotionDeepLinkClick(
+    item: ContentQueueItem,
+    e?: React.MouseEvent<HTMLAnchorElement>
+  ) {
+    if (!canEcosystemBridge) {
+      e?.preventDefault();
+      handleLockedEcosystemBridge();
+      return;
+    }
     const deepLink = buildObeeMotionDeepLink(obeeMotionUrl, item, brands);
     const fallbackText = buildObeeMotionClipboardFallback(deepLink.payload);
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
@@ -726,7 +757,15 @@ export function ContentQueueView({
     }
   }
 
-  function handleObeeMotionStudioDeepLinkClick(item: ContentQueueItem) {
+  function handleObeeMotionStudioDeepLinkClick(
+    item: ContentQueueItem,
+    e?: React.MouseEvent<HTMLAnchorElement>
+  ) {
+    if (!canEcosystemBridge) {
+      e?.preventDefault();
+      handleLockedEcosystemBridge();
+      return;
+    }
     const deepLink = buildObeeMotionDeepLink(obeeMotionStudioUrl, item, brands);
     const fallbackText = buildObeeMotionClipboardFallback(deepLink.payload);
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
@@ -745,7 +784,15 @@ export function ContentQueueView({
     }
   }
 
-  function handleCutFlowStudioDeepLinkClick(item: ContentQueueItem) {
+  function handleCutFlowStudioDeepLinkClick(
+    item: ContentQueueItem,
+    e?: React.MouseEvent<HTMLAnchorElement>
+  ) {
+    if (!canEcosystemBridge) {
+      e?.preventDefault();
+      handleLockedEcosystemBridge();
+      return;
+    }
     const deepLink = buildObeeMotionDeepLink(cutFlowStudioUrl, item, brands);
     const fallbackText = buildObeeMotionClipboardFallback(deepLink.payload);
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
@@ -2976,24 +3023,69 @@ export function ContentQueueView({
 
                     <button
                       type="button"
-                      onClick={() => setBulkScheduleOpen(true)}
-                      className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#162A47] bg-[#F59E3F] hover:bg-[#E87D1E] hover:text-white rounded-md whitespace-nowrap transition-colors"
+                      onClick={() => {
+                        if (!canBulkOps) {
+                          handleLockedBulkOps();
+                          return;
+                        }
+                        setBulkScheduleOpen(true);
+                      }}
+                      title={
+                        canBulkOps
+                          ? 'Jadwalkan massal banyak konten sekaligus'
+                          : 'Tersedia di paket Agensi — klik untuk upgrade'
+                      }
+                      className={`inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-md whitespace-nowrap transition-colors ${
+                        canBulkOps
+                          ? 'text-[#162A47] bg-[#F59E3F] hover:bg-[#E87D1E] hover:text-white'
+                          : 'text-white/90 bg-white/10 hover:bg-white/20 border border-[#FCD34D]/50'
+                      }`}
                     >
-                      <CalendarClock className="w-3.5 h-3.5" />
+                      {canBulkOps ? (
+                        <CalendarClock className="w-3.5 h-3.5" />
+                      ) : (
+                        <Lock className="w-3.5 h-3.5 text-[#FCD34D]" />
+                      )}
                       <span>Auto-Jadwal WIB</span>
+                      {!canBulkOps && (
+                        <span className="px-1 py-0.5 text-[9px] font-bold bg-[#FCD34D]/20 text-[#FCD34D] rounded">
+                          AGENSI
+                        </span>
+                      )}
                     </button>
 
                     <button
                       type="button"
                       onClick={() => {
+                        if (!canBulkOps) {
+                          handleLockedBulkOps();
+                          return;
+                        }
                         setConfirmBulkDelete(false);
                         setBulkTransferOpen(true);
                       }}
-                      title="Pindahkan atau duplikat konten terpilih ke Brand Brain lain"
-                      className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-white/10 hover:bg-white/20 border border-white/25 rounded-md whitespace-nowrap transition-colors"
+                      title={
+                        canBulkOps
+                          ? 'Pindahkan atau duplikat konten terpilih ke Brand Brain lain'
+                          : 'Tersedia di paket Agensi — klik untuk upgrade'
+                      }
+                      className={`inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white rounded-md whitespace-nowrap transition-colors ${
+                        canBulkOps
+                          ? 'bg-white/10 hover:bg-white/20 border border-white/25'
+                          : 'bg-white/10 hover:bg-white/20 border border-[#FCD34D]/50'
+                      }`}
                     >
-                      <ArrowRightLeft className="w-3.5 h-3.5 text-[#F59E3F]" />
+                      {canBulkOps ? (
+                        <ArrowRightLeft className="w-3.5 h-3.5 text-[#F59E3F]" />
+                      ) : (
+                        <Lock className="w-3.5 h-3.5 text-[#FCD34D]" />
+                      )}
                       <span>Pindah / Salin Brand</span>
+                      {!canBulkOps && (
+                        <span className="px-1 py-0.5 text-[9px] font-bold bg-[#FCD34D]/20 text-[#FCD34D] rounded">
+                          AGENSI
+                        </span>
+                      )}
                     </button>
 
                     <button
@@ -3257,41 +3349,95 @@ export function ContentQueueView({
                       href={buildObeeMotionDeepLink(obeeMotionUrl, selectedItem, brands).url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      onClick={() => handleObeeMotionDeepLinkClick(selectedItem)}
-                      className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-white bg-[#0F766E] hover:bg-[#115E59] rounded-lg whitespace-nowrap"
+                      onClick={(e) => handleObeeMotionDeepLinkClick(selectedItem, e)}
+                      className={`inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-white rounded-lg whitespace-nowrap ${
+                        canEcosystemBridge ? 'bg-[#0F766E] hover:bg-[#115E59]' : 'bg-[#64748B] hover:bg-[#475569]'
+                      }`}
                     >
-                      <Film className="w-3.5 h-3.5 text-[#99F6E4] shrink-0" />
+                      {canEcosystemBridge ? (
+                        <Film className="w-3.5 h-3.5 text-[#99F6E4] shrink-0" />
+                      ) : (
+                        <Lock className="w-3.5 h-3.5 text-[#FCD34D] shrink-0" />
+                      )}
                       <span>KineticFlow</span>
+                      {!canEcosystemBridge && (
+                        <span className="px-1 py-0.5 text-[9px] font-bold bg-[#FEF3E7]/20 text-[#FCD34D] rounded">
+                          PRO
+                        </span>
+                      )}
                     </a>
                     <a
                       href={buildObeeMotionDeepLink(obeeMotionStudioUrl, selectedItem, brands).url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      onClick={() => handleObeeMotionStudioDeepLinkClick(selectedItem)}
-                      className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-white bg-[#0E7490] hover:bg-[#155E75] rounded-lg whitespace-nowrap"
+                      onClick={(e) => handleObeeMotionStudioDeepLinkClick(selectedItem, e)}
+                      className={`inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-white rounded-lg whitespace-nowrap ${
+                        canEcosystemBridge ? 'bg-[#0E7490] hover:bg-[#155E75]' : 'bg-[#64748B] hover:bg-[#475569]'
+                      }`}
                     >
-                      <Clapperboard className="w-3.5 h-3.5 text-[#A5F3FC] shrink-0" />
+                      {canEcosystemBridge ? (
+                        <Clapperboard className="w-3.5 h-3.5 text-[#A5F3FC] shrink-0" />
+                      ) : (
+                        <Lock className="w-3.5 h-3.5 text-[#FCD34D] shrink-0" />
+                      )}
                       <span>obeeMotion</span>
+                      {!canEcosystemBridge && (
+                        <span className="px-1 py-0.5 text-[9px] font-bold bg-[#FEF3E7]/20 text-[#FCD34D] rounded">
+                          PRO
+                        </span>
+                      )}
                     </a>
                     <a
                       href={buildObeeMotionDeepLink(cutFlowStudioUrl, selectedItem, brands).url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      onClick={() => handleCutFlowStudioDeepLinkClick(selectedItem)}
-                      className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-white bg-[#C2410C] hover:bg-[#9A3412] rounded-lg whitespace-nowrap"
+                      onClick={(e) => handleCutFlowStudioDeepLinkClick(selectedItem, e)}
+                      className={`inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-white rounded-lg whitespace-nowrap ${
+                        canEcosystemBridge ? 'bg-[#C2410C] hover:bg-[#9A3412]' : 'bg-[#64748B] hover:bg-[#475569]'
+                      }`}
                     >
-                      <Scissors className="w-3.5 h-3.5 text-[#FED7AA] shrink-0" />
+                      {canEcosystemBridge ? (
+                        <Scissors className="w-3.5 h-3.5 text-[#FED7AA] shrink-0" />
+                      ) : (
+                        <Lock className="w-3.5 h-3.5 text-[#FCD34D] shrink-0" />
+                      )}
                       <span>CutFlow</span>
+                      {!canEcosystemBridge && (
+                        <span className="px-1 py-0.5 text-[9px] font-bold bg-[#FEF3E7]/20 text-[#FCD34D] rounded">
+                          PRO
+                        </span>
+                      )}
                     </a>
                     <a
                       href={getMicroToolUrlForItem(selectedItem)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      title="Jadikan konten ini Micro-Tool interaktif di obee Business Machine (Tab Tool & Canvas)"
-                      className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-lg whitespace-nowrap"
+                      onClick={(e) => {
+                        if (!canEcosystemBridge) {
+                          e.preventDefault();
+                          handleLockedEcosystemBridge();
+                        }
+                      }}
+                      title={
+                        canEcosystemBridge
+                          ? 'Jadikan konten ini Micro-Tool interaktif di obee Business Machine (Tab Tool & Canvas)'
+                          : 'Tersedia mulai paket Pro — klik untuk upgrade'
+                      }
+                      className={`inline-flex items-center justify-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-white rounded-lg whitespace-nowrap ${
+                        canEcosystemBridge ? 'bg-[#4F46E5] hover:bg-[#4338CA]' : 'bg-[#64748B] hover:bg-[#475569]'
+                      }`}
                     >
-                      <Wrench className="w-3.5 h-3.5 text-[#C7D2FE] shrink-0" />
+                      {canEcosystemBridge ? (
+                        <Wrench className="w-3.5 h-3.5 text-[#C7D2FE] shrink-0" />
+                      ) : (
+                        <Lock className="w-3.5 h-3.5 text-[#FCD34D] shrink-0" />
+                      )}
                       <span>Micro-Tool</span>
+                      {!canEcosystemBridge && (
+                        <span className="px-1 py-0.5 text-[9px] font-bold bg-[#FEF3E7]/20 text-[#FCD34D] rounded">
+                          PRO
+                        </span>
+                      )}
                     </a>
                     <button
                       type="button"
@@ -3446,37 +3592,85 @@ export function ContentQueueView({
                     href={buildObeeMotionDeepLink(obeeMotionUrl, selectedItem, brands).url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    onClick={() => handleObeeMotionDeepLinkClick(selectedItem)}
-                    title="Kirim Brand, Judul, Naskah, Tagline & CTA ke KineticFlow (1-Klik Deep-Link + Auto-Copy)"
-                    className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#0F766E] hover:bg-[#115E59] whitespace-nowrap transition-colors"
+                    onClick={(e) => handleObeeMotionDeepLinkClick(selectedItem, e)}
+                    title={
+                      canEcosystemBridge
+                        ? 'Kirim Brand, Judul, Naskah, Tagline & CTA ke KineticFlow (1-Klik Deep-Link + Auto-Copy)'
+                        : 'Bridge 1-klik tersedia mulai paket Pro — klik untuk upgrade'
+                    }
+                    className={`inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white whitespace-nowrap transition-colors ${
+                      canEcosystemBridge ? 'bg-[#0F766E] hover:bg-[#115E59]' : 'bg-[#64748B] hover:bg-[#475569]'
+                    }`}
                   >
-                    <Film className="w-3.5 h-3.5 text-[#99F6E4]" />
+                    {canEcosystemBridge ? (
+                      <Film className="w-3.5 h-3.5 text-[#99F6E4]" />
+                    ) : (
+                      <Lock className="w-3.5 h-3.5 text-[#FCD34D]" />
+                    )}
                     <span>KineticFlow</span>
-                    <ExternalLink className="w-3 h-3 text-[#99F6E4]" />
+                    {canEcosystemBridge ? (
+                      <ExternalLink className="w-3 h-3 text-[#99F6E4]" />
+                    ) : (
+                      <span className="px-1 py-0.5 text-[9px] font-bold bg-black/20 text-[#FCD34D] rounded">
+                        PRO
+                      </span>
+                    )}
                   </a>
                   <a
                     href={buildObeeMotionDeepLink(obeeMotionStudioUrl, selectedItem, brands).url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    onClick={() => handleObeeMotionStudioDeepLinkClick(selectedItem)}
-                    title="Kirim Brand, Judul, Naskah, Tagline, Warna Brand & CTA ke obeeMotion Studio (AI Explainer & B-Roll)"
-                    className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#0E7490] hover:bg-[#155E75] border-l border-white/20 whitespace-nowrap transition-colors"
+                    onClick={(e) => handleObeeMotionStudioDeepLinkClick(selectedItem, e)}
+                    title={
+                      canEcosystemBridge
+                        ? 'Kirim Brand, Judul, Naskah, Tagline, Warna Brand & CTA ke obeeMotion Studio (AI Explainer & B-Roll)'
+                        : 'Bridge 1-klik tersedia mulai paket Pro — klik untuk upgrade'
+                    }
+                    className={`inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white border-l border-white/20 whitespace-nowrap transition-colors ${
+                      canEcosystemBridge ? 'bg-[#0E7490] hover:bg-[#155E75]' : 'bg-[#64748B] hover:bg-[#475569]'
+                    }`}
                   >
-                    <Clapperboard className="w-3.5 h-3.5 text-[#A5F3FC]" />
+                    {canEcosystemBridge ? (
+                      <Clapperboard className="w-3.5 h-3.5 text-[#A5F3FC]" />
+                    ) : (
+                      <Lock className="w-3.5 h-3.5 text-[#FCD34D]" />
+                    )}
                     <span>obeeMotion</span>
-                    <ExternalLink className="w-3 h-3 text-[#A5F3FC]" />
+                    {canEcosystemBridge ? (
+                      <ExternalLink className="w-3 h-3 text-[#A5F3FC]" />
+                    ) : (
+                      <span className="px-1 py-0.5 text-[9px] font-bold bg-black/20 text-[#FCD34D] rounded">
+                        PRO
+                      </span>
+                    )}
                   </a>
                   <a
                     href={buildObeeMotionDeepLink(cutFlowStudioUrl, selectedItem, brands).url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    onClick={() => handleCutFlowStudioDeepLinkClick(selectedItem)}
-                    title="Kirim Brand, Judul, Naskah, Tagline, Warna Brand & CTA ke CutFlow Studio (AI Video Editor & Motion Director)"
-                    className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#C2410C] hover:bg-[#9A3412] border-l border-white/20 whitespace-nowrap transition-colors"
+                    onClick={(e) => handleCutFlowStudioDeepLinkClick(selectedItem, e)}
+                    title={
+                      canEcosystemBridge
+                        ? 'Kirim Brand, Judul, Naskah, Tagline, Warna Brand & CTA ke CutFlow Studio (AI Video Editor & Motion Director)'
+                        : 'Bridge 1-klik tersedia mulai paket Pro — klik untuk upgrade'
+                    }
+                    className={`inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white border-l border-white/20 whitespace-nowrap transition-colors ${
+                      canEcosystemBridge ? 'bg-[#C2410C] hover:bg-[#9A3412]' : 'bg-[#64748B] hover:bg-[#475569]'
+                    }`}
                   >
-                    <Scissors className="w-3.5 h-3.5 text-[#FED7AA]" />
+                    {canEcosystemBridge ? (
+                      <Scissors className="w-3.5 h-3.5 text-[#FED7AA]" />
+                    ) : (
+                      <Lock className="w-3.5 h-3.5 text-[#FCD34D]" />
+                    )}
                     <span>CutFlow</span>
-                    <ExternalLink className="w-3 h-3 text-[#FED7AA]" />
+                    {canEcosystemBridge ? (
+                      <ExternalLink className="w-3 h-3 text-[#FED7AA]" />
+                    ) : (
+                      <span className="px-1 py-0.5 text-[9px] font-bold bg-black/20 text-[#FCD34D] rounded">
+                        PRO
+                      </span>
+                    )}
                   </a>
                   <button
                     type="button"
@@ -3492,12 +3686,36 @@ export function ContentQueueView({
                   href={getMicroToolUrlForItem(selectedItem)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  title="Jadikan konten ini Micro-Tool interaktif di obee Business Machine (Tab Tool & Canvas)"
-                  className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#4338CA] bg-[#EEF2FF] hover:bg-[#E0E7FF] border border-[#C7D2FE] rounded-lg whitespace-nowrap transition-colors"
+                  onClick={(e) => {
+                    if (!canEcosystemBridge) {
+                      e.preventDefault();
+                      handleLockedEcosystemBridge();
+                    }
+                  }}
+                  title={
+                    canEcosystemBridge
+                      ? 'Jadikan konten ini Micro-Tool interaktif di obee Business Machine (Tab Tool & Canvas)'
+                      : 'Tersedia mulai paket Pro — klik untuk upgrade'
+                  }
+                  className={`inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors ${
+                    canEcosystemBridge
+                      ? 'text-[#4338CA] bg-[#EEF2FF] hover:bg-[#E0E7FF] border border-[#C7D2FE]'
+                      : 'text-[#64748B] bg-[#F8FAFC] hover:bg-[#FEF3E7] border border-[#FCD34D]'
+                  }`}
                 >
-                  <Wrench className="w-3.5 h-3.5 text-[#4F46E5]" />
+                  {canEcosystemBridge ? (
+                    <Wrench className="w-3.5 h-3.5 text-[#4F46E5]" />
+                  ) : (
+                    <Lock className="w-3.5 h-3.5 text-[#D97706]" />
+                  )}
                   <span>Jadikan Micro-Tool</span>
-                  <ExternalLink className="w-3 h-3 text-[#6366F1]" />
+                  {canEcosystemBridge ? (
+                    <ExternalLink className="w-3 h-3 text-[#6366F1]" />
+                  ) : (
+                    <span className="px-1 py-0.5 text-[9px] font-bold bg-[#FEF3E7] text-[#B45309] border border-[#FCD34D] rounded">
+                      PRO
+                    </span>
+                  )}
                 </a>
                 {canEdit && (
                   <button
@@ -5119,11 +5337,29 @@ export function ContentQueueView({
                               href={getMicroToolUrlForItem(item)}
                               target="_blank"
                               rel="noopener noreferrer"
-                              title="Jadikan Micro-Tool di obee Business Machine (Tab Tool & Canvas)"
+                              onClick={(e) => {
+                                if (!canEcosystemBridge) {
+                                  e.preventDefault();
+                                  handleLockedEcosystemBridge();
+                                }
+                              }}
+                              title={
+                                canEcosystemBridge
+                                  ? 'Jadikan Micro-Tool di obee Business Machine (Tab Tool & Canvas)'
+                                  : 'Micro-Tool Bridge tersedia mulai paket Pro — klik untuk upgrade'
+                              }
                               aria-label={`Jadikan ${item.title} Micro-Tool`}
-                              className="p-1.5 text-[#4F46E5] hover:bg-[#EEF2FF] rounded-md transition-colors"
+                              className={`p-1.5 rounded-md transition-colors ${
+                                canEcosystemBridge
+                                  ? 'text-[#4F46E5] hover:bg-[#EEF2FF]'
+                                  : 'text-[#D97706] hover:bg-[#FEF3E7]'
+                              }`}
                             >
-                              <Wrench className="w-4 h-4" />
+                              {canEcosystemBridge ? (
+                                <Wrench className="w-4 h-4" />
+                              ) : (
+                                <Lock className="w-4 h-4" />
+                              )}
                             </a>
                             <button
                               type="button"
@@ -5501,6 +5737,8 @@ export function ContentQueueView({
             webhookTargetLabel={webhookLabel}
             hasSeoStudioHandler={Boolean(onSendToSeoStudio)}
             microToolUrl={getMicroToolUrlForItem(menuItem)}
+            microToolLocked={!canEcosystemBridge}
+            onRequestMicroToolUpgrade={handleLockedEcosystemBridge}
             onClose={() => setActionMenuItemId(null)}
             onEdit={() => openItemEditor(menuItem.id, false)}
             onOpenVisualStudio={() => openItemEditor(menuItem.id, true)}

@@ -41,12 +41,16 @@ import {
   type WorkspaceMembership,
 } from '../lib/teamSync';
 import {
+  COHORT_PRESETS,
   DEFAULT_SAAS_INFRA_LINKS,
   evaluateSubscriptionAccess,
   formatIdr,
+  formatPricingMetadataAdminNote,
   formatShortIdDate,
   getPlanDisplayName,
   normalizeEmail,
+  parsePricingMetadata,
+  PRICING_TIER_META,
   sanitizeHttpsInfraUrl,
   type PaidPlanId,
   type SaasBillingConfig,
@@ -54,6 +58,7 @@ import {
   type SubscriptionBillingCycle,
   type SubscriptionGrantRecord,
   type SubscriptionPlanId,
+  type SubscriptionPricingTier,
   type UserSubscriptionRecord,
 } from '../shared/saasTypes';
 
@@ -63,7 +68,7 @@ interface SaasAdminViewProps {
 }
 
 type AdminSubTab = 'users' | 'team' | 'grants' | 'billing' | 'infra';
-type UserFilterMode = 'all' | 'paid' | 'trial' | 'locked';
+type UserFilterMode = 'all' | 'paid' | 'trial' | 'locked' | 'binaan' | 'scholarship';
 
 const PAID_PLAN_IDS: PaidPlanId[] = ['starter', 'pro', 'agency'];
 
@@ -89,6 +94,10 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
   const [editMaxTeam, setEditMaxTeam] = useState(1);
   const [editDaysFromNow, setEditDaysFromNow] = useState(30);
   const [editNote, setEditNote] = useState('');
+  const [editPricingTier, setEditPricingTier] = useState<SubscriptionPricingTier>('standard');
+  const [editCohortName, setEditCohortName] = useState('');
+  const [editSpecialPrice, setEditSpecialPrice] = useState('');
+  const [editSpecialUntil, setEditSpecialUntil] = useState('');
 
   // Pre-login email grant form
   const [grantEmail, setGrantEmail] = useState('');
@@ -99,6 +108,10 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
   const [grantMaxBrands, setGrantMaxBrands] = useState(billingConfig.plans.starter.maxBrands);
   const [grantMaxTeam, setGrantMaxTeam] = useState(billingConfig.plans.starter.maxTeamMembers);
   const [grantNote, setGrantNote] = useState('');
+  const [grantPricingTier, setGrantPricingTier] = useState<SubscriptionPricingTier>('standard');
+  const [grantCohortName, setGrantCohortName] = useState('');
+  const [grantSpecialPrice, setGrantSpecialPrice] = useState('');
+  const [grantSpecialUntil, setGrantSpecialUntil] = useState('');
 
   // Editable billing config draft
   const [configDraft, setConfigDraft] = useState<SaasBillingConfig>(billingConfig);
@@ -234,6 +247,8 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
     let paidActive = 0;
     let trialActive = 0;
     let lockedCount = 0;
+    let binaanCount = 0;
+    let scholarshipCount = 0;
 
     for (const sub of clientSubscriptions) {
       const evalRes = evaluateSubscriptionAccess(sub, false, nowMs);
@@ -244,6 +259,9 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
       } else {
         paidActive += 1;
       }
+      const meta = parsePricingMetadata(sub.adminNote);
+      if (meta.pricingTier === 'binaan_alumni') binaanCount += 1;
+      if (meta.pricingTier === 'b2b_scholarship') scholarshipCount += 1;
     }
 
     const activeTeamSeats = teamMemberships.filter((m) => m.status === 'active').length;
@@ -254,6 +272,8 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
       paidActive,
       trialActive,
       lockedCount,
+      binaanCount,
+      scholarshipCount,
       totalTeamSeats: teamMemberships.length,
       activeTeamSeats,
       pendingTeamInvites,
@@ -266,14 +286,19 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
     const nowMs = Date.now();
     return clientSubscriptions.filter((sub) => {
       const evalRes = evaluateSubscriptionAccess(sub, false, nowMs);
+      const pricingMeta = parsePricingMetadata(sub.adminNote);
       if (userFilter === 'paid' && (sub.planId === 'trial' || evalRes.isLocked)) return false;
       if (userFilter === 'trial' && (sub.planId !== 'trial' || evalRes.isLocked)) return false;
       if (userFilter === 'locked' && !evalRes.isLocked) return false;
+      if (userFilter === 'binaan' && pricingMeta.pricingTier !== 'binaan_alumni') return false;
+      if (userFilter === 'scholarship' && pricingMeta.pricingTier !== 'b2b_scholarship') return false;
       if (!q) return true;
       return (
         sub.email.toLowerCase().includes(q) ||
         sub.displayName.toLowerCase().includes(q) ||
         sub.planId.toLowerCase().includes(q) ||
+        pricingMeta.cohortName.toLowerCase().includes(q) ||
+        pricingMeta.note.toLowerCase().includes(q) ||
         sub.adminNote.toLowerCase().includes(q)
       );
     });
@@ -292,6 +317,7 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
   }, [teamMemberships, searchQuery]);
 
   function openEditUserRow(sub: UserSubscriptionRecord) {
+    const parsedMeta = parsePricingMetadata(sub.adminNote);
     setEditingUid(sub.uid);
     setEditPlanId(sub.planId);
     setEditCycle(sub.billingCycle);
@@ -301,7 +327,13 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
     setEditMaxTeam(sub.maxTeamMembers);
     const evalRes = evaluateSubscriptionAccess(sub, false);
     setEditDaysFromNow(evalRes.daysRemaining > 0 ? evalRes.daysRemaining : 30);
-    setEditNote(sub.adminNote || '');
+    setEditPricingTier(parsedMeta.pricingTier);
+    setEditCohortName(parsedMeta.cohortName);
+    setEditSpecialPrice(
+      parsedMeta.specialPriceIdr !== null ? String(parsedMeta.specialPriceIdr) : ''
+    );
+    setEditSpecialUntil(parsedMeta.specialPriceUntil);
+    setEditNote(parsedMeta.note);
   }
 
   function applyPlanPresetToEdit(planId: SubscriptionPlanId, cycle: SubscriptionBillingCycle) {
@@ -325,6 +357,17 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
     setBusyKey(`save-${sub.uid}`);
     try {
       const days = Math.max(1, Math.min(1825, Math.floor(editDaysFromNow || 30)));
+      const parsedSpecialPrice =
+        editSpecialPrice.trim() !== '' && Number.isFinite(Number(editSpecialPrice))
+          ? Math.max(0, Math.round(Number(editSpecialPrice)))
+          : null;
+      const encodedNote = formatPricingMetadataAdminNote({
+        pricingTier: editPricingTier,
+        cohortName: editCohortName,
+        specialPriceIdr: parsedSpecialPrice,
+        specialPriceUntil: editSpecialUntil,
+        note: editNote,
+      });
       await adminUpdateUserSubscription(sub.uid, {
         planId: editPlanId,
         billingCycle: editPlanId === 'trial' ? 'trial' : editCycle === 'trial' ? 'monthly' : editCycle,
@@ -335,7 +378,7 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
         maxTeamMembers: editMaxTeam,
         expiresAtMs: Date.now() + days * 86_400_000,
         resetPeriodStart: true,
-        adminNote: editNote,
+        adminNote: encodedNote,
       });
       setEditingUid(null);
       await loadAdminData();
@@ -445,6 +488,17 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
     e.preventDefault();
     setBusyKey('create-grant');
     try {
+      const parsedSpecialPrice =
+        grantSpecialPrice.trim() !== '' && Number.isFinite(Number(grantSpecialPrice))
+          ? Math.max(0, Math.round(Number(grantSpecialPrice)))
+          : null;
+      const encodedNote = formatPricingMetadataAdminNote({
+        pricingTier: grantPricingTier,
+        cohortName: grantCohortName,
+        specialPriceIdr: parsedSpecialPrice,
+        specialPriceUntil: grantSpecialUntil,
+        note: grantNote,
+      });
       await adminUpsertSubscriptionGrant({
         email: grantEmail,
         planId: grantPlanId,
@@ -453,11 +507,15 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
         monthlyCreditLimit: grantCredits,
         maxBrands: grantMaxBrands,
         maxTeamMembers: grantMaxTeam,
-        adminNote: grantNote,
+        adminNote: encodedNote,
       });
       const savedEmail = grantEmail.trim().toLowerCase();
       setGrantEmail('');
       setGrantNote('');
+      setGrantPricingTier('standard');
+      setGrantCohortName('');
+      setGrantSpecialPrice('');
+      setGrantSpecialUntil('');
       await loadAdminData();
       onNotify(
         `Aktivasi prabayar ${getPlanDisplayName(grantPlanId)} untuk ${savedEmail} tersimpan. Saat pembeli login Google, paket langsung aktif otomatis.`
@@ -734,6 +792,8 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
                     { id: 'paid', label: 'Berbayar Aktif' },
                     { id: 'trial', label: 'Trial' },
                     { id: 'locked', label: 'Terkunci' },
+                    { id: 'binaan', label: `Binaan/Alumni (${stats.binaanCount})` },
+                    { id: 'scholarship', label: `Beasiswa B2B (${stats.scholarshipCount})` },
                   ] as Array<{ id: UserFilterMode; label: string }>
                 ).map((opt) => (
                   <button
@@ -777,6 +837,8 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
                   <tbody className="divide-y divide-[#EFE9E0] text-xs">
                     {filteredSubscriptions.map((sub) => {
                       const evalRes = evaluateSubscriptionAccess(sub, false);
+                      const pricingMeta = parsePricingMetadata(sub.adminNote);
+                      const tierMeta = PRICING_TIER_META[pricingMeta.pricingTier];
                       const isEditing = editingUid === sub.uid;
                       const isConfirmingDelete = confirmDeleteUid === sub.uid;
                       const isRowBusy =
@@ -796,11 +858,29 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
                                   Juga Anggota Tim
                                 </span>
                               )}
+                              {pricingMeta.pricingTier !== 'standard' && (
+                                <span
+                                  className={`px-1.5 py-0.5 text-[10px] font-semibold border rounded ${tierMeta.badgeClass}`}
+                                >
+                                  {tierMeta.shortLabel}
+                                  {pricingMeta.cohortName ? ` · ${pricingMeta.cohortName}` : ''}
+                                </span>
+                              )}
                             </div>
                             <div className="text-[11px] text-[#64748B] font-mono">{sub.email}</div>
-                            {sub.adminNote && (
+                            {(pricingMeta.specialPriceIdr !== null || pricingMeta.specialPriceUntil) && (
+                              <div className="text-[11px] font-semibold text-[#B45309] mt-0.5">
+                                {pricingMeta.specialPriceIdr !== null
+                                  ? `Harga Khusus: ${formatIdr(pricingMeta.specialPriceIdr)}`
+                                  : 'Harga Khusus'}
+                                {pricingMeta.specialPriceUntil
+                                  ? ` · s.d. ${pricingMeta.specialPriceUntil}`
+                                  : ''}
+                              </div>
+                            )}
+                            {pricingMeta.note && (
                               <div className="text-[11px] text-[#1A7A62] mt-0.5">
-                                Catatan: {sub.adminNote}
+                                Catatan: {pricingMeta.note}
                               </div>
                             )}
                           </td>
@@ -1045,17 +1125,81 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
                                   </div>
                                 </div>
 
-                                <div>
-                                  <label className="block text-[11px] font-semibold text-[#475569] mb-1">
-                                    Catatan Pembayaran (Opsional)
-                                  </label>
-                                  <input
-                                    type="text"
-                                    value={editNote}
-                                    onChange={(e) => setEditNote(e.target.value)}
-                                    placeholder="Mis. Lunas Mayar #INV-204"
-                                    className="w-full h-8 px-2 text-xs bg-white border border-[#DDD4C7] rounded-md"
-                                  />
+                                <div className="pt-2 border-t border-[#E6DFD5] space-y-2">
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <div>
+                                      <label className="block text-[11px] font-semibold text-[#475569] mb-1">
+                                        Skema Harga
+                                      </label>
+                                      <select
+                                        value={editPricingTier}
+                                        onChange={(e) =>
+                                          setEditPricingTier(
+                                            e.target.value as SubscriptionPricingTier
+                                          )
+                                        }
+                                        className="w-full h-8 px-2 text-xs bg-white border border-[#DDD4C7] rounded-md"
+                                      >
+                                        <option value="standard">Standar (Publik)</option>
+                                        <option value="binaan_alumni">UMKM Binaan / Alumni</option>
+                                        <option value="b2b_scholarship">Beasiswa / CSR B2B</option>
+                                      </select>
+                                    </div>
+                                    <div>
+                                      <label className="block text-[11px] font-semibold text-[#475569] mb-1">
+                                        Batch / Cohort
+                                      </label>
+                                      <input
+                                        type="text"
+                                        list="cohort-preset-list"
+                                        value={editCohortName}
+                                        onChange={(e) => setEditCohortName(e.target.value)}
+                                        placeholder="Mis. Alumni MJC Jatim"
+                                        className="w-full h-8 px-2 text-xs bg-white border border-[#DDD4C7] rounded-md"
+                                      />
+                                    </div>
+                                  </div>
+                                  {editPricingTier !== 'standard' && (
+                                    <div className="grid grid-cols-2 gap-2">
+                                      <div>
+                                        <label className="block text-[11px] font-semibold text-[#475569] mb-1">
+                                          Harga Khusus (Rp)
+                                        </label>
+                                        <input
+                                          type="number"
+                                          min={0}
+                                          step={1000}
+                                          value={editSpecialPrice}
+                                          onChange={(e) => setEditSpecialPrice(e.target.value)}
+                                          placeholder="Mis. 99000"
+                                          className="w-full h-8 px-2 text-xs font-mono bg-white border border-[#DDD4C7] rounded-md"
+                                        />
+                                      </div>
+                                      <div>
+                                        <label className="block text-[11px] font-semibold text-[#475569] mb-1">
+                                          Berlaku s.d.
+                                        </label>
+                                        <input
+                                          type="date"
+                                          value={editSpecialUntil}
+                                          onChange={(e) => setEditSpecialUntil(e.target.value)}
+                                          className="w-full h-8 px-2 text-xs bg-white border border-[#DDD4C7] rounded-md"
+                                        />
+                                      </div>
+                                    </div>
+                                  )}
+                                  <div>
+                                    <label className="block text-[11px] font-semibold text-[#475569] mb-1">
+                                      Catatan Pembayaran (Opsional)
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={editNote}
+                                      onChange={(e) => setEditNote(e.target.value)}
+                                      placeholder="Mis. Lunas Mayar #INV-204"
+                                      className="w-full h-8 px-2 text-xs bg-white border border-[#DDD4C7] rounded-md"
+                                    />
+                                  </div>
                                 </div>
 
                                 <div className="flex items-center justify-end gap-1.5 pt-1">
@@ -1337,6 +1481,68 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-[#E6DFD5]">
+                <div>
+                  <label className="block text-xs font-semibold text-[#475569] mb-1">
+                    Skema Harga
+                  </label>
+                  <select
+                    value={grantPricingTier}
+                    onChange={(e) =>
+                      setGrantPricingTier(e.target.value as SubscriptionPricingTier)
+                    }
+                    className="w-full h-9 px-2.5 text-xs bg-white border border-[#DDD4C7] rounded-lg"
+                  >
+                    <option value="standard">Standar (Publik)</option>
+                    <option value="binaan_alumni">UMKM Binaan / Alumni</option>
+                    <option value="b2b_scholarship">Beasiswa / CSR B2B</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#475569] mb-1">
+                    Batch / Cohort (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    list="cohort-preset-list"
+                    value={grantCohortName}
+                    onChange={(e) => setGrantCohortName(e.target.value)}
+                    placeholder="Mis. Binaan obee"
+                    className="w-full h-9 px-3 text-xs bg-white border border-[#DDD4C7] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#475569] mb-1">
+                    Harga Khusus (Rp)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1000}
+                    value={grantSpecialPrice}
+                    onChange={(e) => setGrantSpecialPrice(e.target.value)}
+                    placeholder="Kosongkan jika standar"
+                    className="w-full h-9 px-3 text-xs font-mono bg-white border border-[#DDD4C7] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#475569] mb-1">
+                    Harga Khusus s.d.
+                  </label>
+                  <input
+                    type="date"
+                    value={grantSpecialUntil}
+                    onChange={(e) => setGrantSpecialUntil(e.target.value)}
+                    className="w-full h-9 px-3 text-xs bg-white border border-[#DDD4C7] rounded-lg"
+                  />
+                </div>
+              </div>
+              <datalist id="cohort-preset-list">
+                {COHORT_PRESETS.map((preset) => (
+                  <option key={preset} value={preset} />
+                ))}
+              </datalist>
+
               <div className="flex flex-col sm:flex-row sm:items-end gap-3">
                 <div className="flex-1">
                   <label className="block text-xs font-semibold text-[#475569] mb-1">
@@ -1383,12 +1589,33 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#EFE9E0] text-xs">
-                    {grants.map((g) => (
+                    {grants.map((g) => {
+                      const gMeta = parsePricingMetadata(g.adminNote);
+                      const gTierMeta = PRICING_TIER_META[gMeta.pricingTier];
+                      return (
                       <tr key={g.email} className="hover:bg-[#FAF6F0]/50">
                         <td className="py-2.5 px-3.5">
-                          <div className="font-mono font-semibold text-[#162A47]">{g.email}</div>
-                          {g.adminNote && (
-                            <div className="text-[11px] text-[#64748B]">{g.adminNote}</div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono font-semibold text-[#162A47]">{g.email}</span>
+                            {gMeta.pricingTier !== 'standard' && (
+                              <span
+                                className={`px-1.5 py-0.5 text-[10px] font-semibold border rounded ${gTierMeta.badgeClass}`}
+                              >
+                                {gTierMeta.shortLabel}
+                                {gMeta.cohortName ? ` · ${gMeta.cohortName}` : ''}
+                              </span>
+                            )}
+                          </div>
+                          {(gMeta.specialPriceIdr !== null || gMeta.specialPriceUntil) && (
+                            <div className="text-[11px] font-semibold text-[#B45309] mt-0.5">
+                              {gMeta.specialPriceIdr !== null
+                                ? `Harga Khusus: ${formatIdr(gMeta.specialPriceIdr)}`
+                                : 'Harga Khusus'}
+                              {gMeta.specialPriceUntil ? ` · s.d. ${gMeta.specialPriceUntil}` : ''}
+                            </div>
+                          )}
+                          {gMeta.note && (
+                            <div className="text-[11px] text-[#64748B]">{gMeta.note}</div>
                           )}
                         </td>
                         <td className="py-2.5 px-3">
@@ -1424,7 +1651,8 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
                           </button>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

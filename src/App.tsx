@@ -5308,6 +5308,8 @@ export default function App() {
             onUpdateQueueItem={handleUpdateQueueItem}
             onAddQueueItems={handleAddQueueItems}
             onOpenPosterInVisualStudio={handleOpenPosterInVisualStudio}
+            subscriptionAccess={subscriptionAccess}
+            onRequestUpgrade={openUpgradeModal}
             onNotify={notify}
           />
         )}
@@ -5357,6 +5359,8 @@ export default function App() {
             researchRadarStore={researchRadarStore}
             onSyncAllBrandsResearchMemory={handleSyncAllBrandsResearchMemory}
             isSuperAdmin={isSuperAdmin && isOwnWorkspace}
+            subscriptionAccess={subscriptionAccess}
+            onRequestUpgrade={openUpgradeModal}
             onNotify={notify}
           />
         )}

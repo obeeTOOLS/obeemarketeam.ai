@@ -11,6 +11,7 @@ import {
   FileText,
   LayoutDashboard,
   Loader2,
+  Lock,
   Megaphone,
   MonitorPlay,
   Play,
@@ -39,6 +40,10 @@ import {
   exportJsonFile,
 } from '../lib/exporters';
 import type { ReportTimeframe } from '../lib/progressAnalytics';
+import {
+  getFeatureUpgradeMessage,
+  type SubscriptionAccessEvaluation,
+} from '../shared/saasTypes';
 import {
   getBrandVisualIdentity,
   SAMPLE_METRICS_PRESETS,
@@ -83,6 +88,8 @@ interface AnalystViewProps {
   onAddQueueItems: (items: ContentQueueItem[]) => void;
   onUpdateQueueItem?: (item: ContentQueueItem) => void;
   onOpenPosterInVisualStudio?: (item: ContentQueueItem) => void;
+  subscriptionAccess?: SubscriptionAccessEvaluation;
+  onRequestUpgrade?: (reason?: string) => void;
   onNotify: (message: string) => void;
 }
 
@@ -110,8 +117,22 @@ export function AnalystView({
   onAddQueueItems,
   onUpdateQueueItem,
   onOpenPosterInVisualStudio,
+  subscriptionAccess,
+  onRequestUpgrade,
   onNotify,
 }: AnalystViewProps) {
+  const canClientReport = subscriptionAccess
+    ? subscriptionAccess.features.client_report_print
+    : true;
+  const openClientReportOrUpgrade = (brandFilter: string) => {
+    if (!canClientReport) {
+      const msg = getFeatureUpgradeMessage('client_report_print');
+      if (onRequestUpgrade) onRequestUpgrade(msg);
+      else onNotify(msg);
+      return;
+    }
+    setPrintModalBrandFilter(brandFilter);
+  };
   const [sectionTab, setSectionTab] = useState<'dashboard' | 'flsr-log' | 'lab'>(
     initialLabMode ? 'lab' : 'dashboard'
   );
@@ -732,14 +753,32 @@ export function AnalystView({
             <button
               type="button"
               onClick={() =>
-                setPrintModalBrandFilter(
+                openClientReportOrUpgrade(
                   sectionTab === 'dashboard' ? dashboardBrandFilter : activeBrand.brandName
                 )
               }
-              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg whitespace-nowrap"
+              title={
+                canClientReport
+                  ? 'Buka Laporan Performa Klien siap cetak/PDF'
+                  : 'Tersedia di paket Agensi — klik untuk upgrade'
+              }
+              className={`inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-lg whitespace-nowrap ${
+                canClientReport
+                  ? 'text-white bg-[#E87D1E] hover:bg-[#D26D14]'
+                  : 'text-white/95 bg-[#475569] hover:bg-[#334155] border border-[#FCD34D]/60'
+              }`}
             >
-              <Printer className="w-3.5 h-3.5" />
+              {canClientReport ? (
+                <Printer className="w-3.5 h-3.5" />
+              ) : (
+                <Lock className="w-3.5 h-3.5 text-[#FCD34D]" />
+              )}
               <span>Laporan PDF Klien</span>
+              {!canClientReport && (
+                <span className="px-1 py-0.5 text-[9px] font-bold bg-[#FCD34D]/20 text-[#FCD34D] rounded">
+                  AGENSI
+                </span>
+              )}
             </button>
             {sectionTab === 'lab' &&
               analystMode === 'paid' &&
@@ -933,7 +972,7 @@ export function AnalystView({
               inspectedReport={inspectedBrandReport}
               onClearInspectedReport={() => setInspectedBrandReport(null)}
               onSavePerformanceReport={canEdit ? onSavePerformanceReport : undefined}
-              onOpenPrintModal={() => setPrintModalBrandFilter(activeBrand.brandName)}
+              onOpenPrintModal={() => openClientReportOrUpgrade(activeBrand.brandName)}
               onAddQueueItems={(items) => {
                 onAddQueueItems(items);
                 onNotify('Brief Koreksi Brand berhasil ditambahkan ke Content Queue.');
@@ -1613,7 +1652,7 @@ export function AnalystView({
           timeframe={reportTimeframe}
           onChangeTimeframe={setReportTimeframe}
           canEdit={canEdit}
-          onOpenPrintReport={(brandFilter) => setPrintModalBrandFilter(brandFilter)}
+          onOpenPrintReport={(brandFilter) => openClientReportOrUpgrade(brandFilter)}
           onInspectAuditReport={handleInspectSavedReport}
           onDeleteAuditReport={(id) => {
             onDeletePerformanceReport?.(id);
@@ -1701,11 +1740,29 @@ export function AnalystView({
               )}
               <button
                 type="button"
-                onClick={() => setPrintModalBrandFilter(activeBrand.brandName)}
-                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#162A47] bg-[#FAF6F0] hover:bg-[#EFE6DA] border border-[#DDD4C7] rounded-lg whitespace-nowrap"
+                onClick={() => openClientReportOrUpgrade(activeBrand.brandName)}
+                title={
+                  canClientReport
+                    ? 'Cetak Laporan Performa Klien (PDF)'
+                    : 'Tersedia di paket Agensi — klik untuk upgrade'
+                }
+                className={`inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-lg whitespace-nowrap ${
+                  canClientReport
+                    ? 'text-[#162A47] bg-[#FAF6F0] hover:bg-[#EFE6DA] border border-[#DDD4C7]'
+                    : 'text-[#64748B] bg-[#F8FAFC] hover:bg-[#FEF3E7] border border-[#FCD34D]'
+                }`}
               >
-                <FileText className="w-3.5 h-3.5 text-[#1A7A62]" />
+                {canClientReport ? (
+                  <FileText className="w-3.5 h-3.5 text-[#1A7A62]" />
+                ) : (
+                  <Lock className="w-3.5 h-3.5 text-[#D97706]" />
+                )}
                 <span>Cetak PDF Klien</span>
+                {!canClientReport && (
+                  <span className="px-1 py-0.5 text-[9px] font-bold bg-[#FEF3E7] text-[#B45309] border border-[#FCD34D] rounded">
+                    AGENSI
+                  </span>
+                )}
               </button>
               <button
                 type="button"
