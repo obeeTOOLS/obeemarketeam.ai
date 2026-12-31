@@ -15,6 +15,9 @@ import {
 export const MARKETEAM_WARMUP_THREADS_ID =
   'queue_lalu_saas_ep00_threads_pemanasan_marketeam' as const;
 
+export const MARKETEAM_DEMO_VIDEO_ID =
+  'queue_lalu_saas_demo_video_obeemotion' as const;
+
 export const MARKETEAM_SAAS_SERIES_IDS = [
   'queue_lalu_saas_ep01_reels_masalah_7_aplikasi',
   'queue_lalu_saas_ep02_carousel_brand_brain_vpa',
@@ -1128,3 +1131,117 @@ export function buildMarketeamSaasSeriesQueue(
     },
   ];
 }
+
+/**
+ * Builds a complete, dual-purpose MARKETEAM product demo video script:
+ * 1) Clean `Narasi:` + `CTA:` lines (~1,350 chars) extracted 1-click into obeeMotion
+ *    for a 60–90s teaser/explainer video without truncation.
+ * 2) Detailed `Visual:` / `Teks Layar:` cues for Teleprompter HP + live screen recording
+ *    (recommended zoom 115–125% for older business owner prospects).
+ */
+export function buildMarketeamDemoVideoItem(options?: {
+  brandName?: string;
+  billingConfig?: SaasBillingConfig;
+}): ContentQueueItem {
+  const brandName = (options?.brandName || 'Lalu Mahendra').trim() || 'Lalu Mahendra';
+  const billing = options?.billingConfig ?? DEFAULT_SAAS_BILLING_CONFIG;
+  const starterPrice = formatIdr(billing.plans.starter.monthlyPriceIdr);
+  const proPrice = formatIdr(billing.plans.pro.monthlyPriceIdr);
+  const agencyPrice = formatIdr(billing.plans.agency.monthlyPriceIdr);
+  const nowIso = new Date().toISOString();
+
+  return {
+    id: MARKETEAM_DEMO_VIDEO_ID,
+    brandName,
+    title: 'DEMO [OBEEMOTION · SCREEN RECORD] · Tour Lengkap Fitur MARKETEAM (Mark · Market · Team)',
+    agentSource: 'copywriter',
+    channel: 'Instagram Reels',
+    contentType:
+      'Video Demo Produk 9:16 (85 dtk · Dual-Mode: obeeMotion Explainer + Teleprompter Screen Record)',
+    mediaType: 'video',
+    imageAspectRatio: '9:16',
+    videoDurationSec: 85,
+    leadCtaKeyword: 'DEMO',
+    publishTargets: ['instagram_reels', 'tiktok'],
+    instagramCollaborators: ['obeecreatives', 'obeeacademy'],
+    status: 'Draft',
+    scheduledFor: getWibOffsetYmd(0),
+    scheduledTime: '19:30',
+    metadataSummary:
+      'Dual-Mode: 1-Klik obeeMotion (Teaser Explainer 60–90 dtk) + Teleprompter HP Screen Record (2–3 mnt) · Lengkap semua fitur baru.',
+    visualDraft: {
+      mode: 'studio',
+      theme: 'brand-guideline',
+      layoutStyle: 'minimal-frame',
+      fontStyle: 'modern-sans',
+      single: {
+        aspectRatio: '9:16',
+        photoStyle: 'magazine-cover',
+        badgeText: 'DEMO LENGKAP MARKETEAM',
+        headline: 'Demo Lengkap MARKETEAM: Satu Sistem Dari Ide Sampai Auto-Publish',
+        subcopy:
+          'Your Mark · Your Market · Your Team — riset, 29 layout visual HD, Teleprompter HP, hingga Auto-Publish IG & TikTok 24/7.',
+        ctaText: 'Coba Trial 7 Hari · ketik DEMO',
+        reelsSafeZone: true,
+        bgOverlayTone: 'dark-cinematic',
+        bgOverlayOpacity: 56,
+        bgTextTone: 'light',
+      },
+      savedAt: nowIso,
+    },
+    body: [
+      '[SCENE 1 — HOOK MASALAH | 0:00–0:10]',
+      'Visual: (Screen Record) Tampilkan desktop penuh 6–8 tab terbuka (Canva, Docs, WA, Spreadsheet, ChatGPT), lalu pindah ke 1 tab bersih MARKETEAM (zoom browser 115–125%).',
+      'Teks Layar: Capek pindah 6–8 aplikasi cuma buat 1 konten?',
+      'Narasi: Banyak bisnis dan UMKM gagal rutin posting bukan karena kurang ide, tapi karena capek pindah enam sampai delapan aplikasi setiap hari. Kenalkan MARKETEAM, satu ruang kerja pemasaran terpadu dari riset sampai auto-publish.',
+      '',
+      '[SCENE 2 — MARK: IDENTITAS & VISUAL HD | 0:10–0:25]',
+      'Visual: (Screen Record) Buka tab Brand Brain → tunjukkan mode Bisnis/Personal, ekstrak URL/PDF, Brand Character Assets → lalu lompat ke Visual Studio pilih salah satu dari 29 layout Carousel & Story.',
+      'Teks Layar: 01 · MARK — Brand Brain & 29 Layout HD',
+      'Narasi: Pertama, Mark. Cukup simpan identitas, warna, karakter brand, dan target audiens di Brand Brain — bahkan bisa ditarik otomatis dari website atau PDF. Setiap desain di Studio Visual langsung rapi memakai dua puluh sembilan layout carousel dan story siap tayang.',
+      '',
+      '[SCENE 3 — MARKET: RISET, CAMPAIGN & TELEPROMPTER | 0:25–0:42]',
+      'Visual: (Screen Record) Buka Research Radar (Voice of Customer) → klik Campaign Studio 1-klik → sorot SEO Studio → buka Teleprompter HP + Voiceover AI & B-Roll Director.',
+      'Teks Layar: 02 · MARKET — Riset, Strategi & Video Cepat',
+      'Narasi: Kedua, Market. Riset suara pembeli dan tren algoritma langsung diubah menjadi paket kampanye satu klik, artikel SEO, hingga naskah video lengkap. Mau rekam? Tinggal baca di Teleprompter dengan remote HP, plus bantuan Voiceover AI dan arahan B-Roll.',
+      '',
+      '[SCENE 4 — TEAM: ANTREAN, DRIVE & AUTO-PUBLISH 24/7 | 0:42–1:00]',
+      'Visual: (Screen Record) Buka Content Queue → sorot tombol AI Auto-Match Google Drive → buka panel Auto-Publish 24/7 (IG + TikTok, QStash + Make.com) → sorot panel Analyst (Closed-Loop KPI & A/B Hook).',
+      'Teks Layar: 03 · TEAM — Auto-Publish IG & TikTok 24/7',
+      'Narasi: Ketiga, Team. Pasangkan foto produk otomatis dari Google Drive, lalu jadwalkan Auto-Publish dua puluh empat jam ke Instagram dan TikTok tanpa laptop menyala. Setelah tayang, data performa dicatat lewat Closed-Loop KPI agar konten berikutnya makin tajam.',
+      '',
+      '[SCENE 5 — EKOSISTEM & FITUR AGENSI | 1:00–1:13]',
+      'Visual: (Screen Record) Arahkan kursor pelan ke tombol 1-klik KineticFlow, obeeMotion, CutFlow, Micro-Tool → lalu tampilkan centang massal Bulk Auto-Schedule & tombol Laporan PDF Klien di tab Analyst.',
+      'Teks Layar: 5 Aplikasi Terhubung · Siap Multi-Klien',
+      'Narasi: Satu klik dari antrean, naskah bisa dikirim ke KineticFlow, obeeMotion, CutFlow, hingga obee Business Machine. Untuk agensi multi-klien, tersedia jadwal massal, transfer antar brand, dan laporan PDF klien siap cetak.',
+      '',
+      '[SCENE 6 — KEUNGGULAN LOKAL & CTA | 1:13–1:28]',
+      'Visual: (Screen Record) Tampilkan badge WIB, Guardrail BPOM/Halal, lalu tutup dengan layar Login Google & kartu paket Trial 7 Hari + QR/Link Pitch Deck PDF.',
+      'Teks Layar: Lokal Indonesia · Trial Gratis 7 Hari',
+      'Narasi: Semua dirancang khusus untuk pasar Indonesia: jam tayang WIB, cek klaim BPOM dan Halal, bahasa natural, dan pembayaran Rupiah. Mulai sekarang dengan trial gratis tujuh hari tanpa kartu kredit.',
+      'CTA: Ketik DEMO untuk akses trial gratis tujuh hari dan link Pitch Deck PDF lengkap, atau jadwalkan sesi live demo bersama kami.',
+      '',
+      '--- CAPTION & CATATAN PRODUKSI ---',
+      '🎯 CARA PAKAI DUAL-MODE (PRAKTIK TERBAIK LIVE DEMO):',
+      '1. MODE EXPLAINER (obeeMotion, 60–90 dtk): Klik tombol "obeeMotion" pada baris ini. Hanya baris Narasi & CTA bersih (±1.400 karakter) yang otomatis terkirim — tanpa terpotong! Cocok untuk dikirim ke WhatsApp prospek H-1 sebelum Live Demo.',
+      '2. MODE SCREEN RECORD (Teleprompter HP, 2–3 mnt): Baca naskah ini sambil rekam layar aplikasi MARKETEAM. Zoom browser ke 115–125%, gerakkan kursor pelan, fokus pada 3 momen "wow": Brand Brain → 29 Layout Carousel → Auto-Publish IG/TikTok 24/7.',
+      '',
+      '--- RINGKASAN HARGA & LINK RESMI ---',
+      `• Trial Gratis: ${TRIAL_DURATION_DAYS} Hari (${TRIAL_CREDIT_LIMIT} Kredit AI, tanpa kartu kredit)`,
+      `• Starter: ${starterPrice}/bln | Pro (Populer): ${proPrice}/bln | Agensi: ${agencyPrice}/bln`,
+      '• Live App: https://obeemarketeamai.vercel.app',
+      '• Pitch Deck PDF (16 Slide): https://obeemarketeamai.vercel.app/api/download-pitch-deck',
+      '',
+      '--- CAPTION IG / WA FOLLOW-UP ---',
+      'Ini gambaran lengkap isi dapur MARKETEAM dalam 1 menit lebih — mulai dari Brand Brain, 29 layout Carousel/Story HD, Riset Pasar, Teleprompter HP, sampai Auto-Publish IG & TikTok 24/7.',
+      '',
+      'Coba langsung Trial Gratis 7 hari (tanpa kartu kredit) atau unduh Pitch Deck PDF lengkap:',
+      'https://obeemarketeamai.vercel.app/api/download-pitch-deck',
+      '',
+      '#MARKETEAM #MarketingOperatingSystem #UMKMIndonesia #KontenKonsisten #DigitalMarketingIndonesia',
+    ].join('\n'),
+    revisionCount: 0,
+    updatedAt: nowIso,
+  };
+}
+

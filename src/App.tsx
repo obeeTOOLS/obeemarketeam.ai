@@ -3425,6 +3425,111 @@ export default function App() {
     isOwnWorkspace,
   ]);
 
+  // One-time non-destructive insertion of the complete MARKETEAM product demo video item
+  // (ready for 1-click obeeMotion explainer + Teleprompter HP screen recording) into Lalu Mahendra's queue.
+  const laluDemoVideoSyncInFlightRef = useRef<string | null>(null);
+  useEffect(() => {
+    const isReady = !cloudUser || (isOwnWorkspace && cloudStatus === 'synced' && cloudQueueHydrated);
+    if (!isReady) return;
+
+    const existingBrand = brands.find((b) => isLaluMahendraBrand(b));
+    if (!existingBrand) return;
+
+    const storageKey = `marketeam_lalu_demo_video_v1:${effectiveWorkspaceId || 'local'}`;
+    if (laluDemoVideoSyncInFlightRef.current === storageKey) return;
+    try {
+      if (window.localStorage.getItem(storageKey) === '1') return;
+    } catch {
+      // ignore storage errors
+    }
+
+    let cancelled = false;
+    let writeStarted = false;
+    laluDemoVideoSyncInFlightRef.current = storageKey;
+
+    void import('./lib/marketeamSaasSeriesPack')
+      .then(({ buildMarketeamDemoVideoItem }) => {
+        if (cancelled) return;
+        const demoItem = buildMarketeamDemoVideoItem({
+          brandName: existingBrand.brandName,
+          billingConfig,
+        });
+        const alreadyExists = queueItemsRef.current.some((q) => q.id === demoItem.id);
+
+        if (alreadyExists) {
+          try {
+            window.localStorage.setItem(storageKey, '1');
+          } catch {
+            // ignore storage errors
+          }
+          if (laluDemoVideoSyncInFlightRef.current === storageKey) {
+            laluDemoVideoSyncInFlightRef.current = null;
+          }
+          return;
+        }
+
+        const nextQueue = [demoItem, ...queueItemsRef.current];
+        queueItemsRef.current = nextQueue;
+        setQueueItems(nextQueue);
+
+        if (cloudUser && isOwnWorkspace) {
+          writeStarted = true;
+          const token = registerPendingQueueUpdate(demoItem);
+
+          runImmediateCloudWrite(async (uid) => {
+            try {
+              await insertCloudQueueItemsIfMissing(uid, [demoItem]);
+              lastSyncedQueueItemRef.current.set(demoItem.id, demoItem);
+              clearPendingQueueUpdate(demoItem.id, token);
+              try {
+                window.localStorage.setItem(storageKey, '1');
+              } catch {
+                // ignore storage errors
+              }
+              markCloudSyncedIfIdle();
+            } catch (err) {
+              clearPendingQueueUpdate(demoItem.id, token);
+              console.error('MARKETEAM demo video sync error:', err);
+            } finally {
+              if (laluDemoVideoSyncInFlightRef.current === storageKey) {
+                laluDemoVideoSyncInFlightRef.current = null;
+              }
+            }
+          });
+        } else {
+          try {
+            window.localStorage.setItem(storageKey, '1');
+          } catch {
+            // ignore storage errors
+          }
+          if (laluDemoVideoSyncInFlightRef.current === storageKey) {
+            laluDemoVideoSyncInFlightRef.current = null;
+          }
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load MARKETEAM demo video item:', err);
+        if (laluDemoVideoSyncInFlightRef.current === storageKey) {
+          laluDemoVideoSyncInFlightRef.current = null;
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      if (!writeStarted && laluDemoVideoSyncInFlightRef.current === storageKey) {
+        laluDemoVideoSyncInFlightRef.current = null;
+      }
+    };
+  }, [
+    billingConfig,
+    brands,
+    cloudQueueHydrated,
+    cloudStatus,
+    cloudUser,
+    effectiveWorkspaceId,
+    isOwnWorkspace,
+  ]);
+
   function handleDeleteBrand(id: string) {
     if (!guardCanEdit(true)) return;
     let nextActiveId = activeBrandId;
