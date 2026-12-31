@@ -1,57 +1,58 @@
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { AlertTriangle, Briefcase, Download, Loader2, Lock, RefreshCw, X } from 'lucide-react';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { TopNav, type CloudSyncStatus, type WorkspaceTab } from './components/TopNav';
 import { useAutoPublishScheduler } from './hooks/useAutoPublishScheduler';
 import { useAutoRotateSupport } from './hooks/useAutoRotateSupport';
+import { lazyWithRetry } from './lib/lazyWithRetry';
 
-const AnalystView = lazy(() =>
+const AnalystView = lazyWithRetry(() =>
   import('./components/AnalystView').then((m) => ({ default: m.AnalystView }))
 );
-const BlueprintView = lazy(() =>
+const BlueprintView = lazyWithRetry(() =>
   import('./components/BlueprintView').then((m) => ({ default: m.BlueprintView }))
 );
-const BrandBrainView = lazy(() =>
+const BrandBrainView = lazyWithRetry(() =>
   import('./components/BrandBrainView').then((m) => ({ default: m.BrandBrainView }))
 );
-const CampaignStudioView = lazy(() =>
+const CampaignStudioView = lazyWithRetry(() =>
   import('./components/CampaignStudioView').then((m) => ({ default: m.CampaignStudioView }))
 );
-const ContentQueueView = lazy(() =>
+const ContentQueueView = lazyWithRetry(() =>
   import('./components/ContentQueueView').then((m) => ({ default: m.ContentQueueView }))
 );
-const GuideView = lazy(() =>
+const GuideView = lazyWithRetry(() =>
   import('./components/GuideView').then((m) => ({ default: m.GuideView }))
 );
-const ResearchRadarView = lazy(() =>
+const ResearchRadarView = lazyWithRetry(() =>
   import('./components/ResearchRadarView').then((m) => ({ default: m.ResearchRadarView }))
 );
-const SaasAdminView = lazy(() =>
+const SaasAdminView = lazyWithRetry(() =>
   import('./components/SaasAdminView').then((m) => ({ default: m.SaasAdminView }))
 );
-const SeoStudioView = lazy(() =>
+const SeoStudioView = lazyWithRetry(() =>
   import('./components/SeoStudioView').then((m) => ({ default: m.SeoStudioView }))
 );
-const SubscriptionUpgradeModal = lazy(() =>
+const SubscriptionUpgradeModal = lazyWithRetry(() =>
   import('./components/SubscriptionUpgradeModal').then((m) => ({
     default: m.SubscriptionUpgradeModal,
   }))
 );
-const TeamWorkspaceModal = lazy(() =>
+const TeamWorkspaceModal = lazyWithRetry(() =>
   import('./components/TeamWorkspaceModal').then((m) => ({ default: m.TeamWorkspaceModal }))
 );
-const TeleprompterRemoteScannerModal = lazy(() =>
+const TeleprompterRemoteScannerModal = lazyWithRetry(() =>
   import('./components/TeleprompterRemoteScannerModal').then((m) => ({
     default: m.TeleprompterRemoteScannerModal,
   }))
 );
-const TeleprompterRemoteView = lazy(() =>
+const TeleprompterRemoteView = lazyWithRetry(() =>
   import('./components/TeleprompterRemoteView').then((m) => ({
     default: m.TeleprompterRemoteView,
   }))
 );
-const MobileHandoffView = lazy(() =>
+const MobileHandoffView = lazyWithRetry(() =>
   import('./components/MobileHandoffView').then((m) => ({
     default: m.MobileHandoffView,
   }))

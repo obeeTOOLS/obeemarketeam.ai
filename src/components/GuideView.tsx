@@ -611,7 +611,7 @@ export function GuideView({
                       <span aria-hidden="true" className="text-[#CBD5E1]">
                         ·
                       </span>
-                      <span className="text-[#64748B]">15 Slide 16:9</span>
+                      <span className="text-[#64748B]">16 Slide PDF · Font Besar</span>
                       <span aria-hidden="true" className="text-[#CBD5E1]">
                         ·
                       </span>
@@ -621,7 +621,7 @@ export function GuideView({
                       MARKETEAM SaaS Commercial Pitch Deck (.PPTX &amp; .PDF)
                     </h2>
                     <p className="text-xs text-[#475569] leading-relaxed max-w-3xl">
-                      Presentasi profesional siap kirim mencakup masalah pasar, 9 modul inti, keunggulan lokal Indonesia, ekosistem Make.com · QStash 24/7 · Google Drive · obee Business Machine · KineticFlow · obeeMotion · CutFlow, perbandingan biaya, skema paket live, hingga jalur kerja sama B2C, Agensi &amp; B2B.
+                      Presentasi siap kirim (link download ManyChat tetap sama) mencakup masalah pasar, 9 modul inti, fitur baru Closed-Loop AI (A/B Hook &amp; Log KPI), Auto-Publish IG + TikTok, 29 Layout Visual HD, ekosistem 5 aplikasi, perbandingan biaya, skema paket live, hingga jalur B2C, Agensi &amp; B2B.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">

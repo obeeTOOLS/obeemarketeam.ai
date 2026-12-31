@@ -51,7 +51,8 @@ import {
   Youtube,
 } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazyWithRetry } from '../lib/lazyWithRetry';
 import {
   fetchWebhookScheduleMode,
   requestCancelCloudWebhookSchedule,
@@ -149,22 +150,22 @@ import type { TeleprompterStudioTab } from './TeleprompterModal';
 import { YoutubeToContentModal } from './YoutubeToContentModal';
 import type { ResearchRadarStore } from '../shared/marketingTypes';
 
-const ContentCalendarPanel = lazy(() =>
+const ContentCalendarPanel = lazyWithRetry(() =>
   import('./ContentCalendarPanel').then((m) => ({ default: m.ContentCalendarPanel }))
 );
-const QueueVisualStudio = lazy(() =>
+const QueueVisualStudio = lazyWithRetry(() =>
   import('./QueueVisualStudio').then((m) => ({ default: m.QueueVisualStudio }))
 );
-const TeleprompterModal = lazy(() =>
+const TeleprompterModal = lazyWithRetry(() =>
   import('./TeleprompterModal').then((m) => ({ default: m.TeleprompterModal }))
 );
-const ThreadsStudioPanel = lazy(() =>
+const ThreadsStudioPanel = lazyWithRetry(() =>
   import('./ThreadsStudioPanel').then((m) => ({ default: m.ThreadsStudioPanel }))
 );
-const VideoReelsStudioPanel = lazy(() =>
+const VideoReelsStudioPanel = lazyWithRetry(() =>
   import('./VideoReelsStudioPanel').then((m) => ({ default: m.VideoReelsStudioPanel }))
 );
-const WebhookPublishPanel = lazy(() =>
+const WebhookPublishPanel = lazyWithRetry(() =>
   import('./WebhookPublishPanel').then((m) => ({ default: m.WebhookPublishPanel }))
 );
 
