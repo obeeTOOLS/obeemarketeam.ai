@@ -611,7 +611,7 @@ export function GuideView({
                       <span aria-hidden="true" className="text-[#CBD5E1]">
                         ·
                       </span>
-                      <span className="text-[#64748B]">16 Slide PDF · Font Besar</span>
+                      <span className="text-[#64748B]">14 Slide (11 + 3 Lampiran)</span>
                       <span aria-hidden="true" className="text-[#CBD5E1]">
                         ·
                       </span>

@@ -882,7 +882,7 @@ export function createApiApp(): Express {
     });
   });
 
-  // Public direct-download endpoint for the official 15-slide MARKETEAM SaaS Commercial Pitch Deck (.PDF)
+  // Public direct-download endpoint for the official 14-slide MARKETEAM SaaS Commercial Pitch Deck (.PDF: 11 main + 3 appendix)
   // Designed for ManyChat DM buttons, Instagram Bio, and WhatsApp sharing.
   const handleDownloadPitchDeck = (req: Request, res: Response) => {
     try {

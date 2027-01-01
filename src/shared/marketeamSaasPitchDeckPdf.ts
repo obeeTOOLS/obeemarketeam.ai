@@ -1,17 +1,21 @@
 import { jsPDF } from 'jspdf';
+import QRCode from 'qrcode';
 import {
   DEFAULT_SAAS_BILLING_CONFIG,
   formatIdr,
   TRIAL_CREDIT_LIMIT,
   TRIAL_DURATION_DAYS,
+  TRIAL_MAX_BRANDS,
   type PaidPlanId,
   type SaasBillingConfig,
 } from './saasTypes.ts';
 import { getWibTodayYmd } from './marketingTypes.ts';
 
-export const PITCH_TOTAL_SLIDES = 16;
+export const PITCH_TOTAL_SLIDES = 14;
+export const PITCH_MAIN_SLIDES = 11;
 export const PITCH_SLIDE_W = 13.333;
 export const PITCH_SLIDE_H = 7.5;
+export const OFFICIAL_MARKETEAM_WHATSAPP = '081335125277';
 
 export const PITCH_PAL = {
   navy: '162A47',
@@ -35,33 +39,65 @@ export const PITCH_PAL = {
   onDarkMuted: 'DDE6F2',
 } as const;
 
+export interface QrMatrix {
+  size: number;
+  data: Uint8Array;
+}
+
+export function buildQrMatrix(text: string): QrMatrix {
+  const qr = QRCode.create(text, { errorCorrectionLevel: 'M' });
+  return {
+    size: qr.modules.size,
+    data: qr.modules.data,
+  };
+}
+
+export interface PitchPlanSummary {
+  id: PaidPlanId;
+  name: string;
+  audienceLabel: string;
+  badgeText?: string;
+  monthlyPrice: string;
+  yearlyPrice: string;
+  monthlyRaw: number;
+  yearlyRaw: number;
+  yearlySaveLabel: string;
+  monthlyCreditLimit: number;
+  maxBrands: number;
+  maxTeamMembers: number;
+  webhookLabel: string;
+  highlights: string[];
+}
+
+export interface CostComparisonSummary {
+  rows: Array<{
+    need: string;
+    separateLabel: string;
+    marketeamLabel: string;
+    minIdr: number;
+    maxIdr: number;
+  }>;
+  totalMinIdr: number;
+  totalMaxIdr: number;
+  totalSeparateLabel: string;
+  proSavingsLabel: string;
+  agencySavingsLabel: string;
+}
+
 export interface NormalizedPitchData {
   year: string;
   dateLabel: string;
   appUrl: string;
+  whatsappDigits: string;
   whatsappDisplay: string;
+  whatsappUrl: string;
   announcementNote: string;
   logoDataUrl?: string;
-  plans: Array<{
-    id: PaidPlanId;
-    name: string;
-    audienceLabel: string;
-    badgeText?: string;
-    monthlyPrice: string;
-    yearlyPrice: string;
-    monthlyRaw: number;
-    yearlyRaw: number;
-    yearlySaveLabel: string;
-    monthlyCreditLimit: number;
-    maxBrands: number;
-    maxTeamMembers: number;
-    webhookLabel: string;
-    highlights: string[];
-  }>;
+  plans: PitchPlanSummary[];
   starterMonthlyPrice: string;
   proMonthlyPrice: string;
   agencyMonthlyPrice: string;
-  savingsPctRange: string;
+  costSummary: CostComparisonSummary;
 }
 
 export function cleanPdfText(raw: string): string {
@@ -76,8 +112,10 @@ export function cleanPdfText(raw: string): string {
     .replace(/\u00B7/g, ' | ')
     .replace(/\u2192/g, '->')
     .replace(/\u2190/g, '<-')
-    .replace(/\u2713|\u2714/g, '[v]')
+    .replace(/\u2713|\u2714/g, '')
     .replace(/\u00D7/g, 'x')
+    .replace(/\u00B1/g, '+/-')
+    .replace(/\u2248/g, '~')
     .replace(/\u00A0/g, ' ')
     .replace(/[^\x09\x0A\x20-\x7E\xA0-\xFF]/g, '')
     .replace(/[ \t]{2,}/g, ' ')
@@ -92,10 +130,14 @@ function hexToRgb(hex: string): [number, number, number] {
   return [r, g, b];
 }
 
-export function formatWhatsappDisplay(raw: string): string {
-  const digits = (raw || '').replace(/[^\d]/g, '');
-  if (!digits) return 'WhatsApp Admin Resmi MARKETEAM (via aplikasi)';
-  const normalized = digits.startsWith('0') ? `62${digits.slice(1)}` : digits;
+export function normalizeWhatsappDigits(raw?: string | null): string {
+  const digits = String(raw || OFFICIAL_MARKETEAM_WHATSAPP).replace(/[^\d]/g, '');
+  const effective = digits || OFFICIAL_MARKETEAM_WHATSAPP;
+  return effective.startsWith('0') ? `62${effective.slice(1)}` : effective;
+}
+
+export function formatWhatsappDisplay(raw?: string | null): string {
+  const normalized = normalizeWhatsappDigits(raw);
   if (normalized.startsWith('62') && normalized.length >= 10) {
     const rest = normalized.slice(2);
     return `+62 ${rest.slice(0, 3)}-${rest.slice(3, 7)}-${rest.slice(7)}`;
@@ -103,11 +145,70 @@ export function formatWhatsappDisplay(raw: string): string {
   return `+${normalized}`;
 }
 
-export function resolveWebhookLabel(level: 'manual' | 'scheduled' | 'dedicated'): string {
-  if (level === 'dedicated') return 'Auto-Publish IG + TikTok Multi-Klien';
-  if (level === 'scheduled') return 'Auto-Publish IG + TikTok (QStash 24/7)';
-  return 'Webhook Manual (Make / Zapier / n8n)';
+export function buildWhatsappWaMeUrl(raw?: string | null): string {
+  const normalized = normalizeWhatsappDigits(raw);
+  const message =
+    'Halo Admin MARKETEAM, saya ingin tanya Trial Gratis 7 Hari / jadwal Live Demo 15 menit.';
+  return `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
 }
+
+export function resolveWebhookLabel(level: 'manual' | 'scheduled' | 'dedicated'): string {
+  if (level === 'dedicated') return 'Jadwal Otomatis Multi-Klien (IG + TikTok)';
+  if (level === 'scheduled') return 'Jadwal Otomatis 24/7 (IG + TikTok)';
+  return 'Kirim Manual ke IG / Aplikasi Otomasi';
+}
+
+function formatJtRange(minIdr: number, maxIdr: number): string {
+  const toJt = (v: number) => {
+    const jt = v / 1_000_000;
+    return jt.toFixed(2).replace('.', ',');
+  };
+  return `Rp ${toJt(minIdr)} jt - Rp ${toJt(maxIdr)} jt / bln`;
+}
+
+function calcSavingsRange(planMonthly: number, minTotal: number, maxTotal: number): string {
+  const lowPct = Math.max(0, Math.round(((minTotal - planMonthly) / minTotal) * 100));
+  const highPct = Math.max(lowPct, Math.round(((maxTotal - planMonthly) / maxTotal) * 100));
+  return `~${lowPct}%-${highPct}%`;
+}
+
+export const COST_COMPARISON_BASE_ROWS = [
+  {
+    need: 'AI Copywriter, Riset & SEO',
+    separateLabel: 'Rp 320rb - Rp 950rb / bln',
+    marketeamLabel: 'Termasuk (Brief, Hook, SEO)',
+    minIdr: 320_000,
+    maxIdr: 950_000,
+  },
+  {
+    need: 'Desain Carousel & Story',
+    separateLabel: 'Rp 150rb - Rp 450rb / bln',
+    marketeamLabel: 'Termasuk (29 Layout HD)',
+    minIdr: 150_000,
+    maxIdr: 450_000,
+  },
+  {
+    need: 'Penjadwal Multi-Kanal',
+    separateLabel: 'Rp 450rb - Rp 1,20 jt / bln',
+    marketeamLabel: 'Otomatis 24/7 mulai paket Pro',
+    minIdr: 450_000,
+    maxIdr: 1_200_000,
+  },
+  {
+    need: 'Teleprompter & Voiceover AI',
+    separateLabel: 'Rp 350rb - Rp 700rb / bln',
+    marketeamLabel: 'Teleprompter semua · VO mulai Pro',
+    minIdr: 350_000,
+    maxIdr: 700_000,
+  },
+  {
+    need: 'Cek Klaim BPOM & Laporan',
+    separateLabel: 'Manual / Tidak tersedia',
+    marketeamLabel: 'Bawaan · Laporan Klien di Agensi',
+    minIdr: 0,
+    maxIdr: 0,
+  },
+];
 
 export function normalizePitchData(options: {
   billingConfig?: SaasBillingConfig | null;
@@ -125,12 +226,14 @@ export function normalizePitchData(options: {
   const today = getWibTodayYmd();
   const year = today.slice(0, 4) || String(new Date().getFullYear());
   const order: PaidPlanId[] = ['starter', 'pro', 'agency'];
-  const plans = order.map((id) => {
+
+  const plans: PitchPlanSummary[] = order.map((id) => {
     const p = billing.plans[id] ?? DEFAULT_SAAS_BILLING_CONFIG.plans[id];
     const yearlyEquivalent = p.monthlyPriceIdr * 12;
     const saved = Math.max(0, yearlyEquivalent - p.yearlyPriceIdr);
-    const savedPct =
-      yearlyEquivalent > 0 ? Math.round((saved / yearlyEquivalent) * 100) : 0;
+    const savedPct = yearlyEquivalent > 0 ? Math.round((saved / yearlyEquivalent) * 100) : 0;
+    const fallbackHighlights = DEFAULT_SAAS_BILLING_CONFIG.plans[id].highlights;
+    const rawHighlights = p.highlights && p.highlights.length > 0 ? p.highlights : fallbackHighlights;
     return {
       id,
       name: p.name,
@@ -146,441 +249,308 @@ export function normalizePitchData(options: {
       maxBrands: p.maxBrands,
       maxTeamMembers: p.maxTeamMembers,
       webhookLabel: resolveWebhookLabel(p.webhookLevel),
-      highlights: (p.highlights && p.highlights.length > 0
-        ? p.highlights
-        : DEFAULT_SAAS_BILLING_CONFIG.plans[id].highlights
-      ).slice(0, 4),
+      highlights: rawHighlights.slice(0, 5),
     };
   });
 
   const starter = plans[0];
   const pro = plans[1];
   const agency = plans[2];
-  const baselineToolsMonthly = 2500000;
-  const saveVsToolsPct = Math.max(
-    55,
-    Math.min(92, Math.round(((baselineToolsMonthly - pro.monthlyRaw) / baselineToolsMonthly) * 100))
-  );
+
+  const totalMinIdr = COST_COMPARISON_BASE_ROWS.reduce((acc, r) => acc + r.minIdr, 0);
+  const totalMaxIdr = COST_COMPARISON_BASE_ROWS.reduce((acc, r) => acc + r.maxIdr, 0);
+
+  const rawWa =
+    (options.whatsappOverride || '').trim() ||
+    (billing.whatsappNumber || '').trim() ||
+    OFFICIAL_MARKETEAM_WHATSAPP;
 
   return {
     year,
     dateLabel: today,
     appUrl: (options.appUrl || 'https://obeemarketeamai.vercel.app').replace(/\/+$/, ''),
-    whatsappDisplay: formatWhatsappDisplay(options.whatsappOverride || billing.whatsappNumber),
+    whatsappDigits: normalizeWhatsappDigits(rawWa),
+    whatsappDisplay: formatWhatsappDisplay(rawWa),
+    whatsappUrl: buildWhatsappWaMeUrl(rawWa),
     announcementNote: (billing.announcementNote || '').trim(),
     logoDataUrl: options.logoDataUrl,
     plans,
     starterMonthlyPrice: starter.monthlyPrice,
     proMonthlyPrice: pro.monthlyPrice,
     agencyMonthlyPrice: agency.monthlyPrice,
-    savingsPctRange: `${Math.max(50, saveVsToolsPct - 10)}%-${saveVsToolsPct}%`,
+    costSummary: {
+      rows: COST_COMPARISON_BASE_ROWS,
+      totalMinIdr,
+      totalMaxIdr,
+      totalSeparateLabel: formatJtRange(totalMinIdr, totalMaxIdr),
+      proSavingsLabel: calcSavingsRange(pro.monthlyRaw, totalMinIdr, totalMaxIdr),
+      agencySavingsLabel: calcSavingsRange(agency.monthlyRaw, totalMinIdr, totalMaxIdr),
+    },
   };
 }
 
-// Shared editorial content (concise, concrete, verified against live codebase features)
-export const PAIN_POINTS = [
+// ============================================================================
+// SHARED EDITORIAL CONTENT (11 MAIN SLIDES + 3 APPENDIX SLIDES = 14 SLIDES)
+// Zero invented testimonials, zero unverified speed promises, plain UMKM copy
+// ============================================================================
+
+export const PITCH_PAIN_POINTS = [
   {
     tag: '01 | LEMAH DI MARK',
     title: 'Identitas Brand Tidak Konsisten',
     desc: 'Warna, gaya bahasa, dan pesan berubah-ubah sehingga audiens sulit mengenali ciri khas bisnis Anda.',
-    impact: 'Sulit diingat & kalah percaya dari kompetitor.',
+    impact: 'Sulit diingat dan kurang meyakinkan di feed.',
   },
   {
     tag: '02 | LEMAH DI MARKET',
     title: 'Rajin Posting Tapi Sepi Leads',
-    desc: 'Konten dibuat asal tebak tanpa riset audiens, A/B hook, atau data postingan mana yang benar-benar menang.',
-    impact: 'Tenaga habis, tapi penjualan tidak naik.',
+    desc: 'Konten dibuat asal tebak tanpa riset audiens, variasi pembuka, atau catatan konten mana yang bekerja baik.',
+    impact: 'Tenaga habis, namun penjualan belum bergerak.',
   },
   {
     tag: '03 | LEMAH DI TEAM',
     title: 'Tercecer di Banyak Aplikasi',
-    desc: 'Riset, desain, teleprompter, dan jadwal tersebar di 6-8 tools terpisah sehingga sulit didelegasikan.',
-    impact: 'Ritme konten sering bolong di minggu ke-2.',
+    desc: 'Riset, desain, teleprompter, dan jadwal tersebar di banyak tools terpisah sehingga sulit didelegasikan.',
+    impact: 'Ritme konten mudah terputus di tengah jalan.',
   },
   {
     tag: '04 | PASCA PELATIHAN / AGENSI',
     title: 'Paham Teori Tapi Macet Eksekusi',
-    desc: 'UMKM alumni kelas & tim agensi kewalahan menjaga kualitas saat menangani banyak brand setiap pekan.',
-    impact: 'Kualitas turun & retensi klien melemah.',
+    desc: 'Alumni kelas dan tim kecil kesulitan menjaga kualitas saat harus memproduksi konten rutin setiap pekan.',
+    impact: 'Kualitas visual turun dan jadwal tayang mundur.',
   },
 ];
 
-export const DNA_PILLARS = [
+export const PITCH_SOLUTION_PILLARS = [
   {
-    num: '01',
-    code: 'MARK',
-    subtitle: 'Identitas & Jejak Brand',
+    step: '01 | MARK',
+    subtitle: 'Identitas & Arah Brand',
     accent: PITCH_PAL.orange,
-    desc: 'Kunci jati diri bisnis sekali agar setiap aset selalu selaras.',
+    lead: 'Kunci jati diri bisnis sekali agar semua aset dan tim selalu selaras.',
     bullets: [
-      'Brand Brain Bisnis, Personal & Komunitas',
-      'Ekstrak DNA dari URL Web & PDF Brandbook',
-      'Brand Character Assets & Value Proposition',
-      'Pitch Deck 12 Slide & Brand Playbook A4',
+      'Brand Brain untuk bisnis, personal, & komunitas',
+      'Tarik konteks awal dari website atau PDF brandbook',
+      'Simpan warna, font, logo, & pantangan kata',
+      'Ringkasan Company Profile 12 slide siap ekspor',
     ],
   },
   {
-    num: '02',
-    code: 'MARKET',
-    subtitle: 'Riset, A/B Hook & Konversi',
+    step: '02 | MARKET',
+    subtitle: 'Riset, Pesan & Evaluasi',
     accent: PITCH_PAL.teal,
-    desc: 'Ubah keunggulan brand jadi pesan tajam yang terus belajar dari data.',
+    lead: 'Ubah keunggulan produk jadi pesan tajam yang terus dievaluasi dari data nyata.',
     bullets: [
-      'Riset Pasar, Kompetitor & Voice of Customer',
-      '3 Varian A/B Hook Otomatis di Campaign Studio',
-      'Closed-Loop KPI Log (Winning / Underperform)',
-      'SEO Studio, Video Script & News/YT-to-Content',
+      'Riset audiens, kompetitor, & sudut pandang pasar',
+      '3 variasi kalimat pembuka (hook) per konsep',
+      'Artikel SEO, naskah Reels/TikTok, & berita ke konten',
+      'Memori konten pemenang dari catatan performa (Pro+)',
     ],
   },
   {
-    num: '03',
-    code: 'TEAM',
-    subtitle: 'Eksekusi Visual & Auto-Publish',
+    step: '03 | TEAM',
+    subtitle: 'Produksi Visual & Tayang',
     accent: PITCH_PAL.navy,
-    desc: 'Pusat kerja rapi untuk pemilik usaha maupun agensi multi-klien.',
+    lead: 'Satu meja kerja rapi untuk pemilik usaha maupun tim multi-klien.',
     bullets: [
-      '29 Layout Carousel & Story 9:16 HD + Drive',
-      'Auto-Publish IG + TikTok (QStash 24/7)',
-      'Bulk Auto-Schedule, Teleprompter & QR HP',
-      'Laporan Klien Siap Cetak & Izin Per Brand',
+      '29 layout Carousel 4:5, Poster 1:1 & Story 9:16 HD',
+      'Ukuran teks fleksibel (Custom 70%-220%)',
+      'Teleprompter HP dengan kendali jarak jauh lewat QR',
+      'Jadwal otomatis IG + TikTok 24/7 (mulai paket Pro)',
     ],
   },
 ];
 
-export const MODULES_PART_1 = [
+export const PITCH_WORKFLOW_STEPS = [
+  { num: '01', tab: 'Brand Brain', time: 'Setup 1x', desc: 'Isi identitas brand, USP, warna, logo, & pantangan kata.' },
+  { num: '02', tab: 'Campaign Studio', time: 'Draf Awal', desc: 'Susun brief, 3 variasi hook, caption & naskah video.' },
+  { num: '03', tab: 'Visual Studio', time: 'Desain HD', desc: 'Pilih dari 29 layout, atur teks custom & pasang foto.' },
+  { num: '04', tab: 'QC & Approval', time: 'Cek Rapi', desc: 'Cek klaim BPOM/Halal, rapikan caption & persetujuan.' },
+  { num: '05', tab: 'Content Queue', time: 'Tayang', desc: 'Kirim manual (Starter) atau otomatis 24/7 (Pro+).' },
+];
+
+export const PITCH_VISUAL_SHOWCASE = [
+  { ratio: '4:5', name: 'Before / After Split', note: 'Cocok untuk bedah kasus produk & studi transformasi.' },
+  { ratio: '4:5', name: 'Editorial Magazine', note: 'Tampilan cover kuat untuk edukasi & otoritas brand.' },
+  { ratio: '4:5', name: 'Big Stat & Proof', note: 'Tonjolkan angka bukti atau poin penting dalam sekali lihat.' },
+  { ratio: '9:16', name: 'Interactive Story', note: 'Format Poll, Quiz, Versus, & Q&A siap unggah ke IG.' },
+];
+
+export const PITCH_CORE_FEATURES = [
   {
     num: '01',
-    name: 'Brand Brain, Character Assets & Visual DNA',
-    summary:
-      'Memori identitas multi-brand: USP, audiens, tone, warna, font, logo, aset karakter konsisten & Pitch Deck otomatis.',
-    output: 'Konsisten di semua modul',
+    title: 'Brand Brain & Visual DNA',
+    desc: 'Simpan profil merek, warna, font, logo, dan pantangan kata agar seluruh konten tetap satu suara.',
+    tag: 'Semua Paket',
   },
   {
     num: '02',
-    name: 'Value Proposition Architect',
-    summary:
-      'Petakan nilai rasional (cost-per-use), 4 Biaya Kotler, bukti fisik, dan diferensiasi anti-brosur untuk tiap segmen.',
-    output: 'Pesan jual lebih tajam',
+    title: 'Campaign & 3 Variasi Hook',
+    desc: 'Susun brief kampanye, caption organik, naskah iklan, dan ide kalender 30 hari dari 1 konteks brand.',
+    tag: 'Semua Paket',
   },
   {
     num: '03',
-    name: 'Riset Pasar, Radar & Winning Memory',
-    summary:
-      'Gali Voice of Customer asli, analisis kompetitor, & otomatis baca pola konten pemenang dari log performa.',
-    output: 'Konten berbasis data nyata',
+    title: 'SEO Studio & Konten Video',
+    desc: 'Ubah ide, artikel, atau tautan YouTube menjadi artikel SEO siap cetak dan naskah Reels/TikTok.',
+    tag: 'VO AI mulai Pro',
   },
   {
     num: '04',
-    name: 'Campaign Orchestrator + A/B Hook',
-    summary:
-      '1 klik hasilkan brief, sudut pandang, 3 varian A/B Hook 0-3 dtk, caption organik, naskah iklan & kalender.',
-    output: 'Hemat 5+ jam riset',
+    title: 'Visual Studio & Teleprompter',
+    desc: '29 layout Carousel/Story HD dengan skala teks Custom (70%-220%) serta Teleprompter QR di HP.',
+    tag: 'Semua Paket',
   },
   {
     num: '05',
-    name: 'SEO, Video Script & News/YT-to-Content',
-    summary:
-      'Artikel SEO siap PDF/HTML, skrip Reels/TikTok, Photo-to-Video Prompt, serta berita/YouTube ke antrean konten.',
-    output: 'Aset SEO & video cepat',
+    title: 'Antrean & Jadwal Otomatis',
+    desc: 'Atur kalender tayang WIB. Kirim manual di Starter; jadwal otomatis IG + TikTok 24/7 mulai paket Pro.',
+    tag: 'Otomatis mulai Pro',
   },
-];
-
-export const MODULES_PART_2 = [
   {
     num: '06',
-    name: 'Visual Studio HD (29 Layout)',
-    summary:
-      '29 layout Carousel 4:5, Poster 1:1 & Story 9:16 (Before-After, News Card, Quote, Poll), AI Auto-Match Drive & Audit QC Visual.',
-    output: 'Desain on-brand instan',
-  },
-  {
-    num: '07',
-    name: 'Content Queue, Bulk & Multi-Kanal',
-    summary:
-      'Jadwal WIB, Bulk Auto-Schedule, Bulk Pindah Brand, Threads, Facebook Editorial, Tag/IG Collab & QR Handoff ke HP.',
-    output: 'Ritme tayang harian rapi',
-  },
-  {
-    num: '08',
-    name: 'Teleprompter, B-Roll & Voiceover AI',
-    summary:
-      'Baca naskah mulus dengan kendali kecepatan dari HP (QR Sync), B-Roll Director, Photo Prompt Director & Voiceover AI.',
-    output: 'Rekam video jauh lebih cepat',
-  },
-  {
-    num: '09',
-    name: 'KPI Loop, Guardrail & Laporan Klien',
-    summary:
-      'Log KPI pasca tayang (auto-tag Winning), audit klaim/BPOM, izin tim per brand & Client Report siap cetak/kirim.',
-    output: 'Evaluasi & delegasi aman',
+    title: 'Memori Pemenang & Laporan',
+    desc: 'Catat performa konten yang berhasil (Pro+) dan cetak laporan rapi untuk klien (paket Agensi).',
+    tag: 'Pro+ / Agensi',
   },
 ];
 
-export const NEW_FEATURES_HIGHLIGHTS = [
-  {
-    tag: 'FITUR BARU 01 | CLOSED-LOOP AI (FLSR)',
-    title: 'Konten Semakin Pintar dari Data Sendiri',
-    accent: PITCH_PAL.orange,
-    points: [
-      'A/B Testing Hook: otomatis 3 variasi pembuka di setiap konsep kampanye.',
-      'Log KPI Pasca Tayang: tandai otomatis konten Winning & Underperform.',
-      'Umpan balik mengalir ke Campaign Studio & Research Radar berikutnya.',
-    ],
-  },
-  {
-    tag: 'FITUR BARU 02 | AUTO-PUBLISH TIKTOK',
-    title: '1 Klik Tayang IG Reels + TikTok 24/7',
-    accent: PITCH_PAL.teal,
-    points: [
-      'Payload video otomatis kirim IG Reels & TikTok dengan caption terpisah.',
-      'Terhubung mulus ke Upstash QStash 24/7, Make.com, n8n & Zapier.',
-      'Dilengkapi fitur Instagram Tag & Collaborator lintas akun.',
-    ],
-  },
-  {
-    tag: 'FITUR BARU 03 | 29 LAYOUT VISUAL HD',
-    title: 'Editorial Majalah, Before-After & Story',
-    accent: PITCH_PAL.navy,
-    points: [
-      '29 layout: News Card, Before-After, Quote, Big Stat, Magazine Cover.',
-      'Format Story interaktif: Poll/Quiz, Versus, Q&A, Teaser Link & Diary.',
-      'Brand Character Assets menjaga wajah & gaya tokoh tetap konsisten.',
-    ],
-  },
-  {
-    tag: 'FITUR BARU 04 | OPERASIONAL AGENSI',
-    title: 'Cepat Kelola Banyak Brand & Laporan',
-    accent: PITCH_PAL.teal,
-    points: [
-      'Bulk Auto-Schedule & Bulk Transfer konten lintas brand klien.',
-      'Photo-to-Video Prompt & Facebook Editorial langsung dari antrean.',
-      'Client Report Print Modal: laporan performa rapi siap kirim klien.',
-    ],
-  },
-];
-
-export const WORKFLOW_STEPS = [
-  {
-    step: '01',
-    time: 'Setup 1x',
-    title: 'Brand Brain',
-    desc: 'Input URL web, PDF brand & foto Drive sekali saja.',
-  },
-  {
-    step: '02',
-    time: '2 Menit',
-    title: 'Riset & Hook',
-    desc: 'Gali VoC & buat 3 varian A/B Hook siap pakai.',
-  },
-  {
-    step: '03',
-    time: '5 Menit',
-    title: 'Visual 29 Layout',
-    desc: 'Render carousel 4:5 HD + foto Drive otomatis.',
-  },
-  {
-    step: '04',
-    time: '3 Menit',
-    title: 'QC & Approval',
-    desc: 'Audit BPOM/klaim, polish caption & izin tim.',
-  },
-  {
-    step: '05',
-    time: '1 Menit',
-    title: 'Tayang & KPI',
-    desc: 'Auto-Publish IG + TikTok lalu catat log Winning.',
-  },
-];
-
-export const LOCAL_ADVANTAGES = [
+export const PITCH_LOCAL_ADVANTAGES = [
   {
     num: '01',
     title: 'Standar Waktu WIB',
-    desc: 'Penjadwalan, Fokus Hari Ini & Bulk Schedule dikalibrasi penuh ke jam prime-time audiens Indonesia (WIB).',
+    desc: 'Kalender tayang dan antrean harian mengikuti jam aktif audiens Indonesia (WIB).',
   },
   {
     num: '02',
-    title: 'Guardrail BPOM & Halal',
-    desc: 'Audit otomatis cegah overclaim medis pada F&B, skincare & herbal agar aman dari banned iklan.',
+    title: 'Cek Klaim BPOM & Halal',
+    desc: 'Membantu mengurangi risiko klaim berlebihan & penolakan iklan pada produk F&B, skincare, dan herbal.',
   },
   {
     num: '03',
     title: 'Bahasa Indonesia Natural',
-    desc: 'Naskah luwes seperti praktisi Nusantara - bebas terjemahan kaku atau kalimat brosur klise.',
+    desc: 'Hasil naskah dirancang luwes seperti praktisi lokal, bukan terjemahan kaku dari bahasa Inggris.',
   },
   {
     num: '04',
-    title: 'Bayar Rupiah: Mayar & Lynk.id',
-    desc: 'Dukung QRIS, VA & e-Wallet lokal plus konfirmasi WhatsApp - tanpa kartu kredit dolar.',
+    title: 'Pembayaran Rupiah Lokal',
+    desc: 'Mendukung QRIS, VA, e-Wallet via Mayar & Lynk.id serta konfirmasi WhatsApp tanpa kartu kredit dolar.',
   },
   {
     num: '05',
-    title: 'Mobile-First: QR & Remote HP',
-    desc: 'Kirim aset ke HP lewat QR Code untuk posting organik & kendalikan Teleprompter dari smartphone.',
+    title: 'Ramah HP & Teleprompter QR',
+    desc: 'Kirim aset ke HP lewat QR untuk unggah manual dan kendalikan kecepatan teks video dari smartphone.',
   },
   {
     num: '06',
-    title: 'Multi-Kanal Favorit Lokal',
-    desc: 'Siap untuk IG (Reels, Carousel, Story, Collab), TikTok, Threads, Facebook, WhatsApp & Blog SEO.',
+    title: 'Siap Kanal Favorit Lokal',
+    desc: 'Alur siap untuk Instagram (Carousel, Reels, Story), TikTok, Threads, Facebook, WhatsApp & Blog SEO.',
   },
 ];
 
-export const AUTOMATION_PILLARS = [
-  {
-    badge: 'ASET VISUAL',
-    title: 'Google Drive Vault + AI Auto-Match',
-    accent: PITCH_PAL.teal,
-    points: [
-      'Hubungkan folder foto produk Drive per Brand Brain.',
-      'AI membaca konteks tiap slide & memasangkan foto relevan.',
-      'Aset aman di Drive klien tanpa unggah berulang kali.',
-    ],
-  },
-  {
-    badge: 'PENJADWALAN 24/7',
-    title: 'Upstash QStash Cloud Scheduler',
-    accent: PITCH_PAL.orange,
-    points: [
-      'Jadwalkan posting di server Cloud 24/7 sesuai jam WIB.',
-      'Tetap tayang tepat waktu walau laptop & browser mati.',
-      'Dilengkapi status jadwal, batal 1-klik & Recovery Cloud.',
-    ],
-  },
-  {
-    badge: 'DISTRIBUSI MULTI-KANAL',
-    title: 'Make.com | n8n | Zapier Routing',
-    accent: PITCH_PAL.navy,
-    points: [
-      'Kirim IG Reels, Carousel, Story, Threads & video TikTok.',
-      'Arahkan Webhook berbeda otomatis per brand klien.',
-      'Tersedia Blueprint Make.com siap impor & caption terpisah.',
-    ],
-  },
+export const PITCH_PROOF_VERIFIED_FACTS = [
+  'Aplikasi live dan dapat langsung diakses di https://obeemarketeamai.vercel.app',
+  '29 layout Visual Studio HD (Carousel 4:5, Poster 1:1, Story 9:16) dengan ukuran teks Custom',
+  'Trial Gratis 7 hari berisi 10 Kredit AI untuk 1 Brand Brain (tanpa kartu kredit)',
+  'Sistem paket, pembatasan fitur, dan isolasi data akun Google aktif berjalan di server',
+  'Tersedia jalur harga khusus untuk program UMKM Binaan, Alumni, & Komunitas',
 ];
 
-export const ECOSYSTEM_APPS = [
-  {
-    role: '01 | HULU BISNIS & LEAD MAGNET',
-    name: 'obee Business Machine',
-    accent: PITCH_PAL.orange,
-    desc: 'Validasi ide, struktur penawaran & Micro-Tool Lead Magnet. Terhubung 2 arah ke MARKETEAM untuk ubah konten Queue jadi Micro-Tool 1-klik.',
-  },
-  {
-    role: '02 | PUSAT OTAK & KOMANDO HARIAN',
-    name: 'MARKETEAM (Core Hub)',
-    accent: PITCH_PAL.navy,
-    desc: 'Brand Brain, A/B Hook, 29 Layout Visual HD, Queue, Teleprompter, Closed-Loop KPI, Laporan Klien & Auto-Publish IG + TikTok 24/7.',
-  },
-  {
-    role: '03 | STUDIO VIDEO KINETIK',
-    name: 'KineticFlow',
-    accent: PITCH_PAL.teal,
-    desc: 'Kirim naskah pendek & hook dari Queue 1-klik untuk diolah jadi video tipografi kinetik yang kuat di 3 detik pertama.',
-  },
-  {
-    role: '04 | STUDIO MOTION GRAPHIC',
-    name: 'obeeMotion',
-    accent: PITCH_PAL.teal,
-    desc: 'Ubah konsep visual & script dari MARKETEAM jadi video animasi profesional tanpa menulis ulang brief.',
-  },
-  {
-    role: '05 | STUDIO KLIP PENDEK',
-    name: 'CutFlow',
-    accent: PITCH_PAL.teal,
-    desc: 'Bawa struktur adegan & naskah Reels/TikTok langsung ke CutFlow untuk pemotongan klip siap tayang.',
-  },
+export const PITCH_CREDIT_GUIDE_ITEMS = [
+  { label: 'Ringan (1 Kredit)', detail: 'Caption IG, ringkasan FB, audit klaim, optimasi slide, prompt foto/video.' },
+  { label: 'Menengah (2 Kredit)', detail: 'Radar riset pasar, ubah berita/YouTube ke konten, repurpose 4 kanal, audit visual.' },
+  { label: 'Berat (3 Kredit)', detail: 'Full Campaign Brief, Kalender 30 Hari, Artikel SEO panjang, Voiceover AI (Pro+).' },
 ];
 
-export const USE_CASES = [
-  {
-    tag: 'SEGMEN 01 | SOLOPRENEUR & UMKM',
-    title: 'Produksi Setara Tim 3 Orang',
-    accent: PITCH_PAL.orange,
-    metrics: 'Hemat 10-15 jam / minggu',
-    points: [
-      'Tidak bingung mau posting apa berkat Kalender & Fokus Hari Ini.',
-      'Semua carousel & story otomatis ikuti warna, logo & karakter brand.',
-      'Auto-Publish IG + TikTok atau scan QR ke HP saat sibuk jualan.',
-    ],
-  },
-  {
-    tag: 'SEGMEN 02 | AGENSI & KONSULTAN',
-    title: 'Kelola 20+ Klien Tanpa Kacau',
-    accent: PITCH_PAL.navy,
-    metrics: 'Kapasitas klien naik hingga 3x',
-    points: [
-      'Pisahkan Brand Brain, Drive & Webhook untuk tiap brand klien.',
-      'Bulk Auto-Schedule & izin Editor/Viewer per brand yang aman.',
-      'Kirim Brand Deck 12 Slide & Client Report siap cetak ke klien.',
-    ],
-  },
-  {
-    tag: 'SEGMEN 03 | AKADEMI, DINAS & CSR',
-    title: 'Pelatihan Berdampak Nyata',
-    accent: PITCH_PAL.teal,
-    metrics: 'Sinergi obee Academy B2B',
-    points: [
-      'Peserta pulang bawa Brand Brain & antrean konten siap tayang.',
-      'Pembeda kuat untuk proposal Dinas, Kampus, Koperasi & CSR.',
-      'Hasil binaan mudah dipantau lewat log performa pasca kelas.',
-    ],
-  },
-];
-
-export const SECURITY_PILLARS = [
+export const PITCH_APPENDIX_INFRA = [
   {
     title: 'Isolasi Data Multi-Tenant',
-    desc: 'Setiap workspace, Brand Brain & antrean konten terpisah ketat per akun di atas Google Firebase Firestore.',
+    desc: 'Setiap workspace, Brand Brain, dan antrean konten terpisah per akun Google di Firebase Firestore.',
+    accent: PITCH_PAL.teal,
   },
   {
     title: 'Hak Akses Per Brand (RBAC)',
-    desc: 'Owner dapat mengundang Editor/Viewer dengan batasan brand tertentu - aman untuk freelancer & klien.',
+    desc: 'Pemilik workspace dapat mengundang Editor atau Viewer dengan batasan brand tertentu untuk keamanan klien.',
+    accent: PITCH_PAL.navy,
   },
   {
-    title: 'Login Google & Server Aman',
-    desc: 'Autentikasi Google resmi, enkripsi HTTPS, serta seluruh kunci API & token tersimpan aman di server.',
+    title: 'Autentikasi & Keamanan Server',
+    desc: 'Login Google resmi, enkripsi HTTPS, serta seluruh kunci API dan verifikasi kuota berjalan aman di server.',
+    accent: PITCH_PAL.orange,
   },
   {
-    title: 'Sinkron Cloud & Mode PWA',
-    desc: 'Sinkron real-time laptop & HP, pemulihan jadwal QStash otomatis, dan bisa dipasang layaknya aplikasi native.',
+    title: 'Penjadwalan 24/7 & Integrasi',
+    desc: 'Upstash QStash Cloud Scheduler (paket Pro+), Make.com / n8n / Zapier routing, dan Google Drive Auto-Match.',
+    accent: PITCH_PAL.teal,
   },
 ];
 
-export const PARTNERSHIP_TRACKS = [
+export const PITCH_ECOSYSTEM_APPS = [
   {
-    track: 'JALUR 01 | B2C & ALUMNI',
-    title: 'Langganan Mandiri & Bundling',
+    tag: '01 | HULU BISNIS & LEAD MAGNET',
+    name: 'obee Business Machine',
+    desc: 'Validasi ide, struktur penawaran & Micro-Tool Lead Magnet. Terhubung 2 arah ke MARKETEAM.',
+  },
+  {
+    tag: '02 | PUSAT KOMANDO HARIAN',
+    name: 'MARKETEAM (Core Hub)',
+    desc: 'Brand Brain, riset, 29 layout Visual HD, Teleprompter, jadwal & laporan. Bridge 1-klik aktif mulai Pro.',
+  },
+  {
+    tag: '03 | VIDEO KINETIK',
+    name: 'KineticFlow',
+    desc: 'Kirim naskah pendek & hook dari Queue untuk diolah jadi video tipografi kinetik.',
+  },
+  {
+    tag: '04 | MOTION GRAPHIC',
+    name: 'obeeMotion',
+    desc: 'Ubah naskah narasi bersih dari MARKETEAM menjadi video animasi penjelasan produk.',
+  },
+  {
+    tag: '05 | KLIP PENDEK',
+    name: 'CutFlow',
+    desc: 'Bawa struktur adegan & naskah Reels/TikTok langsung untuk pemotongan klip siap tayang.',
+  },
+];
+
+export const PITCH_PARTNERSHIP_TRACKS = [
+  {
+    track: 'JALUR 01 | MANDIRI & BINAAN',
+    title: 'UMKM, Kreator & Alumni',
     accent: PITCH_PAL.orange,
-    ideal: 'UMKM, Kreator & Alumni Workshop',
+    ideal: 'Pemilik usaha mandiri, solopreneur, & alumni kelas praktik',
     bullets: [
-      'Mulai gratis Trial 7 Hari tanpa kartu kredit.',
-      'Upgrade instan via Mayar, Lynk.id & WhatsApp.',
-      'Tersedia bundling Kelas Praktik + MARKETEAM.',
+      'Mulai dari Trial Gratis 7 Hari (10 kredit, 1 brand).',
+      'Jalur harga khusus UMKM Binaan & Alumni via admin.',
+      'Jadwal otomatis IG + TikTok tersedia mulai paket Pro.',
     ],
   },
   {
-    track: 'JALUR 02 | AGENSI & TIM',
-    title: 'Paket Agensi & Setup Otomasi',
+    track: 'JALUR 02 | AGENSI & KONSULTAN',
+    title: 'Paket Agensi Multi-Klien',
     accent: PITCH_PAL.navy,
-    ideal: 'Agensi Sosmed, Konsultan & Tim',
+    ideal: 'Agensi sosmed, konsultan marketing, & tim kreatif',
     bullets: [
-      'Hingga 20 Brand Brain & 10 anggota tim.',
-      'Onboarding Brand Brain, Drive & Make.com.',
-      'Top-up kredit fleksibel saat kampanye ramai.',
+      'Kelola hingga 20 Brand Brain & 10 anggota tim.',
+      'Jalur kirim otomatis terpisah & laporan klien siap cetak.',
+      'Kapasitas custom di atas 20 brand melalui diskusi admin.',
     ],
   },
   {
-    track: 'JALUR 03 | B2B, CSR & KAMPUS',
+    track: 'JALUR 03 | DINAS, KAMPUS & CSR',
     title: 'Lisensi Kolektif & Inkubasi',
     accent: PITCH_PAL.teal,
-    ideal: 'Dinas, Korporasi, Kampus & Komunitas',
+    ideal: 'Dinas UMKM, koperasi, kampus, & program CSR korporasi',
     bullets: [
-      'Paket 25-500+ akun harga khusus institusi.',
-      'Dapat dipadukan workshop obee Academy.',
-      'Pendampingan sampai binaan rutin tayang.',
+      'Skema lisensi rombongan (25-500+ akun) harga khusus.',
+      'Dapat dipadukan workshop praktik obee Academy.',
+      'Proposal resmi & demo langsung disesuaikan kebutuhan.',
     ],
   },
 ];
+
+// ============================================================================
+// VECTOR LOGO & HELPER PRIMITIVES FOR jsPDF
+// ============================================================================
 
 function drawVectorMarketeamLogo(doc: jsPDF, x: number, y: number, size: number) {
   const [nr, ng, nb] = hexToRgb(PITCH_PAL.navy);
@@ -622,722 +592,788 @@ function drawVectorMarketeamLogo(doc: jsPDF, x: number, y: number, size: number)
   doc.text('MARKETEAM', x + size / 2, y + size * 0.8, { align: 'center' });
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(Math.max(4, size * 3.5));
+  doc.setFontSize(Math.max(3.6, size * 3.1));
   doc.setTextColor(or, og, ob);
-  doc.text('MARK | MARKET | TEAM', x + size / 2, y + size * 0.89, { align: 'center' });
+  doc.text('MARK - MARKET - TEAM', x + size / 2, y + size * 0.9, { align: 'center' });
 }
+
+// ============================================================================
+// ZERO-DOM VECTOR PDF BUILDER (Browser + /api/download-pitch-deck)
+// ============================================================================
 
 export function buildMarketeamSaasPitchDeckPdfDoc(data: NormalizedPitchData): {
   doc: jsPDF;
   filename: string;
 } {
-  const PAL = PITCH_PAL;
   const SLIDE_W = PITCH_SLIDE_W;
   const SLIDE_H = PITCH_SLIDE_H;
   const TOTAL_SLIDES = PITCH_TOTAL_SLIDES;
+  const PAL = PITCH_PAL;
+  const LINE_THIN = 0.012;
+  const LINE_MED = 0.022;
 
   const doc = new jsPDF({
     orientation: 'landscape',
     unit: 'in',
     format: [SLIDE_W, SLIDE_H],
+    compress: true,
   });
 
-  const LINE_THIN = 0.015;
-  const LINE_MED = 0.026;
-
-  function setFill(hex: string) {
-    const [r, g, b] = hexToRgb(hex);
-    doc.setFillColor(r, g, b);
-  }
-  function setDraw(hex: string, width = LINE_THIN) {
-    const [r, g, b] = hexToRgb(hex);
-    doc.setDrawColor(r, g, b);
-    doc.setLineWidth(width);
-  }
-  function setInk(hex: string) {
-    const [r, g, b] = hexToRgb(hex);
-    doc.setTextColor(r, g, b);
-  }
-
-  function rect(
+  const rect = (
     x: number,
     y: number,
     w: number,
     h: number,
     fillHex?: string,
-    borderHex?: string,
+    strokeHex?: string,
     radius = 0,
-    lineW = LINE_THIN
-  ) {
-    if (fillHex) setFill(fillHex);
-    if (borderHex) setDraw(borderHex, lineW);
-    const mode = fillHex && borderHex ? 'FD' : fillHex ? 'F' : 'S';
+    strokePt = LINE_THIN
+  ) => {
+    if (fillHex) {
+      const [r, g, b] = hexToRgb(fillHex);
+      doc.setFillColor(r, g, b);
+    }
+    if (strokeHex) {
+      const [r, g, b] = hexToRgb(strokeHex);
+      doc.setDrawColor(r, g, b);
+      doc.setLineWidth(strokePt);
+    }
+    const mode = fillHex && strokeHex ? 'FD' : fillHex ? 'F' : strokeHex ? 'S' : 'N';
+    if (mode === 'N') return;
     if (radius > 0) {
       doc.roundedRect(x, y, w, h, radius, radius, mode);
     } else {
       doc.rect(x, y, w, h, mode);
     }
-  }
+  };
 
-  function drawText(
-    raw: string,
+  const drawText = (
+    text: string,
     x: number,
     y: number,
-    maxW: number,
-    fontSize: number,
+    w: number,
+    sizePt: number,
     colorHex: string,
     opts?: {
       bold?: boolean;
       italic?: boolean;
-      maxLines?: number;
-      lineHeight?: number;
       align?: 'left' | 'center' | 'right';
+      lineHeight?: number;
+      maxLines?: number;
     }
-  ): number {
-    const clean = cleanPdfText(raw);
+  ): number => {
+    const cleaned = cleanPdfText(text);
+    if (!cleaned) return y;
     const style =
       opts?.bold && opts?.italic
         ? 'bolditalic'
         : opts?.bold
-          ? 'bold'
-          : opts?.italic
-            ? 'italic'
-            : 'normal';
+        ? 'bold'
+        : opts?.italic
+        ? 'italic'
+        : 'normal';
     doc.setFont('helvetica', style);
-    doc.setFontSize(fontSize);
-    setInk(colorHex);
+    doc.setFontSize(sizePt);
+    const [r, g, b] = hexToRgb(colorHex);
+    doc.setTextColor(r, g, b);
 
-    const lines = doc.splitTextToSize(clean, maxW) as string[];
-    const limited = opts?.maxLines ? lines.slice(0, opts.maxLines) : lines;
-    if (opts?.maxLines && lines.length > opts.maxLines && limited.length > 0) {
-      const last = limited[limited.length - 1];
-      if (!last.endsWith('...')) {
-        limited[limited.length - 1] = `${last.slice(0, Math.max(6, last.length - 3))}...`;
+    const linesRaw = doc.splitTextToSize(cleaned, Math.max(0.2, w)) as string[];
+    const maxLines = opts?.maxLines ?? linesRaw.length;
+    const lines = linesRaw.slice(0, maxLines);
+    const lhFactor = opts?.lineHeight ?? 1.24;
+    const lineStepIn = (sizePt / 72) * lhFactor;
+    const anchorX =
+      opts?.align === 'center' ? x + w / 2 : opts?.align === 'right' ? x + w : x;
+    const baselineY = y + (sizePt / 72) * 0.8;
+
+    lines.forEach((line, idx) => {
+      doc.text(line, anchorX, baselineY + idx * lineStepIn, {
+        align: opts?.align ?? 'left',
+      });
+    });
+
+    return y + lines.length * lineStepIn;
+  };
+
+  const drawCheckmark = (cx: number, cy: number, size: number, colorHex: string) => {
+    const [r, g, b] = hexToRgb(colorHex);
+    doc.setDrawColor(r, g, b);
+    doc.setLineWidth(Math.max(0.018, size * 0.17));
+    doc.setLineCap('round');
+    doc.setLineJoin('round');
+    doc.line(cx, cy + size * 0.52, cx + size * 0.36, cy + size * 0.88);
+    doc.line(cx + size * 0.36, cy + size * 0.88, cx + size, cy + size * 0.14);
+  };
+
+  const drawQrCode = (url: string, x: number, y: number, boxSize: number) => {
+    const matrix = buildQrMatrix(url);
+    const quietModules = 2;
+    const totalModules = matrix.size + quietModules * 2;
+    const cell = boxSize / totalModules;
+
+    rect(x, y, boxSize, boxSize, PAL.white, PAL.border, 0.08, LINE_THIN);
+    const [nr, ng, nb] = hexToRgb(PAL.navy);
+    doc.setFillColor(nr, ng, nb);
+
+    for (let row = 0; row < matrix.size; row++) {
+      for (let col = 0; col < matrix.size; col++) {
+        if (matrix.data[row * matrix.size + col]) {
+          doc.rect(
+            x + (col + quietModules) * cell,
+            y + (row + quietModules) * cell,
+            cell + 0.001,
+            cell + 0.001,
+            'F'
+          );
+        }
       }
     }
-    const lhIn = (fontSize / 72) * (opts?.lineHeight ?? 1.24);
-    const align = opts?.align ?? 'left';
-    const tx = align === 'center' ? x + maxW / 2 : align === 'right' ? x + maxW : x;
+  };
 
-    limited.forEach((line, idx) => {
-      doc.text(line, tx, y + fontSize / 72 + idx * lhIn, { align });
-    });
-    return y + limited.length * lhIn;
-  }
-
-  function drawLogo(x: number, y: number, size: number) {
-    if (data.logoDataUrl) {
+  const drawLogo = (x: number, y: number, size: number) => {
+    if (data.logoDataUrl && data.logoDataUrl.startsWith('data:image/png;base64,')) {
       try {
         doc.addImage(data.logoDataUrl, 'PNG', x, y, size, size);
         return;
       } catch {
-        // fall through to crisp vector logo
+        // fall back to vector mark
       }
     }
     drawVectorMarketeamLogo(doc, x, y, size);
-  }
+  };
 
-  function addPdfChrome(
+  const addPdfChrome = (
     pageNum: number,
     kicker: string,
     title: string,
-    subtitle?: string,
-    isDark = false
-  ) {
+    subtitle: string,
+    isAppendix = false
+  ) => {
     if (pageNum > 1) doc.addPage([SLIDE_W, SLIDE_H], 'landscape');
-    rect(0, 0, SLIDE_W, SLIDE_H, isDark ? PAL.navy : PAL.cream);
-    rect(0, 0, SLIDE_W, 0.09, PAL.orange);
-
-    drawText(kicker.toUpperCase(), 0.58, 0.22, 11.2, 11, isDark ? PAL.orange : PAL.teal, {
+    rect(0, 0, SLIDE_W, SLIDE_H, PAL.cream);
+    rect(0, 0, SLIDE_W, 0.085, isAppendix ? PAL.navy : PAL.orange);
+    drawText(kicker.toUpperCase(), 0.58, 0.24, 10.5, 9.8, isAppendix ? PAL.navy : PAL.teal, {
       bold: true,
       maxLines: 1,
     });
-    drawText(title, 0.58, 0.48, 12.16, 24.5, isDark ? PAL.onDark : PAL.ink, {
-      bold: true,
-      maxLines: 1,
-    });
-    if (subtitle) {
-      drawText(subtitle, 0.58, 0.98, 12.16, 12.5, isDark ? PAL.onDarkMuted : PAL.muted, {
-        maxLines: 2,
-        lineHeight: 1.2,
-      });
-    }
-    rect(0.58, subtitle ? 1.44 : 1.16, 12.17, 0.016, isDark ? PAL.darkBorder : PAL.border);
-
-    // Clear, high-contrast footer
-    rect(0.58, 6.96, 12.17, 0.014, isDark ? PAL.darkBorder : PAL.border);
+    drawText(title, 0.58, 0.48, 12.15, 22.5, PAL.ink, { bold: true, maxLines: 1 });
+    drawText(subtitle, 0.58, 0.99, 12.15, 11.4, PAL.muted, { maxLines: 1 });
+    rect(0.58, 1.32, 12.17, 0.014, PAL.border);
+    rect(0.58, 6.98, 12.17, 0.012, PAL.border);
     drawText(
-      'MARKETEAM SaaS Commercial Pitch Deck  |  Your Mark. Your Market. Your Team.',
+      isAppendix
+        ? 'MARKETEAM Lampiran Teknis & Kemitraan | Your Mark. Your Market. Your Team.'
+        : 'MARKETEAM SaaS Commercial Pitch Deck | Your Mark. Your Market. Your Team.',
       0.58,
-      7.06,
-      10.2,
-      10,
-      isDark ? PAL.onDarkMuted : PAL.muted,
+      7.08,
+      9.4,
+      9.2,
+      PAL.muted,
       { maxLines: 1 }
     );
     drawText(
       `${String(pageNum).padStart(2, '0')} / ${TOTAL_SLIDES}`,
-      11.2,
-      7.05,
-      1.55,
-      11,
-      isDark ? PAL.orange : PAL.navy,
+      11.1,
+      7.07,
+      1.65,
+      9.6,
+      PAL.ink,
       { bold: true, align: 'right', maxLines: 1 }
     );
-  }
+  };
 
-  // SLIDE 01 — COVER
+  // ========================================================================
+  // SLIDE 1 — COVER
+  // ========================================================================
   {
     rect(0, 0, SLIDE_W, SLIDE_H, PAL.navy);
     rect(0, 0, 0.22, SLIDE_H, PAL.orange);
     rect(9.05, 0, 4.283, SLIDE_H, PAL.navyMid);
-    rect(9.05, 0, 0.045, SLIDE_H, PAL.teal);
+    rect(9.05, 0, 0.04, SLIDE_H, PAL.teal);
 
-    drawLogo(10.15, 0.68, 2.08);
-
-    const heroStats = [
-      { val: '29 Layout HD', label: 'Carousel, Poster & Story 9:16' },
-      { val: 'Closed-Loop AI', label: 'A/B Hook & Log KPI Winning' },
-      { val: 'IG + TikTok 24/7', label: 'Auto-Publish QStash & Make' },
-      { val: '5 Aplikasi', label: 'Terhubung 1-klik obee Ecosystem' },
-    ];
-    heroStats.forEach((st, idx) => {
-      const y = 3.06 + idx * 0.98;
-      rect(9.38, y, 3.62, 0.84, PAL.navy, PAL.darkBorder, 0.08);
-      drawText(st.val, 9.58, y + 0.12, 3.22, 15, idx % 2 === 0 ? PAL.orange : '5EEAD4', {
-        bold: true,
-        maxLines: 1,
-      });
-      drawText(st.label, 9.58, y + 0.48, 3.22, 11.2, PAL.onDarkMuted, { maxLines: 1 });
-    });
-
-    drawText(`COMMERCIAL SAAS PITCH DECK  |  ${data.year}`, 0.72, 0.66, 7.8, 12, PAL.orange, {
+    drawText(`COMMERCIAL SAAS PITCH DECK  |  ${data.year}`, 0.72, 0.7, 7.6, 10.5, PAL.orange, {
       bold: true,
       maxLines: 1,
     });
-    drawText('MARKETEAM', 0.72, 1.18, 8.0, 48, PAL.onDark, { bold: true, maxLines: 1 });
-    drawText('Your Mark. Your Market. Your Team.', 0.72, 2.1, 8.0, 20, '5EEAD4', {
+    drawText('MARKETEAM', 0.72, 1.15, 7.8, 42, PAL.onDark, { bold: true, maxLines: 1 });
+    drawText('Your Mark. Your Market. Your Team.', 0.72, 2.02, 7.8, 20.5, '5EEAD4', {
       bold: true,
       maxLines: 1,
     });
-    rect(0.72, 2.68, 2.3, 0.06, PAL.orange);
+    rect(0.72, 2.54, 2.35, 0.055, PAL.orange);
+
     drawText(
-      'Marketing Operating System terpadu untuk UMKM, Kreator, Tim Pemasaran, Agensi Multi-Klien & Program B2B Indonesia.',
+      'Satu meja kerja pemasaran digital terpadu untuk UMKM, Kreator, Tim Pemasaran, dan Agensi Indonesia.',
       0.72,
-      2.98,
-      7.9,
-      16.5,
-      PAL.cream,
-      { maxLines: 3, lineHeight: 1.3 }
+      2.88,
+      7.85,
+      16.2,
+      PAL.onDarkMuted,
+      { maxLines: 3, lineHeight: 1.32 }
     );
     drawText(
-      'Brand Brain, A/B Hook, Riset Pasar, SEO, 29 Layout Visual HD, Teleprompter HP, Laporan Klien & Auto-Publish IG + TikTok 24/7.',
+      'Brand Brain, Riset Pasar, Variasi Hook, SEO, 29 Layout Visual HD, Teleprompter HP, serta Jadwal Otomatis IG + TikTok (mulai paket Pro).',
       0.72,
-      4.34,
+      4.08,
       7.85,
-      13.2,
+      12.4,
       PAL.onDarkMuted,
       { maxLines: 3, lineHeight: 1.32 }
     );
 
-    rect(0.72, 5.7, 7.9, 1.14, PAL.navyMid, PAL.darkBorder, 0.09);
-    drawText(`Live Platform: ${data.appUrl}`, 0.96, 5.88, 7.45, 13.5, PAL.onDark, {
+    rect(0.72, 5.2, 7.9, 1.46, PAL.navyMid, PAL.darkBorder, 0.1, LINE_THIN);
+    drawText(`Platform Live: ${data.appUrl}`, 0.98, 5.4, 7.38, 12.6, PAL.onDark, {
       bold: true,
       maxLines: 1,
     });
+    doc.link(0.98, 5.38, 6.8, 0.28, { url: data.appUrl });
     drawText(
-      `Mulai ${data.starterMonthlyPrice}/bln  |  Trial Gratis ${TRIAL_DURATION_DAYS} Hari  |  Update ${data.dateLabel}`,
-      0.96,
-      6.32,
-      7.45,
-      11.8,
+      `Mulai ${data.starterMonthlyPrice}/bln (Starter)  |  Trial Gratis ${TRIAL_DURATION_DAYS} Hari  |  WA: ${data.whatsappDisplay}`,
+      0.98,
+      5.8,
+      7.38,
+      10.8,
       PAL.onDarkMuted,
       { maxLines: 1 }
     );
+    drawText(
+      `Auto-Publish IG + TikTok 24/7 aktif mulai paket Pro (${data.proMonthlyPrice}/bln)  |  Update ${data.dateLabel}`,
+      0.98,
+      6.16,
+      7.38,
+      10.2,
+      '5EEAD4',
+      { bold: true, maxLines: 1 }
+    );
+
+    drawLogo(10.18, 0.56, 2.02);
+
+    const coverStats = [
+      { k: '29 Layout HD', v: 'Carousel 4:5, Poster 1:1 & Story 9:16' },
+      { k: 'Teks Custom', v: 'Skala 70%-220% & Teleprompter HP' },
+      { k: 'Auto-Publish Pro+', v: 'IG + TikTok 24/7 mulai paket Pro' },
+      { k: '5 Aplikasi', v: 'Terhubung ekosistem obee (Pro+)' },
+    ];
+    coverStats.forEach((st, idx) => {
+      const sy = 2.86 + idx * 1.03;
+      rect(9.42, sy, 3.54, 0.86, PAL.navy, PAL.darkBorder, 0.08, LINE_THIN);
+      drawText(st.k, 9.64, sy + 0.14, 3.1, 13.5, idx % 2 === 0 ? PAL.orange : '5EEAD4', {
+        bold: true,
+        maxLines: 1,
+      });
+      drawText(st.v, 9.64, sy + 0.46, 3.1, 10, PAL.onDarkMuted, { maxLines: 1 });
+    });
   }
 
-  // SLIDE 02 — MASALAH PASAR
+  // ========================================================================
+  // SLIDE 2 — MASALAH
+  // ========================================================================
   {
     addPdfChrome(
       2,
-      '01 | Masalah Pasar',
-      'Mengapa Banyak Pemasaran Digital Gagal Konsisten?',
-      'Bukan karena kurang ide - melainkan kelelahan karena tidak ada satu sistem kerja terpadu.'
+      '01 | Masalah yang Sering Terjadi',
+      'Mengapa Banyak Pemasaran Digital Sulit Konsisten?',
+      'Bukan karena kurang ide - melainkan karena tidak ada satu sistem kerja terpadu dari identitas hingga tayang.'
     );
-    PAIN_POINTS.forEach((p, idx) => {
+    PITCH_PAIN_POINTS.forEach((p, idx) => {
       const col = idx % 2;
       const row = Math.floor(idx / 2);
-      const x = 0.58 + col * 6.22;
+      const x = 0.58 + col * 6.24;
       const y = 1.66 + row * 2.18;
-      rect(x, y, 5.95, 1.98, PAL.white, PAL.border, 0.09);
-      rect(x, y, 0.12, 1.98, idx % 2 === 0 ? PAL.coral : PAL.orange);
-      drawText(p.tag, x + 0.28, y + 0.16, 5.4, 10.5, PAL.coral, { bold: true, maxLines: 1 });
-      drawText(p.title, x + 0.28, y + 0.44, 5.4, 15.5, PAL.ink, { bold: true, maxLines: 1 });
-      drawText(p.desc, x + 0.28, y + 0.86, 5.4, 12, PAL.body, { maxLines: 2, lineHeight: 1.24 });
-      drawText(`Dampak: ${p.impact}`, x + 0.28, y + 1.5, 5.4, 11.5, PAL.navy, {
+      const w = 5.93;
+      const h = 1.94;
+      rect(x, y, w, h, PAL.white, PAL.border, 0.09, LINE_THIN);
+      rect(x, y, 0.09, h, idx % 2 === 0 ? PAL.coral : PAL.orange);
+      drawText(p.tag, x + 0.28, y + 0.18, w - 0.5, 9.8, idx % 2 === 0 ? PAL.coral : PAL.orange, {
+        bold: true,
+        maxLines: 1,
+      });
+      drawText(p.title, x + 0.28, y + 0.48, w - 0.5, 16, PAL.ink, { bold: true, maxLines: 1 });
+      drawText(p.desc, x + 0.28, y + 0.88, w - 0.5, 11.4, PAL.body, {
+        maxLines: 2,
+        lineHeight: 1.28,
+      });
+      drawText(`Dampak: ${p.impact}`, x + 0.28, y + 1.48, w - 0.5, 10.8, PAL.ink, {
         bold: true,
         maxLines: 1,
       });
     });
-    rect(0.58, 6.02, 12.17, 0.78, PAL.navy, undefined, 0.09);
+
+    rect(0.58, 6.06, 12.17, 0.72, PAL.navy, undefined, 0.09);
     drawText(
-      'FAKTA LAPANGAN: Menggunakan 6-8 tools terpisah tanpa memori brand menguras waktu untuk koordinasi & revisi ulang, bukan untuk menjual.',
-      0.84,
-      6.18,
-      11.65,
-      12.8,
+      'AKIBATNYA: Waktu tim habis untuk koordinasi & salin ulang antar aplikasi, bukan untuk memperbaiki penawaran dan penjualan.',
+      0.86,
+      6.29,
+      11.6,
+      11.6,
       PAL.onDark,
-      { bold: true, maxLines: 2, lineHeight: 1.24 }
+      { bold: true, maxLines: 1 }
     );
   }
 
-  // SLIDE 03 — SOLUSI & DNA
+  // ========================================================================
+  // SLIDE 3 — SOLUSI (MARK -> MARKET -> TEAM)
+  // ========================================================================
   {
     addPdfChrome(
       3,
       '02 | Solusi MARKETEAM',
       'Satu Sistem Kerja: MARK -> MARKET -> TEAM',
-      'Menyambungkan identitas brand, riset pasar, produksi visual HD, evaluasi KPI, dan jadwal tayang.'
+      'Menyambungkan identitas brand, riset & pesan jual, produksi visual HD, hingga jadwal tayang.'
     );
-    DNA_PILLARS.forEach((p, idx) => {
+    PITCH_SOLUTION_PILLARS.forEach((p, idx) => {
       const x = 0.58 + idx * 4.14;
       const y = 1.66;
       const w = 3.89;
-      const h = 5.1;
-      rect(x, y, w, h, PAL.white, PAL.border, 0.1);
+      const h = 4.94;
+      rect(x, y, w, h, PAL.white, PAL.border, 0.1, LINE_THIN);
       rect(x, y, w, 1.0, p.accent);
-      drawText(`${p.num} | ${p.code}`, x + 0.22, y + 0.14, w - 0.44, 20, PAL.onDark, {
+      drawText(p.step, x + 0.22, y + 0.17, w - 0.44, 18.5, PAL.onDark, {
         bold: true,
         maxLines: 1,
       });
-      drawText(p.subtitle, x + 0.22, y + 0.58, w - 0.44, 11.8, PAL.cream, { maxLines: 1 });
-      drawText(p.desc, x + 0.22, y + 1.18, w - 0.44, 12, PAL.body, {
+      drawText(p.subtitle, x + 0.22, y + 0.6, w - 0.44, 11.4, PAL.cream, { maxLines: 1 });
+      drawText(p.lead, x + 0.22, y + 1.24, w - 0.44, 11.6, PAL.ink, {
+        bold: true,
         maxLines: 2,
-        lineHeight: 1.24,
+        lineHeight: 1.28,
       });
-      rect(x + 0.22, y + 1.94, w - 0.44, 0.016, PAL.border);
+      rect(x + 0.22, y + 1.9, w - 0.44, 0.016, PAL.border);
+
       p.bullets.forEach((b, bIdx) => {
-        drawText(`- ${b}`, x + 0.22, y + 2.16 + bIdx * 0.72, w - 0.44, 11.6, PAL.ink, {
+        const by = y + 2.16 + bIdx * 0.66;
+        drawCheckmark(x + 0.22, by + 0.04, 0.15, p.accent);
+        drawText(b, x + 0.46, by, w - 0.68, 11.2, PAL.body, {
           maxLines: 2,
-          lineHeight: 1.22,
-        });
-      });
-    });
-  }
-
-  // SLIDE 04 — MODUL 01–05
-  {
-    addPdfChrome(
-      4,
-      '03 | Arsitektur 9 Modul Inti (Bagian 1 dari 2)',
-      'Modul 01-05: Brand, Riset, A/B Hook & SEO Studio',
-      'Seluruh modul membaca memori Brand Brain sehingga strategi, naskah & hook selalu konsisten.'
-    );
-    MODULES_PART_1.forEach((m, idx) => {
-      const y = 1.62 + idx * 1.03;
-      rect(0.58, y, 12.17, 0.92, PAL.white, PAL.border, 0.08);
-      rect(0.74, y + 0.14, 0.66, 0.64, idx % 2 === 0 ? PAL.navy : PAL.teal, undefined, 0.08);
-      drawText(m.num, 0.74, y + 0.31, 0.66, 16, PAL.onDark, {
-        bold: true,
-        align: 'center',
-        maxLines: 1,
-      });
-      drawText(m.name, 1.56, y + 0.11, 7.65, 14.5, PAL.ink, { bold: true, maxLines: 1 });
-      drawText(m.summary, 1.56, y + 0.41, 7.8, 11.5, PAL.body, { maxLines: 2, lineHeight: 1.18 });
-      rect(9.55, y + 0.18, 3.0, 0.56, idx % 2 === 0 ? PAL.orangeBg : PAL.tealBg, undefined, 0.07);
-      drawText(m.output, 9.65, y + 0.35, 2.8, 10.8, idx % 2 === 0 ? PAL.orange : PAL.teal, {
-        bold: true,
-        align: 'center',
-        maxLines: 1,
-      });
-    });
-  }
-
-  // SLIDE 05 — MODUL 06–09
-  {
-    addPdfChrome(
-      5,
-      '04 | Arsitektur 9 Modul Inti (Bagian 2 dari 2)',
-      'Modul 06-09: Visual 29 Layout, Queue & Laporan',
-      'Dari desain carousel HD dan Teleprompter HP hingga log KPI Winning dan laporan klien.'
-    );
-    MODULES_PART_2.forEach((m, idx) => {
-      const col = idx % 2;
-      const row = Math.floor(idx / 2);
-      const x = 0.58 + col * 6.22;
-      const y = 1.66 + row * 2.58;
-      const w = 5.95;
-      const h = 2.4;
-      rect(x, y, w, h, PAL.white, PAL.border, 0.1);
-      rect(x + 0.22, y + 0.2, 0.68, 0.5, idx % 2 === 0 ? PAL.orange : PAL.navy, undefined, 0.07);
-      drawText(m.num, x + 0.22, y + 0.32, 0.68, 15, PAL.onDark, {
-        bold: true,
-        align: 'center',
-        maxLines: 1,
-      });
-      drawText(m.name, x + 1.04, y + 0.28, w - 1.24, 15.2, PAL.ink, { bold: true, maxLines: 1 });
-      drawText(m.summary, x + 0.22, y + 0.86, w - 0.44, 12, PAL.body, {
-        maxLines: 3,
-        lineHeight: 1.24,
-      });
-      rect(x + 0.22, y + 1.82, w - 0.44, 0.42, PAL.tealBg, undefined, 0.06);
-      drawText(`Nilai Utama: ${m.output}`, x + 0.34, y + 1.93, w - 0.68, 11.2, PAL.teal, {
-        bold: true,
-        maxLines: 1,
-      });
-    });
-  }
-
-  // SLIDE 06 — FITUR BARU 2026 (SHOWSTOPPER FOR LIVE DEMO)
-  {
-    addPdfChrome(
-      6,
-      '05 | Pembaruan Terbaru | Siap Live Demo',
-      'Fitur Baru: Closed-Loop AI, TikTok & 29 Layout',
-      'Peningkatan terbaru yang membuat produksi konten lebih tajam, terukur, dan hemat waktu tim.'
-    );
-    NEW_FEATURES_HIGHLIGHTS.forEach((nf, idx) => {
-      const col = idx % 2;
-      const row = Math.floor(idx / 2);
-      const x = 0.58 + col * 6.22;
-      const y = 1.66 + row * 2.58;
-      const w = 5.95;
-      const h = 2.4;
-      rect(x, y, w, h, PAL.white, nf.accent, 0.1, LINE_MED);
-      rect(x, y, w, 0.1, nf.accent);
-      drawText(nf.tag, x + 0.24, y + 0.2, w - 0.48, 10.2, nf.accent, {
-        bold: true,
-        maxLines: 1,
-      });
-      drawText(nf.title, x + 0.24, y + 0.46, w - 0.48, 15.8, PAL.ink, {
-        bold: true,
-        maxLines: 1,
-      });
-      nf.points.forEach((pt, pIdx) => {
-        drawText(`- ${pt}`, x + 0.24, y + 0.92 + pIdx * 0.46, w - 0.48, 11.5, PAL.body, {
-          maxLines: 2,
-          lineHeight: 1.18,
-        });
-      });
-    });
-  }
-
-  // SLIDE 07 — ALUR KERJA 15 MENIT
-  {
-    addPdfChrome(
-      7,
-      '06 | Kecepatan Eksekusi Harian',
-      'Dari Ide Mentah ke Konten Tayang dalam 15 Menit',
-      'Alur kerja lurus tanpa pindah-pindah aplikasi - dari riset sampai jadwal tayang & log KPI.'
-    );
-    rect(1.2, 2.38, 10.9, 0.05, PAL.orange);
-    WORKFLOW_STEPS.forEach((st, idx) => {
-      const x = 0.58 + idx * 2.48;
-      const y = 1.82;
-      const w = 2.26;
-      const h = 3.24;
-      rect(x, y, w, h, PAL.white, PAL.border, 0.1);
-      setFill(idx === 4 ? PAL.teal : PAL.navy);
-      setDraw(PAL.orange, LINE_MED);
-      doc.circle(x + 1.13, y + 0.56, 0.36, 'FD');
-      drawText(st.step, x + 0.75, y + 0.41, 0.76, 15, PAL.onDark, {
-        bold: true,
-        align: 'center',
-        maxLines: 1,
-      });
-      drawText(st.time.toUpperCase(), x + 0.12, y + 1.08, w - 0.24, 10.5, PAL.orange, {
-        bold: true,
-        align: 'center',
-        maxLines: 1,
-      });
-      drawText(st.title, x + 0.12, y + 1.38, w - 0.24, 14, PAL.ink, {
-        bold: true,
-        align: 'center',
-        maxLines: 2,
-      });
-      drawText(st.desc, x + 0.14, y + 2.02, w - 0.28, 11.4, PAL.body, {
-        align: 'center',
-        maxLines: 3,
-        lineHeight: 1.24,
-      });
-    });
-
-    rect(0.58, 5.34, 5.92, 1.44, PAL.coralBg, PAL.coral, 0.1);
-    drawText('CARA LAMA (TERCECER DI BANYAK APPS)', 0.82, 5.5, 5.44, 11, PAL.coral, {
-      bold: true,
-      maxLines: 1,
-    });
-    drawText(
-      '6-8 jam per paket konten. Salin tempel manual antar banyak aplikasi. Rawan salah warna brand & jadwal terlewat.',
-      0.82,
-      5.84,
-      5.44,
-      12,
-      PAL.body,
-      { maxLines: 3, lineHeight: 1.26 }
-    );
-
-    rect(6.83, 5.34, 5.92, 1.44, PAL.tealBg, PAL.teal, 0.1);
-    drawText('DENGAN MARKETEAM (1 RUANG KERJA)', 7.07, 5.5, 5.44, 11, PAL.teal, {
-      bold: true,
-      maxLines: 1,
-    });
-    drawText(
-      '15-25 menit dari ide hingga terjadwal. Semua modul terhubung Brand Brain, QC Guardrail & Auto-Publish 24/7.',
-      7.07,
-      5.84,
-      5.44,
-      12,
-      PAL.ink,
-      { maxLines: 3, lineHeight: 1.26 }
-    );
-  }
-
-  // SLIDE 08 — KEUNGGULAN LOKAL INDONESIA
-  {
-    addPdfChrome(
-      8,
-      '07 | Keunggulan Lokal Indonesia',
-      'Dirancang Khusus untuk Bisnis & Kreator Nusantara',
-      'Langsung relevan sejak hari pertama dipakai - hal yang tidak dimiliki SaaS generik luar negeri.'
-    );
-    LOCAL_ADVANTAGES.forEach((adv, idx) => {
-      const col = idx % 3;
-      const row = Math.floor(idx / 3);
-      const x = 0.58 + col * 4.14;
-      const y = 1.66 + row * 2.58;
-      const w = 3.89;
-      const h = 2.38;
-      rect(x, y, w, h, PAL.white, PAL.border, 0.1);
-      drawText(adv.num, x + 0.22, y + 0.18, 0.7, 17, idx % 2 === 0 ? PAL.orange : PAL.teal, {
-        bold: true,
-        maxLines: 1,
-      });
-      drawText(adv.title, x + 0.22, y + 0.6, w - 0.44, 14.5, PAL.ink, {
-        bold: true,
-        maxLines: 1,
-      });
-      drawText(adv.desc, x + 0.22, y + 1.06, w - 0.44, 11.8, PAL.body, {
-        maxLines: 3,
-        lineHeight: 1.26,
-      });
-    });
-  }
-
-  // SLIDE 09 — OTOMASI & CLOUD
-  {
-    addPdfChrome(
-      9,
-      '08 | Infrastruktur Otomasi & Cloud',
-      'Google Drive, QStash 24/7 & Auto-Publish Multi-Kanal',
-      'Menyatukan bank foto klien, penjadwalan server 24/7, dan distribusi otomatis IG + TikTok.'
-    );
-    AUTOMATION_PILLARS.forEach((ap, idx) => {
-      const x = 0.58 + idx * 4.14;
-      const y = 1.66;
-      const w = 3.89;
-      const h = 4.22;
-      rect(x, y, w, h, PAL.white, PAL.border, 0.1);
-      rect(x, y, w, 0.11, ap.accent);
-      drawText(ap.badge, x + 0.22, y + 0.24, w - 0.44, 10.5, ap.accent, {
-        bold: true,
-        maxLines: 1,
-      });
-      drawText(ap.title, x + 0.22, y + 0.54, w - 0.44, 15, PAL.ink, {
-        bold: true,
-        maxLines: 2,
-      });
-      ap.points.forEach((pt, pIdx) => {
-        drawText(`- ${pt}`, x + 0.22, y + 1.38 + pIdx * 0.88, w - 0.44, 11.8, PAL.body, {
-          maxLines: 3,
           lineHeight: 1.24,
         });
       });
     });
-    rect(0.58, 6.08, 12.17, 0.72, PAL.navy, undefined, 0.09);
+  }
+
+  // ========================================================================
+  // SLIDE 4 — ALUR KERJA HARIAN (ESTIMASI JUJUR + URUTAN TAB ASLI)
+  // ========================================================================
+  {
+    addPdfChrome(
+      4,
+      '03 | Alur Kerja di Dalam Aplikasi',
+      'Alur Lurus dari Identitas Brand ke Konten Siap Tayang',
+      'Urutan kerja di aplikasi mengikuti tab dari kiri ke kanan (Brand Brain disusun dulu sebelum kampanye).'
+    );
+
+    PITCH_WORKFLOW_STEPS.forEach((st, idx) => {
+      const x = 0.58 + idx * 2.46;
+      const y = 1.72;
+      const w = 2.3;
+      const h = 3.1;
+      rect(x, y, w, h, PAL.white, PAL.border, 0.09, LINE_THIN);
+      rect(x, y, w, 0.08, idx === 4 ? PAL.teal : idx === 0 ? PAL.orange : PAL.navy);
+
+      drawText(st.num, x + 0.2, y + 0.24, 0.7, 22, idx === 4 ? PAL.teal : PAL.orange, {
+        bold: true,
+        maxLines: 1,
+      });
+      drawText(st.time.toUpperCase(), x + 0.2, y + 0.74, w - 0.4, 9.2, PAL.teal, {
+        bold: true,
+        maxLines: 1,
+      });
+      drawText(st.tab, x + 0.2, y + 1.02, w - 0.4, 13.8, PAL.ink, {
+        bold: true,
+        maxLines: 1,
+      });
+      drawText(st.desc, x + 0.2, y + 1.46, w - 0.4, 11, PAL.body, {
+        maxLines: 4,
+        lineHeight: 1.28,
+      });
+
+      if (idx < PITCH_WORKFLOW_STEPS.length - 1) {
+        rect(x + w + 0.03, y + 1.46, 0.1, 0.04, PAL.orange);
+      }
+    });
+
+    // Mini wireframe bar illustrating real workspace tab flow
+    rect(0.58, 5.1, 12.17, 0.62, PAL.navy, undefined, 0.08);
+    drawText('URUTAN TAB AKTIF:', 0.84, 5.29, 2.2, 10, '5EEAD4', { bold: true, maxLines: 1 });
+    const tabs = ['Brand Brain', 'Campaign Studio', 'SEO Studio', 'Research Radar', 'Content Queue'];
+    tabs.forEach((label, tIdx) => {
+      const tx = 2.95 + tIdx * 1.92;
+      rect(tx, 5.2, 1.72, 0.4, tIdx === 0 ? PAL.orange : PAL.navyMid, PAL.darkBorder, 0.06, LINE_THIN);
+      drawText(label, tx + 0.06, 5.31, 1.6, 9.8, PAL.onDark, {
+        bold: true,
+        align: 'center',
+        maxLines: 1,
+      });
+    });
+
+    // Honest estimate callout
+    rect(0.58, 5.92, 12.17, 0.86, PAL.creamDeep, PAL.border, 0.09, LINE_THIN);
+    drawText('CATATAN ESTIMASI ALUR KERJA (BUKAN JANJI HASIL)', 0.84, 6.08, 11.6, 9.6, PAL.teal, {
+      bold: true,
+      maxLines: 1,
+    });
     drawText(
-      'ALUR: Drive Foto -> Visual Studio HD -> QStash 24/7 -> Make.com -> IG | FB | TikTok | Threads',
-      0.78,
-      6.3,
-      11.77,
-      12.5,
-      '5EEAD4',
+      'Dengan konteks Brand Brain tersimpan sekali, draf pertama satu paket konten dapat disusun dalam estimasi +/- 15-25 menit (di luar sesi foto, revisi kreatif, & persetujuan klien).',
+      0.84,
+      6.33,
+      11.6,
+      10.8,
+      PAL.body,
+      { maxLines: 2, lineHeight: 1.24 }
+    );
+  }
+
+  // ========================================================================
+  // SLIDE 5 — CONTOH STRUKTUR VISUAL (29 LAYOUT HD)
+  // ========================================================================
+  {
+    addPdfChrome(
+      5,
+      '04 | Visual Studio HD (29 Layout)',
+      'Contoh Struktur Desain Siap Pakai Tanpa Pindah Aplikasi',
+      'Pilih layout, sesuaikan posisi & ukuran teks Custom (70%-220%), lalu unduh gambar PNG HD.'
+    );
+
+    PITCH_VISUAL_SHOWCASE.forEach((item, idx) => {
+      const x = 0.58 + idx * 3.1;
+      const y = 1.64;
+      const w = 2.86;
+      const h = 4.42;
+      rect(x, y, w, h, PAL.white, PAL.border, 0.09, LINE_THIN);
+
+      // Stylized miniature slide frame representing each real layout geometry
+      const fx = x + 0.24;
+      const fy = y + 0.24;
+      const fw = w - 0.48;
+      const fh = item.ratio === '9:16' ? 3.12 : 2.9;
+
+      if (idx === 0) {
+        // Before/After split frame
+        rect(fx, fy, fw / 2 - 0.02, fh, 'E2E8F0', PAL.border, 0.05, LINE_THIN);
+        rect(fx + fw / 2 + 0.02, fy, fw / 2 - 0.02, fh, PAL.navy, undefined, 0.05);
+        drawText('BEFORE', fx + 0.06, fy + 0.14, fw / 2 - 0.14, 7.6, PAL.navy, { bold: true, align: 'center' });
+        drawText('AFTER', fx + fw / 2 + 0.08, fy + 0.14, fw / 2 - 0.14, 7.6, '5EEAD4', { bold: true, align: 'center' });
+        rect(fx, fy + fh - 0.86, fw, 0.86, PAL.navy, undefined, 0);
+        drawText('JUDUL PERBANDINGAN', fx + 0.14, fy + fh - 0.66, fw - 0.28, 9.8, PAL.onDark, {
+          bold: true,
+          align: 'center',
+        });
+        drawText('Subjudul singkat 1 baris', fx + 0.14, fy + fh - 0.34, fw - 0.28, 7.8, PAL.onDarkMuted, {
+          align: 'center',
+        });
+      } else if (idx === 1) {
+        // Editorial Magazine frame
+        rect(fx, fy, fw, fh, PAL.creamDeep, PAL.border, 0.05, LINE_THIN);
+        drawText('EDISI KHUSUS', fx + 0.16, fy + 0.2, fw - 0.32, 7.8, PAL.orange, { bold: true });
+        rect(fx + 0.16, fy + 0.48, fw - 0.32, 1.38, PAL.navyMid, undefined, 0.04);
+        drawText('AREA FOTO PRODUK', fx + 0.2, fy + 1.06, fw - 0.4, 8.2, PAL.onDarkMuted, { align: 'center' });
+        drawText('Headline Editorial Kuat & Jelas', fx + 0.16, fy + 2.04, fw - 0.32, 10.6, PAL.ink, {
+          bold: true,
+          maxLines: 2,
+        });
+        rect(fx + 0.16, fy + 2.6, 0.8, 0.18, PAL.orange, undefined, 0.04);
+        drawText('GESER ->', fx + 0.16, fy + 2.64, 0.8, 6.6, PAL.onDark, { bold: true, align: 'center' });
+      } else if (idx === 2) {
+        // Big Stat / Proof frame
+        rect(fx, fy, fw, fh, PAL.navy, undefined, 0.05);
+        drawText('POIN UTAMA', fx + 0.16, fy + 0.28, fw - 0.32, 8, '5EEAD4', { bold: true, align: 'center' });
+        drawText('01', fx + 0.16, fy + 0.78, fw - 0.32, 42, PAL.orange, { bold: true, align: 'center' });
+        rect(fx + 0.65, fy + 1.62, fw - 1.3, 0.03, '5EEAD4');
+        drawText('Highlight 1 angka atau fakta penting yang mudah diingat.', fx + 0.24, fy + 1.84, fw - 0.48, 9.2, PAL.onDarkMuted, {
+          align: 'center',
+          maxLines: 3,
+          lineHeight: 1.25,
+        });
+      } else {
+        // Interactive Story 9:16 frame
+        const sw = fw * 0.76;
+        const sx = fx + (fw - sw) / 2;
+        rect(sx, fy, sw, fh - 0.22, PAL.navyMid, PAL.teal, 0.08, LINE_THIN);
+        drawText('STORY POLL 9:16', sx + 0.14, fy + 0.26, sw - 0.28, 8, '5EEAD4', {
+          bold: true,
+          align: 'center',
+        });
+        drawText('Mana yang paling sering terjadi?', sx + 0.14, fy + 0.68, sw - 0.28, 9.8, PAL.onDark, {
+          bold: true,
+          align: 'center',
+          maxLines: 2,
+        });
+        rect(sx + 0.18, fy + 1.46, sw - 0.36, 0.38, PAL.white, undefined, 0.06);
+        drawText('Opsi A: Kurang Ide', sx + 0.2, fy + 1.59, sw - 0.4, 8, PAL.ink, { bold: true, align: 'center' });
+        rect(sx + 0.18, fy + 1.98, sw - 0.36, 0.38, PAL.orange, undefined, 0.06);
+        drawText('Opsi B: Kurang Waktu', sx + 0.2, fy + 2.11, sw - 0.4, 8, PAL.onDark, { bold: true, align: 'center' });
+      }
+
+      const infoY = y + 3.44;
+      drawText(`${item.ratio}  |  ${item.name}`, x + 0.24, infoY, w - 0.48, 11.4, PAL.ink, {
+        bold: true,
+        maxLines: 1,
+      });
+      drawText(item.note, x + 0.24, infoY + 0.3, w - 0.48, 10, PAL.muted, {
+        maxLines: 2,
+        lineHeight: 1.24,
+      });
+    });
+
+    rect(0.58, 6.22, 12.17, 0.56, PAL.tealBg, PAL.teal, 0.08, LINE_THIN);
+    drawText(
+      'Catatan jujur: Di atas adalah ilustrasi struktur layout bawaan Visual Studio HD. Tambahkan tangkapan layar ekspor brand Anda saat presentasi ke klien.',
+      0.84,
+      6.41,
+      11.65,
+      10.4,
+      PAL.teal,
       { bold: true, align: 'center', maxLines: 1 }
     );
   }
 
-  // SLIDE 10 — EKOSISTEM 5 APLIKASI
+  // ========================================================================
+  // SLIDE 6 — FITUR INTI (RINGKAS, NON-TEKNIS, TANPA PENGULANGAN)
+  // ========================================================================
   {
     addPdfChrome(
-      10,
-      '09 | Ekosistem Terintegrasi',
-      'Sinergi 5 Aplikasi dalam Satu Rantai Nilai Kreatif',
-      'MARKETEAM menjadi pusat komando yang terhubung 1-klik ke obee Business Machine & 3 studio video.'
+      6,
+      '05 | Fitur Inti MARKETEAM',
+      'Semua Kebutuhan Konten dalam 1 Meja Kerja',
+      'Dirangkum ringkas agar mudah dipahami pemilik usaha, tim pemasaran, maupun konsultan.'
     );
-    [ECOSYSTEM_APPS[0], ECOSYSTEM_APPS[1]].forEach((app, idx) => {
-      const x = 0.58 + idx * 6.22;
-      const y = 1.64;
-      const w = 5.95;
-      const h = 2.34;
-      const isCore = idx === 1;
-      rect(
-        x,
-        y,
-        w,
-        h,
-        isCore ? PAL.navy : PAL.white,
-        isCore ? PAL.orange : PAL.border,
-        0.1,
-        isCore ? LINE_MED : LINE_THIN
-      );
-      drawText(app.role, x + 0.24, y + 0.2, w - 0.48, 10.4, PAL.orange, {
-        bold: true,
-        maxLines: 1,
-      });
-      drawText(app.name, x + 0.24, y + 0.5, w - 0.48, 18, isCore ? PAL.onDark : PAL.ink, {
-        bold: true,
-        maxLines: 1,
-      });
-      drawText(app.desc, x + 0.24, y + 1.02, w - 0.48, 12, isCore ? PAL.onDarkMuted : PAL.body, {
-        maxLines: 3,
-        lineHeight: 1.24,
-      });
-    });
-
-    [ECOSYSTEM_APPS[2], ECOSYSTEM_APPS[3], ECOSYSTEM_APPS[4]].forEach((app, idx) => {
-      const x = 0.58 + idx * 4.14;
-      const y = 4.22;
+    PITCH_CORE_FEATURES.forEach((f, idx) => {
+      const col = idx % 3;
+      const row = Math.floor(idx / 3);
+      const x = 0.58 + col * 4.14;
+      const y = 1.66 + row * 2.54;
       const w = 3.89;
-      const h = 2.54;
-      rect(x, y, w, h, PAL.white, PAL.teal, 0.1);
-      rect(x, y, w, 0.09, PAL.teal);
-      drawText(app.role, x + 0.22, y + 0.22, w - 0.44, 10, PAL.teal, {
+      const h = 2.28;
+      rect(x, y, w, h, PAL.white, PAL.border, 0.09, LINE_THIN);
+      rect(x + 0.22, y + 0.2, 0.48, 0.42, row === 0 ? PAL.navy : PAL.teal, undefined, 0.07);
+      drawText(f.num, x + 0.22, y + 0.31, 0.48, 12, PAL.onDark, { bold: true, align: 'center' });
+      drawText(f.tag, x + 0.82, y + 0.33, w - 1.04, 9.4, PAL.orange, {
         bold: true,
+        align: 'right',
         maxLines: 1,
       });
-      drawText(app.name, x + 0.22, y + 0.52, w - 0.44, 17, PAL.ink, {
-        bold: true,
-        maxLines: 1,
-      });
-      drawText(app.desc, x + 0.22, y + 1.02, w - 0.44, 11.8, PAL.body, {
-        maxLines: 4,
-        lineHeight: 1.24,
+      drawText(f.title, x + 0.22, y + 0.8, w - 0.44, 14.2, PAL.ink, { bold: true, maxLines: 1 });
+      drawText(f.desc, x + 0.22, y + 1.2, w - 0.44, 11, PAL.body, {
+        maxLines: 3,
+        lineHeight: 1.28,
       });
     });
   }
 
-  // SLIDE 11 — PERBANDINGAN BIAYA
+  // ========================================================================
+  // SLIDE 7 — KEUNGGULAN LOKAL INDONESIA (FIX B3: KLAIM BPOM REALISTIS)
+  // ========================================================================
   {
     addPdfChrome(
-      11,
-      '10 | Analisis ROI & Efisiensi Biaya',
-      'Jauh Lebih Hemat dari Gabungan Tools Terpisah',
-      'Perbandingan realistis biaya bulanan merakit 6-7 aplikasi sendiri vs 1 ruang kerja MARKETEAM.'
+      7,
+      '06 | Keunggulan Lokal Indonesia',
+      'Dirancang Khusus untuk Bisnis & Kreator Nusantara',
+      'Hal praktis yang relevan sejak hari pertama dipakai untuk pasar Indonesia.'
     );
-    const colX = [0.58, 3.85, 8.35];
-    const colW = [3.27, 4.5, 4.4];
-    const tableRows = [
-      {
-        c1: 'KEBUTUHAN',
-        c2: 'TOOLS TERPISAH GLOBAL',
-        c3: 'MARKETEAM (ALL-IN-ONE)',
-        isHeader: true,
-      },
-      {
-        c1: 'AI Copywriter, Riset & SEO',
-        c2: 'Rp 320rb - 950rb / bln',
-        c3: 'Termasuk + A/B Hook & Loop KPI',
-      },
-      {
-        c1: 'Desain Carousel & Visual',
-        c2: 'Rp 150rb - 450rb / bln',
-        c3: 'Termasuk (29 Layout + Drive)',
-      },
-      {
-        c1: 'Scheduler Multi-Kanal',
-        c2: 'Rp 450rb - 1,2jt / bln',
-        c3: 'Termasuk (IG + TikTok 24/7)',
-      },
-      {
-        c1: 'Teleprompter + Voiceover AI',
-        c2: 'Rp 350rb - 700rb / bln',
-        c3: 'Termasuk (Remote HP + VO AI)',
-      },
-      {
-        c1: 'Guardrail BPOM & Laporan',
-        c2: 'Tidak tersedia (manual)',
-        c3: 'Bawaan + Bayar Rupiah Lokal',
-      },
-      {
-        c1: 'TOTAL BIAYA / BULAN',
-        c2: 'Rp 1,8jt - 3,5jt+ / bln',
-        c3: `${data.starterMonthlyPrice} - ${data.proMonthlyPrice} (Hemat ${data.savingsPctRange})`,
-        isTotal: true,
-      },
-    ];
+    PITCH_LOCAL_ADVANTAGES.forEach((loc, idx) => {
+      const col = idx % 3;
+      const row = Math.floor(idx / 3);
+      const x = 0.58 + col * 4.14;
+      const y = 1.68 + row * 2.48;
+      const w = 3.89;
+      const h = 2.22;
+      rect(x, y, w, h, PAL.white, PAL.border, 0.09, LINE_THIN);
+      drawText(loc.num, x + 0.24, y + 0.22, 0.65, 19, idx % 2 === 0 ? PAL.orange : PAL.teal, {
+        bold: true,
+        maxLines: 1,
+      });
+      drawText(loc.title, x + 0.24, y + 0.72, w - 0.48, 14.8, PAL.ink, { bold: true, maxLines: 1 });
+      drawText(loc.desc, x + 0.24, y + 1.14, w - 0.48, 11, PAL.body, {
+        maxLines: 3,
+        lineHeight: 1.28,
+      });
+    });
+  }
 
-    let curY = 1.64;
-    tableRows.forEach((r) => {
-      const rh = r.isHeader ? 0.56 : r.isTotal ? 0.84 : 0.64;
-      if (r.isHeader) {
-        rect(colX[0], curY, colW[0], rh, PAL.navy, PAL.border);
-        rect(colX[1], curY, colW[1], rh, PAL.navy, PAL.border);
-        rect(colX[2], curY, colW[2], rh, PAL.teal, PAL.border);
-        drawText(r.c1, colX[0] + 0.16, curY + 0.17, colW[0] - 0.32, 11.2, PAL.onDark, { bold: true });
-        drawText(r.c2, colX[1] + 0.16, curY + 0.17, colW[1] - 0.32, 11.2, PAL.onDark, { bold: true });
-        drawText(r.c3, colX[2] + 0.16, curY + 0.17, colW[2] - 0.32, 11.2, PAL.onDark, { bold: true });
-      } else if (r.isTotal) {
-        rect(colX[0], curY, colW[0], rh, PAL.creamDeep, PAL.border);
-        rect(colX[1], curY, colW[1], rh, PAL.coralBg, PAL.border);
-        rect(colX[2], curY, colW[2], rh, PAL.tealBg, PAL.border);
-        drawText(r.c1, colX[0] + 0.16, curY + 0.28, colW[0] - 0.32, 12.5, PAL.ink, { bold: true });
-        drawText(r.c2, colX[1] + 0.16, curY + 0.28, colW[1] - 0.32, 12.5, PAL.coral, {
-          bold: true,
-          maxLines: 1,
-        });
-        drawText(r.c3, colX[2] + 0.16, curY + 0.2, colW[2] - 0.32, 12.2, PAL.teal, {
-          bold: true,
-          maxLines: 2,
-          lineHeight: 1.2,
-        });
-      } else {
-        rect(colX[0], curY, colW[0], rh, PAL.white, PAL.border);
-        rect(colX[1], curY, colW[1], rh, PAL.white, PAL.border);
-        rect(colX[2], curY, colW[2], rh, PAL.white, PAL.border);
-        drawText(r.c1, colX[0] + 0.16, curY + 0.2, colW[0] - 0.32, 11.8, PAL.ink, { bold: true });
-        drawText(r.c2, colX[1] + 0.16, curY + 0.2, colW[1] - 0.32, 11.8, PAL.body, { maxLines: 1 });
-        drawText(r.c3, colX[2] + 0.16, curY + 0.2, colW[2] - 0.32, 11.8, PAL.teal, {
-          bold: true,
-          maxLines: 1,
-        });
-      }
+  // ========================================================================
+  // SLIDE 8 — BUKTI & TRANSPARANSI PRODUK (ZERO FAKE TESTIMONIALS)
+  // ========================================================================
+  {
+    addPdfChrome(
+      8,
+      '07 | Bukti & Transparansi',
+      'Tidak Perlu Percaya Janji - Coba Langsung pada Brand Anda',
+      'Kami hanya menampilkan fakta aplikasi yang aktif dan menjaga transparansi tanpa testimoni fiktif.'
+    );
+
+    // Left panel: verified live capabilities
+    rect(0.58, 1.68, 6.22, 4.92, PAL.white, PAL.border, 0.1, LINE_THIN);
+    rect(0.58, 1.68, 6.22, 0.62, PAL.teal);
+    drawText('SUDAH AKTIF & DAPAT DIUJI HARI INI', 0.86, 1.88, 5.66, 11.2, PAL.onDark, {
+      bold: true,
+      maxLines: 1,
+    });
+    PITCH_PROOF_VERIFIED_FACTS.forEach((fact, idx) => {
+      const fy = 2.58 + idx * 0.74;
+      drawCheckmark(0.86, fy + 0.04, 0.16, PAL.teal);
+      drawText(fact, 1.14, fy, 5.36, 11.4, PAL.body, {
+        maxLines: 2,
+        lineHeight: 1.28,
+      });
+    });
+
+    // Right panel: honest testimonial/case study slot
+    rect(7.08, 1.68, 5.67, 4.92, PAL.creamDeep, PAL.border, 0.1, LINE_THIN);
+    rect(7.08, 1.68, 5.67, 0.62, PAL.navy);
+    drawText('TESTIMONI & STUDI KASUS PENGGUNA', 7.36, 1.88, 5.1, 11.2, PAL.onDark, {
+      bold: true,
+      maxLines: 1,
+    });
+    drawText('Slot Khusus Bukti Nyata Klien', 7.36, 2.66, 5.1, 17, PAL.ink, {
+      bold: true,
+      maxLines: 1,
+    });
+    drawText(
+      'Dokumentasi studi kasus dan testimoni dari pengguna aktif & program binaan UMKM akan ditambahkan setelah terverifikasi dan mendapat izin publikasi.',
+      7.36,
+      3.16,
+      5.1,
+      11.6,
+      PAL.body,
+      { maxLines: 4, lineHeight: 1.32 }
+    );
+
+    rect(7.36, 4.62, 5.1, 1.56, PAL.white, PAL.orange, 0.09, LINE_MED);
+    drawText('CARA TERBAIK MEMBUKTIKAN:', 7.62, 4.84, 4.58, 9.8, PAL.orange, {
+      bold: true,
+      maxLines: 1,
+    });
+    drawText(
+      `Gunakan Trial Gratis ${TRIAL_DURATION_DAYS} Hari (${TRIAL_CREDIT_LIMIT} Kredit AI) atau jadwalkan Live Demo 15 menit memakai contoh produk bisnis Anda sendiri.`,
+      7.62,
+      5.14,
+      4.58,
+      11.4,
+      PAL.ink,
+      { bold: true, maxLines: 3, lineHeight: 1.3 }
+    );
+  }
+
+  // ========================================================================
+  // SLIDE 9 — PERBANDINGAN BIAYA (EXACT VERIFIED SUM: Rp 1,27 jt - 3,30 jt)
+  // ========================================================================
+  {
+    addPdfChrome(
+      9,
+      '08 | Perbandingan Biaya Bulanan',
+      'Bandingkan Biaya Merakit Banyak Aplikasi Sendiri',
+      'Seluruh total dijumlahkan langsung dari kisaran biaya per baris (sinkron dengan billing aktif).'
+    );
+
+    const colX = [0.58, 3.9, 8.15];
+    const colW = [3.32, 4.25, 4.6];
+    let curY = 1.56;
+
+    // Header
+    rect(colX[0], curY, colW[0], 0.48, PAL.navy, PAL.border);
+    rect(colX[1], curY, colW[1], 0.48, PAL.navy, PAL.border);
+    rect(colX[2], curY, colW[2], 0.48, PAL.teal, PAL.border);
+    drawText('KEBUTUHAN', colX[0] + 0.16, curY + 0.14, colW[0] - 0.32, 10.4, PAL.onDark, { bold: true });
+    drawText('TOOLS TERPISAH (KISARAN PASAR)', colX[1] + 0.16, curY + 0.14, colW[1] - 0.32, 10.4, PAL.onDark, { bold: true });
+    drawText('MARKETEAM (1 MEJA KERJA)', colX[2] + 0.16, curY + 0.14, colW[2] - 0.32, 10.4, PAL.onDark, { bold: true });
+    curY += 0.48;
+
+    data.costSummary.rows.forEach((r) => {
+      const rh = 0.54;
+      rect(colX[0], curY, colW[0], rh, PAL.white, PAL.border);
+      rect(colX[1], curY, colW[1], rh, PAL.white, PAL.border);
+      rect(colX[2], curY, colW[2], rh, PAL.white, PAL.border);
+      drawText(r.need, colX[0] + 0.16, curY + 0.17, colW[0] - 0.32, 11, PAL.ink, { bold: true });
+      drawText(r.separateLabel, colX[1] + 0.16, curY + 0.17, colW[1] - 0.32, 11, PAL.body, { maxLines: 1 });
+      drawText(r.marketeamLabel, colX[2] + 0.16, curY + 0.17, colW[2] - 0.32, 11, PAL.teal, {
+        bold: true,
+        maxLines: 1,
+      });
       curY += rh;
     });
 
+    // Total row (EXACT sum!)
+    const th = 0.72;
+    rect(colX[0], curY, colW[0], th, PAL.creamDeep, PAL.border);
+    rect(colX[1], curY, colW[1], th, PAL.coralBg, PAL.border);
+    rect(colX[2], curY, colW[2], th, PAL.tealBg, PAL.border);
+    drawText('JUMLAH BIAYA / BULAN', colX[0] + 0.16, curY + 0.25, colW[0] - 0.32, 11.4, PAL.ink, { bold: true });
+    drawText(data.costSummary.totalSeparateLabel, colX[1] + 0.16, curY + 0.25, colW[1] - 0.32, 12, PAL.coral, {
+      bold: true,
+      maxLines: 1,
+    });
     drawText(
-      `Harga sinkron dengan billing aktif MARKETEAM per ${data.dateLabel} (belum termasuk gaji SDM Rp 4-12 jt/bln).`,
+      `Pro ${data.proMonthlyPrice}/bln (Hemat ${data.costSummary.proSavingsLabel})`,
+      colX[2] + 0.16,
+      curY + 0.14,
+      colW[2] - 0.32,
+      11.4,
+      PAL.teal,
+      { bold: true, maxLines: 1 }
+    );
+    drawText(
+      'Pembanding sebanding (Scheduler 24/7 + VO AI).',
+      colX[2] + 0.16,
+      curY + 0.41,
+      colW[2] - 0.32,
+      9,
+      PAL.muted,
+      { maxLines: 1 }
+    );
+    curY += th + 0.22;
+
+    // Transparent tier comparison strip including Agensi & Starter
+    const tiers = [
+      {
+        title: `Starter ${data.starterMonthlyPrice}/bln`,
+        note: 'Fitur dasar (jadwal manual, tanpa VO AI).',
+      },
+      {
+        title: `Pro ${data.proMonthlyPrice}/bln (Sebanding)`,
+        note: `Hemat ${data.costSummary.proSavingsLabel} vs gabungan tools di atas.`,
+      },
+      {
+        title: `Agensi ${data.agencyMonthlyPrice}/bln (Hingga 20 Brand)`,
+        note: `Hemat ${data.costSummary.agencySavingsLabel} vs 1 set tools terpisah.`,
+      },
+    ];
+    tiers.forEach((t, idx) => {
+      const tx = 0.58 + idx * 4.14;
+      rect(tx, curY, 3.89, 0.72, PAL.white, idx === 1 ? PAL.teal : PAL.border, 0.08, idx === 1 ? LINE_MED : LINE_THIN);
+      drawText(t.title, tx + 0.18, curY + 0.14, 3.53, 10.4, idx === 1 ? PAL.teal : PAL.ink, {
+        bold: true,
+        maxLines: 1,
+      });
+      drawText(t.note, tx + 0.18, curY + 0.4, 3.53, 9.2, PAL.muted, { maxLines: 1 });
+    });
+
+    drawText(
+      `Harga sinkron dengan billing aktif MARKETEAM per ${data.dateLabel}. Estimasi biaya tools pihak ketiga bersifat kisaran pasar (belum termasuk biaya SDM/desainer).`,
       0.58,
-      6.42,
+      6.62,
       12.17,
-      11,
+      9.2,
       PAL.muted,
       { italic: true, maxLines: 1 }
     );
   }
 
-  // SLIDE 12 — SKEMA PAKET SAAS (LIVE BILLING)
+  // ========================================================================
+  // SLIDE 10 — PAKET, HARGA & CONTOH NILAI KREDIT AI (FIX A1, B6, B7)
+  // ========================================================================
   {
     addPdfChrome(
-      12,
-      '11 | Skema Paket Langganan SaaS',
+      10,
+      '09 | Skema Paket Langganan SaaS',
       'Pilihan Paket Fleksibel untuk UMKM, Tim & Agensi',
-      `Harga resmi MARKETEAM (${data.dateLabel}) - tanpa biaya tersembunyi & bisa bayar Rupiah.`
+      `Harga resmi MARKETEAM (${data.dateLabel}) - coba gratis dulu, tingkatkan sesuai kebutuhan.`
     );
+
     data.plans.forEach((plan, idx) => {
       const x = 0.58 + idx * 4.14;
-      const y = 1.62;
+      const y = 1.5;
       const w = 3.89;
-      const h = 4.38;
+      const h = 4.22;
       const isPop = plan.id === 'pro';
 
       rect(
@@ -1351,230 +1387,124 @@ export function buildMarketeamSaasPitchDeckPdfDoc(data: NormalizedPitchData): {
         isPop ? LINE_MED : LINE_THIN
       );
       if (plan.badgeText || isPop) {
-        rect(x + 2.02, y + 0.16, 1.68, 0.3, PAL.orange, undefined, 0.06);
-        drawText((plan.badgeText || 'Populer').toUpperCase(), x + 2.02, y + 0.23, 1.68, 9.2, PAL.onDark, {
+        rect(x + 2.02, y + 0.14, 1.68, 0.28, PAL.orange, undefined, 0.06);
+        drawText((plan.badgeText || 'Populer').toUpperCase(), x + 2.02, y + 0.21, 1.68, 8.8, PAL.onDark, {
           bold: true,
           align: 'center',
           maxLines: 1,
         });
       }
-      drawText(plan.name.toUpperCase(), x + 0.22, y + 0.18, 1.75, 16, isPop ? PAL.orange : PAL.navy, {
+      drawText(plan.name.toUpperCase(), x + 0.22, y + 0.15, 1.75, 15.2, isPop ? PAL.orange : PAL.navy, {
         bold: true,
         maxLines: 1,
       });
-      drawText(plan.audienceLabel, x + 0.22, y + 0.52, w - 0.44, 10.6, isPop ? PAL.onDarkMuted : PAL.muted, {
+      drawText(plan.audienceLabel, x + 0.22, y + 0.46, w - 0.44, 9.8, isPop ? PAL.onDarkMuted : PAL.muted, {
         maxLines: 1,
       });
-      drawText(`${plan.monthlyPrice}/bln`, x + 0.22, y + 0.86, w - 0.44, 21.5, isPop ? PAL.onDark : PAL.ink, {
+      drawText(`${plan.monthlyPrice}/bln`, x + 0.22, y + 0.76, w - 0.44, 20.5, isPop ? PAL.onDark : PAL.ink, {
         bold: true,
         maxLines: 1,
       });
       drawText(
         `Tahunan: ${plan.yearlyPrice} (${plan.yearlySaveLabel})`,
         x + 0.22,
-        y + 1.32,
+        y + 1.18,
         w - 0.44,
-        9.8,
+        9.4,
         isPop ? '5EEAD4' : PAL.teal,
         { bold: true, maxLines: 1 }
       );
-      rect(x + 0.22, y + 1.64, w - 0.44, 0.72, isPop ? PAL.navyMid : PAL.cream, undefined, 0.07);
+      rect(x + 0.22, y + 1.46, w - 0.44, 0.62, isPop ? PAL.navyMid : PAL.cream, undefined, 0.07);
       drawText(
-        `${plan.monthlyCreditLimit} Kredit | ${plan.maxBrands} Brand | ${plan.maxTeamMembers} Tim`,
+        `${plan.monthlyCreditLimit} Kredit  |  ${plan.maxBrands} Brand  |  ${plan.maxTeamMembers} Tim`,
         x + 0.3,
-        y + 1.74,
+        y + 1.56,
         w - 0.6,
-        10.5,
+        10.2,
         isPop ? PAL.onDark : PAL.ink,
         { bold: true, maxLines: 1 }
       );
-      drawText(plan.webhookLabel, x + 0.3, y + 2.04, w - 0.6, 9.8, isPop ? PAL.onDarkMuted : PAL.muted, {
+      drawText(plan.webhookLabel, x + 0.3, y + 1.82, w - 0.6, 8.9, isPop ? PAL.onDarkMuted : PAL.muted, {
         maxLines: 1,
       });
 
-      plan.highlights.forEach((hl, hIdx) => {
-        drawText(`[v] ${hl}`, x + 0.22, y + 2.5 + hIdx * 0.45, w - 0.44, 10.6, isPop ? PAL.onDarkMuted : PAL.body, {
-          maxLines: 2,
-          lineHeight: 1.15,
+      // 5 rows spaced cleanly inside [y + 2.24 .. y + 4.02] — ZERO overflow guaranteed!
+      plan.highlights.slice(0, 5).forEach((hl, hIdx) => {
+        const hy = y + 2.24 + hIdx * 0.36;
+        drawCheckmark(x + 0.22, hy + 0.03, 0.13, isPop ? '5EEAD4' : PAL.teal);
+        drawText(hl, x + 0.43, hy, w - 0.64, 9.6, isPop ? PAL.onDarkMuted : PAL.body, {
+          maxLines: 1,
         });
       });
     });
 
-    rect(0.58, 6.14, 12.17, 0.66, PAL.tealBg, PAL.teal, 0.09);
+    // Credit Value Guide Strip (derived from AI_CREDIT_WEIGHT_GUIDE)
+    rect(0.58, 5.84, 12.17, 0.56, PAL.creamDeep, PAL.border, 0.08, LINE_THIN);
     drawText(
-      `TRIAL GRATIS ${TRIAL_DURATION_DAYS} HARI (${TRIAL_CREDIT_LIMIT} Kredit AI, Tanpa Kartu Kredit)  |  Bayar via Mayar, Lynk.id & WhatsApp`,
-      0.78,
-      6.35,
-      11.77,
+      '120 Kredit Starter setara +/- 120 caption/audit (1 kredit)  |  60 riset/audit visual (2 kredit)  |  40 Campaign Brief / Kalender 30 Hari / Artikel SEO (3 kredit).',
+      0.76,
+      6.04,
       11.8,
+      9.4,
+      PAL.ink,
+      { bold: true, align: 'center', maxLines: 1 }
+    );
+
+    // Trial Strip
+    rect(0.58, 6.48, 12.17, 0.42, PAL.tealBg, PAL.teal, 0.08, LINE_THIN);
+    drawText(
+      `TRIAL GRATIS ${TRIAL_DURATION_DAYS} HARI (${TRIAL_CREDIT_LIMIT} Kredit AI, ${TRIAL_MAX_BRANDS} Brand, Tanpa Kartu Kredit)  |  Bayar via Mayar, Lynk.id & WA  |  Jalur khusus UMKM Binaan & Alumni`,
+      0.76,
+      6.62,
+      11.8,
+      9.6,
       PAL.teal,
       { bold: true, align: 'center', maxLines: 1 }
     );
   }
 
-  // SLIDE 13 — USE CASES & ROI
-  {
-    addPdfChrome(
-      13,
-      '12 | Dampak Nyata per Segmen',
-      'Siapa yang Paling Cepat Merasakan Manfaatnya?',
-      'Dirancang adaptif untuk pemilik usaha mandiri, agensi multi-klien, hingga institusi pelatihan.'
-    );
-    USE_CASES.forEach((uc, idx) => {
-      const x = 0.58 + idx * 4.14;
-      const y = 1.66;
-      const w = 3.89;
-      const h = 5.08;
-      rect(x, y, w, h, PAL.white, PAL.border, 0.1);
-      drawText(uc.tag, x + 0.22, y + 0.22, w - 0.44, 10, uc.accent, { bold: true, maxLines: 1 });
-      drawText(uc.title, x + 0.22, y + 0.52, w - 0.44, 16, PAL.ink, { bold: true, maxLines: 2 });
-      rect(
-        x + 0.22,
-        y + 1.24,
-        w - 0.44,
-        0.5,
-        idx === 0 ? PAL.orangeBg : idx === 1 ? PAL.cream : PAL.tealBg,
-        undefined,
-        0.07
-      );
-      drawText(uc.metrics, x + 0.3, y + 1.38, w - 0.6, 11.8, uc.accent, {
-        bold: true,
-        align: 'center',
-        maxLines: 1,
-      });
-      uc.points.forEach((pt, pIdx) => {
-        drawText(`- ${pt}`, x + 0.22, y + 1.98 + pIdx * 0.98, w - 0.44, 11.8, PAL.body, {
-          maxLines: 3,
-          lineHeight: 1.26,
-        });
-      });
-    });
-  }
-
-  // SLIDE 14 — KEAMANAN & CLOUD
-  {
-    addPdfChrome(
-      14,
-      '13 | Keamanan & Kesiapan Enterprise',
-      'Fondasi Cloud Aman untuk Data Brand & Klien',
-      'Arsitektur multi-tenant yang menjaga privasi bisnis Anda di laptop maupun smartphone.'
-    );
-    SECURITY_PILLARS.forEach((sp, idx) => {
-      const col = idx % 2;
-      const row = Math.floor(idx / 2);
-      const x = 0.58 + col * 6.22;
-      const y = 1.66 + row * 2.26;
-      const w = 5.95;
-      const h = 2.04;
-      rect(x, y, w, h, PAL.white, PAL.border, 0.1);
-      rect(x, y, 0.13, h, idx % 2 === 0 ? PAL.teal : PAL.navy);
-      drawText(`0${idx + 1}`, x + 0.32, y + 0.2, 0.7, 15.5, PAL.orange, {
-        bold: true,
-        maxLines: 1,
-      });
-      drawText(sp.title, x + 0.32, y + 0.54, w - 0.54, 15.5, PAL.ink, {
-        bold: true,
-        maxLines: 1,
-      });
-      drawText(sp.desc, x + 0.32, y + 1.0, w - 0.54, 12, PAL.body, {
-        maxLines: 3,
-        lineHeight: 1.26,
-      });
-    });
-    rect(0.58, 6.16, 12.17, 0.64, PAL.creamDeep, PAL.border, 0.09);
-    drawText(
-      'INFRASTRUKTUR PRODUKSI: Firebase Auth | Cloud Firestore | Vercel Serverless | Upstash QStash 24/7 | PWA',
-      0.78,
-      6.37,
-      11.77,
-      11.2,
-      PAL.navy,
-      { bold: true, align: 'center', maxLines: 1 }
-    );
-  }
-
-  // SLIDE 15 — KERJA SAMA B2C / AGENSI / B2B
-  {
-    addPdfChrome(
-      15,
-      '14 | Model Kemitraan & Kolaborasi',
-      'Tiga Jalur Kerja Sama: B2C, Agensi & B2B / CSR',
-      'Pilih skema paling sesuai untuk bisnis mandiri, tim kreatif, atau program binaan UMKM.'
-    );
-    PARTNERSHIP_TRACKS.forEach((tr, idx) => {
-      const x = 0.58 + idx * 4.14;
-      const y = 1.66;
-      const w = 3.89;
-      const h = 5.06;
-      rect(x, y, w, h, PAL.white, tr.accent, 0.1, LINE_MED);
-      rect(x, y, w, 0.96, tr.accent);
-      drawText(tr.track, x + 0.22, y + 0.16, w - 0.44, 10, PAL.cream, {
-        bold: true,
-        maxLines: 1,
-      });
-      drawText(tr.title, x + 0.22, y + 0.46, w - 0.44, 14.8, PAL.onDark, {
-        bold: true,
-        maxLines: 1,
-      });
-      drawText(`Cocok: ${tr.ideal}`, x + 0.22, y + 1.16, w - 0.44, 11.2, PAL.navy, {
-        bold: true,
-        maxLines: 2,
-      });
-      rect(x + 0.22, y + 1.72, w - 0.44, 0.016, PAL.border);
-      tr.bullets.forEach((b, bIdx) => {
-        drawText(`[v] ${b}`, x + 0.22, y + 1.98 + bIdx * 0.96, w - 0.44, 11.8, PAL.body, {
-          maxLines: 3,
-          lineHeight: 1.26,
-        });
-      });
-    });
-  }
-
-  // SLIDE 16 — PENUTUP & CTA
+  // ========================================================================
+  // SLIDE 11 — AJAKAN & KONTAK RESMI (WA + LINK + REAL VECTOR QR CODE)
+  // ========================================================================
   {
     doc.addPage([SLIDE_W, SLIDE_H], 'landscape');
     rect(0, 0, SLIDE_W, SLIDE_H, PAL.navy);
     rect(0, 0, SLIDE_W, 0.1, PAL.orange);
 
-    drawLogo(0.68, 0.54, 1.08);
+    drawLogo(0.68, 0.5, 1.04);
 
-    drawText('LANGKAH SELANJUTNYA  |  MULAI HARI INI', 1.96, 0.62, 10.5, 11.5, PAL.orange, {
+    drawText('LANGKAH SELANJUTNYA  |  MULAI HARI INI', 1.92, 0.58, 10.6, 10.8, PAL.orange, {
       bold: true,
       maxLines: 1,
     });
-    drawText(
-      'Siap Mengubah Pemasaran Jadi Sistem Konsisten?',
-      1.96,
-      0.98,
-      10.7,
-      25.5,
-      PAL.onDark,
-      { bold: true, maxLines: 1 }
-    );
+    drawText('Siap Merapikan Pemasaran Brand Anda?', 1.92, 0.92, 10.6, 25.5, PAL.onDark, {
+      bold: true,
+      maxLines: 1,
+    });
 
     const nextSteps = [
       {
         num: '01',
         title: `Trial Gratis ${TRIAL_DURATION_DAYS} Hari`,
-        desc: `Buka ${data.appUrl}, isi 1 Brand Brain bisnis Anda & coba seluruh alur tanpa kartu kredit.`,
+        desc: `Buka ${data.appUrl}, isi 1 Brand Brain bisnis Anda & coba fitur utama tanpa kartu kredit.`,
       },
       {
         num: '02',
         title: 'Live Demo 15 Menit',
-        desc: 'Simulasi langsung memakai bisnis Anda: A/B Hook, 29 Layout HD & Auto-Publish IG + TikTok.',
+        desc: 'Simulasi langsung memakai produk Anda (Auto-Publish IG + TikTok mulai paket Pro).',
       },
       {
         num: '03',
-        title: 'Aktivasi / Proposal B2B',
-        desc: `Starter ${data.starterMonthlyPrice}, Pro ${data.proMonthlyPrice}, Agensi ${data.agencyMonthlyPrice}, atau lisensi kolektif.`,
+        title: 'Aktivasi / Program B2B',
+        desc: `Starter ${data.starterMonthlyPrice}, Pro ${data.proMonthlyPrice}, Agensi ${data.agencyMonthlyPrice}, atau jalur UMKM Binaan / Dinas.`,
       },
     ];
 
     nextSteps.forEach((ns, idx) => {
       const x = 0.68 + idx * 4.06;
-      const y = 1.98;
+      const y = 1.88;
       const w = 3.84;
-      const h = 2.74;
+      const h = 2.48;
       rect(
         x,
         y,
@@ -1585,55 +1515,197 @@ export function buildMarketeamSaasPitchDeckPdfDoc(data: NormalizedPitchData): {
         0.1,
         idx === 1 ? LINE_MED : LINE_THIN
       );
-      drawText(ns.num, x + 0.24, y + 0.2, 0.7, 19, idx === 1 ? PAL.orange : '5EEAD4', {
+      drawText(ns.num, x + 0.24, y + 0.18, 0.7, 19, idx === 1 ? PAL.orange : '5EEAD4', {
         bold: true,
         maxLines: 1,
       });
-      drawText(ns.title, x + 0.24, y + 0.66, w - 0.48, 16, PAL.onDark, {
+      drawText(ns.title, x + 0.24, y + 0.64, w - 0.48, 15.8, PAL.onDark, {
         bold: true,
         maxLines: 1,
       });
-      drawText(ns.desc, x + 0.24, y + 1.18, w - 0.48, 12, PAL.onDarkMuted, {
+      drawText(ns.desc, x + 0.24, y + 1.12, w - 0.48, 11.4, PAL.onDarkMuted, {
         maxLines: 4,
         lineHeight: 1.28,
       });
     });
 
-    rect(0.68, 5.02, 11.97, 1.72, PAL.white, undefined, 0.1);
-    drawText('KONTAK RESMI & AKTIVASI MARKETEAM', 0.98, 5.2, 7.2, 10.5, PAL.teal, {
+    // Contact card with clickable URLs + scannable WhatsApp QR code
+    rect(0.68, 4.68, 11.97, 2.08, PAL.white, undefined, 0.1);
+    drawText('KONTAK RESMI & AKTIVASI MARKETEAM', 0.98, 4.9, 8.2, 10.2, PAL.teal, {
       bold: true,
       maxLines: 1,
     });
-    drawText(`Platform Live: ${data.appUrl}`, 0.98, 5.54, 7.4, 15, PAL.ink, {
+    drawText(`Platform Live: ${data.appUrl}`, 0.98, 5.24, 8.4, 14.5, PAL.ink, {
       bold: true,
       maxLines: 1,
     });
-    drawText(`WhatsApp: ${data.whatsappDisplay}`, 0.98, 5.96, 7.4, 12.8, PAL.body, {
+    doc.link(0.98, 5.22, 7.6, 0.3, { url: data.appUrl });
+
+    drawText(`WhatsApp Admin: ${data.whatsappDisplay}`, 0.98, 5.66, 8.4, 13.8, PAL.orange, {
+      bold: true,
       maxLines: 1,
     });
+    drawText(`Klik langsung: https://wa.me/${data.whatsappDigits}`, 0.98, 6.02, 8.4, 11.2, PAL.teal, {
+      bold: true,
+      maxLines: 1,
+    });
+    doc.link(0.98, 5.99, 6.8, 0.24, { url: data.whatsappUrl });
+
     drawText(
-      data.announcementNote
-        ? `Info: ${data.announcementNote}`
-        : 'Ekosistem: MARKETEAM | obee Business Machine | obee Academy | obeecreatives',
+      'Lampiran di halaman berikut: A. Infrastruktur & Keamanan  |  B. Ekosistem 5 Aplikasi  |  C. Segmen & Kemitraan B2B',
       0.98,
-      6.36,
-      11.3,
-      10.8,
+      6.38,
+      9.2,
+      9.4,
       PAL.muted,
       { maxLines: 1 }
     );
 
-    rect(8.56, 5.34, 3.8, 0.86, PAL.orange, undefined, 0.08);
-    drawText('Your Mark. Your Market. Your Team.', 8.68, 5.64, 3.56, 13, PAL.onDark, {
+    // Real vector QR Code on right
+    const qrSize = 1.46;
+    const qrX = 10.92;
+    const qrY = 4.86;
+    drawQrCode(data.whatsappUrl, qrX, qrY, qrSize);
+    doc.link(qrX, qrY, qrSize, qrSize, { url: data.whatsappUrl });
+    drawText('Scan untuk Chat WA', qrX - 0.14, 6.4, qrSize + 0.28, 8.8, PAL.ink, {
       bold: true,
       align: 'center',
       maxLines: 1,
     });
 
-    drawText(`${TOTAL_SLIDES} / ${TOTAL_SLIDES}`, 11.2, 7.05, 1.55, 11, PAL.orange, {
+    drawText(`11 / ${TOTAL_SLIDES}`, 11.1, 7.06, 1.55, 10.2, PAL.orange, {
       bold: true,
       align: 'right',
       maxLines: 1,
+    });
+  }
+
+  // ========================================================================
+  // SLIDE 12 — LAMPIRAN A: INFRASTRUKTUR & KEAMANAN (TEKNIS)
+  // ========================================================================
+  {
+    addPdfChrome(
+      12,
+      'Lampiran A | Infrastruktur & Keamanan',
+      'Fondasi Cloud Aman untuk Data Brand & Klien',
+      'Arsitektur teknis untuk tinjauan tim IT, agensi, maupun institusi mitra.',
+      true
+    );
+    PITCH_APPENDIX_INFRA.forEach((sec, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const x = 0.58 + col * 6.24;
+      const y = 1.7 + row * 2.12;
+      const w = 5.93;
+      const h = 1.88;
+      rect(x, y, w, h, PAL.white, PAL.border, 0.09, LINE_THIN);
+      rect(x, y, 0.09, h, sec.accent);
+      drawText(`0${idx + 1}`, x + 0.28, y + 0.22, 0.6, 17, sec.accent, { bold: true, maxLines: 1 });
+      drawText(sec.title, x + 0.28, y + 0.62, w - 0.52, 15.2, PAL.ink, { bold: true, maxLines: 1 });
+      drawText(sec.desc, x + 0.28, y + 1.04, w - 0.52, 11.2, PAL.body, {
+        maxLines: 3,
+        lineHeight: 1.28,
+      });
+    });
+
+    rect(0.58, 6.02, 12.17, 0.72, PAL.creamDeep, PAL.border, 0.09, LINE_THIN);
+    drawText(
+      'STACK PRODUKSI: Firebase Auth  |  Cloud Firestore  |  Vercel Serverless  |  Upstash QStash 24/7  |  Make.com / n8n / Zapier',
+      0.84,
+      6.28,
+      11.65,
+      10.6,
+      PAL.navy,
+      { bold: true, align: 'center', maxLines: 1 }
+    );
+  }
+
+  // ========================================================================
+  // SLIDE 13 — LAMPIRAN B: EKOSISTEM 5 APLIKASI
+  // ========================================================================
+  {
+    addPdfChrome(
+      13,
+      'Lampiran B | Ekosistem Terintegrasi',
+      'Sinergi 5 Aplikasi dalam Satu Rantai Kerja Kreatif',
+      'MARKETEAM terhubung 1-klik ke obee Business Machine dan 3 studio video (mulai paket Pro).',
+      true
+    );
+    PITCH_ECOSYSTEM_APPS.forEach((app, idx) => {
+      const isTop = idx < 2;
+      const x = isTop ? 0.58 + idx * 6.24 : 0.58 + (idx - 2) * 4.14;
+      const y = isTop ? 1.72 : 4.18;
+      const w = isTop ? 5.93 : 3.89;
+      const h = isTop ? 2.16 : 2.5;
+      const isHub = idx === 1;
+
+      rect(
+        x,
+        y,
+        w,
+        h,
+        isHub ? PAL.navy : PAL.white,
+        isHub ? PAL.orange : PAL.border,
+        0.1,
+        isHub ? LINE_MED : LINE_THIN
+      );
+      if (!isTop) rect(x, y, w, 0.08, PAL.teal);
+      drawText(app.tag, x + 0.22, y + 0.22, w - 0.44, 9.4, isHub ? PAL.orange : PAL.teal, {
+        bold: true,
+        maxLines: 1,
+      });
+      drawText(app.name, x + 0.22, y + 0.56, w - 0.44, 16.5, isHub ? PAL.onDark : PAL.ink, {
+        bold: true,
+        maxLines: 1,
+      });
+      drawText(app.desc, x + 0.22, y + 1.06, w - 0.44, 11.4, isHub ? PAL.onDarkMuted : PAL.body, {
+        maxLines: 4,
+        lineHeight: 1.28,
+      });
+    });
+  }
+
+  // ========================================================================
+  // SLIDE 14 — LAMPIRAN C: SEGMEN & SKEMA KEMITRAAN B2B / CSR
+  // ========================================================================
+  {
+    addPdfChrome(
+      14,
+      'Lampiran C | Segmen & Kemitraan',
+      'Tiga Jalur Kerja Sama: UMKM, Agensi & Dinas / CSR',
+      'Kapasitas transparan sesuai paket aktif - tanpa klaim melebihi batas sistem.',
+      true
+    );
+    PITCH_PARTNERSHIP_TRACKS.forEach((tr, idx) => {
+      const x = 0.58 + idx * 4.14;
+      const y = 1.68;
+      const w = 3.89;
+      const h = 4.94;
+      rect(x, y, w, h, PAL.white, tr.accent, 0.1, LINE_MED);
+      rect(x, y, w, 0.94, tr.accent);
+      drawText(tr.track, x + 0.22, y + 0.16, w - 0.44, 9.4, PAL.cream, {
+        bold: true,
+        maxLines: 1,
+      });
+      drawText(tr.title, x + 0.22, y + 0.45, w - 0.44, 14.6, PAL.onDark, {
+        bold: true,
+        maxLines: 1,
+      });
+      drawText(`Cocok: ${tr.ideal}`, x + 0.22, y + 1.16, w - 0.44, 10.6, PAL.navy, {
+        bold: true,
+        maxLines: 2,
+        lineHeight: 1.26,
+      });
+      rect(x + 0.22, y + 1.72, w - 0.44, 0.016, PAL.border);
+
+      tr.bullets.forEach((b, bIdx) => {
+        const by = y + 2.02 + bIdx * 0.92;
+        drawCheckmark(x + 0.22, by + 0.04, 0.15, tr.accent);
+        drawText(b, x + 0.46, by, w - 0.68, 11.4, PAL.body, {
+          maxLines: 3,
+          lineHeight: 1.28,
+        });
+      });
     });
   }
 
@@ -1647,7 +1719,12 @@ export function generateMarketeamSaasPitchDeckPdfBuffer(options?: {
   logoDataUrl?: string;
   whatsappOverride?: string;
 }): { buffer: Buffer; filename: string } {
-  const data = normalizePitchData(options ?? {});
+  const data = normalizePitchData({
+    billingConfig: options?.billingConfig ?? DEFAULT_SAAS_BILLING_CONFIG,
+    appUrl: options?.appUrl,
+    logoDataUrl: options?.logoDataUrl,
+    whatsappOverride: options?.whatsappOverride,
+  });
   const { doc, filename } = buildMarketeamSaasPitchDeckPdfDoc(data);
   const arrayBuffer = doc.output('arraybuffer');
   return {

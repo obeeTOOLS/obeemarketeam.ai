@@ -613,7 +613,7 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
               type="button"
               disabled={exportingPitchFormat !== null}
               onClick={() => void handleExportSaasPitchDeck('pptx')}
-              title="Unduh MARKETEAM SaaS Commercial Pitch Deck (15 Slide 16:9, harga live billing) format .PPTX"
+              title="Unduh MARKETEAM SaaS Commercial Pitch Deck (14 Slide: 11 Utama + 3 Lampiran, harga live billing) format .PPTX"
               aria-label="Unduh Pitch Deck SaaS format PPTX"
               className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#E87D1E] hover:bg-[#D26D14] rounded-lg whitespace-nowrap disabled:opacity-60 cursor-pointer"
             >
@@ -628,7 +628,7 @@ export function SaasAdminView({ billingConfig, onNotify }: SaasAdminViewProps) {
               type="button"
               disabled={exportingPitchFormat !== null}
               onClick={() => void handleExportSaasPitchDeck('pdf')}
-              title="Unduh MARKETEAM SaaS Commercial Pitch Deck (16 Slide 16:9 font besar, harga live billing) format .PDF"
+              title="Unduh MARKETEAM SaaS Commercial Pitch Deck (14 Slide: 11 Utama + 3 Lampiran, harga live billing) format .PDF"
               aria-label="Unduh Pitch Deck SaaS format PDF"
               className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#1A7A62] hover:bg-[#14634F] rounded-lg whitespace-nowrap disabled:opacity-60 cursor-pointer"
             >

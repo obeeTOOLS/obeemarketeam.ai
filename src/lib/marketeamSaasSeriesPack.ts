@@ -1230,7 +1230,7 @@ export function buildMarketeamDemoVideoItem(options?: {
       `• Trial Gratis: ${TRIAL_DURATION_DAYS} Hari (${TRIAL_CREDIT_LIMIT} Kredit AI, tanpa kartu kredit)`,
       `• Starter: ${starterPrice}/bln | Pro (Populer): ${proPrice}/bln | Agensi: ${agencyPrice}/bln`,
       '• Live App: https://obeemarketeamai.vercel.app',
-      '• Pitch Deck PDF (16 Slide): https://obeemarketeamai.vercel.app/api/download-pitch-deck',
+      '• Pitch Deck PDF (14 Slide · 11 Utama + 3 Lampiran): https://obeemarketeamai.vercel.app/api/download-pitch-deck',
       '',
       '--- CAPTION IG / WA FOLLOW-UP ---',
       'Ini gambaran lengkap isi dapur MARKETEAM dalam 1 menit lebih — mulai dari Brand Brain, 29 layout Carousel/Story HD, Riset Pasar, Teleprompter HP, sampai Auto-Publish IG & TikTok 24/7.',

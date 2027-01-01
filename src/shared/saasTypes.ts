@@ -417,7 +417,7 @@ export const DEFAULT_SAAS_BILLING_CONFIG: SaasBillingConfig = {
       ],
     },
   },
-  whatsappNumber: '',
+  whatsappNumber: '081335125277',
   whatsappTemplate:
     'Halo Admin Marketeam, saya ingin aktivasi paket {{PLAN}} ({{CYCLE}}) untuk akun Google: {{EMAIL}}. Berikut bukti pembayarannya.',
   announcementNote:
