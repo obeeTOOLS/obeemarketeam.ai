@@ -3,6 +3,8 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Copy,
+  Download,
   FileText,
   Loader2,
   Palette,
@@ -14,6 +16,10 @@ import {
 } from 'lucide-react';
 import { useRef, useState, type ChangeEvent } from 'react';
 import { requestBrandDocumentIngest } from '../lib/apiClient';
+import {
+  BRANDBOOK_MASTER_PROMPT,
+  exportBrandbookPromptPdf,
+} from '../shared/brandbookPromptTemplate';
 import {
   getVisualFontOption,
   sanitizeHexColor,
@@ -122,12 +128,39 @@ export function BrandDocumentIngestPanel({
   const [applyMode, setApplyMode] = useState<DocumentIngestApplyMode>('merge');
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractError, setExtractError] = useState<string | null>(null);
+  const [promptCopied, setPromptCopied] = useState(false);
+  const [showPromptPreview, setShowPromptPreview] = useState(false);
+  const [isDownloadingPromptPdf, setIsDownloadingPromptPdf] = useState(false);
   const [lastResult, setLastResult] = useState<{
     result: BrandDocumentIngestResult;
     fileName: string;
     mode: DocumentIngestApplyMode;
     visualApplied: boolean;
   } | null>(null);
+
+  async function handleCopyBrandbookPrompt() {
+    try {
+      await navigator.clipboard.writeText(BRANDBOOK_MASTER_PROMPT);
+      setPromptCopied(true);
+      setTimeout(() => setPromptCopied(false), 2200);
+    } catch {
+      setShowPromptPreview(true);
+    }
+  }
+
+  async function handleDownloadBrandbookPromptPdf() {
+    if (isDownloadingPromptPdf) return;
+    setIsDownloadingPromptPdf(true);
+    try {
+      await exportBrandbookPromptPdf();
+    } catch (err) {
+      setExtractError(
+        err instanceof Error ? err.message : 'Gagal membuat file PDF Prompt Master Brandbook.'
+      );
+    } finally {
+      setIsDownloadingPromptPdf(false);
+    }
+  }
 
   const pdfSizeMb = selectedPdfSizeBytes / (1024 * 1024);
   const isLargeForVercel = inputMode === 'pdf' && selectedPdfSizeBytes > 3 * 1024 * 1024;
@@ -265,6 +298,81 @@ export function BrandDocumentIngestPanel({
             Tempel Teks
           </button>
         </div>
+      </div>
+
+      {/* Helper Bar: Master Prompt for clients who don't have a Brandbook PDF yet */}
+      <div className="p-3.5 bg-[#FAF6F0] border border-[#E6DFD5] rounded-xl space-y-2.5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Sparkles className="w-4 h-4 text-[#1A7A62] shrink-0 mt-0.5" />
+            <div className="text-xs leading-relaxed">
+              <span className="font-bold text-[#162A47]">
+                Belum punya file PDF Brandbook / Company Profile?
+              </span>{' '}
+              <span className="text-[#475569]">
+                Salin Prompt Master ini ke Gemini, ChatGPT, Claude, atau Meta AI → jawab 10
+                pertanyaan → Save as PDF → unggah di bawah agar seluruh kolom Brand Brain terisi
+                otomatis.
+              </span>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleCopyBrandbookPrompt()}
+              className={`inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                promptCopied
+                  ? 'bg-[#1A7A62] text-white'
+                  : 'bg-[#162A47] hover:bg-[#1E385D] text-white'
+              }`}
+            >
+              {promptCopied ? (
+                <>
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Prompt Tersalin!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Salin Prompt Brandbook</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              disabled={isDownloadingPromptPdf}
+              onClick={() => void handleDownloadBrandbookPromptPdf()}
+              className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#1A7A62] bg-white hover:bg-[#E6F4F0] border border-[#1A7A62]/40 rounded-lg transition-colors whitespace-nowrap disabled:opacity-60"
+            >
+              {isDownloadingPromptPdf ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5" />
+              )}
+              <span>Unduh PDF Prompt</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowPromptPreview((prev) => !prev)}
+              className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#475569] bg-white hover:bg-[#F2EAE0] border border-[#DDD4C7] rounded-lg transition-colors whitespace-nowrap"
+            >
+              <span>{showPromptPreview ? 'Tutup' : 'Lihat'}</span>
+              {showPromptPreview ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {showPromptPreview && (
+          <div className="pt-2 border-t border-[#E6DFD5]">
+            <pre className="max-h-64 overflow-y-auto p-3.5 bg-white border border-[#DDD4C7] rounded-lg text-[11px] font-mono text-[#1E293B] whitespace-pre-wrap leading-relaxed select-all">
+              {BRANDBOOK_MASTER_PROMPT}
+            </pre>
+          </div>
+        )}
       </div>
 
       {/* File / Text Input Area */}
