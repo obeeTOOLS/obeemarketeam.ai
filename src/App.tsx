@@ -2787,7 +2787,7 @@ export default function App() {
     });
     if (!obeeBrand) return;
 
-    const storageKey = `marketeam_obee_audit1_garvinoes_v1:${effectiveWorkspaceId || 'local'}`;
+    const storageKey = `marketeam_obee_audit1_garvinoes_v2:${effectiveWorkspaceId || 'local'}`;
     if (obeeAudit1GarvinoesSyncInFlightRef.current === storageKey) return;
     try {
       if (window.localStorage.getItem(storageKey) === '1') return;
