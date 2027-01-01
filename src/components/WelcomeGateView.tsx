@@ -308,20 +308,23 @@ export function WelcomeGateView({
           </div>
         </section>
 
-        {/* Pricing Overview Section */}
+        {/* Pricing Overview Section (Trial-First, Calm Comparison) */}
         <section id="paket" className="border-t border-[#E6DFD5] py-16 sm:py-20">
           <div className="pwa-safe-x max-w-6xl mx-auto">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
               <div className="max-w-2xl">
                 <p className="text-xs font-semibold text-[#1A7A62]">Pilihan Paket</p>
                 <h2 className="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#162A47]">
-                  Coba gratis dulu, tingkatkan sesuai kebutuhan brand.
+                  Coba gratis dulu, pilih paket saat sudah cocok.
                 </h2>
               </div>
               <p className="text-xs text-[#64748B] max-w-sm leading-relaxed">
                 Akun baru otomatis mendapat Trial {TRIAL_DURATION_DAYS} hari dengan{' '}
-                {TRIAL_CREDIT_LIMIT} Kredit AI. Tidak ada biaya otomatis setelah masa uji coba
-                selesai.
+                {TRIAL_CREDIT_LIMIT} Kredit AI. Paket berbayar mulai{' '}
+                <strong className="font-semibold text-[#162A47] tabular-nums">
+                  {formatRupiah(billingConfig.plans.starter.monthlyPriceIdr)}/bln
+                </strong>{' '}
+                — tanpa biaya otomatis.
               </p>
             </div>
 
@@ -332,53 +335,28 @@ export function WelcomeGateView({
                 return (
                   <div
                     key={plan.id}
-                    className={`flex flex-col justify-between p-6 rounded-2xl border ${
-                      isFeatured
-                        ? 'bg-[#162A47] text-white border-[#162A47]'
-                        : 'bg-white text-[#162A47] border-[#E6DFD5]'
+                    className={`flex flex-col justify-between p-6 rounded-2xl bg-white text-[#162A47] border ${
+                      isFeatured ? 'border-[#1A7A62]/45' : 'border-[#E6DFD5]'
                     }`}
                   >
                     <div>
                       <div className="flex items-baseline justify-between gap-2">
                         <h3 className="font-display text-lg font-bold">{plan.name}</h3>
                         {isFeatured && (
-                          <span className="text-xs font-medium text-[#F59E3F]">
+                          <span className="text-xs font-semibold text-[#1A7A62]">
                             {plan.badgeText || 'Paling Populer'}
                           </span>
                         )}
                       </div>
-                      <p
-                        className={`mt-1 text-xs leading-relaxed ${
-                          isFeatured ? 'text-slate-300' : 'text-[#64748B]'
-                        }`}
-                      >
+                      <p className="mt-1.5 text-xs text-[#64748B] leading-relaxed pb-5 border-b border-[#E6DFD5]">
                         {plan.audienceLabel}
                       </p>
-
-                      <div className="mt-5 pb-5 border-b border-current/10">
-                        <span className="font-display text-2xl sm:text-3xl font-extrabold tabular-nums">
-                          {formatRupiah(plan.monthlyPriceIdr)}
-                        </span>
-                        <span
-                          className={`text-xs ml-1 ${
-                            isFeatured ? 'text-slate-300' : 'text-[#64748B]'
-                          }`}
-                        >
-                          / bulan
-                        </span>
-                      </div>
 
                       <ul className="mt-5 space-y-2.5 text-xs leading-relaxed">
                         {plan.highlights.map((line) => (
                           <li key={line} className="flex items-start gap-2.5">
-                            <Check
-                              className={`w-4 h-4 shrink-0 mt-0.5 ${
-                                isFeatured ? 'text-[#5EEAD4]' : 'text-[#1A7A62]'
-                              }`}
-                            />
-                            <span className={isFeatured ? 'text-slate-100' : 'text-[#334155]'}>
-                              {line}
-                            </span>
+                            <Check className="w-4 h-4 text-[#1A7A62] shrink-0 mt-0.5" />
+                            <span className="text-[#334155]">{line}</span>
                           </li>
                         ))}
                       </ul>
@@ -390,15 +368,36 @@ export function WelcomeGateView({
                       onClick={onSignIn}
                       className={`mt-7 w-full inline-flex items-center justify-center gap-2 h-11 px-4 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                         isFeatured
-                          ? 'bg-[#E87D1E] hover:bg-[#D26D14] text-white'
+                          ? 'bg-[#162A47] hover:bg-[#1E385D] text-white'
                           : 'bg-[#FAF6F0] hover:bg-[#F1EAE0] text-[#162A47] border border-[#DDD4C7]'
                       }`}
                     >
-                      <span>Mulai Trial lalu Pilih {plan.name}</span>
+                      <span>Mulai Trial Gratis</span>
                     </button>
                   </div>
                 );
               })}
+            </div>
+
+            <div className="mt-8 p-5 sm:p-6 rounded-2xl bg-[#F7F3EC] border border-[#E6DFD5] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-[#162A47]">
+                  Tersedia jalur harga khusus UMKM Binaan &amp; Alumni
+                </p>
+                <p className="mt-1 text-xs text-[#475569] leading-relaxed max-w-xl">
+                  Silakan coba Trial {TRIAL_DURATION_DAYS} hari terlebih dahulu. Setelah merasakan
+                  alur kerjanya, Anda dapat melihat rincian harga lengkap atau menghubungi admin
+                  untuk program binaan, alumni, dan komunitas.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenPricing}
+                className="inline-flex items-center justify-center gap-1.5 h-10 px-4 text-xs font-semibold text-[#162A47] bg-white hover:bg-[#FAF6F0] border border-[#DDD4C7] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>Lihat Rincian Harga</span>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+              </button>
             </div>
           </div>
         </section>
