@@ -316,7 +316,7 @@ function formatCloudErrorMessage(err: unknown): string {
 export default function App() {
   useAutoRotateSupport();
 
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('campaign');
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('brand');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [brands, setBrands] = useState<BrandBrain[]>(() => loadBrands());
@@ -1302,7 +1302,7 @@ export default function App() {
 
   useEffect(() => {
     if (!isSuperAdmin && activeTab === 'admin') {
-      setActiveTab('campaign');
+      setActiveTab('brand');
     }
   }, [isSuperAdmin, activeTab]);
 

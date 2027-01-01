@@ -97,8 +97,8 @@ interface TopNavProps {
 }
 
 const PRIMARY_NAV_ITEMS: Array<{ id: WorkspaceTab; label: string }> = [
-  { id: 'campaign', label: 'Campaign Studio' },
   { id: 'brand', label: 'Brand Brain' },
+  { id: 'campaign', label: 'Campaign Studio' },
   { id: 'research', label: 'Riset & Radar' },
   { id: 'seo', label: 'SEO Studio' },
   { id: 'analyst', label: 'Campaign Analyst' },
