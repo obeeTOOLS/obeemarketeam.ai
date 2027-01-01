@@ -31,6 +31,7 @@ import type {
   PosterVisualAuditSegment,
 } from '../shared/marketingTypes';
 import { computeOverallVpVerdict, verdictBadgeStyles } from './BrandVpArchitectSection';
+import { PromptCopyHelperBar } from './PromptCopyHelperBar';
 
 interface PosterVisualAuditPanelProps {
   activeBrand: BrandBrain;
@@ -239,6 +240,8 @@ export const PosterVisualAuditPanel: React.FC<PosterVisualAuditPanelProps> = ({
             Acuan: Brand Brain {activeBrand.brandName} · 2 Kredit AI
           </span>
         </div>
+
+        <PromptCopyHelperBar variant="poster" onNotify={onNotify} />
 
         {/* Dropzone / Paste Area */}
         <div

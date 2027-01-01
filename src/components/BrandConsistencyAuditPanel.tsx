@@ -40,6 +40,7 @@ import {
   type OutputLanguage,
   type PerformanceReportRecord,
 } from '../shared/marketingTypes';
+import { PromptCopyHelperBar } from './PromptCopyHelperBar';
 
 interface BrandConsistencyAuditPanelProps {
   activeBrand: BrandBrain;
@@ -598,6 +599,10 @@ export const BrandConsistencyAuditPanel: React.FC<BrandConsistencyAuditPanelProp
             <div className="font-mono font-semibold text-[#162A47]">3 Kredit AI</div>
             <div>Multimodal · Hingga 25 Konten &amp; 6 Visual</div>
           </div>
+        </div>
+
+        <div className="mt-4">
+          <PromptCopyHelperBar variant="profile" />
         </div>
 
         {/* Brand Brain Benchmark Strip */}
