@@ -95,6 +95,11 @@ import { PhotoPromptDirectorModal } from './PhotoPromptDirectorModal';
 import { PhotoToVideoPromptModal } from './PhotoToVideoPromptModal';
 import { PosterVisualAuditPanel } from './PosterVisualAuditPanel';
 import {
+  clampCustomFontScalePercent,
+  CUSTOM_FONT_SCALE_DEFAULT,
+  CUSTOM_FONT_SCALE_MAX,
+  CUSTOM_FONT_SCALE_MIN,
+  FONT_SCALE_PRESET_TO_PERCENT,
   getBrandVisualIdentity,
   getVisualFontOption,
   VISUAL_FONT_OPTIONS,
@@ -267,6 +272,7 @@ function computeCarouselSlideRenderHash(params: {
     oOp: slide.overlayOpacity ?? '',
     tTone: slide.textTone || '',
     fScale: slide.fontScale || '',
+    fCustom: slide.customFontScalePercent ?? '',
     bAlign: slide.bodyAlign || '',
     bSpace: slide.bodyLineSpacing || '',
     bScale: slide.bodyScale || '',
@@ -562,6 +568,7 @@ export function QueueVisualStudio({
     return buildBaselineCarouselSlides(item, activeBrand, initialCarouselCount);
   });
   const [activeSlideIndex, setActiveSlideIndex] = useState<number>(0);
+  const [customFontInput, setCustomFontInput] = useState<string | null>(null);
   const [draggingSlideIdx, setDraggingSlideIdx] = useState<number | null>(null);
   const [dragOverSlideIdx, setDragOverSlideIdx] = useState<number | null>(null);
   const [carouselPreviewUrls, setCarouselPreviewUrls] = useState<string[]>([]);
@@ -2501,6 +2508,7 @@ export function QueueVisualStudio({
         overlayOpacity: prev[idx]?.overlayOpacity,
         textTone: prev[idx]?.textTone,
         fontScale: prev[idx]?.fontScale,
+        customFontScalePercent: prev[idx]?.customFontScalePercent,
         bodyAlign: prev[idx]?.bodyAlign,
         bodyLineSpacing: prev[idx]?.bodyLineSpacing,
         bodyScale: prev[idx]?.bodyScale,
@@ -2541,6 +2549,7 @@ export function QueueVisualStudio({
         | 'overlayOpacity'
         | 'textTone'
         | 'fontScale'
+        | 'customFontScalePercent'
         | 'bodyAlign'
         | 'bodyLineSpacing'
         | 'bodyScale'
@@ -2619,17 +2628,23 @@ export function QueueVisualStudio({
     }
   }
 
-  function handleApplyFontScaleToAllSlides(scale: CarouselFontScale) {
+  function handleApplyFontScaleToAllSlides(
+    scale: CarouselFontScale,
+    customPercent?: number
+  ) {
+    const resolvedCustom = clampCustomFontScalePercent(customPercent);
     const labelMap: Record<CarouselFontScale, string> = {
       compact: 'Ringkas',
       normal: 'Standar',
       large: 'Besar',
       xlarge: 'Ekstra',
+      custom: `Custom (${resolvedCustom}%)`,
     };
     setCarouselSlides((prev) =>
       prev.map((s) => ({
         ...s,
         fontScale: scale,
+        ...(scale === 'custom' ? { customFontScalePercent: resolvedCustom } : {}),
       }))
     );
     onNotify(`Ukuran teks "${labelMap[scale]}" diterapkan ke seluruh slide carousel.`);
@@ -2885,6 +2900,7 @@ export function QueueVisualStudio({
             overlayOpacity: prev[idx]?.overlayOpacity,
             textTone: prev[idx]?.textTone,
             fontScale: prev[idx]?.fontScale,
+            customFontScalePercent: prev[idx]?.customFontScalePercent,
             bodyAlign: prev[idx]?.bodyAlign,
             bodyLineSpacing: prev[idx]?.bodyLineSpacing,
             bodyScale: prev[idx]?.bodyScale,
@@ -5666,6 +5682,7 @@ export function QueueVisualStudio({
                         overlayOpacity: prev[i]?.overlayOpacity,
                         textTone: prev[i]?.textTone,
                         fontScale: prev[i]?.fontScale,
+                        customFontScalePercent: prev[i]?.customFontScalePercent,
                         bodyAlign: prev[i]?.bodyAlign,
                         bodyLineSpacing: prev[i]?.bodyLineSpacing,
                         bodyScale: prev[i]?.bodyScale,
@@ -7616,47 +7633,166 @@ export function QueueVisualStudio({
                           </button>
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E6DFD5]/80">
-                          <div className="flex flex-wrap items-center gap-1">
-                            <span className="text-[#475569] font-semibold mr-0.5">Ukuran Teks:</span>
-                            {(
-                              [
-                                { id: 'compact', label: 'Ringkas' },
-                                { id: 'normal', label: 'Standar' },
-                                { id: 'large', label: 'Besar' },
-                                { id: 'xlarge', label: 'Ekstra' },
-                              ] as Array<{ id: CarouselFontScale; label: string }>
-                            ).map((sz) => {
-                              const currentScale: CarouselFontScale = selectedSlide.fontScale ?? 'normal';
-                              const active = currentScale === sz.id;
-                              return (
-                                <button
-                                  key={sz.id}
-                                  type="button"
-                                  onClick={() =>
-                                    handleUpdateCarouselSlide(safeIdx, { fontScale: sz.id })
-                                  }
-                                  className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
-                                    active
-                                      ? 'bg-[#162A47] text-white border-[#162A47]'
-                                      : 'bg-white text-[#475569] border-[#DDD4C7] hover:text-[#162A47]'
-                                  }`}
-                                >
-                                  {sz.label}
-                                </button>
-                              );
-                            })}
+                        <div className="space-y-2 pt-2 border-t border-[#E6DFD5]/80">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span className="text-[#475569] font-semibold mr-0.5">Ukuran Teks:</span>
+                              {(
+                                [
+                                  { id: 'compact', label: 'Ringkas' },
+                                  { id: 'normal', label: 'Standar' },
+                                  { id: 'large', label: 'Besar' },
+                                  { id: 'xlarge', label: 'Ekstra' },
+                                  { id: 'custom', label: 'Custom' },
+                                ] as Array<{ id: CarouselFontScale; label: string }>
+                              ).map((sz) => {
+                                const currentScale: CarouselFontScale = selectedSlide.fontScale ?? 'normal';
+                                const active = currentScale === sz.id;
+                                return (
+                                  <button
+                                    key={sz.id}
+                                    type="button"
+                                    onClick={() => {
+                                      if (sz.id === 'custom') {
+                                        const fallbackPercent =
+                                          selectedSlide.customFontScalePercent ??
+                                          (currentScale !== 'custom'
+                                            ? FONT_SCALE_PRESET_TO_PERCENT[currentScale]
+                                            : CUSTOM_FONT_SCALE_DEFAULT);
+                                        setCustomFontInput(null);
+                                        handleUpdateCarouselSlide(safeIdx, {
+                                          fontScale: 'custom',
+                                          customFontScalePercent: clampCustomFontScalePercent(fallbackPercent),
+                                        });
+                                      } else {
+                                        setCustomFontInput(null);
+                                        handleUpdateCarouselSlide(safeIdx, { fontScale: sz.id });
+                                      }
+                                    }}
+                                    className={`h-7 px-2.5 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                                      active
+                                        ? 'bg-[#162A47] text-white border-[#162A47]'
+                                        : 'bg-white text-[#475569] border-[#DDD4C7] hover:text-[#162A47]'
+                                    }`}
+                                  >
+                                    {sz.id === 'custom' && active
+                                      ? `Custom (${clampCustomFontScalePercent(selectedSlide.customFontScalePercent)}%)`
+                                      : sz.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleApplyFontScaleToAllSlides(
+                                  selectedSlide.fontScale ?? 'normal',
+                                  selectedSlide.customFontScalePercent
+                                )
+                              }
+                              className="w-full sm:w-auto inline-flex items-center justify-center h-8 sm:h-7 px-2.5 text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-md whitespace-nowrap shrink-0"
+                            >
+                              Terapkan Ukuran ke Semua Slide
+                            </button>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleApplyFontScaleToAllSlides(selectedSlide.fontScale ?? 'normal')
-                            }
-                            className="w-full sm:w-auto inline-flex items-center justify-center h-8 sm:h-7 px-2.5 text-[11px] font-semibold text-[#1A7A62] bg-[#E6F4F0] hover:bg-[#D5ECE6] rounded-md whitespace-nowrap shrink-0"
-                          >
-                            Terapkan Ukuran ke Semua Slide
-                          </button>
+                          {(selectedSlide.fontScale ?? 'normal') === 'custom' && (() => {
+                            const currentCustomPercent = clampCustomFontScalePercent(
+                              selectedSlide.customFontScalePercent
+                            );
+                            const commitCustomPercent = (rawValue: number) => {
+                              handleUpdateCarouselSlide(safeIdx, {
+                                fontScale: 'custom',
+                                customFontScalePercent: clampCustomFontScalePercent(rawValue),
+                              });
+                            };
+                            return (
+                              <div className="flex flex-wrap items-center gap-2 px-2.5 py-2 rounded-lg bg-[#FAF6F0] border border-[#E6DFD5]">
+                                <label
+                                  htmlFor="car-custom-font-scale"
+                                  className="text-[11px] font-semibold text-[#475569] whitespace-nowrap"
+                                >
+                                  Skala Custom:
+                                </label>
+                                <div className="flex items-center gap-1.5 flex-1 min-w-[180px]">
+                                  <button
+                                    type="button"
+                                    aria-label="Perkecil ukuran teks custom"
+                                    onClick={() => commitCustomPercent(currentCustomPercent - 5)}
+                                    disabled={currentCustomPercent <= CUSTOM_FONT_SCALE_MIN}
+                                    className="w-7 h-7 inline-flex items-center justify-center rounded-md border border-[#DDD4C7] bg-white text-[#162A47] font-bold hover:bg-[#F2EAE0] disabled:opacity-40"
+                                  >
+                                    −
+                                  </button>
+                                  <input
+                                    id="car-custom-font-scale"
+                                    type="range"
+                                    min={CUSTOM_FONT_SCALE_MIN}
+                                    max={CUSTOM_FONT_SCALE_MAX}
+                                    step={5}
+                                    value={currentCustomPercent}
+                                    onChange={(e) => {
+                                      setCustomFontInput(null);
+                                      commitCustomPercent(Number(e.target.value));
+                                    }}
+                                    className="flex-1 accent-[#1A7A62] cursor-pointer"
+                                  />
+                                  <button
+                                    type="button"
+                                    aria-label="Perbesar ukuran teks custom"
+                                    onClick={() => commitCustomPercent(currentCustomPercent + 5)}
+                                    disabled={currentCustomPercent >= CUSTOM_FONT_SCALE_MAX}
+                                    className="w-7 h-7 inline-flex items-center justify-center rounded-md border border-[#DDD4C7] bg-white text-[#162A47] font-bold hover:bg-[#F2EAE0] disabled:opacity-40"
+                                  >
+                                    +
+                                  </button>
+                                </div>
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    type="number"
+                                    inputMode="numeric"
+                                    min={CUSTOM_FONT_SCALE_MIN}
+                                    max={CUSTOM_FONT_SCALE_MAX}
+                                    step={5}
+                                    aria-label="Persentase ukuran teks custom"
+                                    value={customFontInput ?? String(currentCustomPercent)}
+                                    onFocus={() => setCustomFontInput(String(currentCustomPercent))}
+                                    onChange={(e) => {
+                                      const raw = e.target.value;
+                                      setCustomFontInput(raw);
+                                      const parsed = Number(raw);
+                                      if (
+                                        raw.trim() !== '' &&
+                                        Number.isFinite(parsed) &&
+                                        parsed >= CUSTOM_FONT_SCALE_MIN &&
+                                        parsed <= CUSTOM_FONT_SCALE_MAX
+                                      ) {
+                                        commitCustomPercent(parsed);
+                                      }
+                                    }}
+                                    onBlur={() => {
+                                      const parsed = Number(customFontInput ?? currentCustomPercent);
+                                      if (Number.isFinite(parsed) && parsed > 0) {
+                                        commitCustomPercent(parsed);
+                                      }
+                                      setCustomFontInput(null);
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        (e.target as HTMLInputElement).blur();
+                                      }
+                                    }}
+                                    className="w-16 h-7 px-2 text-right font-mono text-[11px] font-bold text-[#162A47] bg-white border border-[#DDD4C7] rounded-md focus:outline-none focus:ring-2 focus:ring-[#1A7A62]/30 focus:border-[#1A7A62]"
+                                  />
+                                  <span className="font-mono text-[11px] font-bold text-[#475569]">%</span>
+                                </div>
+                                <span className="text-[10px] text-[#64748B] w-full sm:w-auto sm:ml-auto">
+                                  Rentang {CUSTOM_FONT_SCALE_MIN}%–{CUSTOM_FONT_SCALE_MAX}% (berlaku di preview &amp; ekspor HD)
+                                </span>
+                              </div>
+                            );
+                          })()}
                         </div>
                       </div>
                     )}

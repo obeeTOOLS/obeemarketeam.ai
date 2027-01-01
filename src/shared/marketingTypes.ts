@@ -1450,7 +1450,22 @@ export type CarouselSlideBgTone =
   | 'custom';
 export type CarouselOverlayTone = 'brand-accent' | 'brand-light' | 'dark-cinematic' | 'custom';
 export type CarouselOverlayIntensity = 'soft' | 'medium' | 'strong';
-export type CarouselFontScale = 'compact' | 'normal' | 'large' | 'xlarge';
+export type CarouselFontScale = 'compact' | 'normal' | 'large' | 'xlarge' | 'custom';
+export const CUSTOM_FONT_SCALE_MIN = 70;
+export const CUSTOM_FONT_SCALE_MAX = 220;
+export const CUSTOM_FONT_SCALE_DEFAULT = 135;
+export const FONT_SCALE_PRESET_TO_PERCENT: Record<Exclude<CarouselFontScale, 'custom'>, number> = {
+  compact: 85,
+  normal: 100,
+  large: 115,
+  xlarge: 128,
+};
+export function clampCustomFontScalePercent(value?: number | null): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return CUSTOM_FONT_SCALE_DEFAULT;
+  }
+  return Math.max(CUSTOM_FONT_SCALE_MIN, Math.min(CUSTOM_FONT_SCALE_MAX, Math.round(value)));
+}
 export type VisualTextTone =
   | 'auto'
   | 'light'
@@ -1491,6 +1506,7 @@ export interface CarouselSlideDraft {
   overlayOpacity?: number;
   textTone?: VisualTextTone;
   fontScale?: CarouselFontScale;
+  customFontScalePercent?: number;
   preservedSavedImageUrl?: string;
   renderedImageUrl?: string;
   renderedHash?: string;

@@ -1,6 +1,7 @@
 import { uploadQueueVisualMedia } from './apiClient';
 import { ensurePosterFontsLoaded } from './posterFonts';
 import {
+  clampCustomFontScalePercent,
   getBrandVisualIdentity,
   getVisualFontOption,
   sanitizeHexColor,
@@ -3812,7 +3813,8 @@ export function renderCarouselSlideOnCanvas(
     : getContrastTextColor(palette.ctaBg);
 
   const getFontScaleMultipliers = (
-    scale?: CarouselFontScale
+    scale?: CarouselFontScale,
+    customPercent?: number
   ): { headline: number; body: number; kicker: number; minHeadlineMul: number; extraCompactLine: number } => {
     if (scale === 'compact') {
       return { headline: 0.85, body: 0.88, kicker: 0.9, minHeadlineMul: 0.85, extraCompactLine: 1 };
@@ -3823,9 +3825,19 @@ export function renderCarouselSlideOnCanvas(
     if (scale === 'xlarge') {
       return { headline: 1.28, body: 1.18, kicker: 1.12, minHeadlineMul: 1.12, extraCompactLine: 0 };
     }
+    if (scale === 'custom') {
+      const factor = clampCustomFontScalePercent(customPercent) / 100;
+      return {
+        headline: factor,
+        body: Math.max(0.7, Math.min(2.0, 1 + (factor - 1) * 0.72)),
+        kicker: Math.max(0.75, Math.min(1.8, 1 + (factor - 1) * 0.5)),
+        minHeadlineMul: Math.max(0.72, Math.min(1.65, 1 + (factor - 1) * 0.65)),
+        extraCompactLine: factor <= 0.88 ? 1 : 0,
+      };
+    }
     return { headline: 1, body: 1, kicker: 1, minHeadlineMul: 1, extraCompactLine: 0 };
   };
-  const scaleMul = getFontScaleMultipliers(slide.fontScale);
+  const scaleMul = getFontScaleMultipliers(slide.fontScale, slide.customFontScalePercent);
   const bodyScaleMul =
     slide.bodyScale === 'small' ? 0.84 : slide.bodyScale === 'large' ? 1.18 : 1;
   const effectiveBodyScale = scaleMul.body * bodyScaleMul;

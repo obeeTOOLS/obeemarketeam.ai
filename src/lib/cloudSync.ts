@@ -208,6 +208,15 @@ function sanitizeVisualDraftForCloud(
       }
       if (slide?.textTone) slideClean.textTone = clampString(slide.textTone, 24);
       if (slide?.fontScale) slideClean.fontScale = clampString(slide.fontScale, 16);
+      if (
+        typeof slide?.customFontScalePercent === 'number' &&
+        Number.isFinite(slide.customFontScalePercent)
+      ) {
+        slideClean.customFontScalePercent = Math.max(
+          70,
+          Math.min(220, Math.round(slide.customFontScalePercent))
+        );
+      }
       const safePreserved = sanitizeSyncImageUrl(slide?.preservedSavedImageUrl);
       if (safePreserved) slideClean.preservedSavedImageUrl = safePreserved;
       const safeRenderedUrl = sanitizeSyncImageUrl(slide?.renderedImageUrl);
