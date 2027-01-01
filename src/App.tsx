@@ -57,6 +57,7 @@ const MobileHandoffView = lazyWithRetry(() =>
     default: m.MobileHandoffView,
   }))
 );
+import { WelcomeGateView } from './components/WelcomeGateView';
 
 function WorkspaceTabFallback() {
   return (
@@ -364,6 +365,7 @@ export default function App() {
 
   // Real-time Cross-Device Cloud Sync & Shared Team Workspace State
   const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [authResolved, setAuthResolved] = useState<boolean>(false);
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>('signed-out');
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [cloudDomainIssue, setCloudDomainIssue] = useState<GoogleAuthErrorDetail | null>(null);
@@ -920,6 +922,7 @@ export default function App() {
 
     let activeAuthUid: string | null = null;
     const unsubAuth = onAuthStateChanged(auth, (user) => {
+      if (!cancelled) setAuthResolved(true);
       // Ignore Firebase background token refreshes for the exact same signed-in user
       // so we never tear down active listeners or discard unsaved debounced writes.
       if (user && activeAuthUid === user.uid && unsubOwned && unsubIncoming) {
@@ -4863,6 +4866,56 @@ export default function App() {
     );
   }
 
+  if (!authResolved) {
+    return (
+      <div className="min-h-dvh flex flex-col items-center justify-center bg-[#FAF6F0] text-[#162A47] px-6">
+        <p className="font-display text-lg font-extrabold tracking-[0.06em] uppercase text-[#162A47]">
+          MARKETEAM
+        </p>
+        <div className="mt-4 flex items-center gap-2 text-xs text-[#64748B]">
+          <Loader2 className="w-4 h-4 animate-spin text-[#E87D1E]" />
+          <span>Memeriksa sesi akun...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!cloudUser) {
+    const firstPendingInvite = pendingInvites[0] ?? null;
+    return (
+      <>
+        <WelcomeGateView
+          billingConfig={billingConfig}
+          isBusy={isCloudBusy}
+          errorMessage={cloudError}
+          popupHelpNeeded={popupHelpNeeded}
+          unauthorizedDomainHost={cloudDomainIssue?.hostname ?? null}
+          hasPendingInvite={Boolean(firstPendingInvite)}
+          inviteWorkspaceName={firstPendingInvite?.workspaceName ?? null}
+          onSignIn={() => void handleCloudSignIn()}
+          onSignInRedirect={() => void handleCloudSignInRedirect()}
+          onOpenPricing={() => openUpgradeModal()}
+        />
+        <Suspense fallback={null}>
+          {upgradeModalOpen && (
+            <SubscriptionUpgradeModal
+              isOpen={upgradeModalOpen}
+              onClose={() => setUpgradeModalOpen(false)}
+              access={subscriptionAccess}
+              billingConfig={billingConfig}
+              userEmail=""
+              reasonMessage={upgradeModalReason}
+              onSignInGoogle={() => {
+                setUpgradeModalOpen(false);
+                void handleCloudSignIn();
+              }}
+            />
+          )}
+        </Suspense>
+      </>
+    );
+  }
+
   return (
     <div className="min-h-dvh flex flex-col bg-[#FAF6F0] text-[#162A47]">
       <TopNav
@@ -4878,7 +4931,7 @@ export default function App() {
         onCloseMobile={() => setMobileMenuOpen(false)}
         onOpenRemoteScanner={() => setRemoteScannerOpen(true)}
         onQuickInstallKaidahKerja={
-          (isSuperAdmin || !cloudUser) &&
+          isSuperAdmin &&
           isOwnWorkspace &&
           !visibleBrands.some((b) => isKaidahKerjaBrand(b))
             ? () => {
